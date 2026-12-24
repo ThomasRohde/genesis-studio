@@ -7,7 +7,7 @@ import { GILT, glaze, pieceMeshes, tide } from './parts.ts';
 
 const TAU = 2 * Math.PI;
 /** Order in which the lines of an exchange start, from 0 to 1. x runs across the lines. */
-const WAVES: readonly ((x: number) => number)[] = [(x) => x, (x) => Math.abs(2 * x - 1), (x) => 1 - x, (x) => 1 - Math.abs(2 * x - 1)];
+const WAVES: readonly ((x: number) => number)[] = [(x) => 1 - x, (x) => Math.abs(2 * x - 1), (x) => x, (x) => 1 - Math.abs(2 * x - 1)];
 
 export const perfectOrder = defineGenerator({
   id: 'choreography.perfect-order', version: '1.0.0', category: 'motion',
@@ -34,10 +34,12 @@ export const perfectOrder = defineGenerator({
     drift: p.float(0, { min: -8, max: 8, group: 'Score', live: true, description: 'Moves the places of the rings that run ahead, in whole folds.' }),
     flip: p.float(0, { min: 0, max: 2, group: 'Score', live: true }),
     ripple: p.float(0, { min: 0, max: 1, group: 'Score', live: true, description: 'Way of one ring-shaped swell from the middle to beyond the corners.' }),
+    solo: p.float(0, { min: 0, max: 1, group: 'Score', live: true, description: 'One piece jumps and turns over once, alone. Move it only while order rests.' }),
+    soloColumn: p.int(21, { min: 0, max: 63, group: 'Score' }), soloRow: p.int(59, { min: 0, max: 63, group: 'Score', description: 'Row of the piece that jumps alone. The first exchange starts at the last row.' }),
     rippleHeight: p.float(2.2, { min: 0, max: 6, group: 'Score', description: 'In spacings.' }),
     somersaults: p.int(1, { min: 0, max: 3, group: 'Cascade', description: 'Turns of a piece while it changes places. Its gilt side flashes in flight.' }),
-    lag: p.float(0.35, { min: 0, max: 0.9, group: 'Cascade', description: 'Share of a stage by which the last line starts later than the first.' }),
-    bendLag: p.float(0.5, { min: 0, max: 0.9, group: 'Cascade' }),
+    lag: p.float(0.5, { min: 0, max: 0.9, group: 'Cascade', description: 'Share of a stage by which the last line starts later than the first.' }),
+    bendLag: p.float(0.3, { min: 0, max: 0.9, group: 'Cascade' }),
     flipLag: p.float(0.72, { min: 0, max: 0.95, group: 'Cascade' }),
     sheetHeight: p.float(205, { min: 0, max: 5000, group: 'Place' }), ringHeight: p.float(175, { min: 0, max: 5000, group: 'Place' }), sunHeight: p.float(95, { min: 0, max: 5000, group: 'Place' }),
   },
@@ -57,10 +59,11 @@ export const perfectOrder = defineGenerator({
     }
 
     const rows = new Float32Array(count * 12), at: Place = { x: 0, y: 0, z: 0, ax: 1, ay: 0, az: 0, nx: 0, ny: 1, nz: 0 };
+    const soloCell = Math.min(n - 1, q.soloRow) * n + Math.min(n - 1, q.soloColumn);
     let placedFor = '';
     /** Places all pieces for one instant. Every set reads the same result, so it is kept until one of the numbers behind it changes. */
     const place = (t: number): void => {
-      const order = s.order(t) % last, form = s.form(t), turn = s.turn(t) * TAU, wave = s.wave(t) * TAU, drift = s.drift(t) * TAU, flip = s.flip(t), ripple = s.ripple(t), key = `${order},${form},${turn},${wave},${drift},${flip},${ripple}`;
+      const order = s.order(t) % last, form = s.form(t), turn = s.turn(t) * TAU, wave = s.wave(t) * TAU, drift = s.drift(t) * TAU, flip = s.flip(t), ripple = s.ripple(t), solo = s.solo(t), key = `${order},${form},${turn},${wave},${drift},${flip},${ripple},${solo}`;
       if (key === placedFor) return;
       placedFor = key;
       const k = Math.min(last - 1, Math.floor(order)), u = order - k, stage = net.stages[k], from = net.cells[k], to = net.cells[k + 1], start = WAVES[k % 4];
@@ -77,6 +80,8 @@ export const perfectOrder = defineGenerator({
           const dx = i - c, dz = j - c, d = Math.hypot(dx, dz) || 1, e = (d - front) / 3.4, bell = q.rippleHeight * Math.exp(-e * e), slope = (bell * -2 * e) / 3.4;
           lift += bell * S; si = (slope * dx) / d; sj = (slope * dz) / d;
         }
+        let turnover = 0;
+        if (solo > 0 && solo < 1 && a === soloCell) { lift += 3 * S * Math.sin(Math.PI * smoother(solo)) ** 2; turnover = TAU * smoother(solo); }
         placeOn(form, bend, i, j, lift, turn + wave * Math.sin((TAU * q.folds * (j - c)) / n + drift), at);
         let { ax, ay, az, nx, ny, nz } = at;
         if (si || sj) { // leans with the swell, about its own middle
@@ -87,7 +92,7 @@ export const perfectOrder = defineGenerator({
         const home = piece % n, line = Math.floor(piece / n);
         // The first wave runs round the ring and meets itself. The second starts at the inner edge and runs outwards.
         const wait = turned === 0 ? 0.85 * Math.abs((2 * line) / (n - 1) - 1) + 0.15 * (home / (n - 1)) : home / (n - 1);
-        const half = Math.PI * (turned + smoother(cascade(over, wait, q.flipLag))) + (roll < 2 * Math.PI * q.somersaults ? roll : 0);
+        const half = Math.PI * (turned + smoother(cascade(over, wait, q.flipLag))) + (roll < 2 * Math.PI * q.somersaults ? roll : 0) + turnover;
         if (half > 0) { // turns over about the direction of its row
           const cf = Math.cos(half), sf = Math.sin(half), bx = ay * nz - az * ny, by = az * nx - ax * nz, bz = ax * ny - ay * nx;
           nx = nx * cf + bx * sf; ny = ny * cf + by * sf; nz = nz * cf + bz * sf;
@@ -105,9 +110,9 @@ export const perfectOrder = defineGenerator({
     });
     const scene: SceneValue = { kind: 'scene', lights: [], instances: [
       ...tones.map((pieces, k) => set(`glazed caps ${k + 1}`, cap, glaze(k, tide(k / (n - 1), q.chroma), S), pieces)).filter((x) => x.count > 0),
-      set('gilt cups', cup, metals.turned('gilt', GILT, 0.21), Array.from({ length: count }, (_, i) => i)),
+      set('gilt cups', cup, metals.turned('gilt', GILT, 0.28), Array.from({ length: count }, (_, i) => i)),
     ] };
-    const events = moments({ net, bend, duration: context.duration, order: s.order, form: s.form, flip: s.flip, ripple: s.ripple, turn: s.turn, wave: s.wave, lag: q.lag, start: (k, x) => WAVES[k % 4](x), petal: (j) => petal(bend, j) });
+    const events = moments({ net, bend, duration: context.duration, order: s.order, form: s.form, flip: s.flip, ripple: s.ripple, solo: s.solo, soloAt: [soloCell % n, Math.floor(soloCell / n)], turn: s.turn, wave: s.wave, lag: q.lag, start: (k, x) => WAVES[k % 4](x), petal: (j) => petal(bend, j) });
     return { outputs: { events, scene } };
   },
 });

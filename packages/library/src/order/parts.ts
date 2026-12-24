@@ -49,4 +49,4 @@ export const glaze = (index: number, colour: Vec3, spacing: number): Material =>
   name: `glaze ${index + 1}`, baseColor: colour, metallic: 0, roughness: 0.5, coat: 1, coatRoughness: 0.09,
   finish: { program: GLAZE, a: [spacing * 0.48, 0.035, 0.16, 0.45] },
 });
-export const GILT: Vec3 = [F0.gold[0], F0.gold[1] * 0.98, F0.gold[2] * 1.12];
+export const GILT: Vec3 = [F0.gold[0], F0.gold[1] * 0.93, F0.gold[2] * 0.85];

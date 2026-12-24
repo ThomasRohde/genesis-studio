@@ -8,7 +8,7 @@ type Signal = (t: number) => number;
 
 export interface Score {
   readonly net: Network; readonly bend: Bend; readonly duration: number;
-  readonly order: Signal; readonly form: Signal; readonly flip: Signal; readonly ripple: Signal;
+  readonly order: Signal; readonly form: Signal; readonly flip: Signal; readonly ripple: Signal; readonly solo: Signal; readonly soloAt: readonly [number, number];
   /** In turns. */
   readonly turn: Signal; readonly wave: Signal;
   /** Share of a stage by which the last line of an exchange starts later than the first, and the order in which they start. */
@@ -84,6 +84,7 @@ export function moments(q: Score): EventsValue {
     fold: contacts('The sun folds', 'The rays draw together into the sheet', () => whole(3, n - 1, n - 1)),
     flip: contacts('Pieces turn over', 'A wave of pieces turns from glaze to gold or back', () => [0, 1].flatMap((k) => spans(q.flip, k, k + 1).map(({ t, until }): Moment => ({ t, until, at: at(q.form((t + until) / 2), c, c), speed: (Math.PI * 0.48 * S) / ((until - t) * 0.28), part: k, weight: 1 })))),
     ripple: contacts('A ripple', 'One swell runs from the middle over the edge', () => spans(q.ripple, 0, 1).map(({ t, until }, part): Moment => ({ t, until, at: at(q.form(t), c, c), speed: (Math.SQRT2 * c * S) / (until - t), part, weight: 0.5 }))),
+    solo: contacts('One piece alone', 'A single piece jumps, turns over and lands', () => spans(q.solo, 0, 1).map(({ t, until }, part): Moment => ({ t, until, at: at(q.form(t), ...q.soloAt), speed: (6 * S) / (until - t), part, weight: 0.3 }))),
     turn: contacts('Rings run apart', 'The rings run ahead and behind, and meet again', turning),
   } };
 }

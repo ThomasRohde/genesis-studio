@@ -4,7 +4,7 @@ import { fixed } from '../instances.ts';
 import { kelvin } from '../studio/lighting.ts';
 
 /**
- * Plaster with the ground plan of the choreography scribed into it: the square of the sheet, the circles of the torus
+ * Dark plaster with the ground plan of the choreography inlaid in brass: the square of the sheet, the circles of the torus
  * and the rays and rim of the sun. a = [spacing, pieces per side, line width, strength].
  */
 export const GROUND_PLAN: SurfaceProgram = {
@@ -28,25 +28,25 @@ fn fin_ground_plan(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   k = max(k, fin_ground_plan_line(r - ring - side, a.z * 1.6, f));
   if (r > ring && r < ring + side) {
     let t = atan2(q.y, q.x) / 6.2831853 * a.y - 0.5; let d = (fract(t) - 0.5) * 6.2831853 * r / a.y;
-    k = max(k, 0.45 * fin_ground_plan_line(d, a.z, f));
+    k = max(k, 0.7 * fin_ground_plan_line(d, a.z * 0.7, f));
   }
-  (*s).base = mix((*s).base, (*s).base * vec3f(0.50, 0.42, 0.34), k * a.w);
+  (*s).base = mix((*s).base, vec3f(0.62, 0.40, 0.17), k * a.w); (*s).roughness = mix((*s).roughness, 0.4, k * a.w);
 }`,
 };
 
 export const daylightStudio = defineGenerator({
   id: 'lighting.daylight-studio', version: '1.0.0', category: 'lighting',
   title: 'Daylight studio',
-  summary: 'A seamless petrol-blue room under an even sky. One small sun draws crisp shadows, a wide window fills them, and a ground plan is scribed into the floor.',
+  summary: 'A seamless petrol-blue room under an even sky. One small warm sun draws crisp shadows, a wide cool window stands behind as a rim, and a ground plan is inlaid in the floor in brass.',
   notes: 'Built for thousands of small matt and glazed parts: even light means little noise. sunAzimuth −90° shines from +Z, as for cameras.',
   tags: ['light', 'daylight', 'high key'], temporal: 'static', cost: { cookMs: 5, triangles: 8000, instances: 1 },
   params: {
-    sun: p.float(900, { min: 0, max: 20000, group: 'Sun', description: 'Radiance. The light on the floor grows with this and with the square of the size.' }), sunTemperature: p.float(4700, { min: 1800, max: 12000, unit: 'K', group: 'Sun' }),
-    sunAzimuth: p.float(-168, { min: -720, max: 720, unit: '°', group: 'Sun' }), sunElevation: p.float(42, { min: 5, max: 89, unit: '°', group: 'Sun' }),
+    sun: p.float(1300, { min: 0, max: 20000, group: 'Sun', description: 'Radiance. The light on the floor grows with this and with the square of the size.' }), sunTemperature: p.float(4200, { min: 1800, max: 12000, unit: 'K', group: 'Sun' }),
+    sunAzimuth: p.float(-168, { min: -720, max: 720, unit: '°', group: 'Sun' }), sunElevation: p.float(35, { min: 5, max: 89, unit: '°', group: 'Sun' }),
     sunSize: p.float(200, { min: 5, max: 1500, group: 'Sun', description: 'Diameter. A larger sun has softer shadows.' }),
-    window: p.float(2.2, { min: 0, max: 60, group: 'Window' }), windowTemperature: p.float(7200, { min: 1800, max: 12000, unit: 'K', group: 'Window' }), windowAzimuth: p.float(-20, { min: -720, max: 720, unit: '°', group: 'Window' }),
-    sky: p.float(0.32, { min: 0, max: 10, group: 'Sky' }),
-    floor: p.color([0.065, 0.13, 0.165], { group: 'Room' }), plan: p.float(0.6, { min: 0, max: 1, group: 'Room', description: 'Strength of the lines on the floor.' }),
+    window: p.float(6, { min: 0, max: 60, group: 'Window' }), windowTemperature: p.float(7200, { min: 1800, max: 12000, unit: 'K', group: 'Window' }), windowAzimuth: p.float(80, { min: -720, max: 720, unit: '°', group: 'Window' }),
+    sky: p.float(0.2, { min: 0, max: 10, group: 'Sky' }),
+    floor: p.color([0.028, 0.062, 0.082], { group: 'Room' }), plan: p.float(0.75, { min: 0, max: 1, group: 'Room', description: 'Strength of the lines on the floor.' }),
     spacing: p.float(10, { min: 1, max: 100, group: 'Room', locked: true }), side: p.int(64, { min: 8, max: 64, group: 'Room', locked: true }),
   },
   inputs: {}, outputs: { scene: { type: 'scene' } },
@@ -63,7 +63,7 @@ export const daylightStudio = defineGenerator({
     const g = q.sky.toFixed(5);
     return { outputs: { scene: {
       kind: 'scene', lights,
-      instances: [fixed('room', room, { name: 'plaster', baseColor: q.floor, metallic: 0, roughness: 0.85, finish: { program: GROUND_PLAN, a: [q.spacing, q.side, 1.1, q.plan] } }, [xform()])],
+      instances: [fixed('room', room, { name: 'plaster', baseColor: q.floor, metallic: 0, roughness: 0.85, finish: { program: GROUND_PLAN, a: [q.spacing, q.side, 2, q.plan] } }, [xform()])],
       environment: { wgsl: `fn environment(d: vec3f) -> vec3f { return ${g} * mix(vec3f(0.95, 0.93, 0.9), vec3f(0.86, 0.96, 1.1), smoothstep(0.0, 0.9, d.y)); }` },
     } } };
   },

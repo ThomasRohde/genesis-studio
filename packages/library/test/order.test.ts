@@ -64,12 +64,20 @@ describe('the film', () => {
     for (let f = 0; f < film.duration * FPS; f += 11) { const t = f / FPS + 0.013; expect(way(pieces(t), pieces(t + 1e-4)), `${t} s`).toBeLessThan(0.5); }
   });
   it('lets the rings run apart and brings them together again', () => {
-    expect(way(pieces(13.5), pieces(15.75))).toBeGreaterThan(10 * SPACING);
-    expect(way(pieces(13.5), pieces(18.75))).toBeLessThan(1e-3);
+    expect(way(pieces(14), pieces(15.75))).toBeGreaterThan(8 * SPACING);
+    expect(way(pieces(14), pieces(17.75))).toBeLessThan(1e-3);
+  });
+  it('ends with one piece that moves alone, and that piece takes part in the first exchange', () => {
+    const rest = pieces(28.5), turn = pieces(29.375), moved = (a: Float32Array, b: Float32Array): number[] => { const out: number[] = []; for (let o = 0; o < a.length; o += 12) if (Math.hypot(a[o + 3] - b[o + 3], a[o + 7] - b[o + 7], a[o + 11] - b[o + 11]) > 0.01) out.push(o); return out; };
+    const alone = moved(rest, turn);
+    expect(alone).toHaveLength(1);
+    const o = alone[0], solo = events.streams['solo'] as ContactStream, at = solo.events()[0].at;
+    expect(Math.hypot(rest[o + 3] - at[0], rest[o + 7] - at[1], rest[o + 11] - at[2])).toBeLessThan(0.01);
+    expect(moved(pieces(0), pieces(0.7))).toContain(o);
   });
   it('has rings that are whole when they open', () => {
     const at = (param: string, t: number): number => { const k = film.tracks!.find((x) => x.node === 'pieces' && x.param === param); return k ? (sampleTrack(k, t) as number) : 0; };
-    for (const t of [19, 21, 24.5, 29.99]) { expect(at('wave', t)).toBe(0); expect(at('turn', t) % 1).toBe(0); }
+    for (const t of [18, 20, 23.5, 29.99]) { expect(at('wave', t)).toBe(0); expect(at('turn', t) % 1).toBe(0); }
   });
 });
 
@@ -103,12 +111,11 @@ describe('the events', () => {
   it('follow the score', () => {
     const near = (name: string, ...spans: [number, number?][]): void => { const all = of(name); expect(all).toHaveLength(spans.length); spans.forEach(([t, until], i) => { expect(all[i].t).toBeCloseTo(t, 1); if (until) expect(all[i].until).toBeCloseTo(until, 1); }); };
     expect(of('exchange').map((e) => e.part)).toEqual(Array.from({ length: 24 }, (_, i) => i));
-    near('ripple', [8.5, 10]); near('join', [11.5, 13.5]); near('turn', [13.5, 18]); near('flip', [17, 18.5], [21, 23]); near('fold', [23, 24.5]);
+    near('ripple', [9.5, 11]); near('join', [12, 14]); near('turn', [14, 17.5]); near('flip', [15.75, 17.5], [18.75, 21.25]); near('fold', [22, 23.5]); near('solo', [28.75, 30]);
     expect(of('close')).toHaveLength(SIDE); expect(of('open')).toHaveLength(SIDE);
-    expect(of('open')[0].t).toBeGreaterThan(20); expect(of('open')[SIDE - 1].t).toBeCloseTo(21.5, 1);
-    // The largest exchange ends the film: its last line lands within the last frame.
+    expect(of('open')[0].t).toBeGreaterThan(19); expect(of('open')[SIDE - 1].t).toBeCloseTo(20.75, 1);
     const landings = of('landing');
-    expect(landings[landings.length - 1].t).toBeGreaterThan(film.duration - 1 / FPS); expect(landings.length).toBeGreaterThan(24 * SIDE * 0.95);
+    expect(landings[landings.length - 1].t).toBeLessThan(28.01); expect(landings.length).toBeGreaterThan(24 * SIDE * 0.95);
   });
   it('happen where and when the pieces come to rest', () => {
     const moved = (t: number, dt: number, near: readonly number[], reach: number): number => {
@@ -117,7 +124,7 @@ describe('the events', () => {
       return w;
     };
     // The end of a ray stands still after it lands, and was on its way before.
-    for (const e of of('open').filter((_, i) => i % 9 === 0 && i < 60)) { expect(moved(e.t, 0.05, e.at, 6)).toBeLessThan(0.05); expect(moved(e.t - 0.25, 0.25, e.at, 6)).toBeGreaterThan(5); }
+    for (const e of of('open').filter((_, i) => i % 9 === 0 && i < 60)) { expect(moved(e.t, 0.05, e.at, 6)).toBeLessThan(0.05); expect(moved(e.t - 0.6, 0.6, e.at, 6)).toBeGreaterThan(5); }
   });
   it('move with the rhythm', async () => {
     const slow = { ...film, duration: 60, shots: film.shots.map((x) => ({ ...x, start: x.start * 2, end: x.end * 2 })), tracks: film.tracks!.map((x) => ({ ...x, keys: x.keys.map((k) => ({ ...k, t: k.t * 2 })) })) } as SceneDocument;
