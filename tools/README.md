@@ -51,6 +51,8 @@ Median milliseconds per frame on 2026-12-24, on a laptop RTX 4060 that heat and 
 
 Scenes that `needsTracing` picks play as one traced sample at 768×432. In the repeated run: Emergence 53 to 74 ms, Liquid Alchemy 91 to 98 ms, Infinite Cathedral 149 ms, World Engine 259 to 273 ms.
 
+The path tracer used to sort all instances of a scene again for every sample. Large sets that stand still now keep their tree. World Engine before and after, each version twice in turn with the GPU alone and the processor busy: 252 to 437 ms per frame, now 43 to 63 ms. These numbers are from the World Engine before 6547444, which added 1,040 flying rocks. Where two trees of its forest overlap, a ray can meet both at exactly the same distance. The one tested first wins, so a few pixels can differ from older pictures. One view each of the other flagships was identical to the last bit.
+
 When `play` says "The preview leaves out ...", its number is not the frame rate of the scene.
 
 ## Adding to it

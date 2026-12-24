@@ -1,6 +1,6 @@
 import { GenesisError, invertAffine, type AreaLight, type ImplicitShape, type InstanceSet, type Material, type Medium, type SceneValue, type SurfaceProgram, type TracedShape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
-import { buildBlas, BvhBuilder, LEAF, NODE_FLOATS, type Blas } from './bvh.ts';
+import { buildBlas, BvhBuilder, graft, joinRoots, NODE_FLOATS, type Blas, type Bvh } from './bvh.ts';
 import { cameraBasis, lightFrame, type FrameView } from './frame.ts';
 import { LightTracer } from './lighttracer.ts';
 export { lightFrame };
@@ -9,7 +9,7 @@ import { unlitOf } from './unlit.ts';
 
 export interface PathTracerStats {
   readonly triangles: number; readonly uniqueMeshes: number; readonly instances: number; readonly lights: number;
-  readonly samples: number; readonly topLevelMs: number; readonly msPerSample: number; readonly blasMs: number;
+  readonly samples: number; readonly topLevelMs: number; /** Depth of the tree over the instances. */ readonly topLevels: number; readonly msPerSample: number; readonly blasMs: number;
 }
 export interface TraceOptions { readonly maxBounces?: number; readonly clampIndirect?: number; readonly seed?: number;
   /** Samples that share one moment of the shutter. More is faster, and fewer moments blur motion less smoothly. */
@@ -61,6 +61,11 @@ export function tracedOf(scene: SceneValue): TracedShape[] {
   return [...found.values()].sort((a, b) => (a.program.id < b.program.id ? -1 : 1));
 }
 
+/** A crowd is a fixed set of at least this many instances. Scenes with enough of them in crowds sort these only once. */
+const CROWD = 64, CROWDED = 1024;
+/** Entries that the shader keeps for the top level, see trace(). It would drop a branch without a word when they run out. */
+const TOP_LEVELS = 32;
+
 /** Progressive WGSL path tracer. The scene is posed anew for every sample, so motion blur is exact for any motion. */
 export class PathTracer {
   private readonly gpu: Gpu;
@@ -99,7 +104,7 @@ export class PathTracer {
   height = 0;
   samples = 0;
   private rowsPerTile = 0;
-  private stats_ = { triangles: 0, uniqueMeshes: 0, topLevelMs: 0, msPerSample: 0, blasMs: 0 };
+  private stats_ = { triangles: 0, uniqueMeshes: 0, topLevelMs: 0, topLevels: 0, msPerSample: 0, blasMs: 0 };
 
   constructor(gpu: Gpu) {
     this.gpu = gpu;
@@ -147,14 +152,10 @@ export class PathTracer {
       nodes += blas.nodeCount; tris += blas.triangleCount;
     }
     if (tris >= 1 << 24) throw new Error(`${tris} unique triangles exceed the 16.7 million that a leaf can address`);
-    const nodeData = new Float32Array(Math.max(1, nodes) * NODE_FLOATS), nodeBits = new Uint32Array(nodeData.buffer), triData = new Float32Array(Math.max(1, tris) * 12);
+    const nodeData = new Float32Array(Math.max(1, nodes) * NODE_FLOATS), triData = new Float32Array(Math.max(1, tris) * 12);
     for (const { blas, root, triBase } of meshes.values()) {
-      nodeData.set(blas.nodes, root * NODE_FLOATS);
+      graft(nodeData, root, blas, triBase);
       triData.set(blas.triangles, triBase * 12);
-      for (let i = 0; i < blas.nodeCount; i++) for (const w of [3, 11]) {
-        const at = (root + i) * NODE_FLOATS + w, r = nodeBits[at];
-        nodeBits[at] = r & LEAF ? (r + triBase) >>> 0 : r + root;
-      }
     }
 
     const slots = new Map(programs.map((q, i) => [q.id, i + 1]));
@@ -176,13 +177,17 @@ export class PathTracer {
     this.instData = new Float32Array(Math.max(1, this.count) * 16);
     this.instBits = new Uint32Array(this.instData.buffer);
     for (const s of this.sets) if (!s.set.dynamic) s.set.sample(0, this.world, s.first * 12);
+    this.placed = false;
+    const crowds = this.sets.filter((s) => !s.set.dynamic && s.set.count >= CROWD), many = crowds.reduce((n, s) => n + s.set.count, 0);
+    this.crowds = many >= CROWDED && (this.count - many) * 8 <= many ? crowds : [];
+    if (this.crowds.length === 0) { this.crowdTree = null; this.topNodes = new Float32Array(0); }   // lets go of the last forest
 
     const g = this.gpu;
     this.releaseScene();
     this.static_ = {
       blas: g.storage('pt blas', nodeData), tris: g.storage('pt triangles', triData),
       mats: g.storage('pt materials', packMaterials(materials, slots, shapes, implicits, traced, scene.medium)), lights: g.storage('pt lights', packLights(scene.lights)),
-      tlas: g.storage('pt tlas', Math.max(1, this.count) * NODE_FLOATS * 4), insts: g.storage('pt instances', Math.max(1, this.count) * 64),
+      tlas: g.storage('pt tlas', (this.count + 2) * NODE_FLOATS * 4), insts: g.storage('pt instances', Math.max(1, this.count) * 64),
     };
     this.scene = scene;
     this.bind = null;
@@ -293,11 +298,27 @@ export class PathTracer {
     this.tracedBind = this.gpu.device.createBindGroup({ label: 'traced shapes', layout: this.tracedLayout, entries: now.map((buffer, binding) => ({ binding, resource: { buffer } })) });
   }
 
-  /** Places every instance at time t and rebuilds the top-level BVH. */
+  /** False until the fixed instances of the scene have their boxes and are on the GPU. */
+  private placed = false;
+  /** Fixed sets with a tree of their own. Empty when the scene has too few instances in them. */
+  private crowds: PathTracer['sets'] = [];
+  /** The tree over the crowds outlives the scene, because an animated lamp makes a new scene for every frame. */
+  private crowdTree: { of: readonly { set: InstanceSet; first: number }[]; tree: Bvh } | null = null;
+  private topNodes = new Float32Array(0);
+
+  /** Tree over a part of the instances. Its order holds the numbers they have in the scene. */
+  private treeOver(sets: PathTracer['sets']): Bvh {
+    const members = Uint32Array.from(sets.flatMap((s) => Array.from({ length: s.set.count }, (_, i) => s.first + i))), boxes = new Float32Array(members.length * 6);
+    members.forEach((i, k) => boxes.set(this.boxes.subarray(i * 6, i * 6 + 6), k * 6));
+    const tree = this.tlasBuilder.build(boxes, members.length, 2);
+    return { ...tree, order: Uint32Array.from(tree.order.subarray(0, members.length), (k) => members[k]) };
+  }
+
+  /** Places every instance at time t and rebuilds the top-level BVH. What stands still is placed only once. */
   private pose(t: number): void {
-    const { world, boxes, sets, instData, instBits, count } = this;
+    const { world, boxes, sets, instData, instBits, count, crowds, placed } = this;
     for (const s of sets) {
-      if (s.set.dynamic) s.set.sample(t, world, s.first * 12);
+      if (s.set.dynamic) s.set.sample(t, world, s.first * 12); else if (placed) continue;
       const b = s.box, sphere = (s.flags & 1) !== 0;
       const cx = (b[0] + b[3]) / 2, cy = (b[1] + b[4]) / 2, cz = (b[2] + b[5]) / 2, ex = (b[3] - b[0]) / 2, ey = (b[4] - b[1]) / 2, ez = (b[5] - b[2]) / 2;
       for (let i = s.first; i < s.first + s.set.count; i++) {
@@ -309,17 +330,39 @@ export class PathTracer {
         }
       }
     }
-    const bvh = this.tlasBuilder.build(boxes, count, 2);
-    let k = 0;
-    const owner = this.owner();
-    for (; k < count; k++) {
-      const i = bvh.order[k], s = sets[owner[i]], o = k * 16;
+    const q = this.gpu.device.queue, st = this.static_!, owner = this.owner();
+    let order: Uint32Array, from = 0, depth: number;
+    if (crowds.length === 0) {
+      const bvh = this.tlasBuilder.build(boxes, count, 2);
+      order = bvh.order; depth = bvh.depth;
+      q.writeBuffer(st.tlas, 0, bvh.nodes as Float32Array<ArrayBuffer>, 0, bvh.nodeCount * NODE_FLOATS);
+    } else {
+      // Node 0 joins the tree of the crowds, which is kept, and a small one over all the rest.
+      let kept = this.crowdTree;
+      if (!kept || kept.of.length !== crowds.length || kept.of.some((c, i) => c.set !== crowds[i].set || c.first !== crowds[i].first)) {
+        const tree = this.treeOver(crowds);
+        kept = this.crowdTree = { of: crowds.map(({ set, first }) => ({ set, first })), tree: { ...tree, nodes: tree.nodes.slice(0, tree.nodeCount * NODE_FLOATS) } };
+      }
+      const crowd = kept.tree, rest = this.treeOver(sets.filter((s) => !crowds.includes(s))), nodes = 1 + crowd.nodeCount + rest.nodeCount, size = Math.max(nodes, count) * NODE_FLOATS;
+      if (this.topNodes.length !== size) this.topNodes = new Float32Array(size);
+      const top = this.topNodes as Float32Array<ArrayBuffer>, tail = (1 + crowd.nodeCount) * NODE_FLOATS;
+      if (!placed) graft(top, 1, crowd, 0);
+      graft(top, 1 + crowd.nodeCount, rest, crowd.order.length);
+      joinRoots(top, 1, 1 + crowd.nodeCount);
+      if (placed) { q.writeBuffer(st.tlas, 0, top, 0, NODE_FLOATS); q.writeBuffer(st.tlas, tail * 4, top, tail, nodes * NODE_FLOATS - tail); from = crowd.order.length; }
+      else q.writeBuffer(st.tlas, 0, top, 0, nodes * NODE_FLOATS);
+      depth = 1 + Math.max(crowd.depth, rest.depth);
+      order = new Uint32Array(count); order.set(crowd.order); order.set(rest.order, crowd.order.length);
+    }
+    this.stats_.topLevels = depth;
+    if (depth > TOP_LEVELS) throw new GenesisError({ severity: 'error', code: 'scene.depth', message: `the tree over the ${count} instances is ${depth} levels deep, but the path tracer can follow only ${TOP_LEVELS}`, hint: 'spread the instances out, or merge many that lie almost at one place into one mesh' });
+    for (let k = from; k < count; k++) {
+      const i = order[k], s = sets[owner[i]], o = k * 16;
       invertAffine(world, instData, i * 12, o);
       instBits[o + 12] = s.root; instBits[o + 13] = s.material; instData[o + 14] = ((i * 0.61803398875) % 1); instBits[o + 15] = s.flags;
     }
-    const q = this.gpu.device.queue, st = this.static_!;
-    q.writeBuffer(st.tlas, 0, bvh.nodes as Float32Array<ArrayBuffer>, 0, bvh.nodeCount * NODE_FLOATS);
-    if (count) q.writeBuffer(st.insts, 0, instData as Float32Array<ArrayBuffer>, 0, count * 16);
+    if (count > from) q.writeBuffer(st.insts, from * 64, instData as Float32Array<ArrayBuffer>, from * 16, (count - from) * 16);
+    this.placed = true;
   }
   private owners: Uint32Array | null = null;
   private ownersFor: unknown = null;

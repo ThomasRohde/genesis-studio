@@ -23,6 +23,8 @@ const grow = (run: Float32Array, box: Float32Array, i: number): void => {
   for (let c = 0; c < 3; c++) { if (box[i + c] < run[c]) run[c] = box[i + c]; if (box[i + 3 + c] > run[c + 3]) run[c + 3] = box[i + 3 + c]; }
 };
 
+const NO_BOX = new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]), NO_BINS = Float32Array.from({ length: 12 * 6 }, (_, i) => NO_BOX[i % 6]);
+
 /** Reusable scratch memory, because the top level is rebuilt for every sample of the shutter. */
 export class BvhBuilder {
   private order = new Uint32Array(0);
@@ -112,24 +114,31 @@ export class BvhBuilder {
       for (let i = a; i < b; i++) { const c = centres[order[i] * 3 + axis]; if (c < lo) lo = c; if (c > hi) hi = c; }
       if (hi - lo < 1e-9) continue;
       const k = bins / (hi - lo);
-      binCount.fill(0);
-      for (let i = 0; i < bins; i++) { binBox.fill(Infinity, i * 6, i * 6 + 3); binBox.fill(-Infinity, i * 6 + 3, i * 6 + 6); }
+      binCount.fill(0); binBox.set(NO_BINS);
       for (let i = a; i < b; i++) {
-        const q = order[i], j = Math.min(bins - 1, ((centres[q * 3 + axis] - lo) * k) | 0);
+        const q = order[i], j = Math.min(bins - 1, ((centres[q * 3 + axis] - lo) * k) | 0), o = q * 6, w = j * 6;
         binCount[j]++;
-        for (let c = 0; c < 3; c++) {
-          if (boxes[q * 6 + c] < binBox[j * 6 + c]) binBox[j * 6 + c] = boxes[q * 6 + c];
-          if (boxes[q * 6 + 3 + c] > binBox[j * 6 + 3 + c]) binBox[j * 6 + 3 + c] = boxes[q * 6 + 3 + c];
-        }
+        const x0 = boxes[o], y0 = boxes[o + 1], z0 = boxes[o + 2], x1 = boxes[o + 3], y1 = boxes[o + 4], z1 = boxes[o + 5];
+        if (x0 < binBox[w]) binBox[w] = x0;
+        if (y0 < binBox[w + 1]) binBox[w + 1] = y0;
+        if (z0 < binBox[w + 2]) binBox[w + 2] = z0;
+        if (x1 > binBox[w + 3]) binBox[w + 3] = x1;
+        if (y1 > binBox[w + 4]) binBox[w + 4] = y1;
+        if (z1 > binBox[w + 5]) binBox[w + 5] = z1;
       }
-      run.fill(Infinity, 0, 3); run.fill(-Infinity, 3, 6);
+      // Most nodes are small and leave most bins empty. An empty bin changes neither side, so it is passed over.
+      run.set(NO_BOX);
       let n = 0;
-      for (let j = bins - 1; j > 0; j--) { grow(run, binBox, j * 6); n += binCount[j]; right[j] = n ? area(run, 0) * n : 0; }
-      run.fill(Infinity, 0, 3); run.fill(-Infinity, 3, 6);
+      for (let j = bins - 1; j > 0; j--) {
+        if (binCount[j] === 0) { right[j] = j === bins - 1 ? 0 : right[j + 1]; continue; }
+        grow(run, binBox, j * 6); n += binCount[j]; right[j] = area(run, 0) * n;
+      }
+      run.set(NO_BOX);
       n = 0;
       for (let j = 1; j < bins; j++) {
+        if (binCount[j - 1] === 0) continue;
         grow(run, binBox, (j - 1) * 6); n += binCount[j - 1];
-        if (n === 0 || n === b - a) continue;
+        if (n === b - a) break;
         const cost = area(run, 0) * n + right[j];
         if (cost < best) { best = cost; bestAxis = axis; bestBin = j; bestLo = lo; bestScale = k; }
       }
@@ -146,6 +155,26 @@ export class BvhBuilder {
     }
     return i === a || i === b ? a + (n >> 1) : i;
   }
+}
+
+/** Copies a tree into a larger one from node `at` on. Its leaves count their primitives from `first`. */
+export function graft(nodes: Float32Array, at: number, tree: Pick<Bvh, 'nodes' | 'nodeCount'>, first: number): void {
+  const bits = new Uint32Array(nodes.buffer, nodes.byteOffset, nodes.length);
+  nodes.set(tree.nodes.subarray(0, tree.nodeCount * NODE_FLOATS), at * NODE_FLOATS);
+  for (let i = at; i < at + tree.nodeCount; i++) for (const w of [3, 11]) {
+    const k = i * NODE_FLOATS + w, r = bits[k];
+    bits[k] = r & LEAF ? (r + first) >>> 0 : r + at;
+  }
+}
+
+/** Makes the first node the parent of the two trees whose own first nodes are `a` and `b`. */
+export function joinRoots(nodes: Float32Array, a: number, b: number): void {
+  const bits = new Uint32Array(nodes.buffer, nodes.byteOffset, nodes.length);
+  [a, b].forEach((child, s) => {
+    const from = child * NODE_FLOATS, to = s * 8;
+    for (let k = 0; k < 3; k++) { nodes[to + k] = Math.min(nodes[from + k], nodes[from + 8 + k]); nodes[to + 4 + k] = Math.max(nodes[from + 4 + k], nodes[from + 12 + k]); }
+    bits[to + 3] = child; bits[to + 7] = 0;
+  });
 }
 
 /** Octahedral normal in two 16-bit halves. */
