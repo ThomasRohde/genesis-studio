@@ -26,6 +26,7 @@ The first command starts a render host that stops by itself after 30 idle minute
 - Commit only your own paths. Do not switch branches in a shared folder.
 - `main` is also on GitHub (`origin`, private). After a commit that passes `pnpm check`, run `git push origin main`. Never force a push, and never push films, keys or personal paths. If the push is refused, tell the lead thread instead of merging.
 - `out/` is not in the repository, so films and renders exist only on the computer that made them.
+- Copies of the project for films and tests stay inside `out/`. Never put one in the temp folder, because its files can disappear there. No copy links to project files outside itself (`out/films` above all): whatever empties the copy can follow the link and delete the real files. To remove a link, remove only the link and never what is behind it.
 - Never stop GPU programs that you did not start.
 
 ## Rules that are easy to break
