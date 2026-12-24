@@ -22,8 +22,9 @@ export const opticsLight = defineGenerator({
   tags: ['light', 'haze', 'laboratory'], temporal: 'static',
   params: {
     top: p.float(0.5, { min: 0, max: 20, group: 'Lamps' }), rim: p.float(1.6, { min: 0, max: 60, group: 'Lamps' }), warm: p.float(1.2, { min: 0, max: 100, group: 'Lamps' }), film: p.float(10, { min: 0, max: 400, group: 'Lamps', description: 'A narrow lamp that shines only on the soap film, which reflects it to the front.' }),
-    gem: p.float(110, { min: 0, max: 400, group: 'Lamps', description: 'Two narrow lamps that shine only on the crystal, so that its facets flash.' }),
+    gem: p.float(200, { min: 0, max: 400, group: 'Lamps', description: 'Two narrow lamps that shine only on the crystal, so that its facets flash.' }),
     gemX: p.float(DEFAULT_LAYOUT.crystalX, { min: -2000, max: 2000, group: 'Lamps' }), gemZ: p.float(DEFAULT_LAYOUT.crystalZ, { min: -2000, max: 2000, group: 'Lamps' }),
+    prism: p.float(0, { min: 0, max: 400, group: 'Lamps', description: 'Narrow strips behind the prism, which its faces bend into bright edges.' }),
     ambient: p.float(0.003, { min: 0, max: 1, group: 'Lamps' }),
     haze: p.float(0.00018, { min: 0, max: 0.01, group: 'Haze', description: 'Extinction per millimetre at the height of the table.' }),
     layer: p.float(210, { min: 20, max: 2000, group: 'Haze' }), drift: p.float(0, { min: 0, max: 1, group: 'Haze', description: 'Moves the wisps. 1 looks like 0, so a track from 0 to 1 closes the loop.' }), wisps: p.float(0.5, { min: 0, max: 0.9, group: 'Haze' }), forward: p.float(0.25, { min: -0.5, max: 0.9, group: 'Haze' }),
@@ -38,6 +39,10 @@ export const opticsLight = defineGenerator({
       { name: 'film', shape: 'rect', position: [880, 290, 390], target: [-110, 80, -255], size: [1500, 900], radiance: colour(6000, q.film), falloff: 0.2, spread: 12 },
       { name: 'gem left', shape: 'rect', position: [q.gemX - 520, 420, q.gemZ - 520], target: [q.gemX, 50, q.gemZ], size: [60, 260], radiance: colour(6800, q.gem), falloff: 0.2, spread: 2 },
       { name: 'gem right', shape: 'rect', position: [q.gemX + 620, 300, q.gemZ + 160], target: [q.gemX, 50, q.gemZ], size: [50, 220], radiance: colour(4300, q.gem * 0.8), falloff: 0.2, spread: 2 },
+      ...[70, 166].map((a, i): AreaLight => {
+        const x = DEFAULT_LAYOUT.prismX, z = DEFAULT_LAYOUT.prismZ, r = (a * Math.PI) / 180;
+        return { name: `prism strip ${i + 1}`, shape: 'rect', position: [x + Math.cos(r) * 420, 170, z - Math.sin(r) * 420], target: [x, 60, z], size: [70, 240], radiance: colour(i ? 5600 : 7600, q.prism), falloff: 0.6, spread: 5 };
+      }),
     ] satisfies AreaLight[]).filter((l) => l.radiance[1] > 0);
     const a = q.ambient.toFixed(6);
     return { outputs: { scene: {

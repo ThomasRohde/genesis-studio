@@ -36,7 +36,7 @@ export const spectrumEngine = defineGenerator({
     power: p.float(110000, { min: 0, max: 1e6, group: 'Light' }),
     width: p.float(9, { min: 1, max: 14, group: 'Light' }), height: p.float(6, { min: 0.5, max: 12, group: 'Light' }),
     spread: p.float(0.1, { min: 0, max: 2, unit: '°', group: 'Light', description: 'Half angle of the beam. A little of it melts the pictures of the single mirrors into one arc.' }),
-    turns: p.int(2, { min: -20, max: 20, group: 'Crystal', locked: true, description: 'Turns per loop, in steps from one facet to the next.' }),
+    turns: p.int(4, { min: -20, max: 20, group: 'Crystal', locked: true, description: 'Turns per loop, in steps from one facet to the next.' }),
     radius: p.float(21, { min: 8, max: 26, group: 'Crystal' }), sink: p.float(10, { min: -20, max: 20, group: 'Crystal', description: 'How far the middle of the stone lies below the beam. Light above the middle is bent down, onto the white plate.' }), sides: p.int(11, { min: 5, max: 15, step: 2, group: 'Crystal', description: 'Odd, so that no two facets are parallel.' }),
     film: p.bool(true, { group: 'Second arm', description: 'Sends the other half of the light through a soap film and a grating onto a screen.' }),
   },
@@ -103,7 +103,7 @@ export const spectrumEngine = defineGenerator({
       fixed('dial long ticks', longTick, lab.silver, Array.from({ length: 12 }, (_, i) => xform().translate(centre[0], 0, centre[1]).rotateY((i / 12) * TAU))),
       fixed('prism pads', pad, lab.brass, L.prism.corners.map(([x, z]) => xform().translate(centre[0] + (x - centre[0]) * 0.62, 0, centre[1] + (z - centre[1]) * 0.62))),
       moving('crystal', stone, gem, 1, spin), fixed('crystal cup', holder, lab.brass, [xform().translate(cx, 0, cz)]),
-      fixed('white plate', ceramic, { name: 'white ceramic', baseColor: [0.3, 0.297, 0.29], metallic: 0, roughness: 0.5, ior: 1.5 }, [xform().translate(cx, 0, cz)]),
+      fixed('white plate', ceramic, { name: 'white ceramic', baseColor: [0.2, 0.198, 0.194], metallic: 0, roughness: 0.5, ior: 1.5 }, [xform().translate(cx, 0, cz)]),
       fixed('plate marks', mark(83, 89, 0.13), ink, onPlate(3, 15)), fixed('plate long marks', mark(77, 89, 0.2), ink, onPlate(15, 0)),
       fixed('lamp', barrel, lab.black, [along(lampX)]), fixed('lamp fins', fin, lab.black, Array.from({ length: 9 }, (_, i) => along(lampX - 51 - i * 4.6))), lens,
       fixed('beam trap', throat, lab.black, [facing(trap[0], BEAM, trap[1], yaw([-gx, -gz]))]),
@@ -115,7 +115,7 @@ export const spectrumEngine = defineGenerator({
       // The film sends its coloured reflection off the table and shows its face to the front.
       const x = -110, R = 43, film = ringFrame(R, 3.6), low = 40, hoop = xform().translate(x, low, rail).rotateY(0.45).rotateX(Math.PI / 2 - 0.25).translate(0, 0, -R - 3), g = 78, gy = facing(g, BEAM, rail, Math.PI / 2), small = ringFrame(18, 4.5);
       const soap: Material = { name: 'soap film', baseColor: [1, 1, 1], metallic: 0, roughness: 0, transmission: 1, thin: true, ior: 1.33, filmThickness: 400, filmIor: 1.33, finish: { program: SOAP, a: [R, 25, 980, 0.85] } };
-      const at = 392, card = extrude({ outer: roundCorners([[-95, -34], [95, -34], [95, 34], [-95, 34]], 4) }, { y0: -3, y1: 0, bevel: 0.5 }), wall = facing(at, BEAM + 2, rail - 42, -Math.PI / 2);
+      const at = 392, card = extrude({ outer: roundCorners([[-128, -34], [128, -34], [128, 34], [-128, 34]], 4) }, { y0: -3, y1: 0, bevel: 0.5 }), wall = facing(at, BEAM + 2, rail - 42, -Math.PI / 2);
       posts.push({ x, z: rail, top: low, turn: 0.5 }, { x: g, z: rail, top: BEAM - 21.5, turn: 0.5 }, { x: at + 3, z: rail - 82, top: 40, turn: -1.4 }, { x: at + 3, z: rail - 2, top: 40, turn: -1.4 });
       instances.push(
         fixed('film hoop', film.body, lab.black, [hoop]), fixed('film hoop ring', film.ring, lab.thread, [hoop]), fixed('soap film', sheet(circle(R - 0.2, 160)), soap, [hoop]),

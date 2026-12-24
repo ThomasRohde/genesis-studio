@@ -14,10 +14,10 @@ export const cieXyz = (l: number): [number, number, number] => [
   1.217 * lobe(l, 437.0, 11.8, 36.0) + 0.681 * lobe(l, 459.0, 26.0, 13.8),
 ];
 /**
- * Pure colours lie outside Rec.709. Half of what a channel lacks is added to all three as white, and the rest is cut off.
+ * Pure colours lie outside Rec.709. Most of what a channel lacks is added to all three as white, and the rest is cut off.
  * Cutting off everything would make one flat green of all that lies between 500 and 545 nm.
  */
-export const SPECTRUM_LIFT = 0.5;
+export const SPECTRUM_LIFT = 0.7;
 const cut = (l: number): [number, number, number] => {
   const [x, y, z] = cieXyz(l);
   const r = 3.2404542 * x - 1.5371385 * y - 0.4985314 * z, g = -0.969266 * x + 1.8760108 * y + 0.041556 * z, b = 0.0556434 * x - 0.2040259 * y + 1.0572252 * z;
