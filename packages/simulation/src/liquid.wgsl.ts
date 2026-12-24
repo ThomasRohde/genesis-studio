@@ -9,7 +9,7 @@ export const LIQUID_FIELDS = [
 const HEAD = /* wgsl */ `
 struct U { n: u32, grid: u32, seed: u32, fine: u32, ${LIQUID_FIELDS.map((f) => `${f}: f32`).join(', ')} }
 @group(0) @binding(0) var<uniform> u: U;
-struct Drop { p: vec3f, kind: f32, v: vec3f, spark: f32, c0: vec4f, c1: vec4f, c2: vec4f }   // cells, 0 = first liquid, cells per second, number of its spark or -1, velocity gradient
+struct Drop { p: vec3f, kind: f32, v: vec3f, spark: f32, c0: vec4f, c1: vec4f, c2: vec4f }   // cells, 0 = first liquid, cells per second, number of its spark or -1, velocity gradient by rows with the density in c0.w
 const FIXED = 1048576.0;
 fn weights(d: vec3f) -> array<vec3f, 3> { return array<vec3f, 3>(0.5 * (0.5 - d) * (0.5 - d), 0.75 - d * d, 0.5 * (0.5 + d) * (0.5 + d)); }
 fn node(c: vec3i) -> u32 { let g = i32(u.grid); let q = clamp(c, vec3i(0), vec3i(g - 1)); return u32((q.z * g + q.y) * g + q.x); }
@@ -24,7 +24,7 @@ export const POUR = /* wgsl */ `${HEAD}
   let s = vec3f(vec3u(3518319155u, 2882110345u, 2360945575u) * (g.x + 1u) + u.seed) / 4294967296.0;
   let z = s.x * 2.0 - 1.0; let w = sqrt(max(0.0, 1.0 - z * z)); let r = pow(s.z, 1.0 / 3.0);
   let p = vec3f(w * cos(6.28318530718 * s.y), z, w * sin(6.28318530718 * s.y)) * r * u.radius / u.cell + 0.5 * f32(u.grid);
-  drops[g.x] = Drop(p, select(1.0, 0.0, s.z < u.metal), vec3f(0.0), select(-1.0, f32(g.x), g.x < u32(u.sparks)), vec4f(0.0), vec4f(0.0), vec4f(0.0));
+  drops[g.x] = Drop(p, select(1.0, 0.0, s.z < u.metal), vec3f(0.0), select(-1.0, f32(g.x), g.x < u32(u.sparks)), vec4f(0.0, 0.0, 0.0, 1.0), vec4f(0.0), vec4f(0.0));
 }`;
 
 /** Drops that share nodes should share memory, so the drops are sorted along a Morton curve now and then. */
@@ -42,36 +42,24 @@ export const REARRANGE = /* wgsl */ `${HEAD}
 @group(0) @binding(3) var<storage, read_write> arranged: array<Drop>;
 @compute @workgroup_size(256) fn main(@builtin(global_invocation_id) g: vec3u) { if (g.x < u.n) { arranged[g.x] = drops[pairs[g.x].y]; } }`;
 
-/** Particles to grid. The first entry carries mass and momentum, the second one stress, which needs the finished mass. */
-export const GATHER_MASS = /* wgsl */ `${HEAD}
+/** Drops to grid: mass, momentum with pressure and viscosity, and the mass of the second liquid. */
+export const SCATTER_DROPS = /* wgsl */ `${HEAD}
 @group(0) @binding(1) var<storage, read> drops: array<Drop>;
 @group(0) @binding(2) var<storage, read_write> nodes: array<atomic<i32>>;
 @compute @workgroup_size(256) fn main(@builtin(global_invocation_id) g: vec3u) {
   if (g.x >= u.n) { return; }
-  let s = drops[g.x]; let c = vec3i(floor(s.p)); let w = weights(s.p - vec3f(c) - 0.5); let m = 1.0 / u.rest;
+  let s = drops[g.x]; let c = vec3i(floor(s.p)); let w = weights(s.p - vec3f(c) - 0.5); let m = 1.0 / u.rest; let density = s.c0.w;
+  let grad = mat3x3f(s.c0.xyz, s.c1.xyz, s.c2.xyz); // its columns are the rows of the gradient
+  var t = (grad + transpose(grad)) * mix(u.viscosity_a, u.viscosity_b, s.kind);
+  // The second part calms sound waves, almost as strongly as an explicit step allows.
+  let push = 0.06 / u.h * (s.c0.x + s.c1.y + s.c2.z) * min(density, 1.0) - u.stiffness * clamp(density - 1.0, -0.02, 1.0);
+  t[0].x += push; t[1].y += push; t[2].z += push;
+  let affine = transpose(grad) - t * (4.0 * u.h / max(density, 0.2));
   for (var k = 0; k < 27; k++) {
     let o = vec3i(k % 3, (k / 3) % 3, k / 9); let q = c + o - 1; let d = vec3f(q) + 0.5 - s.p;
     let wm = w[o.x].x * w[o.y].y * w[o.z].z * m; let i = node(q) * 5u;
-    let v = (s.v + vec3f(dot(s.c0.xyz, d), dot(s.c1.xyz, d), dot(s.c2.xyz, d))) * wm * u.h; // momentum per step fits the fixed-point range
+    let v = (s.v + affine * d) * wm * u.h;                  // momentum per step fits the fixed-point range
     atomicAdd(&nodes[i], i32(wm * FIXED)); atomicAdd(&nodes[i + 4u], i32(wm * s.kind * FIXED));
-    atomicAdd(&nodes[i + 1u], i32(round(v.x * FIXED))); atomicAdd(&nodes[i + 2u], i32(round(v.y * FIXED))); atomicAdd(&nodes[i + 3u], i32(round(v.z * FIXED)));
-  }
-}
-@compute @workgroup_size(256) fn stress(@builtin(global_invocation_id) g: vec3u) {
-  if (g.x >= u.n) { return; }
-  let s = drops[g.x]; let c = vec3i(floor(s.p)); let w = weights(s.p - vec3f(c) - 0.5);
-  var density = 0.0;
-  for (var k = 0; k < 27; k++) { let o = vec3i(k % 3, (k / 3) % 3, k / 9); density += w[o.x].x * w[o.y].y * w[o.z].z * f32(atomicLoad(&nodes[node(c + o - 1) * 5u])) / FIXED; }
-  let pressure = u.stiffness * clamp(density - 1.0, -0.02, 1.0);
-  let spread = s.c0.x + s.c1.y + s.c2.z;
-  let grad = mat3x3f(s.c0.xyz, s.c1.xyz, s.c2.xyz); // rows as columns: harmless, because only the symmetric part counts
-  var t = (grad + transpose(grad)) * mix(u.viscosity_a, u.viscosity_b, s.kind);
-  let push = 0.06 / u.h * spread * min(density, 1.0) - pressure; // the first part calms sound waves, almost as strongly as an explicit step allows
-  t[0].x += push; t[1].y += push; t[2].z += push;
-  let k0 = -4.0 * u.h / (u.rest * max(density, 0.2));
-  for (var k = 0; k < 27; k++) {
-    let o = vec3i(k % 3, (k / 3) % 3, k / 9); let q = c + o - 1; let d = vec3f(q) + 0.5 - s.p;
-    let v = t * d * (k0 * w[o.x].x * w[o.y].y * w[o.z].z * u.h); let i = node(q) * 5u;
     atomicAdd(&nodes[i + 1u], i32(round(v.x * FIXED))); atomicAdd(&nodes[i + 2u], i32(round(v.y * FIXED))); atomicAdd(&nodes[i + 3u], i32(round(v.z * FIXED)));
   }
 }`;
@@ -155,13 +143,14 @@ export const MOVE_DROPS = /* wgsl */ `${HEAD}
 @compute @workgroup_size(256) fn main(@builtin(global_invocation_id) g: vec3u) {
   if (g.x >= u.n) { return; }
   var s = drops[g.x]; let c = vec3i(floor(s.p)); let w = weights(s.p - vec3f(c) - 0.5);
-  var v = vec3f(0.0); var c0 = vec3f(0.0); var c1 = vec3f(0.0); var c2 = vec3f(0.0);
+  var v = vec3f(0.0); var c0 = vec3f(0.0); var c1 = vec3f(0.0); var c2 = vec3f(0.0); var density = 0.0;
   for (var k = 0; k < 27; k++) {
     let o = vec3i(k % 3, (k / 3) % 3, k / 9); let q = c + o - 1; let d = vec3f(q) + 0.5 - s.p;
-    let x = flow[node(q)].xyz * (w[o.x].x * w[o.y].y * w[o.z].z);
-    v += x; c0 += x.x * d; c1 += x.y * d; c2 += x.z * d;
+    let f = flow[node(q)] * (w[o.x].x * w[o.y].y * w[o.z].z); let x = f.xyz;
+    density += f.w; v += x; c0 += x.x * d; c1 += x.y * d; c2 += x.z * d;
   }
-  s.v = v; s.c0 = vec4f(c0 * 4.0, 0.0); s.c1 = vec4f(c1 * 4.0, 0.0); s.c2 = vec4f(c2 * 4.0, 0.0);
+  // The grid knows the density before the move, and the divergence says how the move changes it.
+  s.v = v; s.c0 = vec4f(c0 * 4.0, density * (1.0 - 4.0 * u.h * (c0.x + c1.y + c2.z))); s.c1 = vec4f(c1 * 4.0, 0.0); s.c2 = vec4f(c2 * 4.0, 0.0);
   s.p = clamp(s.p + v * u.h, vec3f(2.0), vec3f(f32(u.grid) - 2.0));
   drops[g.x] = s;
 }`;

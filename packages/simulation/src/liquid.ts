@@ -3,7 +3,7 @@ import { createCloud } from './cloud.ts';
 import { BLUR } from './colony.wgsl.ts';
 import { run, Store } from './kernels.ts';
 import { createSorter } from './sort.ts';
-import { COLOUR, GATHER_MASS, LIQUID_FIELDS, MOVE_DROPS, PACK, POUR, PUSH, RANK, REARRANGE, SPARKLE, SPLAT, SPREAD, surfaceProgram } from './liquid.wgsl.ts';
+import { COLOUR, LIQUID_FIELDS, MOVE_DROPS, PACK, POUR, PUSH, RANK, REARRANGE, SCATTER_DROPS, SPARKLE, SPLAT, SPREAD, surfaceProgram } from './liquid.wgsl.ts';
 
 /** a = [film in nm, variation of the film, ripple scale, 0], b = [colour of thin places, strength]. */
 export const LIQUID_SKIN: SurfaceProgram = {
@@ -84,7 +84,7 @@ export const liquid = defineGenerator({
     const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     const uniforms = device.createBuffer({ label: 'liquid uniforms', size: SLOTS * SLOT_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     context.scope.own(() => uniforms.destroy());
-    const [pour, [mass, stress], colouring, blur, push, moving, splat, spread, rank, rearrange, [pack, largest]] = await Promise.all([store.pipeline('liquid pour', POUR), store.pipelines('liquid particles', GATHER_MASS, ['main', 'stress']), store.pipeline('liquid colour', COLOUR), store.pipeline('liquid blur', BLUR),
+    const [pour, scatter, colouring, blur, push, moving, splat, spread, rank, rearrange, [pack, largest]] = await Promise.all([store.pipeline('liquid pour', POUR), store.pipeline('liquid scatter', SCATTER_DROPS), store.pipeline('liquid colour', COLOUR), store.pipeline('liquid blur', BLUR),
       store.pipeline('liquid push', PUSH), store.pipeline('liquid move', MOVE_DROPS), store.pipeline('liquid splat', SPLAT), store.pipeline('liquid spread', SPREAD), store.pipeline('liquid rank', RANK), store.pipeline('liquid rearrange', REARRANGE), store.pipelines('liquid pack', PACK, ['main', 'largest'])]);
     const count = Math.min(q.sparks, n), cloud = count > 1 ? await createCloud(store, { id: `${id}s`, count, min: [-half, -half, -half], max: [half, half, half], before: 0, after: 0 }) : null, sparkle = await store.pipeline('liquid sparkle', SPARKLE);
     const groups = new Map<string, GPUBindGroup>();
@@ -139,9 +139,7 @@ export const liquid = defineGenerator({
           for (let i = 0; i < q.substeps; i++) {
             encoder.clearBuffer(nodes);
             const pass = encoder.beginComputePass({ label: 'liquid substep' });
-            const particles = cached(`p${k}`, () => store.bind(mass, slot(k), drops, nodes)), stressed = cached(`s${k}`, () => store.bind(stress, slot(k), drops, nodes));
-            run(pass, mass, particles, A);
-            run(pass, stress, stressed, A);
+            run(pass, scatter, cached(`p${k}`, () => store.bind(scatter, slot(k), drops, nodes)), A);
             // The surface moves slowly compared with sound, so the smooth amounts serve a few substeps.
             if (i % 4 === 0) {
               run(pass, colouring, cached(`c${k}`, () => store.bind(colouring, slot(k), nodes, colour[0])), W, W, W);
