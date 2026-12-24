@@ -39,14 +39,14 @@ function holes(m: MeshData): number {
 /** Bores that were left out because another part fills them. Anything else that is open is a mistake. */
 const FILLED = new Set(['balance staff', 'crown boss']);
 const seen = new Set<string>();
-/** Each different mesh once, because most sets share a few. */
-const checkMesh = (m: MeshData, name: string, where = name): void => {
+/** Each different mesh once, because most sets share a few. A thin sheet has an edge by nature. */
+const checkMesh = (m: MeshData, name: string, where = name, thin = false): void => {
   if (seen.has(m.key)) return;
   seen.add(m.key);
   const { badNormals, triangles } = inspectMesh(m);
   expect(badNormals, `${where}: normals that are not unit vectors`).toBe(0);
   expect(triangles).toBeGreaterThan(0);
-  if (!FILLED.has(name)) expect(holes(m), `${where}: area of its holes`).toBeLessThan(1e-3);
+  if (!thin && !FILLED.has(name)) expect(holes(m), `${where}: area of its holes`).toBeLessThan(1e-3);
 };
 const cases = alone.flatMap((g) => [[g.id, 'defaults', g, {}] as const, ...Object.entries(g.examples ?? {}).map(([n, v]) => [g.id, n, g, v as Record<string, ParamValue>] as const)]);
 
@@ -66,7 +66,7 @@ describe('cooked alone', () => {
     expect(scene.instances.map((s) => [s.name, s.count])).toEqual(again.instances.map((s) => [s.name, s.count]));
     scene.instances.forEach((s, k) => {
       const where = `${id}/${s.name}`;
-      if (s.shape.kind === 'mesh') { checkMesh(s.shape, s.name, where); expect((again.instances[k].shape as MeshData).key).toBe(s.shape.key); }
+      if (s.shape.kind === 'mesh') { checkMesh(s.shape, s.name, where, s.material.thin); expect((again.instances[k].shape as MeshData).key).toBe(s.shape.key); }
       const m = s.material;
       for (const x of [...m.baseColor, m.metallic, m.roughness, m.anisotropy ?? 0, m.transmission ?? 0, m.coat ?? 0]) { expect(x, where).toBeGreaterThanOrEqual(0); expect(x, where).toBeLessThanOrEqual(1); }
       const first = placed(s, 3.3), later = placed(s, 7.1);
