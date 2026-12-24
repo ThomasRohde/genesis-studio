@@ -4,10 +4,11 @@ export const VIEWS = {
   film: 'Film', curves: 'Curves', performance: 'Performance',
   files: 'Files', code: 'Code', problems: 'Problems', explain: 'Explain',
   sketch: 'TSL sketch', 'sketch-picture': 'Sketch picture', 'sketch-wgsl': 'Sketch as WGSL',
+  agent: 'Agent', network: 'Network', score: 'Score',
 } as const;
 export type ViewName = keyof typeof VIEWS;
 export const VIEW_NAMES = Object.keys(VIEWS) as readonly ViewName[];
-export const LAYOUTS = { picture: 'Picture', code: 'Code', sketch: 'TSL sketch' } as const;
+export const LAYOUTS = { picture: 'Picture', code: 'Code', sketch: 'TSL sketch', sound: 'Sound' } as const;
 export type LayoutName = keyof typeof LAYOUTS;
 
 /** What the workspace does for the rest of the studio. */

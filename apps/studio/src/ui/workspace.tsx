@@ -18,13 +18,14 @@ function later(load: () => Promise<Panel>): Panel {
   return function Later({ session }) {
     const [Loaded, setLoaded] = useState<Panel | null>(null), [wrong, setWrong] = useState(false);
     useEffect(() => { load().then((m) => setLoaded(() => m), (e: unknown) => { console.error(e); setWrong(true); }); }, []);
-    return Loaded ? <Loaded session={session} /> : <p class="hint opening">{wrong ? 'This view did not load. Reload the window to try again.' : 'Opening the editor'}</p>;
+    return Loaded ? <Loaded session={session} /> : <p class="hint opening">{wrong ? 'This view did not load. Reload the window to try again.' : 'Opening'}</p>;
   };
 }
 const PANELS: Record<ViewName, Panel> = {
   picture: Stage, scene: Tree, library: Library, variations: Variations, history: Steps, settings: Inspector, film: Film, curves: Curves, performance: Performance,
   files: later(async () => (await import('./source.tsx')).Files), code: later(async () => (await import('./source.tsx')).Code), problems: later(async () => (await import('./source.tsx')).Problems), explain: later(async () => (await import('./source.tsx')).Explain),
   sketch: later(async () => (await import('./source.tsx')).Sketch), 'sketch-picture': later(async () => (await import('./source.tsx')).SketchPicture), 'sketch-wgsl': later(async () => (await import('./source.tsx')).SketchWgsl),
+  agent: later(async () => (await import('../sound/panels.tsx')).Agent), network: later(async () => (await import('../sound/panels.tsx')).Network), score: later(async () => (await import('../sound/panels.tsx')).Score),
 };
 
 /** Where a closed view comes back when nothing is left of the group it was in. */
@@ -37,6 +38,7 @@ const HOME: Record<ViewName, Home> = {
   film: { with: ['curves', 'performance', 'problems'], side: 'below', size: 170 }, curves: { with: ['film', 'performance', 'problems'], side: 'below', size: 300 }, performance: { with: ['film', 'curves', 'problems'], side: 'below', size: 300 },
   files: { with: ['scene', 'library'], side: 'left', size: 220 }, code: { with: ['sketch'], side: 'right', size: 760 }, problems: { with: ['film', 'curves', 'performance'], side: 'below', size: 170 }, explain: { with: ['settings'], side: 'right', size: 340 },
   sketch: { with: ['code'], side: 'left', size: 700 }, 'sketch-picture': { with: [], side: 'right', size: 480 }, 'sketch-wgsl': { with: ['problems'], side: 'below', size: 300 },
+  agent: { with: [], side: 'left', size: 300 }, network: { with: ['picture'], side: 'right', size: 900 }, score: { with: ['film', 'curves'], side: 'below', size: 194 },
 };
 
 /** A row or column of the starting layouts. The first view of a group is in front. */
@@ -45,7 +47,8 @@ function starting(name: LayoutName, w: number, h: number): readonly Place[] {
   // A narrow window has room for one column.
   if (w < 900) return name === 'picture' ? [{ views: ['picture'] }, { views: ['settings', 'scene', 'film', 'library'], side: 'below', h: Math.round(h * 0.45) }]
     : name === 'code' ? [{ views: ['code', 'files'] }, { views: ['picture', 'explain', 'problems', 'settings'], side: 'below', h: Math.round(h * 0.4) }]
-      : [{ views: ['sketch', 'sketch-wgsl'] }, { views: ['sketch-picture', 'explain'], side: 'below', h: Math.round(h * 0.4) }];
+      : name === 'sound' ? [{ views: ['agent', 'network', 'code'] }, { views: ['score', 'picture'], side: 'below', h: Math.round(h * 0.4) }]
+        : [{ views: ['sketch', 'sketch-wgsl'] }, { views: ['sketch-picture', 'explain'], side: 'below', h: Math.round(h * 0.4) }];
   const side = Math.round(Math.min(560, w * 0.3));
   if (name === 'picture') return [
     { views: ['picture'] }, { views: ['film', 'curves', 'performance'], side: 'below', h: 200 },
@@ -55,6 +58,11 @@ function starting(name: LayoutName, w: number, h: number): readonly Place[] {
     { views: ['code'] }, { views: ['film', 'curves', 'problems'], side: 'below', h: 132 },
     { views: ['files', 'scene'], at: 'code', side: 'left', w: 210 }, { views: ['picture'], at: 'code', side: 'right', w: side }, { views: ['explain', 'settings'], at: 'picture', side: 'below', h: Math.round(h * 0.42) },
   ];
+  if (name === 'sound') {
+    // The agent works in the middle. The person reads on the left what it does.
+    const left = Math.round(Math.min(330, Math.max(270, w * 0.21)));
+    return [{ views: ['network'] }, { views: ['score'], side: 'below', h: 194 }, { views: ['agent'], at: 'network', side: 'left', w: left }, { views: ['code'], at: 'network', side: 'below', h: Math.round((h - 194) * (h < 700 ? 0.55 : 0.45)) }, { views: ['picture'], at: 'code', side: 'right', w: Math.round((w - left) * 0.38) }];
+  }
   return [{ views: ['sketch'] }, { views: ['sketch-wgsl'], side: 'below', h: Math.round(h * 0.26) }, { views: ['sketch-picture'], at: 'sketch', side: 'right', w: Math.round(Math.min(900, w * 0.42)) }, { views: ['explain'], at: 'sketch-picture', side: 'below', h: Math.round(h * 0.32) }];
 }
 
@@ -95,7 +103,7 @@ export function Workspace({ session: s, onWindow }: { session: Session; onWindow
         panel(first, g.at ? { referencePanel: g.at, direction: g.side! } : g.side ? { direction: g.side } : undefined, g);
         for (const v of rest) panel(v, { referencePanel: first, direction: 'within' }, {}, true);
       }
-      api.getPanel(name)?.api.setActive();
+      api.getPanel(name === 'sound' ? 'network' : name)?.api.setActive();
     };
     /** Counts belong in the tab, where they show even when the view is behind another. */
     const counts = new Map<ViewName, number>(), name = (v: ViewName): void => { const n = counts.get(v) ?? 0, title = n > 0 ? `${VIEWS[v]} (${n})` : VIEWS[v], p = api.getPanel(v); if (p && p.title !== title) p.api.setTitle(title); };

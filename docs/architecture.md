@@ -78,6 +78,13 @@ Everything between the bar and the play controls is a view in a dockview layout:
 
 A WebGPU canvas cannot change its document, so the picture gets a new canvas when it moves to another window. Time runs on without a picture.
 
+### The Sound layout
+The views `agent`, `network` and `score` (`src/sound`) show one round of work on the sound. Code and Picture are the shared views, so the editor follows the agent or what the person selects.
+- `Room` is the one place that knows the state. There is one for each session, and it reads `sound.state` when the host says that something changed.
+- `render.worker.ts` makes samples from the plan, one sound at a time, and keeps the sounds whose part of the plan did not change. The picture's time follows the sound while it plays.
+- A number is written once, when the person lets go of it, and never while they drag. The host then holds it.
+- Brass marks the agent and what it changed. White marks what the person selected.
+
 ## Editing source in the studio
 
 The editor reads and writes files only through the host (`source.*`). Writable are `.ts` files under `scenes`, `packages/library/src` and `packages/simulation/src`, without tests. Dotfiles and `.genesis` can never be read. A file is written only when a person presses Save, and never over a change on disk that they have not seen.

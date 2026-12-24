@@ -4,10 +4,12 @@ import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sandbox } from '../../../tools/lab.ts';
-import scene from '../../../scenes/perpetual-machine.scene.ts';
+import whole from '../../../scenes/perpetual-machine.scene.ts';
 import { findValues, replaceValue } from '../src/sound-text.ts';
 import { sameSecret } from '../src/windows.ts';
 
+/** The same machine in a quarter of the time, so that measuring takes less. The rules do not depend on the length. */
+const quick = (s: typeof whole): typeof whole => ({ ...s, duration: s.duration / 4, shots: s.shots?.map((x) => ({ ...x, start: x.start / 4, end: x.end / 4 })), tracks: s.tracks?.map((t) => ({ ...t, keys: t.keys.map((k) => ({ ...k, t: k.t / 4 })) })) }) as typeof whole;
 const TEETH = 'scenes/sound/perpetual-machine/gear-teeth.ts', BODIES = 'scenes/sound/perpetual-machine/bodies.ts', S = { scene: 'perpetual-machine' };
 
 describe('numbers in sound code', () => {
@@ -37,7 +39,7 @@ describe('the rules between a person and an agent', () => {
     const ws = new WebSocket(`ws://127.0.0.1:${at.port}/genesis/bridge?role=studio&token=${at.token}`, { origin: `http://127.0.0.1:${at.port}` }), events: string[] = [];
     const ticket = await new Promise<string>((done, no) => {
       ws.on('error', no); ws.on('open', () => ws.send(JSON.stringify({ ready: {} })));
-      ws.on('message', (raw) => { const m = JSON.parse(String(raw)) as { event?: string; data?: string; id?: string; method?: string }; if (m.event === 'ticket') done(m.data!); else if (m.event) events.push(`${m.event} ${m.data}`); else if (m.method === 'scene.get') ws.send(JSON.stringify({ id: m.id, reply: { ok: true, result: scene } })); });
+      ws.on('message', (raw) => { const m = JSON.parse(String(raw)) as { event?: string; data?: string; id?: string; method?: string }; if (m.event === 'ticket') done(m.data!); else if (m.event) events.push(`${m.event} ${m.data}`); else if (m.method === 'scene.get') ws.send(JSON.stringify({ id: m.id, reply: { ok: true, result: quick(whole) } })); });
     });
     const w = { ws, ticket, events };
     windows.push(w);
@@ -45,6 +47,8 @@ describe('the rules between a person and an agent', () => {
   };
   beforeAll(async () => {
     box = sandbox();
+    const path = join(box.dir, 'scenes/perpetual-machine.scene.ts');
+    writeFileSync(join(box.dir, 'scenes/whole.ts'), readFileSync(path)); writeFileSync(path, `// @ts-nocheck\nimport whole from './whole.ts';\nexport default (${quick})(whole);\n`);
     const file = join(box.dir, '.genesis/sound-test/host.json');
     host = spawn(process.execPath, ['packages/agent/src/host.ts'], { cwd: box.dir, windowsHide: true, env: { ...process.env, GENESIS_HOST: 'sound-test', GENESIS_CHROME: process.execPath, GENESIS_FROZEN: '', SOUND_SECRET: 'x' } });
     for (const s of [host.stdout!, host.stderr!]) s.on('data', (d: Buffer) => { log += String(d); });
@@ -112,7 +116,7 @@ describe('the rules between a person and an agent', () => {
     await good(agent('undo', { step: 3, why: 'It sounds like plastic in the numbers' }));
     expect(await value('plate.ring')).toBe(0.12);
     await good(agent('listen', { says: 'The teeth are softer' }));
-    expect(await state()).toMatchObject({ status: 'review', round: true, held: { 'teeth.hardness': { value: 0.5 } }, steps: [{ state: 'done' }, { state: 'failed' }, { state: 'rejected' }], conflicts: [], outside: [] });
+    expect(await state()).toMatchObject({ status: 'review', round: true, began: expect.any(Number), was: expect.arrayContaining([{ id: 'teeth.hardness', value: 0.8, text: '0.8' }]), changed: [{ path: TEETH }], held: { 'teeth.hardness': { value: 0.5 } }, steps: [{ state: 'done' }, { state: 'failed' }, { state: 'rejected' }], conflicts: [], outside: [] });
     expect(await refused(agent('decide', { keep: true }))).toBe('command.person');
 
     // Somebody writes the file without any command. It cannot be prevented, so it shows.
@@ -136,7 +140,7 @@ describe('the rules between a person and an agent', () => {
     await good(agent('render', { out: 'out/b.wav', before: true })); await good(agent('render', { out: 'out/c.wav' }));
     await good(agent('render', { out: 'out/d.wav', film: 'perpetual-machine-vertical' })); expect(await refused(agent('render', { film: 'nothing' }))).toBe('scene.unknown');
     const [x, y, z, tall] = ['a', 'b', 'c', 'd'].map((n) => readFileSync(join(box.dir, `out/${n}.wav`)));
-    expect(a.path).toBe('out/a.wav'); expect(x.length).toBe(44 + 24 * 48000 * 6); expect(x.equals(y)).toBe(true); expect(x.equals(z)).toBe(false); expect(tall.length).toBe(x.length); expect(tall.equals(z)).toBe(false);
+    expect(a.path).toBe('out/a.wav'); expect(x.length).toBe(44 + 6 * 48000 * 6); expect(x.equals(y)).toBe(true); expect(x.equals(z)).toBe(false); expect(tall.length).toBe(x.length); expect(tall.equals(z)).toBe(false);
     await good(person('decide', { keep: true })); expect(await value('bars.ring')).toBe(1);
   }, 60_000);
 
