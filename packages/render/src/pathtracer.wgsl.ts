@@ -171,7 +171,11 @@ fn medium_segment(o: vec3f, d: vec3f, t_hit: f32, scatter: bool) -> Segment {
   return out;
 }`;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium): string => /* wgsl */ `
+/**
+ * Everything that a kernel needs to follow light through a scene: bindings, sampling, traversal, shading, lights and fog.
+ * The path tracer and other kernels put their own entry point behind it. `TANGENT_WGSL` completes it.
+ */
+export const sceneWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium): string => /* wgsl */ `
 const PI = 3.14159265359;
 const INF = 1e30;
 const LEAF = 0x80000000u;
@@ -494,7 +498,14 @@ fn dielectric(c: f32, eta: f32) -> f32 {   // eta = n_incident / n_transmitted
 }
 
 fn clamp_lum(c: vec3f, m: f32) -> vec3f { let l = lum(c); return select(c, c * (m / l), l > m); }
+`;
 
+export const TANGENT_WGSL = /* wgsl */ `
+// World direction of an object-space tangent. Valid for rigid transforms with uniform scale.
+fn to_world_t(i: Inst, t: vec3f) -> vec3f { return i.r0.xyz * t.x + i.r1.xyz * t.y + i.r2.xyz * t.z; }
+`;
+
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium)}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let px = vec2u(gid.x, gid.y + frame.tile.x);
@@ -674,7 +685,4 @@ ${medium ? '      g_albedo = mix(medium_row().base, g_albedo, haze);   // the fo
 ${medium ? '    let ya = lum(air); guide[frame.size.x * frame.size.y * 2u + index] += vec4f(air, ya * ya);   // kept apart for the denoiser' : ''}
   }
 }
-
-// World direction of an object-space tangent. Valid for rigid transforms with uniform scale.
-fn to_world_t(i: Inst, t: vec3f) -> vec3f { return i.r0.xyz * t.x + i.r1.xyz * t.y + i.r2.xyz * t.z; }
-`;
+${TANGENT_WGSL}`;
