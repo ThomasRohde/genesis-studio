@@ -107,18 +107,19 @@ export const waveCam = defineGenerator({
   tags: ['cam', 'follower', 'kinetic', 'loop'], temporal: 'closed-form',
   cost: { cookMs: 250, triangles: 90000, instances: 2100 },
   params: {
-    lobes: p.int(12, { min: 6, max: 24, group: 'Motion', description: 'Waves round the ring, and seats for balls.' }),
-    ballRadius: p.float(10, { min: 4, max: 20, unit: 'mm', group: 'Motion' }),
-    lift: p.float(10, { min: 2, max: 14, unit: 'mm', group: 'Motion', description: 'Height of the crest above the trough.' }),
-    tappetsPerLobe: p.int(12, { min: 6, max: 20, group: 'Tappets' }),
+    lobes: p.int(9, { min: 6, max: 24, group: 'Motion', description: 'Waves round the ring, and seats for balls.' }),
+    ballRadius: p.float(40 / 3, { min: 4, max: 20, unit: 'mm', group: 'Motion' }),
+    lift: p.float(14, { min: 2, max: 18, unit: 'mm', group: 'Motion', description: 'Height of the crest above the trough.' }),
+    tappetsPerLobe: p.int(16, { min: 6, max: 24, group: 'Tappets' }),
     width: p.float(16, { min: 8, max: 24, unit: 'mm', group: 'Tappets', description: 'Radial length of each blade.' }),
     gap: p.float(0.3, { min: 0.1, max: 1, unit: 'mm', group: 'Tappets' }),
     trough: p.float(52, { min: 30, max: 90, unit: 'mm', group: 'Placement', description: 'Height of the lowest point of the wave.' }),
     rubyBalls: p.int(1, { min: 0, max: 24, group: 'Balls', description: 'Balls made of ruby. One breaks the symmetry and marks the revolution.' }),
+    rubySeat: p.int(5, { min: 0, max: 23, group: 'Balls', description: 'Seat of the first ruby ball. It decides when that ball passes the camera.' }),
     crownRows: p.int(5, { min: 0, max: 9, group: 'Crown', description: 'Rows of thin pins that carry the wave outwards until it dies.' }),
-    crownPerLobe: p.int(24, { min: 8, max: 36, group: 'Crown' }),
+    crownPerLobe: p.int(32, { min: 8, max: 36, group: 'Crown' }),
     crownLag: p.float(0.07, { min: -0.25, max: 0.25, group: 'Crown', description: 'Phase lag per row in wavelengths. It turns the wave into a spiral.' }),
-    window: p.float(30, { min: 0, max: 90, unit: '°', group: 'Crown', description: 'Opening in the crown that reveals the cam.' }),
+    window: p.float(48, { min: 0, max: 90, unit: '°', group: 'Crown', description: 'Opening in the crown that reveals the cam.' }),
     windowAzimuth: p.float(-90, { min: -180, max: 180, unit: '°', group: 'Crown' }),
   },
   inputs: {},
@@ -142,7 +143,7 @@ export const waveCam = defineGenerator({
     const roller = extrude({ outer: circle(rollerR, 40), holes: [circle(1.1, 20)] }, { y0: -2.3, y1: 2.3, bevel: 0.45, bevelSegments: 3 });
     const axle = extrude({ outer: circle(1.05, 20) }, { y0: -3.1, y1: 3.1, bevel: 0.2 });
     // Neighbouring rollers are wider than the blade pitch, so they run on two concentric tracks.
-    const tracks = [R - r * 0.4, R + r * 0.4] as const;
+    const tracks = [R - w2 / 2, R + w2 / 2] as const;
     const hang = (t: number, i: number): ReturnType<typeof xform> => { const a = (i / N) * TAU; return xform().rotateY(a).translate(tracks[i % 2], height(a - turn(t)), 0); };
     const instances: InstanceSet[] = [
       moving('tappets', blade, { ...metals.satinSteel, roughness: 0.2 }, N, (t, i) => { const a = (i / N) * TAU; return xform().rotateY(a).translate(R, height(a - turn(t)), 0); }),
@@ -178,7 +179,7 @@ export const waveCam = defineGenerator({
     instances.push(moving('wave cam', cam, metals.turned('bronze cam', F0.bronze, 0.24), 1, (t) => xform().rotateY(turn(t))));
 
     const inlaid = Math.max(0, lobes - q.rubyBalls);
-    const ball = (j: number) => (t: number) => { const a = turn(t) + (j / lobes) * TAU; return xform().rotateY(a).translate(R, q.trough + r, 0).rotateX(-(R / r) * a + j * 0.7).scale(r); };
+    const ball = (seat: number) => (t: number) => { const j = (seat + q.rubySeat) % lobes; const a = turn(t) + (j / lobes) * TAU; return xform().rotateY(a).translate(R, q.trough + r, 0).rotateX(-(R / r) * a + j * 0.7).scale(r); };
     if (inlaid) instances.push(moving('balls', UNIT_SPHERE, metals.inlaidBall, inlaid, (t, i) => ball(i + q.rubyBalls)(t)));
     if (q.rubyBalls) instances.push(moving('ruby balls', UNIT_SPHERE, metals.rubyBall, Math.min(lobes, q.rubyBalls), (t, i) => ball(i)(t)));
 

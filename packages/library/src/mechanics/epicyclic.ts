@@ -16,6 +16,7 @@ export const epicyclicTrain = defineGenerator({
     module: p.float(1.5, { min: 0.4, max: 4, unit: 'mm', group: 'Teeth', locked: true }),
     height: p.float(48, { min: 0, max: 100, unit: 'mm', group: 'Placement', locked: true }),
     thickness: p.float(4.4, { min: 1, max: 12, unit: 'mm', group: 'Placement' }),
+    bore: p.float(0, { min: 0, max: 4, unit: 'mm', group: 'Form', locked: true, description: 'Radius of a hole through the sun shaft, for a fixed arbor.' }),
     curve: p.float(0.55, { min: -1.2, max: 1.2, unit: 'rad', group: 'Form', description: 'Sweep of the wheel spokes.' }),
   },
   inputs: {}, outputs: { scene: { type: 'scene' } },
@@ -40,17 +41,17 @@ export const epicyclicTrain = defineGenerator({
     const jewel = lathe([[2.75, 0], [4.5, 0], [4.5, 0.6], [4.2, 0.95], [3.9, 1], [3.1, 0.55], [2.75, 0.4], [2.75, 0]], 48, 0.9);
     const chaton = lathe([[4.55, 0], [5.6, 0], [5.6, 0.5], [5.35, 0.75], [4.7, 0.75], [4.55, 0.6], [4.55, 0]], 56);
     const screw = extrude({ outer: slottedHead(2.3, 0.55) }, { y0: 0, y1: 1.1, bevel: 0.18 });
-    const pipe = lathe([[0, y0 - 9], [4.6, y0 - 9], [4.6, y1 + 6], [4.1, y1 + 6.5], [0, y1 + 6.5]], 56);
+    const pipe = lathe([[q.bore, y0 - 9], [4.6, y0 - 9], [4.6, y1 + 6], [4.1, y1 + 6.5], [q.bore, y1 + 6.5], ...(q.bore > 0 ? [[q.bore, y0 - 9] as const] : [])], 56);
 
     const at = (t: number, k: number): { a: number; spin: number } => { const a = theta(t) + (k / q.planets) * TAU; return { a, spin: meshInternal(0, ring, q.planetTeeth, a) }; };
     const seat = (t: number, k: number): ReturnType<typeof xform> => { const { a } = at(t, k); return xform().rotateY(a).translate(orbit, 0, 0); };
     const phase = Math.PI / q.sunTeeth * (sunNeedsHalfPitch(q.sunTeeth, q.planetTeeth) ? 1 : 0);
     const slots = Array.from({ length: q.planets }, () => context.random.range(0, Math.PI));
-    const rimScrews = q.planets * 4;
+    const rimScrews = q.planets * 2;
     const instances: InstanceSet[] = [
-      moving('sun wheel', sun, metals.snailed('gilt sun', F0.brass), 1, (t) => xform().rotateY(theta(t) * ratio + phase)),
+      moving('sun wheel', sun, metals.snailed('ruthenium sun', [0.16, 0.16, 0.17]), 1, (t) => xform().rotateY(theta(t) * ratio + phase)),
       moving('sun pipe', pipe, metals.polishedSteel, 1, (t) => xform().rotateY(theta(t) * ratio)),
-      moving('planet wheels', planet, metals.turned('gilt planet', F0.brass, 0.22), q.planets, (t, k) => { const { a, spin } = at(t, k); return xform().translate(Math.cos(a) * orbit, 0, -Math.sin(a) * orbit).rotateY(spin); }),
+      moving('planet wheels', planet, metals.turned('rose planet', F0.roseGold, 0.22), q.planets, (t, k) => { const { a, spin } = at(t, k); return xform().translate(Math.cos(a) * orbit, 0, -Math.sin(a) * orbit).rotateY(spin); }),
       moving('carrier', arms, metals.turned('carrier', F0.platinum, 0.2), 1, (t) => xform().rotateY(theta(t))),
       moving('planet posts', post, metals.polishedSteel, q.planets, seat),
       moving('planet jewels', jewel, metals.ruby, q.planets, (t, k) => seat(t, k).translate(0, y1 - 0.2, 0)),

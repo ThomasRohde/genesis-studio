@@ -28,12 +28,13 @@ export const watchStudio = defineGenerator({
     scale: p.float(1, { min: 0.1, max: 10, scale: 'log', group: 'Setup', locked: true, description: '1 suits a subject 360 units wide.' }),
     key: p.float(14, { min: 0, max: 60, group: 'Key' }),
     keyTemperature: p.float(5000, { min: 2200, max: 12000, unit: 'K', group: 'Key' }),
-    keyHeight: p.float(580, { min: 100, max: 1500, group: 'Key' }),
+    keyHeight: p.float(480, { min: 100, max: 1500, group: 'Key' }),
     strip: p.float(22, { min: 0, max: 120, group: 'Strip' }),
     kicker: p.float(48, { min: 0, max: 200, group: 'Kicker' }),
     kickerTemperature: p.float(3200, { min: 1800, max: 12000, unit: 'K', group: 'Kicker' }),
     keyDepth: p.float(260, { min: 40, max: 1200, group: 'Key', description: 'Extent of the key towards the camera. A narrow key lets brushed metal fan out.' }),
     front: p.float(5, { min: 0, max: 60, group: 'Front', description: 'Low, wide strip near the camera. It draws the vertical faces.' }),
+    well: p.float(40, { min: 0, max: 200, group: 'Front', description: 'Small warm lamp, low on the +Z side. It reaches into openings.' }),
     fill: p.float(1.2, { min: 0, max: 30, group: 'Fill' }),
     ambient: p.float(0.03, { min: 0, max: 1, group: 'Fill' }),
     floor: p.bool(true, { group: 'Setup' }),
@@ -49,6 +50,7 @@ export const watchStudio = defineGenerator({
       light('strip', at(-800, 350, 100), at(0, 50, 0), 80, 900, colour(6800, q.strip), 0.4, Math.PI / 2),
       light('kicker', at(550, 130, -450), at(0, 55, 0), 130, 130, colour(q.kickerTemperature, q.kicker), 0.5),
       light('front', at(-420, 90, 760), at(0, 45, 0), 620, 110, colour(6000, q.front), 0.7),
+      light('well', at(0, 60, 500), at(0, 28, 150), 160, 50, colour(3000, q.well), 0.5),
       light('fill', at(0, 1000, 160), at(0, 40, 0), 500, 500, colour(5600, q.fill), 0.6),
     ].filter((l) => Math.max(...l.radiance) > 0);
     const instances: InstanceSet[] = [];

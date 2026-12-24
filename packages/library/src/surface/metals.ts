@@ -21,9 +21,9 @@ export const metals = {
   geneva: (name: string, f0: Vec3, width: number, direction = 0, roughness = 0.24): Material => metal(name, f0, roughness, { anisotropy: 0.85, finish: { program: GENEVA, a: [width, direction, roughness, 0.07] } }),
   /** Oxide grown by heat. Colour comes from interference, so it shifts with the angle of view. */
   bluedSteel: metal('blued steel', [0.42, 0.40, 0.38], 0.12, { filmThickness: 69, filmIor: 2.2 }),
-  inlaidBall: metal('inlaid steel ball', F0.steel, 0.045, { finish: { program: INLAY, a: [0, 1, 0, 0.045], b: [1, 0.7, 0.26, 0.12] } }),
+  inlaidBall: metal('inlaid steel ball', F0.steel, 0.045, { finish: { program: INLAY, a: [0, 1, 0, 0.11], b: [1, 0.7, 0.26, 0.35] } }),
   ruby: { name: 'ruby', baseColor: [1, 1, 1], metallic: 0, roughness: 0.02, ior: 1.77, transmission: 1, absorption: [0.09, 1.5, 1.05] } satisfies Material,
   rubyBall: { name: 'ruby ball', baseColor: [1, 1, 1], metallic: 0, roughness: 0.01, ior: 1.77, transmission: 1, absorption: [0.012, 0.24, 0.17] } satisfies Material,
   sapphire: { name: 'sapphire', baseColor: [1, 1, 1], metallic: 0, roughness: 0, ior: 1.77, transmission: 1, absorption: [0.0015, 0.0008, 0.0006] } satisfies Material,
-  graphite: { name: 'graphite', baseColor: [0.021, 0.022, 0.024], metallic: 0, roughness: 0.42, ior: 1.6, finish: { program: MINERAL, a: [0.045, 0.7, 0, 0] } } satisfies Material,
+  graphite: { name: 'graphite', baseColor: [0.0078, 0.008, 0.0086], metallic: 0, roughness: 0.42, ior: 1.3, finish: { program: MINERAL, a: [0.045, 0.25, 0, 0] } } satisfies Material,
 };

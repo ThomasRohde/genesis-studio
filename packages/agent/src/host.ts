@@ -4,11 +4,11 @@ import { once } from 'node:events';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { createServer as createVite } from 'vite';
+import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { build, createServer as createVite } from 'vite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
-import { ROOT, STATE_DIR, STATE_FILE } from './client.ts';
+import { FROZEN, ROOT, STATE_DIR, STATE_FILE } from './client.ts';
 import { composeSheet, encodePng } from './png.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 
@@ -26,7 +26,20 @@ http.listen(Number(process.env['GENESIS_PORT'] ?? 0), '127.0.0.1');
 await once(http, 'listening');
 const port = (http.address() as AddressInfo).port;
 const origin = `http://127.0.0.1:${port}`;
-const vite = await createVite({ root: join(ROOT, 'apps/studio'), configFile: join(ROOT, 'vite.config.ts'), appType: 'mpa', server: { middlewareMode: true, hmr: { server: http } } });
+const web = { root: join(ROOT, 'apps/studio'), configFile: join(ROOT, 'vite.config.ts') };
+const servePage = FROZEN ? await snapshot() : (await createVite({ ...web, appType: 'mpa', server: { middlewareMode: true, hmr: { server: http } } })).middlewares;
+
+/** Builds the pages once and serves the files from memory. */
+async function snapshot(): Promise<(q: IncomingMessage, r: ServerResponse) => void> {
+  const built = await build({ ...web, logLevel: 'warn', build: { write: false, minify: false } });
+  const files = new Map([built].flat().flatMap((b) => ('output' in b ? b.output : [])).map((f) => [`/${f.fileName}`, f.type === 'chunk' ? f.code : f.source]));
+  const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+  return (q, r) => {
+    const path = new URL(q.url ?? '/', origin).pathname, name = path === '/' ? '/index.html' : path, body = files.get(name);
+    r.writeHead(body === undefined ? 404 : 200, { 'content-type': types[extname(name)] ?? 'application/octet-stream' });
+    r.end(body);
+  };
+}
 
 // ---------------------------------------------------------------- page bridge
 let page: WebSocket | null = null;
@@ -109,7 +122,7 @@ const base = (i: CommandInput<'render.frame'> | CommandInput<'render.sheet'> | C
   clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces }) as Omit<PageRender, 'upload' | 'time'>;
 
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>) => Promise<unknown> } = {
-  'host.status': async () => ({ origin, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/`, jobs: [...jobs.values()].map(report) }),
+  'host.status': async () => ({ origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/`, jobs: [...jobs.values()].map(report) }),
   'host.stop': async () => { setTimeout(shutdown, 100); return { stopping: true }; },
   'scene.save': async ({ name }) => {
     const doc = (await ask('scene.get', {})) as SceneDocument;
@@ -215,7 +228,7 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
   try {
     if (q.headers.host !== `127.0.0.1:${port}` || (q.headers.origin !== undefined && q.headers.origin !== origin)) { send(403, { error: 'wrong host or origin' }); return; }
     const url = new URL(q.url ?? '/', origin);
-    if (!url.pathname.startsWith('/genesis/')) { vite.middlewares(q, r); return; }
+    if (!url.pathname.startsWith('/genesis/')) { servePage(q, r); return; }
     if (!sameToken(q.headers.authorization?.replace(/^Bearer /, ''))) { send(401, { error: 'missing or wrong token' }); return; }
     touch();
     if (url.pathname === '/genesis/ping') { send(200, { ok: true }); return; }

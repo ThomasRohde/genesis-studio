@@ -6,7 +6,9 @@ import type { CommandName, RpcResult } from './protocol.ts';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 /** Threads that work side by side set GENESIS_HOST, so that each one has its own browser and render queue. */
-export const STATE_DIR = join(ROOT, '.genesis', process.env['GENESIS_HOST'] ?? 'dev');
+/** A frozen host renders from a snapshot of the source taken when it starts, so edits cannot disturb long renders. */
+export const FROZEN = process.env['GENESIS_FROZEN'] === '1';
+export const STATE_DIR = join(ROOT, '.genesis', `${process.env['GENESIS_HOST'] ?? 'dev'}${FROZEN ? '-frozen' : ''}`);
 export const STATE_FILE = join(STATE_DIR, 'host.json');
 export interface HostState { readonly port: number; readonly token: string; readonly pid: number }
 

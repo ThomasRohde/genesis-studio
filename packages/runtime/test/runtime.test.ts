@@ -24,14 +24,15 @@ describe('cooking', () => {
   it('recooks only what changed, and nothing for live parameters', async () => {
     const cooker = new Cooker(library);
     const first = await cooker.cook(machine);
+    const before = Math.hypot(...first.pose(machine.shots[0], 0).position); // live signals move earlier results too
     const camera = applyEdit(machine, { op: 'set-param', node: 'cam-hero', param: 'distance', value: 900 });
     const second = await cooker.cook(camera);
     expect(second.nodes.every((n) => n.cached)).toBe(true);
     expect(second.scene).toBe(first.scene);
     expect(second.revision).not.toBe(first.revision);
-    expect(Math.hypot(...second.pose(camera.shots[0], 0).position)).toBeLessThan(Math.hypot(...first.document.nodes.length ? [0, 0, 1010] : [0]));
-    const third = await cooker.cook(applyEdit(camera, { op: 'set-param', node: 'balance', param: 'coils', value: 8 }));
-    expect(third.nodes.filter((n) => !n.cached).map((n) => n.id)).toEqual(['balance']);
+    expect(Math.hypot(...second.pose(camera.shots[0], 0).position)).toBeLessThan(before);
+    const third = await cooker.cook(applyEdit(camera, { op: 'set-param', node: 'tourbillon', param: 'coils', value: 8 }));
+    expect(third.nodes.filter((n) => !n.cached).map((n) => n.id)).toEqual(['tourbillon']);
   });
   it('explains an impossible gear train', async () => {
     const bad = applyEdit(machine, { op: 'set-param', node: 'train', param: 'planets', value: 5 });

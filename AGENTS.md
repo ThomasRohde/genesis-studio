@@ -16,6 +16,7 @@ pnpm genesis render.sheet --scene perpetual-machine --sweep '{"node":"light","pa
 The first command starts a render host that stops by itself after 30 idle minutes. `pnpm genesis host.stop` stops it now. Editing source reloads its page, so a running render fails; run it again.
 
 ## Working side by side
+- Add `--frozen` to any command for a second host that works from a snapshot of the source. Use it for long renders. `host.stop --frozen` ends it, and the next start takes a new snapshot.
 - Set `GENESIS_HOST=<your-stream>` so that you get your own browser and queue.
 - Stay inside the folders your stream owns (docs/roadmap.md). Shared contracts change only by agreement.
 - Commit only your own paths. Do not switch branches in a shared folder.
