@@ -55,7 +55,8 @@ struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, 
 /**
  * Uniform slot, distance between the pixels that are compared, and whether it is the last pass. The passes with even steps never
  * compare neighbours, so a lone bright pixel that survives the first pass comes back at every second pixel around it. One more
- * fine pass removes that grid. It takes every neighbour inside the blur disc of the lens, because real detail there is never so fine.
+ * fine pass removes that grid. It takes every neighbour inside the blur disc of the lens, and every neighbour in fog at the same depth,
+ * because real detail there is never so fine.
  */
 const PASSES = [[1, 1, 0], [2, 2, 0], [3, 4, 0], [4, 8, 0], [5, 16, 0], [9, 1, 1]] as const;
 
@@ -98,7 +99,7 @@ fn blur_radius(depth: f32, hits: f32) -> f32 { return u.lens * abs(1.0 / u.focus
     let wn = pow(clamp(dot(normalize(pn + 1e-6), normalize(gn + 1e-6)), 0.0, 1.0), mix(2.0, 128.0, trust)) * exp(-abs(length(pn) - length(gn)) * mix(2.0, 20.0, trust));
     let wz = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + mix(0.05, 2e-4, trust)));
     let wa = exp(-length(pa.rgb - ga.rgb) * mix(3.0, 24.0, trust));
-    ${air ? 'let wd = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + 0.06)); let w = kernel[abs(x)] * kernel[abs(y)] * wl * wd;   // fog has depth, but neither facets nor texture' : `let soft = select(0.0, 1.0 - smoothstep(0.2, 0.45, length(vec2f(o)) / max(min(disc, blur_radius(pa.a, guide[j * 2u + 1u].w / n)), 1e-3)), disc > 2.0); let base = kernel[abs(x)] * kernel[abs(y)]; let w = base * wl * wn * wz * wa * (1.0 - soft);
+    ${air ? 'let wd = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + 0.06)); let w = kernel[abs(x)] * kernel[abs(y)] * select(wl, 1.0, u.last > 0.5) * wd;   // fog has depth, but neither facets nor texture' : `let soft = select(0.0, 1.0 - smoothstep(0.2, 0.45, length(vec2f(o)) / max(min(disc, blur_radius(pa.a, guide[j * 2u + 1u].w / n)), 1e-3)), disc > 2.0); let base = kernel[abs(x)] * kernel[abs(y)]; let w = base * wl * wn * wz * wa * (1.0 - soft);
     if (soft > 0.0) { let ratio = max(pa.rgb, vec3f(0.03)) / colour; let lr = lum(max(pa.rgb, vec3f(0.03))) / lum(colour); let there = s.rgb * ratio; let gap = lum(there) - lc; let ww = base * soft * select(exp(-gap * gap / (9.0 * (max(v / vw, 0.0) + s.a * lr * lr) + 1e-12)), 1.0, u.last > 0.5); sum += there * ww; ws += ww; var_sum += s.a * lr * lr * ww * ww; }`}
     sum += s.rgb * w; ws += w; var_sum += s.a * w * w;
   } }
