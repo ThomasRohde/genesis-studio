@@ -6,6 +6,7 @@ import { tourbillon } from './mechanics/tourbillon.ts';
 import { movementFrame } from './mechanics/movement-frame.ts';
 import { watchStudio } from './studio/lighting.ts';
 import { gyroidOrb } from './implicit/gyroid.ts';
+import { cathedral, cathedralCamera, cathedralLight } from './implicit/cathedral.ts';
 import { swatches } from './surface/swatches.ts';
 import { orbitCamera } from './studio/cameras.ts';
 
@@ -13,7 +14,7 @@ export * from './surface/finishes.ts';
 export * from './surface/metals.ts';
 export * from './instances.ts';
 export * from './mechanics/wave-cam.ts';
-export { waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, orbitCamera, gyroidOrb, swatches };
+export { waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera };
 
-export const generators: readonly AnyGenerator[] = [waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, orbitCamera, gyroidOrb, swatches];
+export const generators: readonly AnyGenerator[] = [waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera];
 export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators);
