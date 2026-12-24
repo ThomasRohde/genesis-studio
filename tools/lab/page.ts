@@ -1,11 +1,12 @@
 import * as library from '@genesis/library';
 import { circle, extrude, lathe } from '@genesis/geometry';
-import { pathTracerWgsl, programsOf, implicitsOf, surfaceDispatch, DEFAULT_ENVIRONMENT, type FrameView } from '@genesis/render';
+import { cameraBasis, pathTracerWgsl, programsOf, implicitsOf, surfaceDispatch, DEFAULT_ENVIRONMENT, type FrameView } from '@genesis/render';
 import { applyEdit, Engine } from '@genesis/runtime';
 import {
-  DEFAULT_GRADE, defineScene, ref, resolveParams, SURFACE_WGSL, toDiagnostics, xform,
-  type CameraPose, type InstanceSet, type Material, type SceneDocument, type SceneEdit, type SceneValue, type Shape, type SurfaceProgram,
+  DEFAULT_GRADE, defineScene, normalize, ref, resolveParams, SURFACE_WGSL, TAU, toDiagnostics, xform,
+  type AreaLight, type CameraPose, type InstanceSet, type Material, type SceneDocument, type SceneEdit, type SceneValue, type Shape, type SurfaceProgram, type Vec3,
 } from '@genesis/sdk';
+import contracts from '../../packages/sdk/src/values.ts?raw';
 import { findScene, listScenes } from '../../apps/studio/src/scenes.ts';
 import { drainShaders, instrument, memory, timePasses } from './instrument.ts';
 import { REFERENCE_WGSL } from './reference.wgsl.ts';
@@ -85,6 +86,7 @@ async function measure(scene: SceneValue, pose: CameraPose, size: number, sample
     return { mean, blocks };
   });
 }
+interface Case { name: string; got: number; want: number; tolerance: number; atMost?: boolean }
 const FRONT: CameraPose = { position: [0, 0, 20], target: [0, 0, 0], focalLength: 180, fStop: Infinity };
 
 // ---------------------------------------------------------------- what the command line can ask for
@@ -223,9 +225,78 @@ const lab = {
     return { before: before.objects, after, bytes, untrackedObjects: seen.objects - before.objects - tracked.objects, left: left.objects - before.objects, leftLabels: left.labels };
   },
 
+  /**
+   * Light with a cone. It reaches the camera in four ways, and each one has its own line in the kernel: a sampled light on a
+   * matt floor, a chance hit from a mirror, both at once on a glossy floor, and a sampled light in fog.
+   */
+  async cones() {
+    const out: Case[] = [], floor = extrude({ outer: circle(50, 64) }, { y0: -1, y1: 0 }), h = 3, rho = 0.5;
+    const spread = 20, edge = Math.cos((spread * Math.PI) / 180), soft = edge + (1 - edge) * 0.25;
+    const cone = (c: number): number => { const t = Math.min(1, Math.max(0, (c - edge) / (soft - edge))); return t * t * (3 - 2 * t); };
+    const lamp = (radius: number, radiance: number, spread?: number, x = 0): AreaLight => ({ name: 'l', shape: 'disc', position: [x, h, 0], target: [x, 0, 0], size: [2 * radius, 2 * radius], radiance: [radiance, radiance, radiance], ...(spread === undefined ? {} : { spread }) });
+    const room = (m: Partial<Material>, light: AreaLight): SceneValue => ({ kind: 'scene', instances: [still(floor, material(m))], lights: [light], environment: uniform(0) });
+    const SIZE = 64, PART = 0.25, GRID = 9;
+    /** Mean of f over the part of the picture that is measured: the point on the floor, and the direction back to the camera. */
+    const overPatch = (pose: CameraPose, f: (p: Vec3, back: Vec3) => number): number => {
+      const b = cameraBasis(pose, SIZE, 0.01);
+      let sum = 0;
+      for (let i = 0; i < GRID; i++) for (let j = 0; j < GRID; j++) {
+        const u = (((i + 0.5) / GRID) * 2 - 1) * PART, v = (((j + 0.5) / GRID) * 2 - 1) * PART, d = normalize([0, 1, 2].map((k) => b.forward[k] + u * b.right[k] + v * b.up[k]) as unknown as Vec3), t = -pose.position[1] / d[1];
+        sum += f([pose.position[0] + t * d[0], 0, pose.position[2] + t * d[2]], [-d[0], -d[1], -d[2]]) / GRID ** 2;
+      }
+      return sum;
+    };
+    /** Integral over the disc of brdf · radiance shape · cos · cos / distance². The light faces straight down. */
+    const overDisc = (p: Vec3, radius: number, rings: number, brdf: (wi: Vec3) => number, shape: (c: number) => number): number => {
+      let sum = 0;
+      for (let j = 0; j < rings; j++) for (let k = 0; k < 2 * rings; k++) {
+        const r = radius * Math.sqrt((j + 0.5) / rings), a = ((k + 0.5) / (2 * rings)) * TAU, to: Vec3 = [r * Math.cos(a) - p[0], h, r * Math.sin(a) - p[2]], d = Math.hypot(...to), c = h / d;
+        sum += (brdf([to[0] / d, c, to[2] / d]) * shape(c) * c * c) / d ** 2;
+      }
+      return (sum * Math.PI * radius ** 2) / (2 * rings ** 2);
+    };
+    const matt = { baseColor: [rho, rho, rho] as const, ior: 1 }, full = (): number => 1;
+    const above = (x: number): CameraPose => ({ position: [x, 2.5, 0], target: [x, 0, 0], up: [0, 0, -1], focalLength: 400, fStop: Infinity });
+    for (const [place, x] of [['under its axis', 0], ['in its soft edge', 1], ['outside', 2]] as const) {
+      const { mean } = await measure(room(matt, lamp(0.3, 50, spread)), above(x), SIZE, 256, PART, 1);
+      const want = 50 * overPatch(above(x), (p) => overDisc(p, 0.3, 24, () => rho / Math.PI, cone));
+      out.push({ name: `light with a cone on a matt floor, ${place}`, got: mean[1], want, tolerance: Math.max(1e-6, want * 0.02) });
+    }
+    {
+      const [none, open] = [await measure(room(matt, lamp(0.3, 50)), above(1), SIZE, 16, PART, 1), await measure(room(matt, lamp(0.3, 50, 90)), above(1), SIZE, 16, PART, 1)];
+      out.push({ name: 'a spread of 90 is no cone (relative)', got: open.mean[1] / none.mean[1], want: 1, tolerance: 1e-5 });
+    }
+    // The next two compare with the same light without its cone, so that nothing but the cone counts.
+    const seen = (x: number, angle: number): CameraPose => ({ position: [x + 2 * Math.sin(angle), 2 * Math.cos(angle), 0], target: [x, 0, 0], focalLength: 400, fStop: Infinity });
+    {
+      const pose = seen(1, Math.atan(1 / h)), pair: number[] = [];
+      for (const light of [lamp(0.9, 1, spread), lamp(0.9, 1)]) pair.push((await measure(room({ metallic: 1, roughness: 0 }, light), pose, SIZE, 64, PART, 2)).mean[1]);
+      out.push({ name: 'light with a cone seen in a mirror (relative)', got: pair[0] / pair[1], want: overPatch(pose, (_p, back) => cone(back[1])), tolerance: 0.01 });
+    }
+    for (const roughness of [0.2, 0.45]) {
+      const pose = seen(0.9, Math.atan(0.9 / h)), pair: number[] = [], a2 = roughness ** 4;
+      const ggx = (o: Vec3) => (i: Vec3): number => {
+        const m = normalize([o[0] + i[0], o[1] + i[1], o[2] + i[2]]), D = a2 / (Math.PI * (m[1] * m[1] * (a2 - 1) + 1) ** 2);
+        return (D * 0.5) / (i[1] * Math.sqrt(a2 + (1 - a2) * o[1] ** 2) + o[1] * Math.sqrt(a2 + (1 - a2) * i[1] ** 2));
+      };
+      for (const light of [lamp(1, 1, spread), lamp(1, 1)]) pair.push((await measure(room({ metallic: 1, roughness }, light), pose, SIZE, 256, PART, 2)).mean[1]);
+      const part = (shape: (c: number) => number): number => overPatch(pose, (p, back) => overDisc(p, 1, 96, ggx(back), shape));
+      out.push({ name: `light with a cone on a glossy floor, roughness ${roughness} (relative)`, got: pair[0] / pair[1], want: part(cone) / part(full), tolerance: 0.01 });
+    }
+    {
+      // The camera looks along x at height 0, and the light hangs over x = 5.
+      const sigma = 0.15, albedo = 0.8, reach = 20, T = 4000, radius = 0.5, foggy = { program: { id: 'lab_fog', wgsl: 'fn lab_fog(p: vec3f, a: vec4f, b: vec4f) -> f32 { return a.x; }' }, a: [sigma, 0, 0, 0], albedo: [albedo, albedo, albedo], anisotropy: 0, maxDistance: reach } as const;
+      let want = 0;
+      for (let i = 0; i < T; i++) { const t = ((i + 0.5) / T) * reach; want += (reach / T) * sigma * albedo * Math.exp(-sigma * t) * overDisc([t - 5, 0, 0], radius, 16, (wi) => Math.exp((-sigma * h) / wi[1]) / (4 * Math.PI * wi[1]), cone); }
+      const { mean } = await measure({ kind: 'scene', instances: [], lights: [lamp(radius, 40, spread, 5)], environment: uniform(0), medium: foggy }, { position: [0, 0, 0], target: [10, 0, 0], focalLength: 400, fStop: Infinity }, SIZE, 256, 1, 0);
+      out.push({ name: 'light with a cone in even fog (relative)', got: mean[1] / (40 * want), want: 1, tolerance: 0.02 });
+    }
+    return out;
+  },
+
   /** Pictures whose answer is known from physics, not from an earlier picture. */
   async physics() {
-    const out: { name: string; got: number; want: number; tolerance: number; atMost?: boolean }[] = [];
+    const out: Case[] = [];
     const round = shapes();
     // White furnace: a body that absorbs nothing vanishes in a uniform room. Any other value is lost or invented energy.
     for (const roughness of [0.05, 0.25, 0.5, 0.8, 1]) {
@@ -270,6 +341,9 @@ const lab = {
       const { mean } = await measure({ kind: 'scene', instances: [], lights: [{ name: 'l', shape: 'disc', position: light, target: [5, 0, 0], size: [2 * radius, 2 * radius], radiance: [radiance, radiance, radiance] }], environment: uniform(0), medium: fog(sigma, albedo, g, reach) }, along, 64, 128, 1, 0);
       out.push({ name: `light scattered once by even fog, g ${g} (relative)`, got: mean[1] / want, want: 1, tolerance: 0.02 });
     }
+    // Older revisions have lights without a cone. The report names what it left out.
+    const skipped: string[] = [];
+    if (/interface AreaLight \{[^}]*\breadonly spread\?/.test(contracts)) out.push(...(await this.cones())); else skipped.push('lights with a cone, because AreaLight has no `spread` in these sources');
     // One ball, three representations.
     const lit = (shape: Shape): SceneValue => ({ kind: 'scene', instances: [still(shape, material({ baseColor: [0.8, 0.5, 0.3], metallic: 1, roughness: 0.3 }))], environment: uniform(0.1), lights: [{ name: 'l', shape: 'rect', position: [-6, 8, 9], target: [0, 0, 0], size: [5, 5], radiance: [6, 6, 6] }] });
     const exact = await measure(lit(round.sphere), FRONT, 128, 96, 1);
@@ -278,7 +352,7 @@ const lab = {
       const worst = Math.max(...exact.blocks.map((v, i) => Math.abs(v - other.blocks[i]) / Math.max(v, 0.05)));
       out.push({ name: `${kind} ball against the exact sphere, worst block`, got: worst, want: 0, tolerance: 0.06 });
     }
-    return out;
+    return { cases: out, skipped };
   },
 
   /** Cooks random siblings of a scene, as the variation explorer does. Refusals are legal, but each one is a blank tile. */
