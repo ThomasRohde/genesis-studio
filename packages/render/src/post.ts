@@ -91,18 +91,20 @@ fn at(q: vec2i) -> u32 { let s = clamp(q, vec2i(0), vec2i(u.size) - 1); return u
   dst[i] = vec4f(sum / ws, var_sum / (ws * ws));
 }`;
 
-const toTextureWgsl = (air: boolean): string => /* wgsl */ `
+// The light of beams comes from the photon pass, smooth enough to stay as it is. It lies behind the light of the medium.
+const toTextureWgsl = (air: boolean, beams: boolean): string => /* wgsl */ `
 struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> src: array<vec4f>;
 @group(0) @binding(2) var<storage, read> guide: array<vec4f>;
 @group(0) @binding(3) var dst: texture_storage_2d<rgba16float, write>;
 ${air ? '@group(0) @binding(4) var<storage, read> fog: array<vec4f>;' : ''}
+${beams ? '@group(0) @binding(5) var<storage, read> raw: array<vec4f>;' : ''}
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
   if (any(g.xy >= u.size)) { return; }
   let i = g.y * u.size.x + g.x;
   let albedo = max(guide[i * 2u].rgb / max(1.0, u.samples), vec3f(0.03));
-  textureStore(dst, g.xy, vec4f(min(src[i].rgb * albedo${air ? ' + fog[i].rgb' : ''}, vec3f(60000.0)), 1.0));
+  textureStore(dst, g.xy, vec4f(min(src[i].rgb * albedo${air ? ' + fog[i].rgb' : ''}${beams ? ' + raw[u.size.x * u.size.y * 3u + i].rgb / max(1.0, u.samples)' : ''}, vec3f(60000.0)), 1.0));
 }`;
 
 const DOWN = /* wgsl */ `
@@ -226,10 +228,10 @@ export class PostChain {
   /** Turns path tracer accumulation into the HDR texture. `strength` 0 skips denoising. */
   async resolve(w: number, h: number, accum: GPUBuffer, raw: GPUBuffer, samples: number, strength: number): Promise<void> {
     this.allocate(w, h);
-    const px = w * h, air = raw.size === px * 48;             // 32 bytes of guides per pixel, and 16 more for the light of a medium
+    const px = w * h, beams = raw.size === px * 64, air = beams || raw.size === px * 48; // 32 bytes of guides per pixel, 16 more for the light of a medium, 16 more for beams
     if (!air && raw.size !== px * 32) throw new Error(`guide buffer of ${raw.size} bytes does not fit ${w}x${h}`);
     const g = this.gpu, tag = air ? ' with air' : '';
-    const [guides, resolve, atrous, airAtrous, copy] = await Promise.all([g.compute('guides', GUIDES), g.compute(`resolve${tag}`, resolveWgsl(air)), g.compute('atrous', atrousWgsl(false)), air ? g.compute('atrous air', atrousWgsl(true)) : null, g.compute(`to-texture${tag}`, toTextureWgsl(air))]);
+    const [guides, resolve, atrous, airAtrous, copy] = await Promise.all([g.compute('guides', GUIDES), g.compute(`resolve${tag}`, resolveWgsl(air)), g.compute('atrous', atrousWgsl(false)), air ? g.compute('atrous air', atrousWgsl(true)) : null, g.compute(`to-texture${tag}${beams ? ' and beams' : ''}`, toTextureWgsl(air, beams))]);
     if (air && !this.fog.length) this.fog = [g.storage('post fog ping', w * h * 16), g.storage('post fog pong', w * h * 16)];
     let [fa, fb] = this.fog;
     const encoder = g.device.createCommandEncoder({ label: 'resolve' });
@@ -245,7 +247,7 @@ export class PostChain {
     this.pass(encoder, resolve, [uniform(0, 0), { buffer: accum }, { buffer: guide }, { buffer: a }, ...(air ? [{ buffer: raw }, { buffer: fa }] : [])], w, h);
     if (strength > 0) for (let i = 0; i < 5; i++) { this.pass(encoder, atrous, [uniform(i + 1, 1 << i), { buffer: a }, { buffer: guide }, { buffer: b }], w, h); [a, b] = [b, a]; }
     if (strength > 0 && airAtrous) for (let i = 0; i < 5; i++) { this.pass(encoder, airAtrous, [uniform(i + 1, 1 << i), { buffer: fa }, { buffer: guide }, { buffer: fb }], w, h); [fa, fb] = [fb, fa]; }
-    this.pass(encoder, copy, [uniform(6, 0), { buffer: a }, { buffer: guide }, this.hdr_!.createView(), ...(air ? [{ buffer: fa }] : [])], w, h);
+    this.pass(encoder, copy, [uniform(6, 0), { buffer: a }, { buffer: guide }, this.hdr_!.createView(), ...(air ? [{ buffer: fa }] : []), ...(beams ? [{ buffer: raw }] : [])], w, h);
     g.device.queue.submit([encoder.finish()]);
   }
 

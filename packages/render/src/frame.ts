@@ -1,4 +1,4 @@
-import type { CameraPose, Grade, SceneValue } from '@genesis/sdk';
+import type { AreaLight, BeamLight, CameraPose, Grade, SceneValue, Vec3 } from '@genesis/sdk';
 
 /** Ways to draw the scene. Everything but `picture` shows data, already display-encoded, and skips the grade. */
 export const LOOKS = ['picture', 'clay', 'facets', 'normal', 'albedo', 'roughness', 'depth', 'parts'] as const;
@@ -38,4 +38,15 @@ export function cameraBasis(pose: CameraPose, width: number, metresPerUnit: numb
     lensRadius: Number.isFinite(pose.fStop) ? pose.focalLength / 1000 / pose.fStop / 2 / metresPerUnit : 0,
     focus: pose.focusDistance ?? dist, pixelAngle: (2 * half) / width,
   };
+}
+
+/** Axes of a light: n is the way it faces, u and v span it. */
+export function lightFrame(l: AreaLight | BeamLight): { n: Vec3; u: Vec3; v: Vec3 } {
+  const d = [l.target[0] - l.position[0], l.target[1] - l.position[1], l.target[2] - l.position[2]], dl = Math.hypot(...d);
+  const n: Vec3 = [d[0] / dl, d[1] / dl, d[2] / dl];
+  const up: Vec3 = Math.abs(n[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
+  const a = [up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0]], al = Math.hypot(...a);
+  const x = a.map((q) => q / al), y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
+  const c = Math.cos(l.roll ?? 0), s = Math.sin(l.roll ?? 0);
+  return { n, u: [0, 1, 2].map((k) => x[k] * c + y[k] * s) as unknown as Vec3, v: [0, 1, 2].map((k) => y[k] * c - x[k] * s) as unknown as Vec3 };
 }

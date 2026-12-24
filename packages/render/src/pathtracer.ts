@@ -1,7 +1,9 @@
-import { GenesisError, invertAffine, type AreaLight, type ImplicitShape, type InstanceSet, type Material, type Medium, type SceneValue, type SurfaceProgram, type TracedShape, type Vec3 } from '@genesis/sdk';
+import { GenesisError, invertAffine, type AreaLight, type ImplicitShape, type InstanceSet, type Material, type Medium, type SceneValue, type SurfaceProgram, type TracedShape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
 import { buildBlas, BvhBuilder, LEAF, NODE_FLOATS, type Blas } from './bvh.ts';
-import { cameraBasis, type FrameView } from './frame.ts';
+import { cameraBasis, lightFrame, type FrameView } from './frame.ts';
+import { LightTracer } from './lighttracer.ts';
+export { lightFrame };
 import { DEFAULT_ENVIRONMENT, pathTracerWgsl } from './pathtracer.wgsl.ts';
 
 export interface PathTracerStats {
@@ -82,6 +84,13 @@ export class PathTracer {
   private instBits = new Uint32Array(0);
   private bind: GPUBindGroup | null = null;
 
+  /** Follows the light of beams. Made for the first scene that has any. */
+  private photons: LightTracer | null = null;
+  private lit = false;
+  private glowLayout: GPUBindGroupLayout | null = null;
+  private glowBind: GPUBindGroup | null = null;
+  private glowUniform: GPUBuffer | null = null;
+
   accum: GPUBuffer | null = null;
   guide: GPUBuffer | null = null;
   width = 0;
@@ -111,7 +120,17 @@ export class PathTracer {
       tracedLayout = this.gpu.device.createBindGroupLayout({ label: 'traced shapes', entries: Array.from({ length: external }, (_, binding) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' as const } })) });
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [this.layout, tracedLayout] });
     }
-    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, scene.environment ?? DEFAULT_ENVIRONMENT, implicits, traced, scene.medium), layout);
+    const environment = scene.environment ?? DEFAULT_ENVIRONMENT, lit = (scene.beams?.length ?? 0) > 0, glow = lit && scene.medium !== undefined && scene.beamRegion !== undefined;
+    if (lit) await (this.photons ??= new LightTracer(this.gpu)).prepare(scene, this.layout, tracedLayout, { programs, environment, implicits, traced });
+    this.glowLayout = null; this.glowBind = null;
+    if (glow) {
+      if (OWN_STORAGE_BUFFERS + external + 1 > limit) throw new GenesisError({ severity: 'error', code: 'gpu.limit', message: `traced shapes bind ${external} storage buffers, and the path tracer ${OWN_STORAGE_BUFFERS + 1} with a beam region, but maxStorageBuffersPerShaderStage is ${limit}`, hint: 'leave out the beam region or merge buffers' });
+      const at = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } });
+      this.glowLayout = this.gpu.device.createBindGroupLayout({ label: 'beam region', entries: [at(0, 'uniform'), at(1, 'read-only-storage')] });
+      layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [this.layout, tracedLayout ?? this.gpu.device.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), this.glowLayout] });
+    }
+    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow }), layout);
+    this.lit = lit;
     this.tracedLayout = tracedLayout; this.traced = traced; this.tracedBind = null;
     const began = performance.now();
 
@@ -172,7 +191,7 @@ export class PathTracer {
   reset(width: number, height: number): void {
     const g = this.gpu;
     this.posedAt = NaN;
-    const guideBytes = width * height * (this.scene?.medium ? 48 : 32);   // a medium adds one plane for the light it scatters
+    const guideBytes = width * height * (this.lit ? 64 : this.scene?.medium ? 48 : 32);   // a medium adds one plane for the light it scatters, and beams one more
     if (width !== this.width || height !== this.height || !this.accum || this.guide?.size !== guideBytes) {
       g.free(this.accum, this.guide);
       this.accum = g.storage('pt accumulation', width * height * 16, GPUBufferUsage.COPY_SRC);
@@ -186,6 +205,8 @@ export class PathTracer {
       g.device.queue.submit([e.finish()]);
     }
     this.samples = 0;
+    if (this.lit) this.photons!.reset(width, height);
+    this.glowBind = null;
   }
 
   /** Adds one sample per pixel. Work is cut into submissions short enough to stay clear of the Windows GPU timeout. */
@@ -221,6 +242,9 @@ export class PathTracer {
       f.set([cam.lensRadius, cam.focus, options.clampIndirect ?? 6, cam.pixelAngle, t, options.knob ?? 0], o + 20);
     }
     device.queue.writeBuffer(this.uniforms, 0, data);
+    // Photons go first, so that the path tracer finds their light in the grid. Pictures of data (one or no bounce) have none.
+    if (this.lit && (options.maxBounces ?? 7) > 1) await this.photons!.sample({ bind: this.bind, traced: this.tracedBind, guide, width: this.width, height: this.height });
+    this.bindGlow();
     const start = performance.now();
     for (let i = 0; i < tiles; i++) {
       const e = device.createCommandEncoder({ label: `pt tile ${i}` });
@@ -228,6 +252,7 @@ export class PathTracer {
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, this.bind, [i * UNIFORM_STRIDE]);
       if (this.tracedBind) pass.setBindGroup(1, this.tracedBind);
+      if (this.glowBind) { if (!this.tracedBind) pass.setBindGroup(1, this.emptyBind()); pass.setBindGroup(2, this.glowBind); }
       pass.dispatchWorkgroups(Math.ceil(this.width / 8), Math.ceil(Math.min(rows, this.height - i * rows) / 8));
       pass.end();
       device.queue.submit([e.finish()]);
@@ -239,6 +264,19 @@ export class PathTracer {
     const next = (rows * 100 * tiles) / Math.max(ms, 1);
     this.rowsPerTile = Math.min(this.height, Math.max(8, Math.floor(Math.min(next, rows * 2) / 8) * 8));
     this.samples++;
+  }
+
+  private empty: GPUBindGroup | null = null;
+  private emptyBind(): GPUBindGroup { const d = this.gpu.device; return (this.empty ??= d.createBindGroup({ layout: d.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), entries: [] })); }
+  /** Gives the path tracer the grid that the photons filled. */
+  private bindGlow(): void {
+    const region = this.photons?.region, cells = this.photons?.cells;
+    if (!this.glowLayout || this.glowBind || !region || !cells) return;
+    const data = new ArrayBuffer(32);
+    new Float32Array(data).set([...region.lo, region.cell]); new Uint32Array(data).set(region.dims, 4);
+    this.glowUniform ??= this.gpu.buffer('beam region', 32, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    this.gpu.device.queue.writeBuffer(this.glowUniform, 0, data);
+    this.glowBind = this.gpu.device.createBindGroup({ label: 'beam region', layout: this.glowLayout, entries: [{ binding: 0, resource: { buffer: this.glowUniform } }, { binding: 1, resource: { buffer: cells } }] });
   }
 
   /** The buffers belong to their generators. This only follows them when a buffer object is replaced. */
@@ -292,10 +330,23 @@ export class PathTracer {
   private releaseScene(): void { if (this.static_) this.gpu.free(...Object.values(this.static_)); this.static_ = null; }
   dispose(): void {
     this.releaseScene();
-    this.gpu.free(this.accum, this.guide, this.uniforms);
+    this.gpu.free(this.accum, this.guide, this.uniforms, this.glowUniform);
+    this.photons?.dispose();
     this.accum = this.guide = null;
     this.scene = null;
   }
+}
+
+/** Mat.optic: 0 for ordinary materials, the Abbe number of a solid, −1 − lines per millimetre for a thin sheet. */
+export function opticOf(m: Material): number {
+  const bad = (what: string, hint: string): never => { throw new GenesisError({ severity: 'error', code: 'material.optics', message: `material "${m.name}" ${what}`, hint }); };
+  if (m.dispersion === undefined && !m.thin && m.grating === undefined) return 0;
+  if (!((m.transmission ?? 0) > 0.5)) return 0;
+  if (m.dispersion !== undefined && !(m.dispersion >= 5 && m.dispersion <= 120)) bad(`has an Abbe number of ${m.dispersion}`, 'use 5 to 120. Smaller spreads colours more');
+  if (m.grating !== undefined && !m.thin) bad('has a grating but is not thin', 'set thin: true, and model the grating as one sheet');
+  if (m.grating !== undefined && !(m.grating >= 10 && m.grating <= 3000)) bad(`has a grating of ${m.grating} lines per mm`, 'use 10 to 3000');
+  if (m.thin && m.dispersion !== undefined) bad('is thin and disperses', 'a sheet without thickness does not bend light. Leave one of them out');
+  return m.thin ? -1 - (m.grating ?? 0) : m.dispersion!;
 }
 
 function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string, number>, shapes: readonly (ImplicitShape | TracedShape)[], implicits: readonly SurfaceProgram[], traced: readonly TracedShape[], medium: Medium | undefined): Float32Array<ArrayBuffer> {
@@ -307,7 +358,7 @@ function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string
     f.set(m.absorption ?? [0, 0, 0], o + 8); f[o + 11] = m.coat ?? 0;
     f.set(m.emission ?? [0, 0, 0], o + 12); f[o + 15] = m.coatRoughness ?? 0.05;
     f[o + 16] = m.filmThickness ?? 0; f[o + 17] = m.filmIor ?? 1.5;
-    u[o + 18] = m.finish ? slots.get(m.finish.program.id)! : 0;
+    u[o + 18] = m.finish ? slots.get(m.finish.program.id)! : 0; f[o + 19] = opticOf(m);
     f.set(m.finish?.a ?? [0, 0, 0, 0], o + 20); f.set(m.finish?.b ?? [0, 0, 0, 0], o + 24);
   });
   shapes.forEach((s, i) => { // layout documented next to march() in the kernel
@@ -323,16 +374,6 @@ function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string
     f.set(medium.a ?? [0, 0, 0, 0], o + 20); f.set(medium.b ?? [0, 0, 0, 0], o + 24);
   }
   return f;
-}
-
-export function lightFrame(l: AreaLight): { n: Vec3; u: Vec3; v: Vec3 } {
-  const d = [l.target[0] - l.position[0], l.target[1] - l.position[1], l.target[2] - l.position[2]], dl = Math.hypot(...d);
-  const n: Vec3 = [d[0] / dl, d[1] / dl, d[2] / dl];
-  const up: Vec3 = Math.abs(n[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
-  const a = [up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0]], al = Math.hypot(...a);
-  const x = a.map((q) => q / al), y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
-  const c = Math.cos(l.roll ?? 0), s = Math.sin(l.roll ?? 0);
-  return { n, u: [0, 1, 2].map((k) => x[k] * c + y[k] * s) as unknown as Vec3, v: [0, 1, 2].map((k) => y[k] * c - x[k] * s) as unknown as Vec3 };
 }
 
 /** 1 without a grid, otherwise 2 + the cosine of its half angle. The sign is free for one more flag. */

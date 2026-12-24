@@ -2,6 +2,7 @@
 import { checkBudgets, compareCosts } from './checks/budgets.ts';
 import { checkHost } from './checks/host.ts';
 import { checkLifecycle } from './checks/lifecycle.ts';
+import { checkOptics } from './checks/optics.ts';
 import { checkPhysics } from './checks/physics.ts';
 import { runCheck, type Report } from './checks/report.ts';
 import { checkShaders } from './checks/shaders.ts';
@@ -13,6 +14,7 @@ const USAGE = `Usage: node tools/quality.ts [check …] [options]
   shaders     every kernel compiles without errors or warnings
   visual      the calibration pictures still look the same
   physics     light, glass and metal agree with theory
+  optics      beams, prisms, gratings and pulses agree with theory
   budgets     time, memory and size stay inside tools/budgets.json
   lifecycle   nothing leaks, and a dead GPU process is survived
   host        the command line, its error messages and its access rules
@@ -43,7 +45,7 @@ async function withOther(compare: (other: LabBrowser) => Promise<Report>, alone:
   try { return await compare(other); } finally { await other.close(); }
 }
 const checks: Record<string, (lab: LabBrowser) => Promise<Report>> = {
-  shaders: checkShaders, physics: checkPhysics, host: checkHost,
+  shaders: checkShaders, physics: checkPhysics, optics: checkOptics, host: checkHost,
   visual: async (lab) => {
     if (options.has('accept')) return acceptPictures(lab, only);
     if (options.has('prove')) return provePictures(lab, rev, only);

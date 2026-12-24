@@ -16,6 +16,7 @@ Exit code 0 means that every check passed, 1 that one failed, 2 that the argumen
 | `shaders` | Every scene, generator default, example and surface program compiles without a warning, in the path tracer and in the preview. |
 | `visual` | Six small pictures of `calibration`, `perpetual-machine` and `infinite-cathedral` are the same apart from noise. |
 | `physics` | White furnaces, lights, light cones and fog agree with exact answers. One ball looks the same as a sphere, a mesh and an implicit surface. |
+| `optics` | Beams of light agree with geometry and optics: a spot, a glass slab, a flint prism and a grating per colour, a shaft in fog, the same shaft in a mirror, and pulses that travel. |
 | `budgets` | Time per sample, triangles, instances, memory, cooking and compiling stay inside `budgets.json`. |
 | `lifecycle` | GPU memory does not grow and returns to zero. A dead GPU process is reported, and a new engine works. |
 | `host` | The command line, its errors and access rules, undo, saving, video, recovery and MCP. It uses a throw-away copy of the project with a clean install from the lock file. |

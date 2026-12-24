@@ -7,3 +7,4 @@ export * from './generator.ts';
 export * from './document.ts';
 export * from './time.ts';
 export * from './registry.ts';
+export * from './spectrum.ts';

@@ -1,5 +1,6 @@
 import { SURFACE_WGSL, type Environment, type Medium, type SurfaceProgram, type TracedShape } from '@genesis/sdk';
 import { FILM_WGSL } from './film.wgsl.ts';
+import { OPTICS_WGSL } from './optics.wgsl.ts';
 
 export const DEFAULT_ENVIRONMENT: Environment = {
   wgsl: /* wgsl */ `fn environment(d: vec3f) -> vec3f { return mix(vec3f(0.012, 0.013, 0.016), vec3f(0.05, 0.055, 0.065), smoothstep(-0.2, 1.0, d.y)); }`,
@@ -171,11 +172,41 @@ fn medium_segment(o: vec3f, d: vec3f, t_hit: f32, scatter: bool) -> Segment {
   return out;
 }`;
 
+export interface KernelOptions {
+  /** Number of the sample that a random number belongs to. A kernel that does not work pixel by pixel brings its own. */
+  readonly sampleIndex?: string;
+  /** Dispersion, thin sheets and gratings, see optics.wgsl.ts. */
+  readonly optics?: boolean;
+  /** Paths that were turned read the light of beams in haze from the grid of the beam region. */
+  readonly glow?: boolean;
+}
+const GLOW_STEPS = 40;
+/**
+ * Haze that beams light, for all paths that do not come straight from the camera. The photon pass joins its points to the
+ * lens, and that cannot reach anything in a mirror or behind glass. The grid holds fluence, summed over the samples so far.
+ */
+const glowWgsl = (medium: Medium): string => /* wgsl */ `
+struct Region { lo: vec3f, cell: f32, dims: vec3u, pad: u32 }
+@group(2) @binding(0) var<uniform> region: Region;
+@group(2) @binding(1) var<storage, read> cells: array<vec4f>;
+fn beam_glow(o: vec3f, d: vec3f, tmax: f32) -> vec3f {
+  let inv = safe_inv(d); let a = (region.lo - o) * inv; let b = (region.lo + vec3f(region.dims) * region.cell - o) * inv;
+  let near = min(a, b); let far = max(a, b); let t0 = max(max(near.x, near.y), max(near.z, 0.0)); let t1 = min(min(far.x, far.y), min(far.z, tmax));
+  if (t1 <= t0) { return vec3f(0.0); }
+  let m = medium_row(); let steps = clamp(ceil((t1 - t0) / region.cell), 1.0, ${GLOW_STEPS}.0); let dt = (t1 - t0) / steps; let j = rand1(); let blur = vec3f(rand2(), rand1()) - 0.5; var sum = vec3f(0.0); var depth = medium_depth(o, d, t0);
+  for (var i = 0.0; i < steps; i += 1.0) {
+    let p = o + d * (t0 + (i + j) * dt); let q = vec3u(clamp((p - region.lo) / region.cell + blur, vec3f(0.0), vec3f(region.dims) - 1.0));
+    let light = cells[(q.z * region.dims.y + q.y) * region.dims.x + q.x].rgb;
+    let sigma = max(${medium.program.id}(p, m.a, m.b), 0.0); let slab = sigma * dt;
+    sum += light * (sigma * exp(-depth - 0.5 * slab)); depth += slab;
+  }
+  return sum * m.base * (dt / (4.0 * PI * f32(frame.sample_index + 1u)));
+}`;
 /**
  * Everything that a kernel needs to follow light through a scene: bindings, sampling, traversal, shading, lights and fog.
  * The path tracer and other kernels put their own entry point behind it. `TANGENT_WGSL` completes it.
  */
-export const sceneWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium): string => /* wgsl */ `
+export const sceneWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { sampleIndex = 'frame.sample_index', optics = false }: KernelOptions = {}): string => /* wgsl */ `
 const PI = 3.14159265359;
 const INF = 1e30;
 const LEAF = 0x80000000u;
@@ -198,7 +229,7 @@ struct Mat {
   roughness: f32, anisotropy: f32, ior: f32, transmission: f32,
   absorption: vec3f, coat: f32,
   emission: vec3f, coat_roughness: f32,
-  film: f32, film_ior: f32, finish: u32, pad: u32,
+  film: f32, film_ior: f32, finish: u32, ${optics ? 'optic: f32' : 'pad: u32'},
   a: vec4f, b: vec4f,
 }
 struct Light { pos: vec3f, half_u: f32, u: vec3f, half_v: f32, v: vec3f, disc: f32, n: vec3f, grid: f32, radiance: vec3f, falloff: f32 }
@@ -240,7 +271,7 @@ fn unit(x: u32) -> f32 { return min(f32(x) * 2.3283064365386963e-10, 0.99999994)
 fn rand2() -> vec2f {
   dim += 1u;
   let s = hash_u(px_seed ^ (dim * 0x9e3779b9u));
-  let i = owen(frame.sample_index, s);
+  let i = owen(${sampleIndex}, s);
   return vec2f(unit(lk(i, hash_u(s ^ 0xa511e9b3u))), unit(lk(sobol_y_rev(i), hash_u(s ^ 0x63d83595u))));
 }
 // reverseBits(sobol) cancels the outer reversal of the Owen scramble, so both axes stay in reversed form until here.
@@ -498,14 +529,14 @@ fn dielectric(c: f32, eta: f32) -> f32 {   // eta = n_incident / n_transmitted
 }
 
 fn clamp_lum(c: vec3f, m: f32) -> vec3f { let l = lum(c); return select(c, c * (m / l), l > m); }
-`;
+${optics ? OPTICS_WGSL : ''}`;
 
 export const TANGENT_WGSL = /* wgsl */ `
 // World direction of an object-space tangent. Valid for rigid transforms with uniform scale.
 fn to_world_t(i: Inst, t: vec3f) -> vec3f { return i.r0.xyz * t.x + i.r1.xyz * t.y + i.r2.xyz * t.z; }
 `;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium)}
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics })}${medium && glow ? glowWgsl(medium) : ''}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let px = vec2u(gid.x, gid.y + frame.tile.x);
@@ -529,7 +560,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
   var radiance = vec3f(0.0); var beta = vec3f(1.0);
   var pdf_prev = 0.0; var specular = true; var medium = vec3f(0.0); var cone = 0.0; var travelled = 0.0;
-  var g_albedo = vec3f(0.0); var g_normal = vec3f(0.0); var g_depth = 0.0; var guided = false;${medium ? ' var air = vec3f(0.0);' : ''}
+  var g_albedo = vec3f(0.0); var g_normal = vec3f(0.0); var g_depth = 0.0; var guided = false;${optics ? ' var lambda = 0.0;' : ''}${medium ? ' var air = vec3f(0.0);' : ''}
 
   for (var bounce = 0u; bounce <= frame.max_bounces; bounce++) {
     let hit = trace(o, d, INF);
@@ -538,7 +569,8 @@ ${medium ? `    var haze = 1.0;
     if (all(medium == vec3f(0.0))) {
       let seg = medium_segment(o, d, min(min(hit.t, lh.t), 1e6), bounce <= 2u); haze = seg.through;
       let c = beta * seg.light; radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce == 0u);
-      if (bounce == 0u) { air = c; }
+      if (bounce == 0u) { air = c; }${glow ? `
+      if (bounce > 0u && bounce <= 3u) { let g = beta * beam_glow(o, d, min(min(hit.t, lh.t), 1e6)); radiance += select(clamp_lum(g, frame.clamp_indirect), g, specular); }` : ''}
       beta *= haze;
     }` : ''}
     if (any(medium > vec3f(0.0))) { beta *= exp(-medium * min(min(hit.t, lh.t), 1e4)); }
@@ -592,7 +624,11 @@ ${medium ? '      g_albedo = mix(medium_row().base, g_albedo, haze);   // the fo
     let eps = slack + 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z)))) * 0.25;
 
     if (m.transmission > 0.5) {
-      let eta = select(m.ior, 1.0 / m.ior, entering);
+${optics ? `      let a = s.roughness * s.roughness;
+      let b = optic_bend(m, s.film, a, d, n, gn, to_world_t(it, s.tangent), entering, &lambda, &beta);
+      d = b.d; o = p + gn * select(eps, -eps, b.through);
+      if (b.through && !optic_thin(m)) { medium = select(vec3f(0.0), m.absorption, entering); }
+` : `      let eta = select(m.ior, 1.0 / m.ior, entering);
       let u = rand2();
       var h = n;
       let a = s.roughness * s.roughness;
@@ -605,7 +641,7 @@ ${medium ? '      g_albedo = mix(medium_row().base, g_albedo, haze);   // the fo
         if (dot(r, r) < 0.5) { d = reflect(d, h); o = p + gn * eps; }
         else { d = normalize(r); o = p - gn * eps; medium = select(vec3f(0.0), m.absorption, entering); }
       }
-      specular = true;
+`}      specular = true;
       cone += a * hit.t;
     } else {
       // Bends the shading normal back where it would face away from the viewer.

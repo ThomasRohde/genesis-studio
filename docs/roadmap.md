@@ -19,7 +19,7 @@ Progress is measured in working capability and looked-at pictures, not in files.
 | Quality and performance | `packages/*/test`, `tools/` | Visual regression on `calibration`, performance budgets |
 
 ## Milestone 3: after the slice, because they touch its files
-- Optics: dispersion, caustics, spectral film, volumetrics (`packages/render`). The Light Laboratory.
+- Optics, in the renderer: beams traced forwards, caustics, dispersion, soap films, gratings, pulses of light. Next: The Light Laboratory.
 - Grid shape for liquids and smoke, with the simulation stream.
 - Studio depth, done: curve editor, source and shader editor with hot reload, viewport modes, profiling panel, projects.
 - Cinematic production: 4K, 10-bit, transparent output, camera language.
@@ -29,5 +29,6 @@ Progress is measured in working capability and looked-at pictures, not in files.
 - The GPU is a laptop RTX 4060 with 8 GB that other programs also use. Two render-heavy streams at once is a sensible ceiling.
 - The preview has no shadows and no reflections between parts. Clear stones look milky in it.
 - The denoiser works on single frames, so low sample counts can shimmer in motion.
-- Refractive objects tint shadows. They do not focus light yet.
+- Glass focuses the light of a `BeamLight`. It only tints the shadows of area lights.
+- Spots and caustics of beams are not seen in mirrors or through glass. Shafts are, inside `beamRegion`.
 - A lost device reloads the page. A running job then fails with a clear message.

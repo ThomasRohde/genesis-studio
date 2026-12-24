@@ -93,6 +93,18 @@ export interface Material {
   readonly filmThickness?: number;
   readonly filmIor?: number;
   readonly emission?: Vec3;
+  /**
+   * Abbe number of a transmissive material, from 5 to 120. It says how little the glass spreads colours: 20 is a heavy flint,
+   * 60 a plain crown. `ior` then holds at 587.6 nm. Without it every wavelength bends the same.
+   */
+  readonly dispersion?: number;
+  /**
+   * A transmissive sheet without thickness: light goes on straight or is reflected. With `filmThickness` it is a soap film
+   * in air and shows interference colours. Model it as one surface, not as a closed body.
+   */
+  readonly thin?: boolean;
+  /** Lines per millimetre of a transmission grating on a `thin` sheet, from 10 to 3000. They stand across the tangent that the finish chooses. */
+  readonly grating?: number;
   readonly finish?: { readonly program: SurfaceProgram; readonly a?: readonly [number, number, number, number]; readonly b?: readonly [number, number, number, number] };
 }
 
@@ -130,6 +142,44 @@ export interface AreaLight {
   readonly roll?: number;
 }
 
+/**
+ * A lamp whose light is followed forwards, photon by photon, through mirrors, glass, gratings and haze. It shows as a shaft
+ * in the medium, as spots and focused caustics on surfaces, and as rainbows behind dispersive glass. Only the path tracer
+ * draws it. It has no visible emitter.
+ */
+export interface BeamLight {
+  readonly name: string;
+  readonly shape: 'rect' | 'disc';
+  readonly position: Vec3;
+  readonly target: Vec3;
+  /** Full width and height, or diameter for discs. */
+  readonly size: readonly [number, number];
+  /** Linear RGB power per square unit where the light leaves. A white matt card held there has 1/π of it as radiance. */
+  readonly irradiance: Vec3;
+  /** Half angle of divergence in degrees, from 0 (parallel, the default) to 60. */
+  readonly spread?: number;
+  /** 0 = even across the beam … 1 = concentrated on the axis. The power stays the same. */
+  readonly falloff?: number;
+  /** Roll about the axis. */
+  readonly roll?: number;
+  /**
+   * Sends the light as a train of pulses that crosses the scene at a finite speed, and slower inside glass. In a loop,
+   * speed × duration must be a whole number of spacings. The way from the scene to the camera takes no time.
+   */
+  readonly pulses?: {
+    /** Scene units per second in air. */
+    readonly speed: number;
+    /** Scene units from one pulse to the next. */
+    readonly spacing: number;
+    /** Length of one pulse in scene units. It rises and falls as a raised cosine. */
+    readonly length: number;
+    /** Share of the light that burns between pulses, from 0 to 1. */
+    readonly rest?: number;
+    /** Scene units by which the train is ahead at time 0. */
+    readonly lead?: number;
+  };
+}
+
 /** Smooth procedural sky or studio dome. `wgsl` defines `fn environment(d: vec3f) -> vec3f`. */
 export interface Environment {
   readonly wgsl: string;
@@ -155,6 +205,9 @@ export interface SceneValue {
   readonly kind: 'scene';
   readonly instances: readonly InstanceSet[];
   readonly lights: readonly AreaLight[];
+  readonly beams?: readonly BeamLight[];
+  /** World-space box in which beams are also seen in mirrors and through glass, at the resolution of a coarse grid. */
+  readonly beamRegion?: { readonly min: Vec3; readonly max: Vec3 };
   readonly environment?: Environment;
   readonly medium?: Medium;
 }
@@ -222,12 +275,15 @@ export const emptyScene = (): SceneValue => ({ kind: 'scene', instances: [], lig
 export function mergeScenes(...parts: readonly SceneValue[]): SceneValue {
   const environment = parts.findLast((s) => s.environment)?.environment;
   const medium = parts.findLast((s) => s.medium)?.medium;
+  const beams = parts.flatMap((s) => s.beams ?? []), beamRegion = parts.findLast((s) => s.beamRegion)?.beamRegion;
   return {
     kind: 'scene',
     instances: parts.flatMap((s) => s.instances),
     lights: parts.flatMap((s) => s.lights),
     ...(environment ? { environment } : {}),
     ...(medium ? { medium } : {}),
+    ...(beams.length ? { beams } : {}),
+    ...(beamRegion ? { beamRegion } : {}),
   };
 }
 
