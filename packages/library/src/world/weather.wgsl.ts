@@ -56,7 +56,7 @@ fn curl(i: vec3i) -> vec3f {
   let dry = s.x * min(1.0, 0.16 * u.dt) * step(s.w, most * 0.8); s.x -= dry; s.w += dry * 0.5;
   let drops = max(s.x - 0.14, 0.0) * min(1.0, 1.5 * u.rain * u.dt); s.x -= drops; s.z += drops;
   // Forces: warmth lifts, load pulls down, layers push back, and swirls keep the turn that the grid would lose.
-  m.y += u.dt * u.lift * (m.w - 5.0 * s.y - 9.0 * s.z - 1.5 * s.x); m.w -= u.dt * u.layers * m.y; m.w *= exp(-0.06 * u.dt);
+  m.y += u.dt * u.lift * (m.w - 5.0 * s.y - 9.0 * s.z - 1.5 * s.x); m.w -= u.dt * u.layers * m.y * (1.0 + 11.0 * smoothstep(48.0, 66.0, p.y));   // a lid of warm air, under which the plume spreads m.w *= exp(-0.06 * u.dt);
   if (all(i > vec3i(1)) && all(i < N - 2)) {
     let c = curl(i); let e = vec3f(length(curl(i + vec3i(1, 0, 0))) - length(curl(i - vec3i(1, 0, 0))), length(curl(i + vec3i(0, 1, 0))) - length(curl(i - vec3i(0, 1, 0))), length(curl(i + vec3i(0, 0, 1))) - length(curl(i - vec3i(0, 0, 1))));
     m = vec4f(m.xyz + u.dt * u.swirl * CELL * cross(e / max(length(e), 1e-4), c), m.w);
@@ -72,8 +72,8 @@ fn curl(i: vec3i) -> vec3f {
     let w = smoothstep(4.6, 1.4, length(p - vec3f(e.x, 1.4, e.y) + 1.2 * q_noise(vec3f(p.xz * 0.6, u.t * 3.0)))) * e.z * (0.7 + 0.6 * q_noise(vec3f(p.xz * 0.35 + 5.0, u.t * 1.7)));
     if (w > 0.0) { let k = min(1.0, 7.0 * u.dt * w); s.x = mix(s.x, 0.95, k); s.w = mix(s.w, 0.8, k); m.w = mix(m.w, 13.0, k); m.y = mix(m.y, 11.0, k); }
   }
-  // The warm sea feeds the storm in patches that wander.
-  if (u.damp > 0.0 && p.y < 12.0 && r < ${f(z.radius * 0.9)}) { let patchy = smoothstep(0.0, 0.7, q_noise(vec3f(p.xz * 0.055, u.t * 0.35)) + 0.5 * q_noise(vec3f(p.xz * 0.14 + 7.0, u.t * 0.5))); s.w += u.damp * patchy * 0.75 * u.dt; m.w += u.damp * patchy * 5.0 * u.dt; }
+  // Moist air from the warm sea feeds the storm at the height of its base, in patches that wander.
+  if (u.damp > 0.0 && p.y > 27.0 && p.y < 50.0 && r < ${f(z.radius * 0.9)}) { let patchy = smoothstep(0.0, 0.7, q_noise(vec3f(p.xz * 0.055, u.t * 0.35)) + 0.5 * q_noise(vec3f(p.xz * 0.14 + 7.0, u.t * 0.5))); let band = smoothstep(27.0, 35.0, p.y) * smoothstep(50.0, 42.0, p.y); s.w += u.damp * patchy * band * 0.6 * u.dt; m.w += u.damp * patchy * band * 3.0 * u.dt; }
   // Calm at the edges of the box, and everything clears when the day begins again.
   let rim = smoothstep(${f(z.radius * 0.82)}, ${f(z.radius * 1.02)}, r) + smoothstep(${f(z.tall * 0.8)}, ${f(z.tall * 0.98)}, p.y);
   m *= exp(-u.dt * (5.0 * rim + 0.5 * u.fade + 0.05)); s *= exp(-u.dt * (3.0 * rim + vec4f(u.fade, u.fade + 0.12, 0.5 * u.fade + 0.1, u.fade + 0.1)));
@@ -113,9 +113,9 @@ fn storm() -> f32 { return smoothstep(5.6, 9.0, u.t) * (1.0 - smoothstep(20.5, 2
 fn fair(p: vec3f) -> f32 {
   let keep = u.fair * (1.0 - storm()); if (keep <= 0.0 || p.y < 21.0 || p.y > 39.0) { return 0.0; }
   var best = 0.0;
-  for (var k = 0; k < 9; k++) {
-    let h = vec3f(q_hash(vec3i(k, 1, 0)), q_hash(vec3i(k, 2, 0)), q_hash(vec3i(k, 3, 0))) * 0.5 + 0.5; let ang = 6.2831853 * ((f32(k) + 0.8 * h.x) / 9.0 + u.t / 24.0); let far = mix(38.0, 82.0, h.y);
-    let c = vec3f(cos(ang) * far, 26.0 + 4.0 * h.z, sin(ang) * far); let size = mix(4.0, 13.0, pow(fract(h.x * 7.7), 1.5));
+  for (var k = 0; k < 8; k++) {
+    let h = vec3f(q_hash(vec3i(k, 1, 0)), q_hash(vec3i(k, 2, 0)), q_hash(vec3i(k, 3, 0))) * 0.5 + 0.5; let ang = 6.2831853 * ((f32(k) + 1.3 * h.x) / 8.0 + u.t / 24.0); let far = mix(38.0, 82.0, h.y);
+    let c = vec3f(cos(ang) * far, 26.0 + 4.0 * h.z, sin(ang) * far); let size = mix(5.0, 15.0, pow(fract(h.x * 7.7), 1.3));
     let d = p - c; if (dot(d.xz, d.xz) > size * size * 2.6) { continue; }
     let q = vec3f(cos(ang) * d.x + sin(ang) * d.z, d.y, cos(ang) * d.z - sin(ang) * d.x) + vec3f(h.y, h.z, h.x) * 90.0;   // the pattern rides along with its cloud
     // Three heaps of different height on one flat base.
@@ -125,7 +125,7 @@ fn fair(p: vec3f) -> f32 {
   return best * keep;
 }
 // The last shower moves away while the sun comes out behind the viewer.
-fn shower(p: vec3f) -> f32 { let w = smoothstep(18.6, 19.8, u.t) * (1.0 - smoothstep(21.6, 23.2, u.t)); if (w <= 0.0) { return 0.0; } let q = (p.xz - vec2f(-58.0 - 5.0 * (u.t - 20.0), 4.0)) / vec2f(24.0, 52.0); return w * smoothstep(1.0, 0.3, length(q)) * smoothstep(62.0, 34.0, p.y); }
+fn shower(p: vec3f) -> f32 { let w = smoothstep(18.6, 19.8, u.t) * (1.0 - smoothstep(21.6, 23.2, u.t)); if (w <= 0.0) { return 0.0; } let r = length(p.xz); let out = (r - 60.0 - 4.0 * (u.t - 20.0)) / 22.0; return w * exp(-3.0 * out * out) * smoothstep(0.15, 0.8, dot(p.xz, vec2f(-0.944, -0.33)) / max(r, 1.0)) * smoothstep(74.0, 40.0, p.y); }
 fn streaks(p: vec3f) -> f32 { let y = (p.y + u.fall * u.t) * 0.05; return smoothstep(-0.25, 0.8, q_noise(vec3f(p.x * 0.75 + p.y * 0.1, y, p.z * 0.75)) + 0.6 * q_noise(vec3f(p.x * 0.21, y * 0.4, p.z * 0.21))); }
 struct Mix { cloud: f32, ash: f32, rain: f32, fair: f32 }
 fn parts(p: vec3f) -> Mix {
@@ -135,7 +135,7 @@ fn parts(p: vec3f) -> Mix {
     let d = textureSampleLevel(drift, smp, uvw(p), 0.0).xyz; let n = clamp(billow((p + d) * 0.115), 0.0, 1.0);
     let cut = u.carve * (1.0 - n) * mix(0.62, 0.18, smoothstep(0.2, 1.1, thick)); let v = clamp((1.35 * thick - cut) / max(1.0 - cut, 0.1), 0.0, 1.0) * edge; m.ash = v * s.y / thick; m.cloud = v - m.ash;
   }
-  let wet = s.z * 0.55 + 0.16 * shower(p); if (wet > 0.002) { m.rain = min(wet, 0.5) * streaks(p) * 0.35 * edge; }
+  let wet = s.z * 0.55 + 0.065 * shower(p); if (wet > 0.002) { m.rain = min(wet, 0.5) * streaks(p) * 0.35 * edge; }
   m.fair = fair(p) * edge; return m;
 }
 @compute @workgroup_size(4, 4, 4) fn bake(@builtin(global_invocation_id) g: vec3u) {
@@ -148,8 +148,8 @@ fn value(i: vec3u) -> f32 { let q = min(i, vec3u(${z.f - 1}u, ${z.fh - 1}u, ${z.
   if (g.x >= ${z.c}u || g.y >= ${z.ch}u || g.z >= ${z.c}u) { return; }
   let k = ${f(z.f / z.c)}; var sum = 0.0; for (var j = 0u; j < 27u; j++) { sum += value(vec3u((vec3f(g) + (vec3f(f32(j % 3u), f32((j / 3u) % 3u), f32(j / 9u)) + 0.5) / 3.0) * k)); }
   let p = (vec3f(g) + 0.5) * ${f((2 * z.half) / z.c)} - vec3f(${f(z.half)}, 0.0, ${f(z.half)}); let m = parts(p); let s = max(textureSampleLevel(load, smp, uvw(p), 0.0), vec4f(0.0));
-  let all = s.x + s.y + s.z * 0.3 + 0.16 * shower(p) + m.fair + 1e-4;
-  textureStore(thin, g, vec4f(sum / 27.0 * u.density, clamp(s.y / all, 0.0, 1.0), clamp((s.z * 0.3 + 0.16 * shower(p)) / all, 0.0, 1.0), 0.0));
+  let all = s.x + s.y + s.z * 0.3 + 0.065 * shower(p) + m.fair + 1e-4;
+  textureStore(thin, g, vec4f(sum / 27.0 * u.density, clamp(s.y / all, 0.0, 1.0), clamp((s.z * 0.3 + 0.065 * shower(p)) / all, 0.0, 1.0), 0.0));
 }`,
   block: /* wgsl */ `
 @group(0) @binding(0) var<storage, read_write> fine: array<u32>;   // only read, but it shares a buffer with what is written
@@ -253,7 +253,7 @@ fn ${id}_at(prim: u32, p: vec3f, time: f32, a: vec4f, b: vec4f) -> TracedPoint {
   // Drops send a bow back at 42 degrees and a fainter one at 51, with the colours turned round.
   if (m.y > 0.01) {
     let angle = degrees(acos(clamp(-c, -1.0, 1.0))); let first = exp(-pow((vec3f(angle) - vec3f(42.6, 41.5, 40.4)) / 0.62, vec3f(2.0))); let second = exp(-pow((vec3f(angle) - vec3f(50.2, 51.6, 53.2)) / 0.95, vec3f(2.0)));
-    let bow = a.z * (first + 0.3 * second) + 0.02 + 0.03 * smoothstep(41.0, 20.0, angle) + 0.25 * ${id}_lobe(c, 0.8);
+    let bow = a.z * (first + 0.2 * second) + 0.012 + 0.03 * smoothstep(41.0, 20.0, angle) + 0.25 * ${id}_lobe(c, 0.8);
     glow = mix(glow, shine.xyz * l.x * bow * 1.6 + blue * l.y * 0.2 + moon * 0.7 + (fire + bolt) * 0.12, m.y);
   }
   let air = shine.xyz * l.x * (vec3f(0.2, 0.42, 1.0) * 0.0597 * (1.0 + c * c) * 1.5 + vec3f(0.9, 0.8, 0.7) * 0.4 * ${id}_lobe(c, 0.7)) + blue * l.y * 0.2 + moon * 0.5 + (fire + bolt) * 0.09;

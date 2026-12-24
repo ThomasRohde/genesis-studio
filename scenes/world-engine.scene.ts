@@ -29,8 +29,9 @@ export default defineScene({
   tracks: [
     track('sky', 'clock', 'linear', [0, 0], [24, 24]),
     track('cam-world', 'azimuth', 'smooth', [0, -62], [4.6, -72]), track('cam-world', 'elevation', 'smooth', [0, 22], [4.6, 17]), track('cam-world', 'distance', 'smooth', [0, 372], [4.6, 300]),
-    track('cam-fire', 'azimuth', 'linear', [4.6, -112], [9.4, -132]), track('cam-fire', 'elevation', 'smooth', [4.6, 9], [9.4, 24]), track('cam-fire', 'distance', 'smooth', [4.6, 150], [6.4, 190], [9.4, 150]),
-    track('cam-fire', 'targetY', 'smooth', [4.6, 41], [6.4, 48], [9.4, 12]), track('cam-fire', 'targetX', 'smooth', [4.6, 0], [6.6, 0], [9.4, -20]), track('cam-fire', 'targetZ', 'smooth', [4.6, 0], [6.6, 0], [9.4, 8]),
+    // Close to the crater for the blast, then back and up with the column until all of it stands in the picture.
+    track('cam-fire', 'azimuth', 'smooth', [4.6, -118], [9.4, -84]), track('cam-fire', 'elevation', 'smooth', [4.6, 13], [6, 8], [9.4, 6]), track('cam-fire', 'distance', 'smooth', [4.6, 96], [5.4, 110], [8.4, 330], [9.4, 345]),
+    track('cam-fire', 'targetY', 'smooth', [4.6, 39], [5.4, 46], [8.4, 27], [9.4, 26]),
     track('cam-steam', 'azimuth', 'linear', [9.4, -96], [13.2, -76]), track('cam-steam', 'elevation', 'smooth', [9.4, 9], [13.2, 13]), track('cam-steam', 'distance', 'smooth', [9.4, 74], [13.2, 128]), track('cam-steam', 'targetY', 'smooth', [9.4, 5], [13.2, 18]),
     track('cam-storm', 'azimuth', 'linear', [13.2, -84], [18.2, -60]), track('cam-storm', 'elevation', 'smooth', [13.2, 10], [18.2, 15]), track('cam-storm', 'distance', 'smooth', [13.2, 330], [18.2, 268]),
     track('cam-green', 'azimuth', 'smooth', [18.2, 14], [20.4, 2], [24, -62]), track('cam-green', 'elevation', 'smooth', [18.2, 14], [24, 22]), track('cam-green', 'distance', 'smooth', [18.2, 250], [24, 372]), track('cam-green', 'targetY', 'smooth', [18.2, 14], [24, -8]),
@@ -43,5 +44,5 @@ export default defineScene({
     { id: 'storm', label: 'Storm', start: 13.2, end: 18.2, camera: ref('cam-storm', 'camera') },
     { id: 'green', label: 'Green', start: 18.2, end: 24, camera: ref('cam-green', 'camera') },
   ],
-  grade: { exposure: 0, contrast: 1.12, saturation: 1.05, bloom: 0.06, vignette: 0.3, grain: 0.01 },
+  grade: { exposure: 0.35, contrast: 1.12, saturation: 1.05, bloom: 0.06, vignette: 0.3, grain: 0.01 },
 });
