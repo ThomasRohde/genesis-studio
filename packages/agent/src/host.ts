@@ -43,6 +43,8 @@ async function snapshot(): Promise<(q: IncomingMessage, r: ServerResponse) => vo
 
 // ---------------------------------------------------------------- page bridge
 let page: WebSocket | null = null;
+/** An open studio window owns the open scene. Agents then edit what the person sees, while renders stay in the headless page. */
+let studio: WebSocket | null = null;
 let waiting: ((ws: WebSocket) => void)[] = [];
 let gpuInfo: unknown = null;
 const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
@@ -57,7 +59,7 @@ http.on('upgrade', (q, socket, head) => {
     ws.on('message', (raw) => {
       const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; id?: string; reply?: RpcResult };
       if (m.log) say('[page]', m.log);
-      if (m.ready) {
+      if (m.ready && url.searchParams.get('role') === 'studio') { studio = ws; say('studio connected'); } else if (m.ready) {
         gpuInfo = m.ready; page = ws;
         say('page ready', JSON.stringify(m.ready).slice(0, 200));
         waiting.forEach((f) => f(ws)); waiting = [];
@@ -69,6 +71,7 @@ http.on('upgrade', (q, socket, head) => {
       }
     });
     ws.on('close', () => {
+      if (studio === ws) { studio = null; say('studio closed'); }
       if (page !== ws) return;
       page = null;
       for (const p of pending.values()) p.reject(fail('page.closed', 'the render page went away during the call', 'source changed or the GPU was lost. Try again'));
@@ -77,28 +80,34 @@ http.on('upgrade', (q, socket, head) => {
   });
 });
 async function ask(method: string, params: unknown): Promise<unknown> {
-  ensureChrome();
-  const ws = page ?? (await Promise.race([
+  const wantsOpenScene = (method.startsWith('scene.') || method === 'page.document') && (method === 'scene.open' || !(params as { scene?: string }).scene);
+  if (!(studio && wantsOpenScene)) ensureChrome();
+  const ws = (wantsOpenScene ? studio : null) ?? page ?? (await Promise.race([
     new Promise<WebSocket>((r) => waiting.push(r)),
     new Promise<never>((_, no) => setTimeout(() => no(fail('page.timeout', 'the render page did not start within 60 s', `see ${join(STATE_DIR, 'host.log')}`)), 60_000)),
   ]));
   const id = randomBytes(8).toString('hex');
   return new Promise((ok, no) => { pending.set(id, { resolve: ok, reject: no }); ws.send(JSON.stringify({ id, method, params })); });
 }
-async function pixels(request: Omit<PageRender, 'upload'>): Promise<PageRenderResult & { rgba: Buffer }> {
+async function pixels(given: Omit<PageRender, 'upload'>): Promise<PageRenderResult & { rgba: Buffer }> {
+  // The headless page does not know the scene that is open in the studio, so it travels with the request.
+  const request = studio && !given.scene && !given.document ? { ...given, document: (await ask('scene.get', {})) as SceneDocument } : given;
   const upload = randomBytes(16).toString('hex');
   const body = new Promise<Buffer>((r) => uploads.set(upload, r));
   try { const result = (await ask('page.render', { ...request, upload })) as PageRenderResult; return { ...result, rgba: await body }; } finally { uploads.delete(upload); }
 }
 
 // ---------------------------------------------------------------- browser
-let chrome: ChildProcess | null = null;
-function ensureChrome(): void {
-  if (chrome && chrome.exitCode === null) return;
+function browser(): string {
   const candidates = [process.env['GENESIS_CHROME'], 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
   const exe = candidates.find((c) => c && existsSync(c));
   if (!exe) throw fail('chrome.missing', 'no Chrome or Edge found', 'set GENESIS_CHROME to the executable');
-  chrome = spawn(exe, [
+  return exe;
+}
+let chrome: ChildProcess | null = null;
+function ensureChrome(): void {
+  if (chrome && chrome.exitCode === null) return;
+  chrome = spawn(browser(), [
     '--headless=new', `--user-data-dir=${join(STATE_DIR, 'chrome')}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio',
     '--force-high-performance-gpu', '--use-webgpu-power-preference=force-high-performance', '--enable-webgpu-developer-features', '--enable-dawn-features=allow_unsafe_apis',
     '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
@@ -119,10 +128,11 @@ const inside = (path: string): string => {
 const stamp = (): string => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 const base = (i: CommandInput<'render.frame'> | CommandInput<'render.sheet'> | CommandInput<'render.video'>): Omit<PageRender, 'upload' | 'time'> =>
-  clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces }) as Omit<PageRender, 'upload' | 'time'>;
+  clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode }) as Omit<PageRender, 'upload' | 'time'>;
 
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>) => Promise<unknown> } = {
-  'host.status': async () => ({ origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/`, jobs: [...jobs.values()].map(report) }),
+  'host.status': async () => ({ origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: studio !== null, jobs: [...jobs.values()].map(report) }),
+  'studio.open': async () => { spawn(browser(), [`--app=${origin}/#${token}`, '--start-maximized'], { detached: true, stdio: 'ignore' }).unref(); return { opened: `${origin}/` }; },
   'host.stop': async () => { setTimeout(shutdown, 100); return { stopping: true }; },
   'scene.save': async ({ name }) => {
     const doc = (await ask('scene.get', {})) as SceneDocument;
@@ -161,7 +171,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const out = inside(i.out ?? `out/video/${doc.name}-${stamp()}.${ext}`);
     const job: Job = { id: randomBytes(4).toString('hex'), state: 'running', done: 0, total: last - first, out: relative(ROOT, out).replaceAll('\\', '/'), startedAt: Date.now(), msPerFrame: 0, stop: false };
     jobs.set(job.id, job);
-    void encode(job, i, fps, first, out).catch((e: unknown) => { job.state = 'failed'; job.error = toDiagnostics(e); say('job failed', e); });
+    void encode(job, i, doc, fps, first, out).catch((e: unknown) => { job.state = 'failed'; job.error = toDiagnostics(e); say('job failed', e); });
     return report(job);
   },
   'job.status': async ({ id }) => report(jobOf(id)),
@@ -170,7 +180,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
 const jobOf = (id: string): Job => { const j = jobs.get(id); if (!j) throw fail('job.unknown', `there is no job ${id}`); return j; };
 const report = (j: Job): object => ({ id: j.id, state: j.state, done: j.done, total: j.total, out: j.out, secondsPerFrame: +(j.msPerFrame / 1000).toFixed(2), secondsLeft: Math.round((j.msPerFrame * (j.total - j.done)) / 1000), ...(j.error ? { error: j.error } : {}) });
 
-async function encode(job: Job, i: CommandInput<'render.video'>, fps: number, first: number, out: string): Promise<void> {
+async function encode(job: Job, i: CommandInput<'render.video'>, doc: SceneDocument, fps: number, first: number, out: string): Promise<void> {
   const tag = 'range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709';
   const filter = (format: string): string[] => ['-vf', `scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+lanczos,format=${format},setparams=${tag}`];
   const codec = {
@@ -187,7 +197,7 @@ async function encode(job: Job, i: CommandInput<'render.video'>, fps: number, fi
   try {
     for (let f = 0; f < job.total && !job.stop; f++) {
       const began = Date.now();
-      const { rgba } = await pixels({ ...base(i), time: (first + f) / fps });
+      const { rgba } = await pixels({ ...base(i), scene: undefined, edits: undefined, document: doc, time: (first + f) / fps });
       if (ff.exitCode !== null) break;
       if (!ff.stdin.write(rgba)) await Promise.race([once(ff.stdin, 'drain'), ended]);
       job.done++;

@@ -1,0 +1,241 @@
+import { BufferAttribute, BufferGeometry, DoubleSide, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, Scene, SphereGeometry, StorageBufferAttribute, WebGPURenderer, type Node } from 'three/webgpu';
+import { cameraPosition, float, frontFacing, instanceIndex, normalGeometry, positionGeometry, storage, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
+import { SURFACE_WGSL, type AreaLight, type InstanceSet, type SceneValue, type Shape } from '@genesis/sdk';
+import type { Gpu } from '@genesis/gpu';
+import type { FrameView } from './frame.ts';
+import { FILM_WGSL } from './film.wgsl.ts';
+import { lightFrame } from './pathtracer.ts';
+import { DEFAULT_ENVIRONMENT } from './pathtracer.wgsl.ts';
+
+/**
+ * Real-time preview with Three.js, TSL and WGSL on the device that the path tracer uses.
+ *
+ * It keeps what makes metal look like metal: the same surface programs, the same anisotropic lobes and mirror images of
+ * the real area lights, found analytically. It leaves out what needs rays between objects: shadows, and objects that
+ * mirror each other. Implicit and traced shapes are not drawn, and `skipped` names them.
+ */
+const COMMON = /* wgsl */ `
+const PI = 3.14159265359;
+fn pow5(x: f32) -> f32 { let y = x * x; return y * y * x; }
+${FILM_WGSL}
+${SURFACE_WGSL}
+fn row_vec(m0: vec4f, m1: vec4f, m2: vec4f, v: vec3f) -> vec3f { return vec3f(dot(m0.xyz, v), dot(m1.xyz, v), dot(m2.xyz, v)); }
+// Mirror direction for one of a fixed set of visible normals (Dupuy & Benyoub 2023). A fixed set cannot shimmer.
+fn lobe_dir(wo: vec3f, ax: f32, ay: f32, u: vec2f) -> vec3f {
+  let w = normalize(vec3f(wo.x * ax, wo.y * ay, wo.z));
+  let phi = 2.0 * PI * u.x; let z = (1.0 - u.y) * (1.0 + w.z) - w.z;
+  let s = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
+  let h = vec3f(s * cos(phi), s * sin(phi), z) + w;
+  return reflect(-wo, normalize(vec3f(h.x * ax, h.y * ay, max(h.z, 1e-6))));
+}
+// Light seen along a cone. Its edges are as soft as the cone is wide.
+fn lights_along(lights: ptr<storage, array<vec4f>, read>, count: i32, p: vec3f, d: vec3f, cone: f32) -> vec3f {
+  var sum = vec3f(0.0);
+  for (var i = 0; i < count; i++) {
+    let c = lights[i * 4]; let u = lights[i * 4 + 1]; let v = lights[i * 4 + 2]; let e = lights[i * 4 + 3];
+    let n = cross(u.xyz, v.xyz);                       // u and v are unit vectors, and n faces the subject
+    let facing = -dot(d, n);
+    if (facing <= 0.0) { continue; }
+    let t = dot(p - c.xyz, n) / facing;
+    if (t <= 0.0) { continue; }
+    let q = p + d * t - c.xyz;
+    let a = vec2f(dot(q, u.xyz) / u.w, dot(q, v.xyz) / v.w);
+    let soft = vec2f(cone * t) / vec2f(u.w, v.w) + 0.01;
+    var k = 0.0;
+    if (c.w > 0.5) { k = 1.0 - smoothstep(1.0 - soft.x, 1.0 + soft.x, length(a)); }
+    else { let m = 1.0 - smoothstep(max(vec2f(0.0), 1.0 - soft), 1.0 + soft, abs(a)); k = m.x * m.y * min(1.0, 1.0 / soft.x) * min(1.0, 1.0 / soft.y); }
+    let r = select(max(abs(a.x), abs(a.y)), length(a), c.w > 0.5);
+    sum += e.rgb * k * mix(1.0, 0.12 + 0.88 * (1.0 - smoothstep(0.15, 1.0, r)), e.w);
+  }
+  return sum;
+}
+`;
+
+const shade = (finish: string | null): string => /* wgsl */ `
+fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<storage, array<vec4f>, read>, id: u32, op: vec3f, on: vec3f, eye: vec3f,
+                base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool) -> vec4f {
+  let m0 = rows[id * 3u]; let m1 = rows[id * 3u + 1u]; let m2 = rows[id * 3u + 2u];
+  let h = vec4f(op, 1.0); let p = vec3f(dot(m0, h), dot(m1, h), dot(m2, h));
+  let size = max(1e-6, length(vec3f(m0.x, m1.x, m2.x)));
+  let dist = distance(eye, p);
+  var s: Surface;
+  s.p = op; s.n = normalize(on); s.shade_n = s.n; s.tangent = vec3f(1.0, 0.0, 0.0); s.base = base.rgb; s.roughness = look.x; s.anisotropy = look.y; s.film = film.x; s.coat = look.z;
+  s.footprint = dist * pixel / size; s.seed = fract(f32(id) * 0.61803398875); s.data = vec4f(0.0); s.emission = glow;
+  ${finish ? `${finish}(&s, fa, fb);` : ''}
+  let wo = normalize(eye - p);
+  // Instances scale uniformly enough that the direct transform serves normals too.
+  var n = normalize(row_vec(m0, m1, m2, s.shade_n)); if (!facing) { n = -n; }
+  if (dot(n, wo) < 0.02) { n = normalize(n + wo * (0.02 - dot(n, wo))); }
+  var t = row_vec(m0, m1, m2, s.tangent); t -= n * dot(n, t);
+  if (dot(t, t) < 1e-8) { t = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9); t -= n * dot(n, t); }
+  t = normalize(t); let b = cross(n, t);
+  let wl = vec3f(dot(wo, t), dot(wo, b), dot(wo, n));
+  // Widen the lobe where a pixel covers many normals, so that small parts do not sparkle.
+  let bend = min(0.18, 0.5 * dot(fwidth(n), fwidth(n)));
+  let alpha = sqrt(s.roughness * s.roughness * s.roughness * s.roughness + bend); let aspect = sqrt(max(0.05, 1.0 - 0.9 * s.anisotropy));
+  let ax = clamp(alpha / aspect, 0.002, 1.0); let ay = clamp(alpha * aspect, 0.002, 1.0);
+  let metal = base.w; let f0 = mix(vec3f(pow((look.w - 1.0) / (look.w + 1.0), 2.0)), s.base, metal);
+  let taps = select(16, 4, ax < 0.02);
+  var spec = vec3f(0.0);
+  for (var i = 0; i < taps; i++) {
+    let u = fract(vec2f(0.5) + f32(i + 1) * vec2f(0.7548776662, 0.5698402910));
+    let dl = lobe_dir(wl, ax, ay, u);
+    if (dl.z <= 0.0) { continue; }
+    let d = t * dl.x + b * dl.y + n * dl.z;
+    let c = max(0.001, dot(normalize(wl + dl), wl));
+    var f = f0 + (1.0 - f0) * pow5(1.0 - c);
+    if (s.film > 0.0) { f = film_fresnel(c, s.film, film.y, f0); }
+    // Below the horizon a reflection meets other parts, not the studio. They are mostly dark and a little warm.
+    let open = smoothstep(-0.35, 0.25, d.y);
+    spec += f * (lights_along(lights, count, p, d, 0.02 + 1.1 * ay) * open + environment(d) + mix(vec3f(0.055, 0.047, 0.04), vec3f(0.0), open));
+  }
+  spec /= f32(taps);
+  var body = vec3f(0.0);
+  if (metal < 0.5) {
+    if (absorb.w > 0.5) {                               // clear stone: one refraction through, tinted by its depth
+      let r = refract(-wo, n, 1.0 / look.w); let depth = size * 1.6 * abs(dot(n, r));
+      let through = lights_along(lights, count, p, r, 0.7) * 0.35 + lights_along(lights, count, p, reflect(r, n), 0.5) * 0.4 + environment(r) + 0.12;
+      body = through * exp(-absorb.rgb * depth);
+    } else {
+      for (var i = 0; i < 6; i++) {                     // cosine-weighted, wide cones
+        let u = fract(vec2f(0.5) + f32(i + 1) * vec2f(0.7548776662, 0.5698402910)); let r = sqrt(u.x); let a = 2.0 * PI * u.y;
+        body += lights_along(lights, count, p, normalize(t * r * cos(a) + b * r * sin(a) + n * sqrt(1.0 - u.x)), 0.45);
+      }
+      body = s.base * (body / 6.0 + environment(n));
+    }
+  }
+  return vec4f(min(spec + body + s.emission, vec3f(200.0)), 1.0);
+}`;
+
+type Rows = { attribute: StorageBufferAttribute; set: InstanceSet };
+interface Stage { readonly scene: Scene; readonly sets: Rows[]; readonly shapes: Set<Shape>; readonly skipped: string[] }
+const KEPT_STAGES = 3, KEPT_SIZES = 3;
+interface NativeTexture { texture: GPUTexture }
+
+export class RasterPreview {
+  private readonly gpu: Gpu;
+  private readonly renderer: WebGPURenderer;
+  private readonly camera = new PerspectiveCamera();
+  private readonly targets = new Map<string, RenderTarget>();
+  private readonly pixel = uniform(0.001);
+  private readonly geometries = new Map<Shape, BufferGeometry>();
+  /** Least recently used first. The studio switches between the open scene and thumbnails all the time. */
+  private readonly stages = new Map<SceneValue, Stage>();
+
+  private constructor(gpu: Gpu, renderer: WebGPURenderer) { this.gpu = gpu; this.renderer = renderer; this.camera.matrixAutoUpdate = true; }
+
+  static async create(gpu: Gpu): Promise<RasterPreview> {
+    const renderer = new WebGPURenderer({ device: gpu.device, canvas: document.createElement('canvas'), antialias: false });
+    await renderer.init();
+    // Three would fall back to WebGL without a word. Genesis never does.
+    if (!(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend) throw new Error('the preview needs WebGPU');
+    renderer.autoClear = true;
+    renderer.setClearColor(0x000000, 1);
+    return new RasterPreview(gpu, renderer);
+  }
+
+  private geometryOf(shape: Shape): BufferGeometry | null {
+    const known = this.geometries.get(shape);
+    if (known) return known;
+    let g: BufferGeometry;
+    if (shape.kind === 'sphere') g = new SphereGeometry(1, 96, 64);
+    else if (shape.kind === 'mesh') {
+      g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(shape.positions, 3));
+      g.setAttribute('normal', new BufferAttribute(shape.normals, 3));
+      g.setIndex(new BufferAttribute(shape.indices, 1));
+    } else return null;
+    this.geometries.set(shape, g);
+    return g;
+  }
+
+  /** Names of instance sets that this backend cannot draw. */
+  skipped(scene: SceneValue): readonly string[] { return this.stages.get(scene)?.skipped ?? []; }
+
+  /** Builds draw calls for a scene, or finds the ones it built before. */
+  prepare(scene: SceneValue): Stage {
+    const known = this.stages.get(scene);
+    if (known) { this.stages.delete(scene); this.stages.set(scene, known); return known; }
+    const stage: Stage = { scene: new Scene(), sets: [], shapes: new Set(), skipped: [] };
+    const lights = new StorageBufferAttribute(packLights(scene.lights), 4);
+    const lightNode = storage(lights, 'vec4').toReadOnly();
+    const env = (scene.environment ?? DEFAULT_ENVIRONMENT).wgsl;
+    const common = wgsl(`${COMMON}\n${env}`);
+    const programs = new Map<string, unknown>();
+    for (const set of scene.instances) {
+      const geometry = this.geometryOf(set.shape);
+      if (!geometry) { stage.skipped.push(set.name); continue; }
+      if (set.count === 0) continue;
+      stage.shapes.add(set.shape);
+      const data = new Float32Array(set.count * 12);
+      set.sample(0, data, 0);
+      const attribute = new StorageBufferAttribute(data, 4), rows = storage(attribute, 'vec4').toReadOnly();
+      const m = set.material, f = m.finish, id = f?.program.id ?? '';
+      let fn = programs.get(id) as ((...a: unknown[]) => Node) | undefined;
+      if (!fn) { fn = wgslFn(shade(f ? id : null), [common, ...(f ? [wgsl(f.program.wgsl)] : [])]) as unknown as (...a: unknown[]) => Node; programs.set(id, fn); }
+      const at = instanceIndex.mul(3), h = vec4(positionGeometry, 1);
+      const material = new NodeMaterial();
+      material.side = m.transmission ? FrontSide : DoubleSide;
+      const world = (k: number): Node<'float'> => (rows.element(at.add(k)) as unknown as Node<'vec4'>).dot(h) as unknown as Node<'float'>;
+      material.positionNode = vec4(world(0) as never, world(1) as never, world(2) as never, 1).xyz as never;
+      const c = (x: readonly number[], w = 0): Node => vec4(x[0], x[1], x[2], x[3] ?? w) as unknown as Node;
+      material.fragmentNode = fn(
+        lightNode, float(scene.lights.length).toInt(), rows, varying(instanceIndex).toUint(), varying(positionGeometry), varying(normalGeometry), cameraPosition,
+        c(m.baseColor, m.metallic), c([m.roughness, m.anisotropy ?? 0, m.coat ?? 0, m.ior ?? 1.5]), c([m.filmThickness ?? 0, m.filmIor ?? 1.5, 0, 0]),
+        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(m.absorption ?? [0, 0, 0], m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, frontFacing,
+      ) as never;
+      const mesh = new Mesh(geometry, material);
+      mesh.count = set.count; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+      stage.scene.add(mesh);
+      stage.sets.push({ attribute, set });
+    }
+    this.stages.set(scene, stage);
+    for (const [old, s] of this.stages) {
+      if (this.stages.size <= KEPT_STAGES) break;
+      for (const m of s.scene.children) ((m as Mesh).material as NodeMaterial).dispose();
+      this.stages.delete(old);
+    }
+    for (const [shape, g] of this.geometries) if (![...this.stages.values()].some((s) => s.shapes.has(shape))) { g.dispose(); this.geometries.delete(shape); }
+    return stage;
+  }
+
+  private targetFor(w: number, h: number): RenderTarget {
+    const key = `${w}x${h}`;
+    const target = this.targets.get(key) ?? new RenderTarget(w, h, { type: HalfFloatType, samples: 4 });
+    this.targets.delete(key); this.targets.set(key, target);
+    if (this.targets.size > KEPT_SIZES) { const [old, t] = this.targets.entries().next().value!; t.dispose(); this.targets.delete(old); }
+    return target;
+  }
+
+  /** Draws into `out`, an rgba16float texture of the view's size. */
+  render(view: FrameView, out: GPUTexture): void {
+    const stage = this.prepare(view.scene);
+    const { width: w, height: h, time } = view;
+    const target = this.targetFor(w, h);
+    for (const { attribute, set } of stage.sets) if (set.dynamic) { set.sample(time, attribute.array as Float32Array, 0); attribute.needsUpdate = true; }
+    const pose = view.camera(time), c = this.camera, d = Math.hypot(...pose.position.map((x, i) => x - pose.target[i]));
+    c.fov = (2 * Math.atan((18 / pose.focalLength) * (h / w)) * 180) / Math.PI;
+    c.aspect = w / h; c.near = d / 200; c.far = d * 60;
+    c.position.set(...pose.position); c.up.set(...(pose.up ?? [0, 1, 0])); c.lookAt(...pose.target);
+    c.updateProjectionMatrix(); c.updateMatrixWorld();
+    this.pixel.value = 36 / pose.focalLength / w;
+    this.renderer.setRenderTarget(target);
+    this.renderer.render(stage.scene, c);
+    // The one use of Three's internals. The version is pinned for this line.
+    const native = (this.renderer.backend as unknown as { get(t: unknown): NativeTexture }).get(target.texture).texture;
+    const e = this.gpu.device.createCommandEncoder({ label: 'preview copy' });
+    e.copyTextureToTexture({ texture: native }, { texture: out }, [w, h]);
+    this.gpu.device.queue.submit([e.finish()]);
+  }
+
+  dispose(): void { for (const g of this.geometries.values()) g.dispose(); for (const t of this.targets.values()) t.dispose(); this.renderer.dispose(); }
+}
+
+function packLights(lights: readonly AreaLight[]): Float32Array {
+  const out = new Float32Array(Math.max(16, lights.length * 16));
+  lights.forEach((l, i) => {
+    const { u, v } = lightFrame(l);
+    out.set([...l.position, l.shape === 'disc' ? 1 : 0, ...u, l.size[0] / 2, ...v, l.size[1] / 2, ...l.radiance, l.falloff ?? 0], i * 16);
+  });
+  return out;
+}

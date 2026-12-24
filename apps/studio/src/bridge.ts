@@ -5,8 +5,8 @@ import { findScene, listScenes } from './scenes.ts';
 
 /** Executes protocol commands against an engine. The headless page and the studio use the same code. */
 export function createExecutor(engine: Engine, token: string): (method: string, params: never) => Promise<unknown> {
-  const pick = (scene?: string, edits?: readonly unknown[]): SceneDocument => {
-    const doc = ((edits ?? []) as SceneEdit[]).reduce(applyEdit, scene ? findScene(scene) : engine.document);
+  const pick = (scene?: string, edits?: readonly unknown[], given?: SceneDocument): SceneDocument => {
+    const doc = ((edits ?? []) as SceneEdit[]).reduce(applyEdit, given ?? (scene ? findScene(scene) : engine.document));
     const errors = validateDocument(doc, engine.registry).filter((d) => d.severity === 'error');
     if (errors.length) throw new GenesisError(errors);
     return doc;
@@ -30,16 +30,16 @@ export function createExecutor(engine: Engine, token: string): (method: string, 
       await engine.tracer.prepare(cooked.scene);
       return {
         nodes: cooked.nodes, lights: cooked.scene.lights.map((l) => l.name), ...engine.stats(),
-        instances: cooked.scene.instances.map((s) => ({ name: s.name, count: s.count, trianglesEach: s.shape.kind === 'mesh' ? s.shape.indices.length / 3 : 'exact sphere', material: s.material.name, moves: s.dynamic })),
+        instances: cooked.scene.instances.map((s) => ({ name: s.name, count: s.count, trianglesEach: s.shape.kind === 'mesh' ? s.shape.indices.length / 3 : s.shape.kind === 'sphere' ? 'exact sphere' : s.shape.kind, material: s.material.name, moves: s.dynamic })),
       };
     }),
     'generators.list': ({ category }: CommandInput<'generators.list'>) => engine.registry.list().filter((g) => !category || g.category === category).map((g) => ({ id: g.id, version: g.version, category: g.category, title: g.title, summary: g.summary })),
     'generators.describe': ({ id }: CommandInput<'generators.describe'>) => engine.registry.describe(engine.registry.resolve(id)),
     'page.document': ({ scene, edits }: { scene?: string; edits?: unknown[] }) => pick(scene, edits),
     'page.render': async (i: PageRender): Promise<PageRenderResult> => {
-      const from = pick(i.scene, i.edits);
+      const from = pick(i.scene, i.edits, i.document as SceneDocument | undefined);
       const doc = i.variation ? engine.variation(i.variation.seed, i.variation.amount, i.variation.nodes, from) : from;
-      const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, ...(i.shot ? { shot: i.shot } : {}) }, doc);
+      const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, mode: i.mode, ...(i.shot ? { shot: i.shot } : {}) }, doc);
       const sent = await fetch(`/genesis/upload/${i.upload}`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: new Blob([f.pixels]) });
       if (!sent.ok) throw new Error(`upload failed with ${sent.status}`);
       return { ms: f.ms, samples: f.samples, ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };
@@ -53,9 +53,9 @@ export function createExecutor(engine: Engine, token: string): (method: string, 
 }
 
 /** Connects a page to the host. Returns a function that closes the connection. */
-export function connectBridge(engine: Engine, token: string): () => void {
+export function connectBridge(engine: Engine, token: string, role: 'render' | 'studio' = 'render'): () => void {
   const execute = createExecutor(engine, token);
-  const ws = new WebSocket(`ws://${location.host}/genesis/bridge?token=${token}`);
+  const ws = new WebSocket(`ws://${location.host}/genesis/bridge?role=${role}&token=${token}`);
   ws.onopen = () => ws.send(JSON.stringify({ ready: engine.gpu.info }));
   ws.onmessage = async (e) => {
     const { id, method, params } = JSON.parse(String(e.data)) as { id: string; method: string; params: never };

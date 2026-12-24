@@ -1,8 +1,9 @@
 import {
-  frameCount, frameTime, GenesisError, varyParams, createRandom, resolveParams, type Diagnostic, type GeneratorRegistry, type ParamValue, type SceneDocument, type SceneEdit,
+  frameCount, frameTime, GenesisError, varyParams, createRandom, resolveParams, type Diagnostic, type GeneratorRegistry, type ParamValue, type SceneDocument, type SceneEdit, type SceneValue,
 } from '@genesis/sdk';
 import { Gpu } from '@genesis/gpu';
 import { PathTracer, PostChain, type FrameView } from '@genesis/render';
+import type { RasterPreview } from '@genesis/render/raster';
 import { checkLoop, Cooker, type CookedScene } from './cook.ts';
 import { applyEdit, describeEdits, History, validateDocument } from './document.ts';
 
@@ -16,6 +17,8 @@ export interface RenderOptions {
   readonly maxBounces?: number;
   /** 0 … 4. 0 is off. Defaults to 1.5. */
   readonly denoise?: number;
+  /** `preview` draws one rasterised frame instead of path tracing. */
+  readonly mode?: 'final' | 'preview';
   readonly onProgress?: (done: number, total: number) => void;
   /** Return true to stop early. */
   readonly cancelled?: () => boolean;
@@ -28,7 +31,11 @@ export class Engine {
   readonly registry: GeneratorRegistry;
   readonly tracer: PathTracer;
   readonly post: PostChain;
+  private raster: Promise<RasterPreview> | null = null;
   private readonly cooker: Cooker;
+  /** Cooks documents that are not open, such as thumbnails, without disturbing the cache of the open one. */
+  private readonly aside: Cooker;
+  private readonly smallPost: PostChain;
   private history: History | null = null;
   private readonly listeners = new Set<() => void>();
   private lane: Promise<unknown> = Promise.resolve();
@@ -36,7 +43,7 @@ export class Engine {
   private constructor(gpu: Gpu, registry: GeneratorRegistry) {
     this.gpu = gpu; this.registry = registry;
     this.tracer = new PathTracer(gpu); this.post = new PostChain(gpu);
-    this.cooker = new Cooker(registry, gpu.device);
+    this.cooker = new Cooker(registry, gpu.device); this.aside = new Cooker(registry, gpu.device); this.smallPost = new PostChain(gpu);
   }
   static async create(registry: GeneratorRegistry, onLost?: (reason: string, message: string) => void): Promise<Engine> {
     return new Engine(await Gpu.request(onLost), registry);
@@ -86,6 +93,24 @@ export class Engine {
     return { scene: cooked.scene, camera: (t) => cooked.pose(shot, t), time: o.time, shutter: d.shutter / d.fps, width: o.width, height: o.height, metresPerUnit: d.metresPerUnit, grade: d.grade };
   }
 
+  /** Real-time picture through the same grade as the final. Three.js loads on first use. Call it inside `exclusive`. */
+  async preview(view: FrameView, seed = 1, post = this.post): Promise<GPUTexture> {
+    this.raster ??= import('@genesis/render/raster').then((m) => m.RasterPreview.create(this.gpu));
+    (await this.raster).render(view, post.target(view.width, view.height));
+    return post.finish(view.grade, seed);
+  }
+
+  /** Small preview of the open document, or of another one that stays closed. */
+  thumbnail(o: { time: number; width: number; height: number; shot?: string }, doc?: SceneDocument): Promise<Uint8Array<ArrayBuffer>> {
+    return this.exclusive(async () => {
+      const cooked = doc ? await this.aside.cook(doc, o.time) : await this.cook(o.time);
+      return this.gpu.readRgba8(await this.preview(this.view(cooked, o), 1, this.smallPost));
+    });
+  }
+  /** Cooks a document that stays closed. */
+  cookAside(doc: SceneDocument, time = 0): Promise<CookedScene> { return this.aside.cook(doc, time); }
+  async notDrawnInPreview(scene: SceneValue): Promise<readonly string[]> { return (await this.raster)?.skipped(scene) ?? []; }
+
   /** Final-quality still. Deterministic for equal document, options and GPU driver. */
   render(options: RenderOptions, doc?: SceneDocument): Promise<RenderedFrame> {
     const { time = 0, width, height, samples = 64, denoise = 1.5 } = options;
@@ -95,6 +120,10 @@ export class Engine {
       await this.cooker.advance(time);
       const view = this.view(cooked, { time, width, height, ...(options.shot ? { shot: options.shot } : {}) });
       const seed = 1 + Math.round(time * cooked.document.fps);
+      if (options.mode === 'preview') {
+        const pixels = await this.gpu.readRgba8(await this.preview(view, seed));
+        return { width, height, pixels, ms: performance.now() - began, samples: 0 };
+      }
       await this.tracer.prepare(cooked.scene);
       this.tracer.reset(width, height);
       for (let i = 0; i < samples && !options.cancelled?.(); i++) {
@@ -131,5 +160,5 @@ export class Engine {
     return [...cooked.diagnostics, ...checkLoop(cooked), ...this.gpu.errors];
   }
   stats(): object { return { tracer: this.tracer.stats, memory: this.gpu.memory, gpu: this.gpu.info, errors: this.gpu.errors }; }
-  dispose(): void { this.cooker.dispose(); this.tracer.dispose(); this.post.dispose(); this.gpu.device.destroy(); }
+  dispose(): void { this.cooker.dispose(); this.aside.dispose(); this.smallPost.dispose(); this.tracer.dispose(); this.post.dispose(); this.gpu.device.destroy(); }
 }

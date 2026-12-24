@@ -4,7 +4,7 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"], "types": ["@webgpu/types", "node", "vite/client"],
     "strict": true, "noImplicitOverride": true, "noFallthroughCasesInSwitch": true, "noUnusedLocals": true, "noUnusedParameters": true,
     "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "allowImportingTsExtensions": true, "noEmit": true,
-    "jsx": "react-jsx", "skipLibCheck": true
+    "jsx": "react-jsx", "jsxImportSource": "preact", "skipLibCheck": true
   },
   "include": ["packages/*/src", "packages/*/test", "apps/*/src", "scenes", "vite.config.ts", "vitest.config.ts"]
 }

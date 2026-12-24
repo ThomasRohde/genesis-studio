@@ -3,5 +3,5 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "dependencies": { "@genesis/sdk": "workspace:*", "@genesis/gpu": "workspace:*", "@genesis/render": "workspace:*", "@genesis/runtime": "workspace:*", "@genesis/library": "workspace:*", "@genesis/agent": "workspace:*" }
+  "dependencies": { "@genesis/sdk": "workspace:*", "@genesis/gpu": "workspace:*", "@genesis/render": "workspace:*", "@genesis/runtime": "workspace:*", "@genesis/library": "workspace:*", "@genesis/agent": "workspace:*", "preact": "11.3.0" }
 }

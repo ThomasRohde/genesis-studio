@@ -3,6 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@genesis/sdk": "workspace:*", "@genesis/gpu": "workspace:*" }
+  "exports": { ".": "./src/index.ts", "./raster": "./src/raster.ts" },
+  "dependencies": { "@genesis/sdk": "workspace:*", "@genesis/gpu": "workspace:*", "three": "0.188.0" }
 }
