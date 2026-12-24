@@ -10,7 +10,9 @@ export interface PathTracerStats {
 }
 export interface TraceOptions { readonly maxBounces?: number; readonly clampIndirect?: number; readonly seed?: number;
   /** Samples that share one moment of the shutter. More is faster, and fewer moments blur motion less smoothly. */
-  readonly hold?: number }
+  readonly hold?: number;
+  /** Value of `frame.knob`, for the studio's editor alone. Reset the picture when it changes. */
+  readonly knob?: number }
 
 const UNIFORM_STRIDE = 256;
 const MAX_TILES = 64;
@@ -216,7 +218,7 @@ export class PathTracer {
       f.set(cam.up, o + 8); u[o + 11] = options.maxBounces ?? 7;
       f.set(cam.forward, o + 12); u[o + 15] = options.seed ?? 1;
       u.set([this.width, this.height, i * rows, Math.min(rows, this.height - i * rows)], o + 16);
-      f.set([cam.lensRadius, cam.focus, options.clampIndirect ?? 6, cam.pixelAngle, t], o + 20);
+      f.set([cam.lensRadius, cam.focus, options.clampIndirect ?? 6, cam.pixelAngle, t, options.knob ?? 0], o + 20);
     }
     device.queue.writeBuffer(this.uniforms, 0, data);
     const start = performance.now();

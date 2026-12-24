@@ -184,6 +184,7 @@ struct Frame {
   size: vec2u, tile: vec2u,            // tile = first row, row count
   lens_radius: f32, focus: f32, clamp_indirect: f32, pixel_angle: f32,
   time: f32,                           // instant of this sample, seconds
+  knob: f32,                           // a number that somebody drags in the studio's editor, 0 everywhere else
 }
 struct Node { lo0: vec3f, c0: u32, hi0: vec3f, p0: u32, lo1: vec3f, c1: u32, hi1: vec3f, p1: u32 }
 struct Tri { v0: vec3f, n0: u32, e1: vec3f, n1: u32, e2: vec3f, n2: u32 }

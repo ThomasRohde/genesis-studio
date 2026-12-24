@@ -59,6 +59,8 @@ export function writeSource(path: string, text: string, base: string | null): { 
   const at = locate(path, 'write');
   const now = at.exists ? hashOf(readFileSync(at.full, 'utf8')) : null;
   if (now !== base) throw fail('source.conflict', now === null ? `${path} was removed in the meantime` : `${path} changed on disk after you opened it`, 'open it again and repeat the edit');
+  // The studio's editor sets this number while somebody drags. Every other render sees 0.
+  if (/\bframe\s*\.\s*knob\b/.test(text)) throw fail('source.knob', `${path} reads frame.knob, which only the studio's editor sets`, 'write the number into the code');
   writeFileSync(at.full, sized(text));
   return { path: at.path, hash: hashOf(text) };
 }

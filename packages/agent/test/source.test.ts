@@ -32,6 +32,7 @@ describe('source files', () => {
     expect(a.hash).toBe(readSource(path).hash);
     expect(codeOf(() => writeSource(path, 'x', null))).toBe('source.conflict');
     expect(codeOf(() => writeSource(path, 'x', hashOf('other')))).toBe('source.conflict');
+    expect(codeOf(() => writeSource(path, 'const w = `return p.x * frame.knob;`;', a.hash))).toBe('source.knob');
     writeSource(path, 'export const a = 2;\n', a.hash);
     expect(readFileSync(join(own, 'draft.ts'), 'utf8')).toBe('export const a = 2;\n');
     expect(codeOf(() => writeSource(path, 'x'.repeat(600_000), readSource(path).hash))).toBe('source.size');
