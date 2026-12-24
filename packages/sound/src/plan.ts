@@ -76,6 +76,8 @@ export function planOf(track: Soundtrack, stage: Stage): Plan {
         if (own === null) continue;
         const hit = { ...usually, ...own }, ear = ears(e.at, e.t);
         if (![hit.level, hit.hardness, hit.pitch].every(Number.isFinite)) throw new GenesisError({ severity: 'error', code: 'sound.play', message: `play of ${s.title} did not return numbers for contact ${e.index}`, path: s.id });
+        // A sound that swells is often silent. What nobody can hear needs no place in the plan.
+        if (ear.left * hit.level === 0 && ear.right * hit.level === 0) continue;
         const touches = banks.get(hit.pitch) ?? [];
         touches.push([fine(e.t), fine(contactTime(clamp(hit.hardness, 0, 1))), fine(ear.left * hit.level), fine(ear.right * hit.level)]);
         banks.set(hit.pitch, touches);

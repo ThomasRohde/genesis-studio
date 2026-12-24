@@ -30,3 +30,8 @@ export const crystal = defineBody({
   id: 'crystal', title: 'Ruby', material: 'sapphire',
   values: { thick: 4.2, long: 271, ring: 1.6 },
 });
+
+export const pins = defineBody({
+  id: 'pins', title: 'Lit pins', material: 'glass',
+  values: { thick: 6, long: 236, ring: 3 },
+});
