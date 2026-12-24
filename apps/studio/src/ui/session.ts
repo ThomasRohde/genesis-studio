@@ -5,7 +5,8 @@ import { LOOKS, type FrameView, type Look } from '@genesis/render';
 import { brokenScenes, findScene, isSaved, listScenes, onScenes } from '../scenes.ts';
 import { GuideLook, TRACED_LOOKS } from './guides.ts';
 import { Profiler } from './profiler.ts';
-import { capLoops, changedIn, checkShader, withPrograms } from './shader.ts';
+import { capLoops, changedIn, checkShader, withPrograms, withValue } from './shader.ts';
+import { ValueLook, type ValueReading } from './value.ts';
 import type { Problem } from './sandbox.ts';
 import { Views } from './views.ts';
 import { fly, freeFrom, orbitParams, poseOf, type FreeCamera } from './view.ts';
@@ -20,6 +21,8 @@ const GUIDE_SAMPLES = 12;
 export const QUICK_SAMPLES = 24;
 /** A traced sample of a draft may take this long at the size of the window. More would freeze the whole computer. */
 const DRAFT_LIMIT_MS = 2500;
+/** Changed copies of shaders on top of the draft, for this window only. */
+interface Overlay { /** Programs that read `frame.knob`. */ readonly programs: ReadonlyMap<string, string> | null; readonly shown: ReadonlyMap<string, string> | null; /** Numbers per point of the shown value. */ readonly parts: number; readonly revision: number }
 export interface Project { readonly name: string; readonly hash: string }
 /** What survives a reload of the page. */
 interface Kept { document: SceneDocument | null; scene: string; project: Project | null; clean: SceneDocument | null; time: number; selected: string | null; look: Look; refine: boolean; format: keyof typeof FORMATS }
@@ -60,7 +63,17 @@ export class Session {
   private drafts = 0;
   /** The last draft changed no shader that the open scene uses. */
   untouched = false;
-  private dressed: { from: SceneValue; draft: object; scene: SceneValue } | null = null;
+  private dressed: { from: SceneValue; draft: object | null; overlay: object | null; scene: SceneValue } | null = null;
+  private overlay: Overlay | null = null;
+  private knob = 0;
+  /** Range and numbers of the value in the picture, while one is shown. `under` belongs to the point below the mouse. */
+  reading: (ValueReading & { under: readonly number[] | null }) | null = null;
+  /** Name and type of that value, and what ends it. The code view sets it. */
+  valueShown: { readonly name: string; readonly type: string; readonly stop: () => void } | null = null;
+  get valueParts(): number { return this.overlay?.parts ?? 1; }
+  private pointer: { x: number; y: number } | null = null;
+  private asked = false;
+  private valueLook: ValueLook | null = null;
   /** Number of the press of the pointer that edits belong to. Keys and the wheel have none. It starts at random, because the history can outlive a page. */
   private gesture: number | undefined;
   private presses = Math.floor(Math.random() * 2 ** 48);
@@ -220,7 +233,9 @@ export class Session {
   // ---------------------------------------------------------------- drafts of shaders
   /** The document that a trial of a draft runs with. */
   get drafted(): boolean { return this.draft !== null; }
-  dropDraft(): void { if (this.draft) { this.draft = null; this.touched = performance.now(); this.changed(); } }
+  dropDraft(): void { this.settleKnob(); if (this.draft) { this.draft = null; this.touched = performance.now(); this.changed(); } }
+  /** The code holds the number now, so the copy that reads the knob is not needed. */
+  private settleKnob(): void { if (this.overlay?.programs) { this.overlay = this.overlay.shown ? { ...this.overlay, programs: null } : null; this.touched = performance.now(); } }
   /** Compiles the programs of a draft, tries them on a small picture and then shows them. Returns what is wrong with them. */
   tryDraft(programs: ReadonlyMap<string, string>, file: string, show: boolean): Promise<readonly Problem[]> {
     this.untouched = false;
@@ -250,17 +265,50 @@ export class Session {
         if (ms > DRAFT_LIMIT_MS && ms < 12 * DRAFT_LIMIT_MS) ms = await cost(scene, 0.4);
         if (ms > DRAFT_LIMIT_MS && ms > 2 * (await cost(cooked.scene, 0.4))) { this.dropDraft(); return [{ severity: 'warning', message: `This shader would need about ${(ms / 1000).toFixed(0)} seconds for one sample of the picture, so it is not shown.`, hint: 'use fewer steps' }]; }
       } catch (e) { this.dropDraft(); return toDiagnostics(e).map((d): Problem => ({ severity: 'error', message: d.message, hint: 'the draft compiles, but not with a limit on its loops' })); }
-      this.draft = { programs: limited, revision: ++this.drafts };
+      this.draft = { programs: limited, revision: ++this.drafts }; this.settleKnob();
       this.touched = performance.now(); this.changed();
       return [];
     });
   }
   private dress(cooked: CookedScene): CookedScene {
-    const { draft } = this;
-    if (!draft) return cooked;
-    if (this.dressed?.from !== cooked.scene || this.dressed.draft !== draft) this.dressed = { from: cooked.scene, draft, scene: withPrograms(cooked.scene, draft.programs) };
+    const { draft, overlay } = this;
+    if (!draft && !overlay) return cooked;
+    if (this.dressed?.from !== cooked.scene || this.dressed.draft !== draft || this.dressed.overlay !== overlay) this.dressed = { from: cooked.scene, draft, overlay, scene: this.overlaid(cooked.scene, overlay) };
     return { ...cooked, scene: this.dressed.scene };
   }
+  private overlaid(scene: SceneValue, o: Pick<Overlay, 'programs' | 'shown'> | null): SceneValue {
+    const next = withPrograms(scene, new Map([...(this.draft?.programs ?? []), ...(o?.programs ?? [])]));
+    return o?.shown ? withValue(next, o.shown) : next;
+  }
+  /** Puts changed copies of shaders into the picture: `programs` read the knob, `shown` report a value. Returns what is wrong with them. */
+  lay(o: { programs?: ReadonlyMap<string, string> | null; shown?: ReadonlyMap<string, string> | null; parts?: number }, knob = 0, stale: () => boolean = () => false): Promise<string | null> {
+    return this.engine.exclusive(async () => {
+      const { cooked, engine } = this;
+      if (!cooked || stale()) return null;
+      const limited = (m: ReadonlyMap<string, string> | null | undefined): ReadonlyMap<string, string> | null => (m ? new Map([...m].map(([id, w]) => [id, capLoops(w, id)])) : null);
+      const next: Overlay = { programs: limited(o.programs), shown: limited(o.shown), parts: o.parts ?? 1, revision: ++this.drafts };
+      try {
+        // A tiny picture first, so that a shader that cannot be shown harms nothing.
+        const scene = this.overlaid(cooked.scene, next), w = 64, h = 40, c = this.canvas?.width ? this.canvas : { width: 960, height: 540 };
+        await engine.check({ ...cooked, scene });
+        if (stale()) return null;
+        engine.tracer.reset(w, h);
+        const view = { ...engine.view(cooked, { time: this.snapped, width: w, height: h, shot: this.activeShot.id }), scene }, options = { seed: 1, knob, ...(next.shown ? { maxBounces: 0 } : {}) };
+        let ms = Infinity;
+        for (let i = 0; i < 3; i++) { const began = performance.now(); await engine.tracer.sample(view, options); ms = Math.min(ms, performance.now() - began); if (ms > 400) break; }
+        // The fixed cost of a sample counts for much in a picture this small, so only a hopeless shader fails here.
+        if ((ms * c.width * c.height) / (w * h) > 100 * DRAFT_LIMIT_MS) return 'This would take too long to draw.';
+      } catch (e) { return toDiagnostics(e)[0].message.split('\n')[0]; }
+      this.overlay = next; this.turn(knob); if (!next.shown) this.reading = null; this.changed();
+      return null;
+    });
+  }
+  /** The number that the knob stands for. The picture starts again with it. */
+  turn(value: number): void { this.knob = value; this.touched = performance.now(); }
+  get turning(): boolean { return !!this.overlay?.programs; }
+  hideValue(): void { if (!this.overlay?.shown) return; this.overlay = this.overlay.programs ? { ...this.overlay, shown: null } : null; this.reading = null; this.valueShown = null; this.touched = performance.now(); this.changed(); }
+  /** Where the mouse is over the picture, from 0 to 1, or null. */
+  pointAt(at: { x: number; y: number } | null): void { this.pointer = at; this.asked = true; }
   generatorOf(n: SceneNode): AnyGenerator { return this.engine.registry.resolve(n.generator); }
   valueOf(n: SceneNode, param: string): ParamValue {
     const track = this.document.tracks?.find((t) => t.node === n.id && t.param === param);
@@ -364,7 +412,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> V { let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return V(vec4f(q * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), q); }
 @fragment fn fs(v: V) -> @location(0) vec4f { return textureSample(picture, smp, v.uv); }` });
     this.blit = device.createRenderPipeline({ label: 'present', layout: 'auto', vertex: { module }, fragment: { module, targets: [{ format }] } });
-    this.guideLook = new GuideLook(device, format);
+    this.guideLook = new GuideLook(device, format); this.valueLook = new ValueLook(this.engine.gpu, format);
   }
   /** Starts the clock and the drawing. Returns what stops them. */
   run(): () => void {
@@ -416,7 +464,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       return;
     }
     // A multiple of 8 fits the compute workgroups, and 1920 is plenty for a window.
-    const scale = Math.min(devicePixelRatio, 1920 / Math.max(1, c.clientWidth)) * (this.playing ? this.speed : 1) * (this.look === 'picture' && this.onlyTraced && (this.playing || performance.now() - this.touched < 300) ? 0.4 : 1), w = Math.max(64, Math.round((c.clientWidth * scale) / 8) * 8), h = Math.max(64, Math.round((c.clientHeight * scale) / 8) * 8);
+    const scale = Math.min(devicePixelRatio, 1920 / Math.max(1, c.clientWidth)) * (this.playing ? this.speed : 1) * (this.look === 'picture' && !this.overlay?.shown && (this.onlyTraced || this.turning) && (this.playing || performance.now() - this.touched < 300) ? 0.4 : 1), w = Math.max(64, Math.round((c.clientWidth * scale) / 8) * 8), h = Math.max(64, Math.round((c.clientHeight * scale) / 8) * 8);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const time = this.playing ? this.time : this.snapped, began = performance.now();
     this.profiler.begin();
@@ -428,17 +476,19 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       if (JSON.stringify(notes) !== JSON.stringify(this.problems)) { this.problems = notes; this.changed(); }
     }
     const afterCook = performance.now(), moved = await this.engine.advance(time), afterSteps = performance.now();
-    const { free, look } = this, shot = this.engine.view(cooked, { time, width: w, height: h, shot: this.activeShot.id });
+    const { free, overlay, knob } = this, look = overlay?.programs && !TRACED_LOOKS.includes(this.look) ? 'picture' : this.look, shot = this.engine.view(cooked, { time, width: w, height: h, shot: this.activeShot.id });
     const view: FrameView = { ...shot, look, ...(free ? { camera: () => poseOf(free) } : {}) };
     const cost = (kind: 'preview' | 'trace'): void => this.profiler.end({ kind, cook: afterCook - began, simulate: afterSteps - afterCook, draw: performance.now() - afterSteps });
-    const key = `${cooked.revision}|${time}|${this.activeShot.id}|${w}x${h}|${this.refine}|${this.draft?.revision ?? 0}|${look}|${free ? JSON.stringify(free) : ''}`;
+    const key = `${cooked.revision}|${time}|${this.activeShot.id}|${w}x${h}|${this.refine}|${this.draft?.revision ?? 0}|${overlay ? `${overlay.revision} ${knob} ${overlay.programs !== null} ${overlay.shown !== null}` : ''}|${look}|${free ? JSON.stringify(free) : ''}`;
     const fresh = key !== this.drawn || moved || this.playing;
-    if (look !== 'picture' && this.tracedOnly) { if (await this.drawGuides(view, cooked, key.replace(`|${look}|`, '|'), fresh)) { this.drawn = key; this.arrived(plain); cost('trace'); } return; }
-    const { onlyTraced } = this;
+    if (overlay?.shown) { if (await this.drawValue(view, cooked, overlay.parts, fresh)) { this.drawn = key; this.arrived(plain); cost('trace'); } return; }
+    if (look !== 'picture' && (this.tracedOnly || overlay?.programs)) { if (await this.drawGuides(view, cooked, key.replace(`|${look}|`, '|'), fresh)) { this.drawn = key; this.arrived(plain); cost('trace'); } return; }
+    // The quick preview knows no knob, so a number that is being dragged is always traced.
+    const onlyTraced = this.onlyTraced || !!overlay?.programs;
     if (fresh && look === 'picture' && onlyTraced) {
       const { tracer, post } = this.engine;
       await this.engine.check(cooked); tracer.reset(w, h); this.engine.tracerOwner = this;
-      await tracer.sample(view, { seed: 1 });
+      await tracer.sample(view, { seed: 1, knob });
       await post.resolve(w, h, tracer.accum!, tracer.guide!, 1, 2.5); this.present(await post.finish(cooked.document.grade, 1));
       await this.engine.gpu.device.queue.onSubmittedWorkDone();
       const ms = performance.now() - began;
@@ -463,7 +513,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     const { tracer, post } = this.engine;
     if (this.readout.samples === 0 || this.engine.tracerOwner !== this) { await this.engine.check(cooked); tracer.reset(w, h); this.engine.tracerOwner = this; }
     const traced = performance.now();
-    await tracer.sample(view, { seed: 1 });
+    await tracer.sample(view, { seed: 1, knob });
     const n = tracer.samples;
     // The preview stays up until the traced picture is better than it.
     if ((onlyTraced ? n > this.shown : n >= 6) && (n < 32 || n % 4 === 0)) { this.shown = n; await post.resolve(w, h, tracer.accum!, tracer.guide!, n, 2.5); this.present(await post.finish(cooked.document.grade, 1)); }
@@ -481,10 +531,32 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     if (!same) { await this.engine.check(cooked); tracer.reset(view.width, view.height); this.engine.tracerOwner = this; this.guided = seen; }
     const began = performance.now();
     // The guides belong to the first surface, so deeper paths would be wasted.
-    await tracer.sample(view, { seed: 1, maxBounces: 1 });
+    await tracer.sample(view, { seed: 1, maxBounces: 1, knob: this.knob });
     this.drawLook(view);
     this.readout = { fps: 0, ms: performance.now() - began, samples: 0, refining: false };
     return true;
+  }
+  /** One sample per pixel, because the mean of several points is a value that no point has. */
+  private async drawValue(view: FrameView, cooked: CookedScene, parts: number, fresh: boolean): Promise<boolean> {
+    const { tracer } = this.engine, { width: w, height: h } = view, began = performance.now(), again = fresh || (this.asked && this.engine.tracerOwner !== this);
+    if (again) {
+      await this.engine.check(cooked); tracer.reset(w, h); this.engine.tracerOwner = this; this.guided = '';
+      // Values are no light, so nothing may be scattered: the tracer would drop the path.
+      await tracer.sample(view, { seed: 1, maxBounces: 0, knob: this.knob });
+    }
+    if (fresh) {
+      // The scale stands still during a drag. Otherwise the colours would hide what the number does.
+      const range = this.reading && !this.reading.empty && (this.overlay?.programs || this.playing) ? this.reading : await this.valueLook!.range(tracer.guide!, w, h, parts);
+      this.reading = { lo: range.lo, hi: range.hi, empty: range.empty, under: null };
+      if (this.context) this.valueLook!.draw(tracer.guide!, w, h, this.reading, parts, this.context.getCurrentTexture().createView());
+      this.readout = { fps: 0, ms: performance.now() - began, samples: 0, refining: false }; this.asked = this.pointer !== null;
+    }
+    if (this.asked && this.reading) {
+      const { pointer: at } = this; this.asked = false;
+      const under = at && (await this.valueLook!.read(tracer.guide!, w, Math.min(w - 1, Math.floor(at.x * w)), Math.min(h - 1, Math.floor(at.y * h)), parts));
+      this.reading = { ...this.reading, under };
+    }
+    return again;
   }
   private drawLook(view: FrameView): void {
     const { tracer } = this.engine, pose = view.camera(view.time), d = [0, 1, 2].map((i) => pose.position[i] - pose.target[i]), focus = Math.hypot(...d);

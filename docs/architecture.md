@@ -48,6 +48,10 @@ The editor is Monaco (`src/code`, loaded with the first code view). It has one l
 - `lens.ts` asks for the type of an expression by adding `let x: bool = …;` before the statement and reading the complaint. The rest of the function goes, so half a line does no harm.
 - `explain.ts` turns complaints into plain words and a repair. `words.ts` holds what the editor knows about each function, type and keyword, with graphs.
 
+Two changed copies of a shader can lie over the draft. Both exist in this window only (`Session.lay`), and both have limits on their loops:
+- **A value in the picture.** `probe.ts` copies the program, notes the chosen value at its place and paints it as the base colour. Everything else gets a colour that means "no value". The path tracer takes one sample of the first surface, so each pixel is a real value, and the number under the mouse is exact. It works for finishes and implicit shapes, not for traced shapes, fog and compute kernels.
+- **A number that somebody drags.** The number becomes `frame.knob`, so the picture follows without a new compile. The text changes at the same time, and the draft takes over at the end of the drag. Whole numbers, constants and the heads of loops only change the text. `source.write` refuses files that read `frame.knob`, because it is 0 in every render outside of the editor.
+
 A frozen host leaves the editor out (`source.frozen.tsx`), because nobody can edit there.
 
 A draft passes three stages while it is typed, and each one names the line that is wrong:

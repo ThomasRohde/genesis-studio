@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { distance, explain } from '../src/code/explain.ts';
 import { curve, heldBy } from '../src/code/graph.ts';
+import { digitsOf, edited, probeFinish, renamed, stepOf, turnable, writeNumber } from '../src/code/probe.ts';
 import { fill, placeIn, templateAt, templates, toFile, toText } from '../src/code/templates.ts';
 import { allWords, word } from '../src/code/words.ts';
 import { argumentsOf, callAt, constantOf, expressionAt, namesAt, outline, statementAt } from '../src/code/wgsl.ts';
@@ -95,4 +96,21 @@ test('every graph has a curve, with the numbers of the code in it', () => {
   for (const w of allWords()) if (w.plot) expect(curve(w.plot, w.plot.k ?? [], 260, 90).path.length, w.name).toBeGreaterThan(200);
   const step = word('smoothstep')!.plot!;
   expect(heldBy(step, [0.3, null, null])).toEqual([0.3, 0.8]); expect(curve(step, [0, 8], 260, 90).range.x[1]).toBeGreaterThan(8);
+});
+
+test('a copy of a shader gets names of its own, and members keep theirs', () => {
+  expect(renamed('const K = 2.0; struct Hit { p: vec3f } fn a_help(p: f32) -> f32 { return p * K; } fn a(s: Hit) -> f32 { return a_help(s.p.x); }', 'x_')).toBe('const x_K = 2.0; struct x_Hit { p: vec3f } fn x_a_help(p: f32) -> f32 { return p * x_K; } fn x_a(s: x_Hit) -> f32 { return x_a_help(s.p.x); }');
+  const two = ['a', 'b'].map((id) => probeFinish(id, `fn shown_${id}() { genesis_value = vec3f(1.0); }`, 'finish').wgsl).join('\n');
+  expect(two.match(/var<private> genesis_value_[ab]:/g)).toHaveLength(2); expect(two).not.toMatch(/genesis_value\b(?!_)/);
+});
+test('numbers are written the way they stood', () => {
+  const write = (text: string, value: number): string => writeNumber(digitsOf(text, 0)!, value);
+  expect(write('1.75', 1.2)).toBe('1.20'); expect(write('9.0', 12)).toBe('12.0'); expect(write('3u', 4.6)).toBe('5u'); expect(write('.5', 0.25)).toBe('0.25'); expect(write('2f', 2.5)).toBe('2.5f'); expect(write('0.3', -1)).toBe('0.0');
+  expect(stepOf(digitsOf('0.022', 0)!)).toBeLessThanOrEqual(0.001); expect(digitsOf('0x10', 0)).toBeNull(); expect(digitsOf('1e-4', 0)).toBeNull();
+});
+test('a number that a person drags becomes the knob, except where the compiler needs it', () => {
+  const source = 'const w = /* wgsl */ `\nfn fin_a(s: f32) -> f32 {\n  const n = 3.0; let k = s * 0.25;\n  for (var i = 0.0; i < 4.5; i += 1.0) { }\n  return k + 2;\n}`;', wgsl = source.slice(source.indexOf('\n'), source.lastIndexOf('`')), programs = [{ id: 'fin_a', wgsl }];
+  const turn = (text: string): string | undefined => { const from = source.indexOf(text); return turnable(source, source, digitsOf(text, from)!, programs)?.get('fin_a'); };
+  expect(turn('0.25')).toContain('let k = s * frame.knob;'); expect(turn('3.0')).toBeUndefined(); expect(turn('4.5')).toBeUndefined(); expect(turn('2')).toBeUndefined();
+  expect(edited(source.replace('0.25', '0.75'), source, programs).get('fin_a')).toBe(wgsl.replace('0.25', '0.75')); expect(edited(source, source, programs).size).toBe(0);
 });

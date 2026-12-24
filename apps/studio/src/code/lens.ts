@@ -51,18 +51,26 @@ export class Lens {
 
   /** The type of an expression, in the compiler's own words. */
   async typeOf(s: Sight, e: { readonly from: number; readonly to: number }): Promise<string | null> {
+    const { outline: o } = s, what = s.shader.text.slice(e.from, e.to), f = fnAt(o, e.from);
+    if (!f) return o.globals.find((g) => g.name === what)?.type ?? o.fns.find((x) => e.from > x.at && e.from < x.open)?.params.find((p) => p.name === what)?.type ?? null;
+    return (await this.typed(s, e))?.type ?? null;
+  }
+  /** The type, and a place for a statement that reads the value. */
+  async typed(s: Sight, e: { readonly from: number; readonly to: number }): Promise<{ readonly type: string; readonly place: number } | null> {
     const { text } = s.shader, o = s.outline, f = fnAt(o, e.from), st = statementAt(o, e.from), what = text.slice(e.from, e.to);
-    if (!f || !st) return o.globals.find((g) => g.name === what)?.type ?? o.fns.find((x) => e.from > x.at && e.from < x.open)?.params.find((p) => p.name === what)?.type ?? null;
-    const first = o.tokens.find((t) => t.from >= st.from), own = first && /^(let|var|const)$/.test(first.text) && what === o.tokens[o.tokens.indexOf(first) + 1]?.text;
-    for (const place of own ? [st.after, st.inside] : [st.before, st.inside, st.after]) {
+    if (!f || !st) return null;
+    const first = o.tokens.findIndex((t) => t.from >= st.from), next = o.tokens.findIndex((t) => t.from >= e.to), sign = o.tokens[next]?.text ?? '', then = o.tokens[next + 1];
+    // A name on the left of an equals sign has its value only behind the statement.
+    const made = /^(let|var|const)$/.test(o.tokens[first]?.text ?? '') && what === o.tokens[first + 1]?.text || e.from === st.from && (sign === '=' && then?.text !== '=' || /^[-+*/%&|^]$/.test(sign) && then?.text === '=' && then.from === o.tokens[next].to);
+    for (const place of made ? [st.after, st.inside] : [st.before, st.inside, st.after]) {
       if (place === null) continue;
       // The rest of the function goes, so half a line that somebody is typing does no harm.
       const depth = o.tokens.reduce((n, t) => (t.from < f.open || t.from >= place ? n : t.text === '{' ? n + 1 : t.text === '}' ? n - 1 : n), 0);
       const code = `${text.slice(0, place)} let genesis_asks: bool = ${what};${'}'.repeat(Math.max(1, depth))}${text.slice(f.close + 1)}`;
       const bad = (await this.check(code)).find((c) => c.severity === 'error');
-      if (!bad || /^missing return/.test(bad.message)) return 'bool';
+      if (!bad || /^missing return/.test(bad.message)) return { type: 'bool', place };
       const m = /of type 'bool' with value of type '(.+)'$/m.exec(bad.message) ?? /cannot convert value of type '(.+?)' to type 'bool'/.exec(bad.message);
-      if (m) return m[1];
+      if (m) return { type: m[1], place };
     }
     return null;
   }

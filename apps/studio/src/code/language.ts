@@ -27,6 +27,7 @@ export function connectLanguage(page: (m: monaco.editor.ITextModel) => Page | nu
       if (p.teach) {
         if (s.say) contents.push(s.say);
         if (s.note) contents.push(s.note);
+        if (s.number !== null) contents.push('Hold Alt and drag to change it. The picture follows.');
         if (s.plot) contents.push(`![Graph of ${s.name}](${pictureOf(s.plot, heldBy(s.plot, s.args.map((a) => a.value)))})`);
       }
       return { range: rangeOf(m, s.from, s.to), contents: contents.map((value) => ({ value })) };

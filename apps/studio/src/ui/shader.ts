@@ -1,6 +1,7 @@
-import type { Environment, SceneValue, SurfaceProgram } from '@genesis/sdk';
+import type { Environment, InstanceSet, Material, SceneValue, SurfaceProgram } from '@genesis/sdk';
 import { DEFAULT_ENVIRONMENT, implicitsOf, pathTracerWgsl, programsOf, tracedOf } from '@genesis/render';
 import { explain } from '../code/explain.ts';
+import { NOWHERE, probeFinish } from '../code/probe.ts';
 import { outline } from '../code/wgsl.ts';
 import type { Problem } from './sandbox.ts';
 
@@ -19,6 +20,29 @@ export function withPrograms(scene: SceneValue, drafts: ReadonlyMap<string, stri
       return s === shape && m === material ? set : { ...set, shape: s, material: m };
     }),
     ...(scene.medium ? { medium: { ...scene.medium, program: swap(scene.medium.program) } } : {}),
+  };
+}
+const NOTHING = [0, 0, 0, 0] as const;
+/**
+ * The scene as a map of one value: programs that compute it paint it, everything else says that there is none. Glass
+ * without the value goes away, because it would hide what is behind it.
+ */
+export function withValue(scene: SceneValue, shown: ReadonlyMap<string, string>): SceneValue {
+  const made = new Map<string, SurfaceProgram>(), finishOf = (id: string, kind: 'finish' | 'implicit'): SurfaceProgram => { let p = made.get(`${kind} ${id}`); if (!p) made.set(`${kind} ${id}`, (p = probeFinish(id, shown.get(id)!, kind))); return p; };
+  const plain = (name: string): Material => ({ name, baseColor: [NOWHERE, NOWHERE, NOWHERE], metallic: 0, roughness: 1 }), none = plain('no value'), materials = new Map<object, Material>();
+  const { medium: _, ...rest } = scene;
+  return {
+    // Without light, because the tracer drops paths whose light is not a sound number, and values can be anything.
+    ...rest, lights: [],
+    instances: scene.instances.flatMap((set): InstanceSet[] => {
+      const { shape, material } = set, { finish } = material, own = finish && shown.has(finish.program.id) ? { ...finish, program: finishOf(finish.program.id, 'finish') } : null;
+      const solid = !own && shape.kind === 'implicit' && shown.has(shape.program.id) ? { program: finishOf(shape.program.id, 'implicit'), a: shape.a ?? NOTHING, b: shape.b ?? NOTHING } : null, takes = own ?? solid;
+      if (!takes) return (material.transmission ?? 0) > 0.5 ? [] : [{ ...set, material: none }];
+      const key = own ? material : shape;
+      let m = materials.get(key);
+      if (!m) materials.set(key, (m = own ? { ...material, transmission: 0, finish: own } : { ...plain('value'), finish: takes }));
+      return [{ ...set, material: m }];
+    }),
   };
 }
 /** Every program that a person can write and that this scene runs. */

@@ -4,8 +4,9 @@ import { explain, type Fix } from '../code/explain.ts';
 import { connectLanguage } from '../code/language.ts';
 import { Lens } from '../code/lens.ts';
 import { LANGUAGE, monaco, OPTIONS } from '../code/monaco.ts';
+import { digitsOf, edited, showValue, stepOf, turnable, writeNumber, type Digits } from '../code/probe.ts';
 import { subjectAt, type Subject } from '../code/subject.ts';
-import { placeIn, templates, toFile } from '../code/templates.ts';
+import { placeIn, templateAt, templates, toFile } from '../code/templates.ts';
 import { runTrial, type Problem, type TrialBundle } from './sandbox.ts';
 import type { Session } from './session.ts';
 import { shadersOf } from './shader.ts';
@@ -35,6 +36,19 @@ export class Desk {
   live: boolean;
   teach = localStorage.getItem(TEACH) !== 'off';
   subject: Subject | null = null;
+  /** The value that colours the picture. Its place in the text moves with the edits. */
+  shown: { readonly scene: string; readonly sheet: Sheet; readonly mark: string; readonly name: string; readonly type: string; readonly parts: number } | null = null;
+  /** Why the last value cannot be shown. */
+  shownWhy = '';
+  /** A number that is being dragged. */
+  private turning: { readonly sheet: Sheet; now: Digits; value: number } | null = null;
+  /** The number that somebody drags right now. */
+  get turned(): number | null { return this.turning?.value ?? null; }
+  private showing = 0;
+  /** The picture does not show the chosen value yet. */
+  preparing = false;
+  /** The text that the shown value was last made from. */
+  private shownText = '';
   /** Files with a shader inside, and those whose shader is in the picture now. */
   readonly withShader = new Map<string, string>();
   private editor: monaco.editor.IStandaloneCodeEditor | null = null;
@@ -56,7 +70,7 @@ export class Desk {
     });
     import.meta.hot?.on('vite:afterUpdate', () => void this.refresh());
     connectLanguage((m) => { const x = [...this.sheets.values()].find((y) => y.model === m); return x ? { lens: this.lens, disk: x.disk, teach: this.teach, findings: x === this.now ? this.problems : [] } : null; });
-    s.subscribe(() => { if (this.seenShaders !== shadersVersion()) { clearTimeout(this.timers.inspect); this.timers.inspect = window.setTimeout(() => void this.inspect(), 300); } });
+    s.subscribe(() => { if (this.shown && this.shown.scene !== s.document.name) this.hide(); if (this.seenShaders !== shadersVersion()) { clearTimeout(this.timers.inspect); this.timers.inspect = window.setTimeout(() => void this.inspect(), 300); } });
   }
   listen(f: () => void): () => void { this.hear.add(f); return () => { this.hear.delete(f); }; }
   redraw(): void { this.s.views.count('problems', this.problems.filter((p) => p.severity === 'error').length); for (const f of this.hear) f(); }
@@ -109,7 +123,7 @@ export class Desk {
       const model = monaco.editor.createModel(disk, LANGUAGE, monaco.Uri.file(path));
       model.setEOL(monaco.editor.EndOfLineSequence.LF);
       const x: Sheet = { path, writable: r.writable, disk, base: r.hash, crlf: r.text.includes('\r\n'), model, view: null, dirty: false };
-      model.onDidChangeContent(() => { x.dirty = model.getValue() !== x.disk; if (this.now === x) { this.ask = null; this.later(); } this.redraw(); });
+      model.onDidChangeContent(() => { x.dirty = model.getValue() !== x.disk; if (this.now === x) { this.ask = null; if (!this.turning) this.later(); } this.redraw(); });
       this.sheets.set(path, x);
       return x;
     } catch (e) { this.status = said(e); this.redraw(); return null; }
@@ -130,6 +144,7 @@ export class Desk {
   async close(path: string, drop = false): Promise<void> {
     const x = this.sheets.get(path);
     if (x?.dirty && !drop) { await this.go(path); this.ask = 'close'; this.redraw(); return; }
+    if (x && this.shown?.sheet === x) this.hide();
     const i = this.tabs.indexOf(path);
     this.tabs = this.tabs.filter((t) => t !== path); this.sheets.delete(path);
     if (this.now === x) { this.now = null; this.editor?.setModel(null); this.fromHost = []; this.fromShader = []; this.ask = null; this.subject = null; this.s.dropDraft(); const next = this.tabs[Math.min(i, this.tabs.length - 1)]; if (next) await this.go(next); }
@@ -141,7 +156,8 @@ export class Desk {
     const e = monaco.editor.create(parent, { ...OPTIONS, model: null });
     this.editor = e;
     e.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void this.save());
-    e.onDidChangeCursorPosition(() => this.point());
+    e.onDidChangeCursorPosition(() => { this.shownWhy = ''; this.point(); });
+    this.dragNumbers(e, parent);
     this.present();
     void this.begin().then(() => this.refresh());
     return () => { if (this.now) this.now.view = e.saveViewState(); if (this.editor === e) this.editor = null; e.dispose(); };
@@ -155,6 +171,7 @@ export class Desk {
   }
   /** Looks up the word under the cursor for the Explain view. */
   private point(): void {
+    if (this.turning) return;
     clearTimeout(this.timers.subject);
     this.timers.subject = window.setTimeout(async () => {
       const x = this.now, at = this.editor?.getPosition();
@@ -164,6 +181,95 @@ export class Desk {
       if (this.now !== x || x.model.isDisposed() || version !== x.model.getVersionId() || !found) return;
       this.subject = found; this.redraw();
     }, 90);
+  }
+  // ---------------------------------------------------------------- values in the picture
+  /** Colours the picture with a value of the file in front. */
+  async show(v: NonNullable<Subject['value']>): Promise<void> {
+    const x = this.now;
+    if (!x) return;
+    const old = this.shown, a = x.model.getPositionAt(v.from), b = x.model.getPositionAt(v.to);
+    if (old && !old.sheet.model.isDisposed()) old.sheet.model.deltaDecorations([old.mark], []);
+    const [mark] = x.model.deltaDecorations([], [{ range: new monaco.Range(a.lineNumber, a.column, b.lineNumber, b.column), options: { className: 'shown-value', stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges } }]);
+    this.shown = { scene: this.s.document.name, sheet: x, mark, name: v.text, type: '', parts: 1 }; this.shownWhy = ''; this.preparing = true; this.redraw();
+    this.s.views.show('picture');
+    await this.reshow();
+  }
+  hide(why = ''): void {
+    const { shown } = this;
+    this.showing++; this.preparing = false; this.shown = null; this.shownWhy = why;
+    if (shown && !shown.sheet.model.isDisposed()) shown.sheet.model.deltaDecorations([shown.mark], []);
+    this.s.hideValue(); this.redraw();
+  }
+  /** Makes the copy that reports the value again, because the text or the scene changed. */
+  private async reshow(knob: Digits | null = null, value = 0): Promise<void> {
+    const { shown } = this, round = ++this.showing, stale = (): boolean => round !== this.showing || !this.shown;
+    if (!shown || !this.s.cooked) return;
+    const { model } = shown.sheet, range = model.getDecorationRange(shown.mark);
+    if (!range || range.isEmpty()) { this.hide('The value is gone from the code.'); return; }
+    const from = model.getOffsetAt(range.getStartPosition()), to = model.getOffsetAt(range.getEndPosition()), text = model.getValue();
+    const programs = shadersOf(this.s.cooked.scene), made = await showValue(this.lens, text, shown.sheet.disk, { from, to }, programs, knob);
+    if (stale()) return;
+    if ('why' in made) { this.hide(made.why); return; }
+    this.shown = { ...shown, name: text.slice(from, to), type: made.type, parts: made.parts };
+    // The knob has to reach shapes too, whose surface comes from the program itself.
+    const wrong = await this.s.lay({ shown: made.programs, parts: made.parts, programs: knob && turnable(text, shown.sheet.disk, knob, programs) }, knob ? this.turning?.value ?? value : 0, stale);
+    if (stale()) return;
+    this.preparing = false;
+    if (wrong) this.hide(`The value cannot be drawn. ${wrong}`); else { this.s.valueShown = { name: this.shown!.name, type: made.type, stop: () => this.hide() }; this.redraw(); }
+  }
+
+  // ---------------------------------------------------------------- numbers that follow the mouse
+  numberAt(at: number): Digits | null {
+    const x = this.now, t = x && templateAt(x.model.getValue(), at);
+    if (!x || !x.writable || !t) return null;
+    const text = x.model.getValue();
+    let from = at, to = at; while (from > t.from && /[\w.]/.test(text[from - 1])) from--; while (to < t.to && /[\w.]/.test(text[to])) to++;
+    return to > from ? digitsOf(text.slice(from, to), from) : null;
+  }
+  /** Starts a drag. The number in the text changes at once, the picture follows when its shader is ready. */
+  grab(d: Digits): boolean {
+    const x = this.now;
+    if (!x?.writable) return false;
+    clearTimeout(this.timers.check); clearTimeout(this.timers.inspect); this.round++;
+    const turn = (this.turning = { sheet: x, now: d, value: d.value }), text = x.model.getValue(), programs = this.live && this.s.cooked && !this.fromShader.some((p) => p.severity === 'error') ? turnable(text, x.disk, d, shadersOf(this.s.cooked.scene)) : null;
+    x.model.pushStackElement();
+    if (programs) void (this.shown ? this.reshow(d, d.value).then(() => null) : this.s.lay({ programs }, d.value, () => this.turning !== turn)).then((wrong) => { if (this.turning === turn && !wrong && this.s.turning) this.s.turn(turn.value); });
+    return true;
+  }
+  drag(value: number): void {
+    const t = this.turning;
+    if (!t || t.sheet.model.isDisposed()) return;
+    const text = writeNumber(t.now, value), { model } = t.sheet, a = model.getPositionAt(t.now.from), b = model.getPositionAt(t.now.to);
+    t.value = Number.parseFloat(text);
+    if (model.getValue().slice(t.now.from, t.now.to) === text) return;
+    model.pushEditOperations(null, [{ range: new monaco.Range(a.lineNumber, a.column, b.lineNumber, b.column), text }], () => null);
+    t.now = { ...t.now, to: t.now.from + text.length };
+    this.s.turn(t.value);
+  }
+  /** The text holds the number from here on, so the usual checks and the draft take over. */
+  release(): void {
+    const t = this.turning;
+    if (!t) return;
+    this.turning = null; if (!t.sheet.model.isDisposed()) t.sheet.model.pushStackElement();
+    if (this.now === t.sheet) { this.point(); void this.check(); }
+    this.redraw();
+  }
+  private dragNumbers(e: monaco.editor.IStandaloneCodeEditor, parent: HTMLElement): void {
+    const start = (m: PointerEvent): void => {
+      if (!m.altKey || m.button !== 0) return;
+      const at = e.getTargetAtClientPoint(m.clientX, m.clientY)?.position, d = at && this.now ? this.numberAt(this.now.model.getOffsetAt(at)) : null;
+      if (!at || !d) return;
+      m.preventDefault(); m.stopPropagation();
+      e.setPosition(at); e.focus();
+      if (!this.grab(d)) return;
+      const x0 = m.clientX, step = stepOf(d), move = (n: PointerEvent): void => this.drag(d.value + Math.round((n.clientX - x0) / (d.whole ? 8 : 2)) * step);
+      const up = (): void => { parent.removeEventListener('pointermove', move, true); for (const end of ['pointerup', 'pointercancel']) parent.removeEventListener(end, up, true); parent.classList.remove('dragging'); this.release(); };
+      parent.setPointerCapture(m.pointerId); parent.classList.add('dragging');
+      parent.addEventListener('pointermove', move, true); for (const end of ['pointerup', 'pointercancel']) parent.addEventListener(end, up, true);
+    };
+    parent.addEventListener('pointerdown', start, true);
+    // Monaco also listens to the mouse, and Alt would give it a second cursor.
+    parent.addEventListener('mousedown', (m) => { if (this.turning) { m.preventDefault(); m.stopPropagation(); } }, true);
   }
   setTeach(on: boolean): void { this.teach = on; localStorage.setItem(TEACH, on ? 'on' : 'off'); this.mark(); this.redraw(); }
 
@@ -192,6 +298,7 @@ export class Desk {
     } catch (e) { console.warn('the shader could not be read', e); return true; }
     if (this.now !== x || x.model.isDisposed() || version !== x.model.getVersionId()) return true;
     this.fromShader = found; this.mark(); this.redraw();
+    if (this.shown?.sheet === x && !this.turning && !found.some((f) => f.severity === 'error') && this.shownText !== text) { this.shownText = text; void this.reshow(); }
     return !found.some((f) => f.severity === 'error');
   }
   async check(): Promise<void> {
@@ -212,7 +319,9 @@ export class Desk {
       if (stale()) return;
       this.report([...types, ...trial.problems]);
       if (errors(trial.problems)) { this.status = ''; return; }
-      const shader = await this.s.tryDraft(trial.programs, text, this.live);
+      // A simulation does not run in the trial, but its shaders can still be compared with those in the picture.
+      const programs = trial.skipped.length && this.s.cooked ? new Map([...edited(text, x.disk, shadersOf(this.s.cooked.scene)), ...trial.programs]) : trial.programs;
+      const shader = await this.s.tryDraft(programs, text, this.live);
       if (stale()) return;
       this.report([...types, ...trial.problems, ...shader]);
       this.status = errors(shader) ? '' : this.s.drafted ? 'No problems. The picture shows your shader. Save to keep it.' : `No problems. ${this.s.untouched ? 'No shader of the open scene changed. Save to use the new code.' : 'Save to see it in the picture.'}${trial.skipped.length ? ' The simulation is tried when you save.' : ''}`;

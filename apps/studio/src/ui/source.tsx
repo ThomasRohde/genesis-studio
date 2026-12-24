@@ -76,12 +76,29 @@ export function Explain({ session }: { session: Session }): JSX.Element {
     return <div class="explain"><p>Put the cursor on a word inside a shader. This view then says what it does, which type it has and how it behaves.</p>{live.length > 0 && <><h3>Shaders in this picture</h3><ul>{live.map((p) => <li key={p}><button class="link" onClick={() => { d.s.views.show('code'); void d.go(p); }}>{short(p)}</button></li>)}</ul></>}</div>;
   }
   return <div class="explain" key={`${s.name}${s.from}`}>
-    <h2><code>{headline(s)}</code></h2>
+    <h2><code>{s.number !== null && d.turned !== null ? headline({ ...s, name: String(d.turned) }) : headline(s)}</code></h2>
     {s.say && <p>{s.say}</p>}
+    {s.number !== null && <Dial key={s.from} d={d} at={s.from} />}
+    {s.value && <Show d={d} v={s.value} />}
     {s.plot && <Graph s={s} />}
     {s.note && <p class="note">{s.note}</p>}
     {s.forms.length > 0 && !s.forms.includes(headline(s)) && <p class="hint">Written as {s.forms.map((f, i) => <>{i > 0 && ' or '}<code key={f}>{f}</code></>)}</p>}
     {s.type && s.forms.length > 0 && <p class="hint">Here it gives <code>{shortType(s.type)}</code>.</p>}
+  </div>;
+}
+/** Colours the picture with the value under the cursor. */
+function Show({ d, v }: { d: Desk; v: NonNullable<Subject['value']> }): JSX.Element {
+  const on = d.shown?.sheet === d.now && d.shown?.name === v.text;
+  return <div class="show-value"><button onClick={() => (on ? d.hide() : void d.show(v))}>{on ? 'Back to the picture' : 'Show in the picture'}</button>{d.shownWhy ? <p class="hint" role="status">{d.shownWhy}</p> : <p class="hint">{on ? d.preparing ? 'Preparing the picture of' : 'The picture shows' : 'Colours every point with'} <code>{v.text.length > 40 ? `${v.text.slice(0, 38)}…` : v.text}</code></p>}</div>;
+}
+/** Turns a number of the code. The text changes with it, and the picture follows. */
+function Dial({ d, at }: { d: Desk; at: number }): JSX.Element | null {
+  const n = useMemo(() => d.numberAt(at), [d, at]), [v, setV] = useState(n?.value ?? 0), held = useRef(false), now = d.turned ?? v;
+  if (!n) return null;
+  const most = n.value > 0 ? n.value * 2 : 1, step = n.whole ? 1 : most / 400, done = (): void => { if (held.current) { held.current = false; d.release(); } };
+  return <div class="dial">
+    <label><span>Turn it</span><input type="range" min="0" max={n.whole ? Math.max(4, most) : most} step={step} value={now} style={{ '--at': `${Math.min(1, now / (n.whole ? Math.max(4, most) : most)) * 100}%` }} onInput={(e) => { const x = Number(e.currentTarget.value); held.current ||= d.grab({ ...n, to: d.numberAt(at)?.to ?? n.to }); if (held.current) { d.drag(x); setV(x); } }} onChange={done} onBlur={done} /><output>{tidy(now)}</output></label>
+    <p class="hint">Or hold Alt and drag the number in the code.</p>
   </div>;
 }
 const W = 300, H = 130;

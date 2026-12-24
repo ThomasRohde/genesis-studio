@@ -26,7 +26,7 @@ async function run(open: SceneDocument): Promise<TrialReport> {
   try { await cook(doc); } catch (e) {
     if (!needsGpu(e)) throw e;
     // Simulations have to wait for the real device. Everything else can still be tried.
-    for (const r of doc.output as readonly NodeRef[]) try { await cook({ ...doc, output: [r], shots: doc.shots.filter((s) => s.camera.node === r.node) }); } catch (x) { if (!needsGpu(x)) throw x; skipped.push(r.node); }
+    for (const r of doc.output as readonly NodeRef[]) try { await cook({ ...doc, output: [r] }); } catch (x) { if (!needsGpu(x)) throw x; skipped.push(r.node); }
   }
   return { problems, programs, skipped, ms: performance.now() - began };
 }
