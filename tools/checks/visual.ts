@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { encodePng } from '../../packages/agent/src/png.ts';
 import { decodePng, decodeStatistics, differencePng, encodeStatistics, judge, samePixels, statisticsOf, type Picture, type Statistics, type Verdict } from '../image.ts';
+import { describeLattice, findLattice } from '../lattice.ts';
 import { gpuLoad, LabBrowser, ROOT, type Patch } from '../lab.ts';
 import type { PictureSpec } from '../lab/page.ts';
 import { pool, report, type Report } from './report.ts';
@@ -46,6 +47,7 @@ export async function acceptPictures(lab: LabBrowser, only = ''): Promise<Report
     writeFileSync(join(STORE, `${name}.png`), encodePng(now.width, now.height, now.rgba, text));
     writeFileSync(join(STORE, `${name}.stats`), encodeStatistics(await study(lab, spec, 'before')));
     r.notes.push(`tools/baselines/${name}.png`);
+    const grid = findLattice(now); if (!grid.ok) r.notes.push(`LOOK CLOSELY at ${name}: it has ${describeLattice(grid)}`);
   }
   return r;
 }
@@ -59,6 +61,8 @@ export async function checkPictures(lab: LabBrowser, against?: LabBrowser, only 
     const before = against ? await shoot(against, spec) : decodePng(readFileSync(file));
     if (!against && before.text['Spec'] !== JSON.stringify(spec)) { r.failures.push(`${name} was stored with other settings. Accept it again`); continue; }
     const now = await shoot(lab, spec);
+    // A reference may have been accepted with a grid. That is said each time, but only a new grid is a failure.
+    const grid = findLattice(now); if (!grid.ok) (findLattice(before).ok ? r.failures : r.notes).push(`${name} has ${describeLattice(grid)}`);
     if (samePixels(before, now)) { r.notes.push(`${name}: identical`); continue; }
     const v = judge(against ? await study(against, spec, 'before') : decodeStatistics(readFileSync(join(STORE, `${name}.stats`))), await study(lab, spec, 'after')), line = `${name}: ${describe(v)}`;
     if (v.ok) r.notes.push(line);

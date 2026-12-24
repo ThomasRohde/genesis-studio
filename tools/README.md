@@ -30,6 +30,17 @@ Identical pixels pass at once. Otherwise the check renders several pictures with
 
 `--only machine` limits any of this to pictures whose name starts like that. Use it to save GPU time. A wanted change to one of these scenes also changes its picture, so accept it in the same commit.
 
+## A fine grid in the picture
+The noise filter can leave a pattern at every second pixel, mostly in blurred areas. It is faint, but compression and enlarging bring it out.
+
+```
+node tools/frames.ts film.mkv                  # 60 frames, evenly spread. No GPU
+node tools/frames.ts films/emergence.frames --count 0    # all frames of a folder
+```
+It needs the lossless film or the PNG frames, and says where the grid is. Exit code 1 means that a frame shows one. `visual` looks for it too: a grid that the reference does not have is a failure, and `visual --accept` warns when a new reference has one.
+
+A picture counts as faulty when more than 1% of its area has over 2.1 times as much of the finest pitch as of the pitches around it, in waves at least 0.2 brightness steps (of 255) high. The proof is in `test/lattice.test.ts`, with one place of Emergence at 21 s, with the filter and without. It misses a grid that covers less than about 1% of the picture, and one that is much fainter than the grain. The faint one in the fire shot of World Engine is only just found (1.4%).
+
 ## When the browser crashes
 On an overloaded GPU, Chrome sometimes gives up. The check then runs once more in a new browser, and its first note starts with `RETRIED`. If that happens on a quiet GPU, look for a cause.
 
