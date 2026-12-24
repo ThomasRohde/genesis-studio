@@ -1,0 +1,67 @@
+import { GenesisError, toDiagnostics, type SceneDocument, type SceneEdit } from '@genesis/sdk';
+import { applyEdit, checkLoop, validateDocument, type Engine } from '@genesis/runtime';
+import type { CommandInput, PageRender, PageRenderResult, RpcResult } from '@genesis/agent';
+import { findScene, listScenes } from './scenes.ts';
+
+/** Executes protocol commands against an engine. The headless page and the studio use the same code. */
+export function createExecutor(engine: Engine, token: string): (method: string, params: never) => Promise<unknown> {
+  const pick = (scene?: string, edits?: readonly unknown[]): SceneDocument => {
+    const doc = ((edits ?? []) as SceneEdit[]).reduce(applyEdit, scene ? findScene(scene) : engine.document);
+    const errors = validateDocument(doc, engine.registry).filter((d) => d.severity === 'error');
+    if (errors.length) throw new GenesisError(errors);
+    return doc;
+  };
+  const table: Record<string, (i: never) => unknown> = {
+    'scene.list': () => listScenes(),
+    'scene.open': ({ scene }: CommandInput<'scene.open'>) => { engine.open(findScene(scene)); return { opened: scene }; },
+    'scene.create': ({ document }: CommandInput<'scene.create'>) => { engine.open(document as unknown as SceneDocument); return { opened: engine.document.name }; },
+    'scene.get': () => engine.document,
+    'scene.edit': ({ edits, label }: CommandInput<'scene.edit'>) => { engine.edit(edits as SceneEdit[], 'agent', label); const h = engine.timeline; return { applied: edits.length, step: h.cursor, label: h.entries[h.cursor].label }; },
+    'scene.undo': () => ({ undone: engine.undo() }),
+    'scene.redo': () => ({ redone: engine.redo() }),
+    'scene.history': () => { const h = engine.timeline; return { cursor: h.cursor, steps: h.entries.map((e, i) => ({ step: i, label: e.label, author: e.author, at: new Date(e.at).toISOString() })) }; },
+    'scene.validate': async ({ scene }: CommandInput<'scene.validate'>) => engine.exclusive(async () => {
+      const cooked = await engine.cook(0, pick(scene));
+      const diagnostics = [...cooked.diagnostics, ...checkLoop(cooked), ...engine.gpu.errors];
+      return { ok: !diagnostics.some((d) => d.severity === 'error'), diagnostics };
+    }),
+    'scene.inspect': async ({ scene }: CommandInput<'scene.inspect'>) => engine.exclusive(async () => {
+      const cooked = await engine.cook(0, pick(scene));
+      await engine.tracer.prepare(cooked.scene);
+      return {
+        nodes: cooked.nodes, lights: cooked.scene.lights.map((l) => l.name), ...engine.stats(),
+        instances: cooked.scene.instances.map((s) => ({ name: s.name, count: s.count, trianglesEach: s.shape.kind === 'mesh' ? s.shape.indices.length / 3 : 'exact sphere', material: s.material.name, moves: s.dynamic })),
+      };
+    }),
+    'generators.list': ({ category }: CommandInput<'generators.list'>) => engine.registry.list().filter((g) => !category || g.category === category).map((g) => ({ id: g.id, version: g.version, category: g.category, title: g.title, summary: g.summary })),
+    'generators.describe': ({ id }: CommandInput<'generators.describe'>) => engine.registry.describe(engine.registry.resolve(id)),
+    'page.document': ({ scene, edits }: { scene?: string; edits?: unknown[] }) => pick(scene, edits),
+    'page.render': async (i: PageRender): Promise<PageRenderResult> => {
+      const from = pick(i.scene, i.edits);
+      const doc = i.variation ? engine.variation(i.variation.seed, i.variation.amount, i.variation.nodes, from) : from;
+      const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, ...(i.shot ? { shot: i.shot } : {}) }, doc);
+      const sent = await fetch(`/genesis/upload/${i.upload}`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: new Blob([f.pixels]) });
+      if (!sent.ok) throw new Error(`upload failed with ${sent.status}`);
+      return { ms: f.ms, samples: f.samples, ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };
+    },
+  };
+  return async (method, params) => {
+    const f = table[method];
+    if (!f) throw new GenesisError({ severity: 'error', code: 'command.unknown', message: `the page cannot run "${method}"` });
+    return f(params);
+  };
+}
+
+/** Connects a page to the host. Returns a function that closes the connection. */
+export function connectBridge(engine: Engine, token: string): () => void {
+  const execute = createExecutor(engine, token);
+  const ws = new WebSocket(`ws://${location.host}/genesis/bridge?token=${token}`);
+  ws.onopen = () => ws.send(JSON.stringify({ ready: engine.gpu.info }));
+  ws.onmessage = async (e) => {
+    const { id, method, params } = JSON.parse(String(e.data)) as { id: string; method: string; params: never };
+    let reply: RpcResult;
+    try { reply = { ok: true, result: await execute(method, params) }; } catch (error) { reply = { ok: false, diagnostics: toDiagnostics(error) }; }
+    ws.send(JSON.stringify({ id, reply }));
+  };
+  return () => ws.close();
+}

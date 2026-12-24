@@ -1,0 +1,13 @@
+{
+  "name": "@genesis/geometry",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@genesis/sdk": "workspace:*",
+    "earcut": "3.3.0"
+  }
+}

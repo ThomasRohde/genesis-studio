@@ -1,0 +1,132 @@
+import {
+  frameCount, frameTime, GenesisError, varyParams, createRandom, resolveParams, type Diagnostic, type GeneratorRegistry, type ParamValue, type SceneDocument, type SceneEdit,
+} from '@genesis/sdk';
+import { Gpu } from '@genesis/gpu';
+import { PathTracer, PostChain, type FrameView } from '@genesis/render';
+import { checkLoop, Cooker, type CookedScene } from './cook.ts';
+import { applyEdit, describeEdits, History, validateDocument } from './document.ts';
+
+export interface RenderOptions {
+  readonly time?: number;
+  readonly width: number;
+  readonly height: number;
+  readonly samples?: number;
+  /** Shot id. Defaults to the shot that covers the time. */
+  readonly shot?: string;
+  readonly maxBounces?: number;
+  /** 0 … 4. 0 is off. Defaults to 1.5. */
+  readonly denoise?: number;
+  readonly onProgress?: (done: number, total: number) => void;
+  /** Return true to stop early. */
+  readonly cancelled?: () => boolean;
+}
+export interface RenderedFrame { readonly width: number; readonly height: number; readonly pixels: Uint8Array<ArrayBuffer>; readonly ms: number; readonly samples: number }
+
+/** Owns one device, one open document and the renderers. The studio, the CLI and MCP all drive this class. */
+export class Engine {
+  readonly gpu: Gpu;
+  readonly registry: GeneratorRegistry;
+  readonly tracer: PathTracer;
+  readonly post: PostChain;
+  private readonly cooker: Cooker;
+  private history: History | null = null;
+  private readonly listeners = new Set<() => void>();
+  private lane: Promise<unknown> = Promise.resolve();
+
+  private constructor(gpu: Gpu, registry: GeneratorRegistry) {
+    this.gpu = gpu; this.registry = registry;
+    this.tracer = new PathTracer(gpu); this.post = new PostChain(gpu);
+    this.cooker = new Cooker(registry, gpu.device);
+  }
+  static async create(registry: GeneratorRegistry, onLost?: (reason: string, message: string) => void): Promise<Engine> {
+    return new Engine(await Gpu.request(onLost), registry);
+  }
+
+  /** Runs GPU jobs one at a time, in call order. */
+  exclusive<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.lane.then(job, job);
+    this.lane = run.catch(() => undefined);
+    return run;
+  }
+
+  subscribe(f: () => void): () => void { this.listeners.add(f); return () => this.listeners.delete(f); }
+  private emit(): void { for (const f of this.listeners) f(); }
+
+  get document(): SceneDocument {
+    if (!this.history) throw new GenesisError({ severity: 'error', code: 'scene.none', message: 'no scene is open', hint: 'open one with scene.open' });
+    return this.history.current;
+  }
+  get timeline(): History['list'] { return this.history?.list ?? { entries: [], cursor: 0 }; }
+
+  open(doc: SceneDocument): void { this.assertValid(doc); this.history = new History(doc); this.emit(); }
+
+  /** All or nothing. An edit that would break the document is refused and leaves no trace. */
+  edit(edits: readonly SceneEdit[], author = 'agent', label = describeEdits(edits)): SceneDocument {
+    const next = edits.reduce(applyEdit, this.document);
+    this.assertValid(next);
+    this.history!.push(next, label, author);
+    this.emit();
+    return next;
+  }
+  undo(): boolean { const ok = this.history?.undo() ?? false; if (ok) this.emit(); return ok; }
+  redo(): boolean { const ok = this.history?.redo() ?? false; if (ok) this.emit(); return ok; }
+  private assertValid(doc: SceneDocument): void {
+    const errors = validateDocument(doc, this.registry).filter((d) => d.severity === 'error');
+    if (errors.length) throw new GenesisError(errors);
+  }
+
+  cook(time = 0, doc = this.document): Promise<CookedScene> { return this.cooker.cook(doc, time); }
+
+  view(cooked: CookedScene, o: { time: number; width: number; height: number; shot?: string }): FrameView {
+    const d = cooked.document;
+    const shot = o.shot ? d.shots.find((s) => s.id === o.shot) : cooked.shotAt(o.time);
+    if (!shot) throw new GenesisError({ severity: 'error', code: 'shot.unknown', message: `there is no shot "${o.shot}"`, hint: `shots: ${d.shots.map((s) => s.id).join(', ')}` });
+    return { scene: cooked.scene, camera: (t) => cooked.pose(shot, t), time: o.time, shutter: d.shutter / d.fps, width: o.width, height: o.height, metresPerUnit: d.metresPerUnit, grade: d.grade };
+  }
+
+  /** Final-quality still. Deterministic for equal document, options and GPU driver. */
+  render(options: RenderOptions, doc?: SceneDocument): Promise<RenderedFrame> {
+    const { time = 0, width, height, samples = 64, denoise = 1.5 } = options;
+    return this.exclusive(async () => {
+      const began = performance.now();
+      const cooked = await this.cook(time, doc ?? this.document);
+      const view = this.view(cooked, { time, width, height, ...(options.shot ? { shot: options.shot } : {}) });
+      const seed = 1 + Math.round(time * cooked.document.fps);
+      await this.tracer.prepare(cooked.scene);
+      this.tracer.reset(width, height);
+      for (let i = 0; i < samples && !options.cancelled?.(); i++) {
+        await this.tracer.sample(view, { seed, ...(options.maxBounces !== undefined ? { maxBounces: options.maxBounces } : {}) });
+        options.onProgress?.(i + 1, samples);
+      }
+      await this.post.resolve(width, height, this.tracer.accum!, this.tracer.guide!, this.tracer.samples, denoise);
+      const pixels = await this.gpu.readRgba8(await this.post.finish(cooked.document.grade, seed));
+      return { width, height, pixels, ms: performance.now() - began, samples: this.tracer.samples };
+    });
+  }
+
+  frames(doc = this.document): { count: number; timeOf: (i: number) => number } {
+    return { count: frameCount(doc.duration, doc.fps), timeOf: (i) => frameTime(i, doc.fps) };
+  }
+
+  /** A sibling of the current document in which unlocked parameters moved. Same seed, same sibling. */
+  variation(seed: number, amount: number, nodes?: readonly string[], doc = this.document): SceneDocument {
+    const random = createRandom(`variation/${seed}`);
+    return {
+      ...doc,
+      nodes: doc.nodes.map((n) => {
+        if (nodes ? !nodes.includes(n.id) : false) return n;
+        const g = this.registry.resolve(n.generator);
+        if (!nodes && g.category === 'camera') return n;
+        const now = resolveParams(g.params, n.params ?? {}).values;
+        return { ...n, params: varyParams(g.params, now, random.stream(n.id), amount) as Record<string, ParamValue> };
+      }),
+    };
+  }
+
+  async validate(): Promise<Diagnostic[]> {
+    const cooked = await this.cook(0);
+    return [...cooked.diagnostics, ...checkLoop(cooked), ...this.gpu.errors];
+  }
+  stats(): object { return { tracer: this.tracer.stats, memory: this.gpu.memory, gpu: this.gpu.info, errors: this.gpu.errors }; }
+  dispose(): void { this.cooker.dispose(); this.tracer.dispose(); this.post.dispose(); this.gpu.device.destroy(); }
+}

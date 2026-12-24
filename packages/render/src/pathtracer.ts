@@ -1,0 +1,273 @@
+import { invertAffine, type AreaLight, type InstanceSet, type Material, type SceneValue, type SurfaceProgram, type Vec3 } from '@genesis/sdk';
+import type { Gpu } from '@genesis/gpu';
+import { buildBlas, BvhBuilder, LEAF, NODE_FLOATS, type Blas } from './bvh.ts';
+import { cameraBasis, type FrameView } from './frame.ts';
+import { DEFAULT_ENVIRONMENT, pathTracerWgsl } from './pathtracer.wgsl.ts';
+
+export interface PathTracerStats {
+  readonly triangles: number; readonly uniqueMeshes: number; readonly instances: number; readonly lights: number;
+  readonly samples: number; readonly topLevelMs: number; readonly msPerSample: number; readonly blasMs: number;
+}
+export interface TraceOptions { readonly maxBounces?: number; readonly clampIndirect?: number; readonly seed?: number }
+
+const UNIFORM_STRIDE = 256;
+const MAX_TILES = 64;
+const radicalInverse = (i: number): number => { let r = 0, f = 0.5, n = i; while (n > 0) { r += f * (n & 1); n >>= 1; f /= 2; } return r; };
+
+/** Collects the distinct surface programs of a scene, in a stable order. */
+export function programsOf(scene: SceneValue): SurfaceProgram[] {
+  const found = new Map<string, SurfaceProgram>();
+  for (const set of scene.instances) {
+    const q = set.material.finish?.program;
+    if (!q) continue;
+    const before = found.get(q.id);
+    if (before && before.wgsl !== q.wgsl) throw new Error(`two different surface programs share the id "${q.id}"`);
+    found.set(q.id, q);
+  }
+  return [...found.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+/** Progressive WGSL path tracer. The scene is posed anew for every sample, so motion blur is exact for any motion. */
+export class PathTracer {
+  private readonly gpu: Gpu;
+  private readonly layout: GPUBindGroupLayout;
+  private readonly pipelineLayout: GPUPipelineLayout;
+  private readonly uniforms: GPUBuffer;
+  private pipeline: GPUComputePipeline | null = null;
+  private static readonly blasCache = new WeakMap<object, Blas>();
+  private readonly tlasBuilder = new BvhBuilder();
+
+  private scene: SceneValue | null = null;
+  private static_: { blas: GPUBuffer; tris: GPUBuffer; mats: GPUBuffer; lights: GPUBuffer; tlas: GPUBuffer; insts: GPUBuffer } | null = null;
+  private sets: { set: InstanceSet; first: number; root: number; box: Float32Array; material: number; flags: number }[] = [];
+  private count = 0;
+  private world = new Float32Array(0);
+  private boxes = new Float32Array(0);
+  private instData = new Float32Array(0);
+  private instBits = new Uint32Array(0);
+  private bind: GPUBindGroup | null = null;
+
+  accum: GPUBuffer | null = null;
+  guide: GPUBuffer | null = null;
+  width = 0;
+  height = 0;
+  samples = 0;
+  private rowsPerTile = 0;
+  private stats_ = { triangles: 0, uniqueMeshes: 0, topLevelMs: 0, msPerSample: 0, blasMs: 0 };
+
+  constructor(gpu: Gpu) {
+    this.gpu = gpu;
+    const entry = (binding: number, type: GPUBufferBindingType, dynamic = false): GPUBindGroupLayoutEntry => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type, hasDynamicOffset: dynamic } });
+    this.layout = gpu.device.createBindGroupLayout({ label: 'pathtracer', entries: [entry(0, 'uniform', true), ...[1, 2, 3, 4, 5, 6].map((b) => entry(b, 'read-only-storage')), entry(7, 'storage'), entry(8, 'storage')] });
+    this.pipelineLayout = gpu.device.createPipelineLayout({ bindGroupLayouts: [this.layout] });
+    this.uniforms = gpu.buffer('pt uniforms', UNIFORM_STRIDE * MAX_TILES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+  }
+
+  get stats(): PathTracerStats { return { ...this.stats_, instances: this.count, lights: this.scene?.lights.length ?? 0, samples: this.samples }; }
+
+  /** Compiles shaders and uploads everything that does not move. Unchanged scenes return at once. */
+  async prepare(scene: SceneValue): Promise<void> {
+    if (scene === this.scene && this.static_) return;
+    const programs = programsOf(scene);
+    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, scene.environment ?? DEFAULT_ENVIRONMENT), this.pipelineLayout);
+    const began = performance.now();
+
+    const meshes = new Map<string, { blas: Blas; root: number; triBase: number }>();
+    let nodes = 0, tris = 0;
+    for (const { shape } of scene.instances) {
+      if (shape.kind !== 'mesh' || meshes.has(shape.key)) continue;
+      let blas = PathTracer.blasCache.get(shape);
+      if (!blas) PathTracer.blasCache.set(shape, (blas = buildBlas(shape)));
+      if (blas.depth > 30) throw new Error(`mesh BVH is ${blas.depth} levels deep, more than the traversal stack allows`);
+      meshes.set(shape.key, { blas, root: nodes, triBase: tris });
+      nodes += blas.nodeCount; tris += blas.triangleCount;
+    }
+    if (tris >= 1 << 24) throw new Error(`${tris} unique triangles exceed the 16.7 million that a leaf can address`);
+    const nodeData = new Float32Array(Math.max(1, nodes) * NODE_FLOATS), nodeBits = new Uint32Array(nodeData.buffer), triData = new Float32Array(Math.max(1, tris) * 12);
+    for (const { blas, root, triBase } of meshes.values()) {
+      nodeData.set(blas.nodes, root * NODE_FLOATS);
+      triData.set(blas.triangles, triBase * 12);
+      for (let i = 0; i < blas.nodeCount; i++) for (const w of [3, 11]) {
+        const at = (root + i) * NODE_FLOATS + w, r = nodeBits[at];
+        nodeBits[at] = r & LEAF ? (r + triBase) >>> 0 : r + root;
+      }
+    }
+
+    const slots = new Map(programs.map((q, i) => [q.id, i + 1]));
+    const materials: Material[] = [];
+    this.sets = [];
+    this.count = 0;
+    for (const set of scene.instances) {
+      if (set.count === 0) continue;
+      let material = materials.indexOf(set.material);
+      if (material < 0) material = materials.push(set.material) - 1;
+      const mesh = set.shape.kind === 'mesh' ? meshes.get(set.shape.key) : undefined;
+      this.sets.push({ set, first: this.count, root: mesh?.root ?? 0, box: mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1]), material, flags: (mesh ? 0 : 1) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) });
+      this.count += set.count;
+    }
+    this.world = new Float32Array(this.count * 12);
+    this.boxes = new Float32Array(this.count * 6);
+    this.instData = new Float32Array(Math.max(1, this.count) * 16);
+    this.instBits = new Uint32Array(this.instData.buffer);
+    for (const s of this.sets) if (!s.set.dynamic) s.set.sample(0, this.world, s.first * 12);
+
+    const g = this.gpu;
+    this.releaseScene();
+    this.static_ = {
+      blas: g.storage('pt blas', nodeData), tris: g.storage('pt triangles', triData),
+      mats: g.storage('pt materials', packMaterials(materials, slots)), lights: g.storage('pt lights', packLights(scene.lights)),
+      tlas: g.storage('pt tlas', Math.max(1, this.count) * NODE_FLOATS * 4), insts: g.storage('pt instances', Math.max(1, this.count) * 64),
+    };
+    this.scene = scene;
+    this.bind = null;
+    this.stats_ = { ...this.stats_, triangles: tris, uniqueMeshes: meshes.size, blasMs: performance.now() - began };
+  }
+
+  /** Clears the picture. Call it whenever anything visible changes. */
+  reset(width: number, height: number): void {
+    const g = this.gpu;
+    if (width !== this.width || height !== this.height || !this.accum || !this.guide) {
+      g.free(this.accum, this.guide);
+      this.accum = g.storage('pt accumulation', width * height * 16, GPUBufferUsage.COPY_SRC);
+      this.guide = g.storage('pt guides', width * height * 32, GPUBufferUsage.COPY_SRC);
+      this.width = width; this.height = height;
+      this.bind = null;
+      this.rowsPerTile = Math.min(height, Math.max(8, Math.floor(65536 / width / 8) * 8)); // small probe, tuned from timing
+    } else {
+      const e = g.device.createCommandEncoder();
+      e.clearBuffer(this.accum); e.clearBuffer(this.guide);
+      g.device.queue.submit([e.finish()]);
+    }
+    this.samples = 0;
+  }
+
+  /** Adds one sample per pixel. Work is cut into submissions short enough to stay clear of the Windows GPU timeout. */
+  async sample(view: FrameView, options: TraceOptions = {}): Promise<void> {
+    const { static_: s, pipeline, accum, guide, scene } = this;
+    if (!s || !pipeline || !accum || !guide || !scene) throw new Error('prepare() and reset() must run before sample()');
+    const device = this.gpu.device;
+    // Golden-ratio-free stratification: any prefix of samples covers the shutter evenly.
+    const t = view.time + view.shutter * radicalInverse(this.samples + 1);
+    const began = performance.now();
+    this.pose(t);
+    this.stats_.topLevelMs = performance.now() - began;
+
+    this.bind ??= device.createBindGroup({ label: 'pathtracer', layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.uniforms, size: 96 } }, ...[s.blas, s.tris, s.tlas, s.insts, s.mats, s.lights, accum, guide].map((buffer, i) => ({ binding: i + 1, resource: { buffer } }))] });
+    const cam = cameraBasis(view.camera(t), this.width, view.metresPerUnit);
+    const rows = Math.max(this.rowsPerTile, Math.ceil(this.height / MAX_TILES / 8) * 8);
+    const tiles = Math.ceil(this.height / rows);
+    const data = new ArrayBuffer(UNIFORM_STRIDE * tiles), f = new Float32Array(data), u = new Uint32Array(data);
+    for (let i = 0; i < tiles; i++) {
+      const o = (i * UNIFORM_STRIDE) / 4;
+      f.set(cam.position, o); u[o + 3] = this.samples;
+      f.set(cam.right, o + 4); u[o + 7] = scene.lights.length;
+      f.set(cam.up, o + 8); u[o + 11] = options.maxBounces ?? 7;
+      f.set(cam.forward, o + 12); u[o + 15] = options.seed ?? 1;
+      u.set([this.width, this.height, i * rows, Math.min(rows, this.height - i * rows)], o + 16);
+      f.set([cam.lensRadius, cam.focus, options.clampIndirect ?? 12, cam.pixelAngle], o + 20);
+    }
+    device.queue.writeBuffer(this.uniforms, 0, data);
+    const start = performance.now();
+    for (let i = 0; i < tiles; i++) {
+      const e = device.createCommandEncoder({ label: `pt tile ${i}` });
+      const pass = e.beginComputePass();
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, this.bind, [i * UNIFORM_STRIDE]);
+      pass.dispatchWorkgroups(Math.ceil(this.width / 8), Math.ceil(Math.min(rows, this.height - i * rows) / 8));
+      pass.end();
+      device.queue.submit([e.finish()]);
+    }
+    await device.queue.onSubmittedWorkDone();
+    const ms = performance.now() - start;
+    this.stats_.msPerSample = this.samples === 0 ? ms : this.stats_.msPerSample * 0.8 + ms * 0.2;
+    // Aim for about 100 ms per submission, and never more than double a step.
+    const next = (rows * 100 * tiles) / Math.max(ms, 1);
+    this.rowsPerTile = Math.min(this.height, Math.max(8, Math.floor(Math.min(next, rows * 2) / 8) * 8));
+    this.samples++;
+  }
+
+  /** Places every instance at time t and rebuilds the top-level BVH. */
+  private pose(t: number): void {
+    const { world, boxes, sets, instData, instBits, count } = this;
+    for (const s of sets) {
+      if (s.set.dynamic) s.set.sample(t, world, s.first * 12);
+      const b = s.box, sphere = (s.flags & 1) !== 0;
+      const cx = (b[0] + b[3]) / 2, cy = (b[1] + b[4]) / 2, cz = (b[2] + b[5]) / 2, ex = (b[3] - b[0]) / 2, ey = (b[4] - b[1]) / 2, ez = (b[5] - b[2]) / 2;
+      for (let i = s.first; i < s.first + s.set.count; i++) {
+        for (let r = 0; r < 3; r++) {
+          const o = i * 12 + r * 4, x = world[o], y = world[o + 1], z = world[o + 2];
+          const c = x * cx + y * cy + z * cz + world[o + 3];
+          const e = sphere ? Math.sqrt(x * x + y * y + z * z) : Math.abs(x) * ex + Math.abs(y) * ey + Math.abs(z) * ez;
+          boxes[i * 6 + r] = c - e; boxes[i * 6 + 3 + r] = c + e;
+        }
+      }
+    }
+    const bvh = this.tlasBuilder.build(boxes, count, 2);
+    let k = 0;
+    const owner = this.owner();
+    for (; k < count; k++) {
+      const i = bvh.order[k], s = sets[owner[i]], o = k * 16;
+      invertAffine(world, instData, i * 12, o);
+      instBits[o + 12] = s.root; instBits[o + 13] = s.material; instData[o + 14] = ((i * 0.61803398875) % 1); instBits[o + 15] = s.flags;
+    }
+    const q = this.gpu.device.queue, st = this.static_!;
+    q.writeBuffer(st.tlas, 0, bvh.nodes as Float32Array<ArrayBuffer>, 0, bvh.nodeCount * NODE_FLOATS);
+    if (count) q.writeBuffer(st.insts, 0, instData as Float32Array<ArrayBuffer>, 0, count * 16);
+  }
+  private owners: Uint32Array | null = null;
+  private ownersFor: unknown = null;
+  private owner(): Uint32Array {
+    if (this.ownersFor !== this.sets) {
+      this.owners = new Uint32Array(this.count);
+      this.sets.forEach((s, j) => this.owners!.fill(j, s.first, s.first + s.set.count));
+      this.ownersFor = this.sets;
+    }
+    return this.owners!;
+  }
+
+  private releaseScene(): void { if (this.static_) this.gpu.free(...Object.values(this.static_)); this.static_ = null; }
+  dispose(): void {
+    this.releaseScene();
+    this.gpu.free(this.accum, this.guide, this.uniforms);
+    this.accum = this.guide = null;
+    this.scene = null;
+  }
+}
+
+function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string, number>): Float32Array<ArrayBuffer> {
+  const f = new Float32Array(Math.max(1, materials.length) * 28), u = new Uint32Array(f.buffer);
+  materials.forEach((m, i) => {
+    const o = i * 28;
+    f.set(m.baseColor, o); f[o + 3] = m.metallic;
+    f.set([m.roughness, m.anisotropy ?? 0, m.ior ?? 1.5, m.transmission ?? 0], o + 4);
+    f.set(m.absorption ?? [0, 0, 0], o + 8); f[o + 11] = m.coat ?? 0;
+    f.set(m.emission ?? [0, 0, 0], o + 12); f[o + 15] = m.coatRoughness ?? 0.05;
+    f[o + 16] = m.filmThickness ?? 0; f[o + 17] = m.filmIor ?? 1.5;
+    u[o + 18] = m.finish ? slots.get(m.finish.program.id)! : 0;
+    f.set(m.finish?.a ?? [0, 0, 0, 0], o + 20); f.set(m.finish?.b ?? [0, 0, 0, 0], o + 24);
+  });
+  return f;
+}
+
+export function lightFrame(l: AreaLight): { n: Vec3; u: Vec3; v: Vec3 } {
+  const d = [l.target[0] - l.position[0], l.target[1] - l.position[1], l.target[2] - l.position[2]], dl = Math.hypot(...d);
+  const n: Vec3 = [d[0] / dl, d[1] / dl, d[2] / dl];
+  const up: Vec3 = Math.abs(n[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
+  const a = [up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0]], al = Math.hypot(...a);
+  const x = a.map((q) => q / al), y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
+  const c = Math.cos(l.roll ?? 0), s = Math.sin(l.roll ?? 0);
+  return { n, u: [0, 1, 2].map((k) => x[k] * c + y[k] * s) as unknown as Vec3, v: [0, 1, 2].map((k) => y[k] * c - x[k] * s) as unknown as Vec3 };
+}
+
+function packLights(lights: readonly AreaLight[]): Float32Array<ArrayBuffer> {
+  const f = new Float32Array(Math.max(1, lights.length) * 20);
+  lights.forEach((l, i) => {
+    const o = i * 20, { n, u, v } = lightFrame(l);
+    f.set(l.position, o); f[o + 3] = l.size[0] / 2;
+    f.set(u, o + 4); f[o + 7] = l.size[1] / 2;
+    f.set(v, o + 8); f[o + 11] = l.shape === 'disc' ? 1 : 0;
+    f.set(n, o + 12); f[o + 15] = l.visible ? 1 : 0;
+    f.set(l.radiance, o + 16); f[o + 19] = l.falloff ?? 0;
+  });
+  return f;
+}

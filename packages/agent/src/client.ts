@@ -1,0 +1,45 @@
+import { spawn } from 'node:child_process';
+import { mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { CommandName, RpcResult } from './protocol.ts';
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+export const STATE_DIR = join(ROOT, '.genesis');
+export const STATE_FILE = join(STATE_DIR, 'host.json');
+export interface HostState { readonly port: number; readonly token: string; readonly pid: number }
+
+export function readState(): HostState | null {
+  try { return JSON.parse(readFileSync(STATE_FILE, 'utf8')) as HostState; } catch { return null; }
+}
+async function alive(s: HostState | null): Promise<HostState | null> {
+  if (!s) return null;
+  try {
+    const r = await fetch(`http://127.0.0.1:${s.port}/genesis/ping`, { headers: { authorization: `Bearer ${s.token}` }, signal: AbortSignal.timeout(2000) });
+    return r.ok ? s : null;
+  } catch { return null; }
+}
+
+/** Finds the running host or starts one that outlives this process. */
+export async function connect(start = true): Promise<HostState> {
+  const found = await alive(readState());
+  if (found) return found;
+  if (!start) throw new Error('the render host is not running');
+  mkdirSync(STATE_DIR, { recursive: true });
+  rmSync(STATE_FILE, { force: true });
+  const log = openSync(join(STATE_DIR, 'host.log'), 'w');
+  spawn(process.execPath, [join(ROOT, 'packages/agent/src/host.ts')], { cwd: ROOT, detached: true, stdio: ['ignore', log, log], windowsHide: true }).unref();
+  for (let i = 0; i < 120; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    const s = await alive(readState());
+    if (s) return s;
+  }
+  throw new Error(`the render host did not start, see ${join(STATE_DIR, 'host.log')}`);
+}
+
+export async function call(state: HostState, method: CommandName, params: unknown): Promise<RpcResult> {
+  const r = await fetch(`http://127.0.0.1:${state.port}/genesis/rpc`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${state.token}` }, body: JSON.stringify({ method, params }),
+  });
+  return (await r.json()) as RpcResult;
+}

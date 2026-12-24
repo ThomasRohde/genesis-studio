@@ -1,0 +1,223 @@
+import type { Grade } from '@genesis/sdk';
+import type { Gpu } from '@genesis/gpu';
+
+const RESOLVE = /* wgsl */ `
+struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32 }
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> accum: array<vec4f>;
+@group(0) @binding(2) var<storage, read> guide: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> dst: array<vec4f>;
+fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
+  if (any(g.xy >= u.size)) { return; }
+  let i = g.y * u.size.x + g.x;
+  let n = max(1.0, u.samples);
+  let c = accum[i] / n; let y = lum(c.rgb);
+  let albedo = max(guide[i * 2u].rgb / n, vec3f(0.03));
+  let variance = max(0.0, c.a - y * y) / n;               // variance of the mean
+  dst[i] = vec4f(c.rgb / albedo, variance / pow(lum(albedo), 2.0));
+}`;
+
+// Edge-avoiding à-trous wavelet steered by the measured variance of each pixel (after Schied et al. 2017).
+const ATROUS = /* wgsl */ `
+struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32 }
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> src: array<vec4f>;
+@group(0) @binding(2) var<storage, read> guide: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> dst: array<vec4f>;
+fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+fn at(q: vec2i) -> u32 { let s = clamp(q, vec2i(0), vec2i(u.size) - 1); return u32(s.y) * u.size.x + u32(s.x); }
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
+  if (any(g.xy >= u.size)) { return; }
+  let q = vec2i(g.xy); let i = at(q); let n = max(1.0, u.samples);
+  let c = src[i]; let lc = lum(c.rgb);
+  let ga = guide[i * 2u] / n; let gn = guide[i * 2u + 1u].xyz / n;
+  var v = 0.0; var vw = 0.0;
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let w = f32((2 - abs(x)) * (2 - abs(y))); v += src[at(q + vec2i(x, y))].a * w; vw += w; } }
+  let sigma = u.strength * sqrt(max(v / vw, 0.0)) + 1e-5;
+  let dz = max(abs(guide[at(q + vec2i(1, 0)) * 2u].a - guide[at(q - vec2i(1, 0)) * 2u].a), abs(guide[at(q + vec2i(0, 1)) * 2u].a - guide[at(q - vec2i(0, 1)) * 2u].a)) / n * 0.5;
+  var kernel = array<f32, 3>(0.375, 0.25, 0.0625);
+  var sum = c.rgb * 0.140625; var ws = 0.140625; var var_sum = c.a * 0.140625 * 0.140625;
+  for (var y = -2; y <= 2; y++) { for (var x = -2; x <= 2; x++) {
+    if (x == 0 && y == 0) { continue; }
+    let o = vec2i(x, y) * i32(u.step); let p = q + o;
+    if (any(p < vec2i(0)) || any(p >= vec2i(u.size))) { continue; }
+    let j = at(p); let s = src[j];
+    let pa = guide[j * 2u] / n; let pn = guide[j * 2u + 1u].xyz / n;
+    let wl = exp(-abs(lum(s.rgb) - lc) / sigma);
+    let wn = pow(clamp(dot(normalize(pn + 1e-6), normalize(gn + 1e-6)), 0.0, 1.0), 128.0) * exp(-abs(length(pn) - length(gn)) * 20.0);
+    let wz = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + 2e-4));
+    let wa = exp(-length(pa.rgb - ga.rgb) * 24.0);
+    let w = kernel[abs(x)] * kernel[abs(y)] * wl * wn * wz * wa;
+    sum += s.rgb * w; ws += w; var_sum += s.a * w * w;
+  } }
+  dst[i] = vec4f(sum / ws, var_sum / (ws * ws));
+}`;
+
+const TO_TEXTURE = /* wgsl */ `
+struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32 }
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> src: array<vec4f>;
+@group(0) @binding(2) var<storage, read> guide: array<vec4f>;
+@group(0) @binding(3) var dst: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
+  if (any(g.xy >= u.size)) { return; }
+  let i = g.y * u.size.x + g.x;
+  let albedo = max(guide[i * 2u].rgb / max(1.0, u.samples), vec3f(0.03));
+  textureStore(dst, g.xy, vec4f(min(src[i].rgb * albedo, vec3f(60000.0)), 1.0));
+}`;
+
+const DOWN = /* wgsl */ `
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var smp: sampler;
+@group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
+  let size = textureDimensions(dst); if (any(g.xy >= size)) { return; }
+  let uv = (vec2f(g.xy) + 0.5) / vec2f(size); let t = 1.0 / vec2f(textureDimensions(src));
+  var c = vec4f(0.0);                                      // 13 taps, stable under motion (Jimenez 2014)
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let w = f32((2 - abs(x)) * (2 - abs(y))) / 32.0; c += textureSampleLevel(src, smp, uv + vec2f(f32(x), f32(y)) * 2.0 * t, 0.0) * w; } }
+  for (var y = -1; y <= 1; y += 2) { for (var x = -1; x <= 1; x += 2) { c += textureSampleLevel(src, smp, uv + vec2f(f32(x), f32(y)) * t, 0.0) * 0.125; } }
+  textureStore(dst, g.xy, c);
+}`;
+const UP = /* wgsl */ `
+@group(0) @binding(0) var low: texture_2d<f32>;
+@group(0) @binding(1) var smp: sampler;
+@group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(3) var here: texture_2d<f32>;
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
+  let size = textureDimensions(dst); if (any(g.xy >= size)) { return; }
+  let uv = (vec2f(g.xy) + 0.5) / vec2f(size); let t = 1.0 / vec2f(textureDimensions(low));
+  var c = vec4f(0.0);
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { c += textureSampleLevel(low, smp, uv + vec2f(f32(x), f32(y)) * t, 0.0) * f32((2 - abs(x)) * (2 - abs(y))) / 16.0; } }
+  textureStore(dst, g.xy, mix(textureLoad(here, g.xy, 0), c, 0.6));
+}`;
+
+const GRADE = /* wgsl */ `
+struct G { exposure: f32, contrast: f32, saturation: f32, temperature: f32, bloom: f32, vignette: f32, grain: f32, seed: f32 }
+@group(0) @binding(0) var<uniform> g: G;
+@group(0) @binding(1) var hdr: texture_2d<f32>;
+@group(0) @binding(2) var bloom: texture_2d<f32>;
+@group(0) @binding(3) var smp: sampler;
+@group(0) @binding(4) var dst: texture_storage_2d<rgba8unorm, write>;
+fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+fn hash(p: vec3u) -> vec3f {
+  var v = p * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> vec3u(16u); v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return vec3f(v) * 2.3283064365386963e-10;
+}
+// AgX by Troy Sobotka, polynomial fit by Benjamin Wrensch.
+fn agx(x: vec3f) -> vec3f {
+  let m = mat3x3f(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+  let v = saturate((log2(max(m * x, vec3f(1e-10))) + 12.47393) / 16.5);
+  let v2 = v * v; let v4 = v2 * v2;
+  return 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
+}
+fn agx_out(x: vec3f) -> vec3f {
+  let m = mat3x3f(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+  return m * x;                                            // already display-encoded
+}
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let size = textureDimensions(dst); if (any(id.xy >= size)) { return; }
+  let uv = (vec2f(id.xy) + 0.5) / vec2f(size);
+  var c = textureLoad(hdr, id.xy, 0).rgb;
+  c = mix(c, textureSampleLevel(bloom, smp, uv, 0.0).rgb, g.bloom);
+  let q = (uv - 0.5) * vec2f(1.0, f32(size.y) / f32(size.x)) * 2.0;
+  c *= mix(1.0, pow(1.0 / (1.0 + dot(q, q) * 0.55), 2.0), g.vignette);   // cos⁴-like falloff
+  c *= exp2(g.exposure) * vec3f(1.0 + 0.18 * g.temperature, 1.0, 1.0 - 0.22 * g.temperature);
+  var v = agx(max(c, vec3f(0.0)));
+  v = pow(max(v, vec3f(0.0)), vec3f(g.contrast));
+  v = lum(v) + (v - lum(v)) * g.saturation;
+  v = agx_out(v);
+  let r = hash(vec3u(id.xy, u32(g.seed))); let r2 = hash(vec3u(id.yx, u32(g.seed) + 7919u));
+  v += (r.x + r2.x - 1.0) * g.grain * (1.0 - 0.6 * lum(saturate(v)));    // triangular luminance grain
+  v += (r - 0.5 + r2 - 0.5) / 255.0 * 0.5;                               // breaks up banding
+  textureStore(dst, id.xy, vec4f(saturate(v), 1.0));
+}`;
+
+/** Denoise, bloom, tone map and grade. Works on any HDR picture, so both backends share one look. */
+export class PostChain {
+  private readonly gpu: Gpu;
+  private readonly sampler: GPUSampler;
+  private size = '';
+  private ping: GPUBuffer | null = null;
+  private pong: GPUBuffer | null = null;
+  private hdr_: GPUTexture | null = null;
+  private down: GPUTexture[] = [];
+  private up: GPUTexture[] = [];
+  private ldr_: GPUTexture | null = null;
+  private readonly uniforms: GPUBuffer[] = [];
+
+  constructor(gpu: Gpu) {
+    this.gpu = gpu;
+    this.sampler = gpu.device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+    for (let i = 0; i < 9; i++) this.uniforms.push(gpu.buffer(`post uniform ${i}`, 32, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
+  }
+  /** Linear HDR picture before bloom. */
+  get hdr(): GPUTexture { if (!this.hdr_) throw new Error('nothing rendered yet'); return this.hdr_; }
+  /** Final display-encoded picture. */
+  get output(): GPUTexture { if (!this.ldr_) throw new Error('nothing rendered yet'); return this.ldr_; }
+
+  private allocate(w: number, h: number): void {
+    if (this.size === `${w}x${h}`) return;
+    this.release();
+    const g = this.gpu, S = GPUTextureUsage;
+    this.ping = g.storage('post ping', w * h * 16);
+    this.pong = g.storage('post pong', w * h * 16);
+    this.hdr_ = g.texture('post hdr', w, h, 'rgba16float', S.STORAGE_BINDING | S.TEXTURE_BINDING | S.COPY_SRC | S.COPY_DST | S.RENDER_ATTACHMENT);
+    this.ldr_ = g.texture('post output', w, h, 'rgba8unorm', S.STORAGE_BINDING | S.TEXTURE_BINDING | S.COPY_SRC);
+    for (let i = 0, x = w, y = h; i < 7 && Math.min(x, y) > 8; i++) {
+      x = Math.max(1, x >> 1); y = Math.max(1, y >> 1);
+      this.down.push(g.texture(`bloom down ${i}`, x, y, 'rgba16float', S.STORAGE_BINDING | S.TEXTURE_BINDING));
+      this.up.push(g.texture(`bloom up ${i}`, x, y, 'rgba16float', S.STORAGE_BINDING | S.TEXTURE_BINDING));
+    }
+    this.size = `${w}x${h}`;
+  }
+
+  private pass(encoder: GPUCommandEncoder, pipeline: GPUComputePipeline, resources: readonly GPUBindingResource[], w: number, h: number): void {
+    const p = encoder.beginComputePass();
+    p.setPipeline(pipeline);
+    p.setBindGroup(0, this.gpu.device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: resources.map((resource, binding) => ({ binding, resource })) }));
+    p.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8));
+    p.end();
+  }
+
+  /** Turns path tracer accumulation into the HDR texture. `strength` 0 skips denoising. */
+  async resolve(w: number, h: number, accum: GPUBuffer, guide: GPUBuffer, samples: number, strength: number): Promise<void> {
+    this.allocate(w, h);
+    const g = this.gpu, [resolve, atrous, copy] = await Promise.all([g.compute('resolve', RESOLVE), g.compute('atrous', ATROUS), g.compute('to-texture', TO_TEXTURE)]);
+    const encoder = g.device.createCommandEncoder({ label: 'resolve' });
+    const uniform = (i: number, step: number): GPUBindingResource => {
+      const d = new ArrayBuffer(32);
+      new Uint32Array(d).set([w, h]); new Float32Array(d).set([samples, step, strength], 2);
+      g.device.queue.writeBuffer(this.uniforms[i], 0, d);
+      return { buffer: this.uniforms[i] };
+    };
+    let a = this.ping!, b = this.pong!;
+    this.pass(encoder, resolve, [uniform(0, 0), { buffer: accum }, { buffer: guide }, { buffer: a }], w, h);
+    if (strength > 0) for (let i = 0; i < 5; i++) { this.pass(encoder, atrous, [uniform(i + 1, 1 << i), { buffer: a }, { buffer: guide }, { buffer: b }], w, h); [a, b] = [b, a]; }
+    this.pass(encoder, copy, [uniform(6, 0), { buffer: a }, { buffer: guide }, this.hdr_!.createView()], w, h);
+    g.device.queue.submit([encoder.finish()]);
+  }
+
+  /** Makes the HDR target available to a backend that renders straight into it. */
+  target(w: number, h: number): GPUTexture { this.allocate(w, h); return this.hdr_!; }
+
+  async finish(grade: Grade, seed: number): Promise<GPUTexture> {
+    const g = this.gpu, [down, up, final] = await Promise.all([g.compute('bloom down', DOWN), g.compute('bloom up', UP), g.compute('grade', GRADE)]);
+    const encoder = g.device.createCommandEncoder({ label: 'post' });
+    let src = this.hdr;
+    for (const t of this.down) { this.pass(encoder, down, [src.createView(), this.sampler, t.createView()], t.width, t.height); src = t; }
+    let low = src;
+    for (let i = this.down.length - 2; i >= 0; i--) { const t = this.up[i]; this.pass(encoder, up, [low.createView(), this.sampler, t.createView(), this.down[i].createView()], t.width, t.height); low = t; }
+    g.device.queue.writeBuffer(this.uniforms[7], 0, new Float32Array([grade.exposure, grade.contrast, grade.saturation, grade.temperature, grade.bloom, grade.vignette, grade.grain, seed]));
+    const out = this.output;
+    this.pass(encoder, final, [{ buffer: this.uniforms[7] }, this.hdr.createView(), low.createView(), this.sampler, out.createView()], out.width, out.height);
+    g.device.queue.submit([encoder.finish()]);
+    return out;
+  }
+
+  private release(): void {
+    this.gpu.free(this.ping, this.pong, this.hdr_, this.ldr_, ...this.down, ...this.up);
+    this.down = []; this.up = []; this.ping = this.pong = this.hdr_ = this.ldr_ = null; this.size = '';
+  }
+  dispose(): void { this.release(); this.gpu.free(...this.uniforms); }
+}

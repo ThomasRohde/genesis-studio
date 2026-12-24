@@ -1,0 +1,8 @@
+{
+  "name": "@genesis/library",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@genesis/sdk": "workspace:*", "@genesis/geometry": "workspace:*" }
+}

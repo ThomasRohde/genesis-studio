@@ -1,0 +1,182 @@
+import type { Affine, Vec3 } from './math.ts';
+import { multiplyAffine } from './math.ts';
+
+/**
+ * Values that travel along graph edges. They are backend-neutral: the raster preview, the path tracer and any
+ * future backend read the same values. Anything that moves is a pure function of time, so a backend may sample
+ * it at any instant and in any order. That is what makes motion blur, scrubbing and frame-parallel export exact.
+ */
+
+/** Triangle mesh in object space. `key` identifies the content, so backends upload and build a BVH once per key. */
+export interface MeshData {
+  readonly kind: 'mesh';
+  readonly key: string;
+  readonly positions: Float32Array;
+  readonly normals: Float32Array;
+  readonly indices: Uint32Array;
+}
+/** Exact unit sphere at the origin. Backends must not visibly facet it. */
+export interface SphereShape { readonly kind: 'sphere' }
+export type Shape = MeshData | SphereShape;
+
+/**
+ * A surface program is the shared material language of every backend. The WGSL must define
+ * `fn <id>(s: ptr<function, Surface>, a: vec4f, b: vec4f)`, and may only touch the `Surface` struct
+ * (see SURFACE_WGSL) and functions it defines itself with an `<id>_` prefix.
+ */
+export interface SurfaceProgram {
+  readonly id: string;
+  readonly wgsl: string;
+}
+
+export interface Material {
+  readonly name: string;
+  /** Linear RGB. Metals: reflectance at normal incidence. */
+  readonly baseColor: Vec3;
+  readonly metallic: number;
+  /** Perceptual roughness, alpha = roughness². */
+  readonly roughness: number;
+  /** 0 isotropic … 1 fully stretched along the surface tangent that the finish chooses. */
+  readonly anisotropy?: number;
+  readonly ior?: number;
+  /** 1 = solid dielectric that light refracts through. */
+  readonly transmission?: number;
+  /** Beer-Lambert absorption per scene unit. */
+  readonly absorption?: Vec3;
+  readonly coat?: number;
+  readonly coatRoughness?: number;
+  /** Oxide or oil film in nanometres. Drives physically computed interference colour. */
+  readonly filmThickness?: number;
+  readonly filmIor?: number;
+  readonly emission?: Vec3;
+  readonly finish?: { readonly program: SurfaceProgram; readonly a?: readonly [number, number, number, number]; readonly b?: readonly [number, number, number, number] };
+}
+
+export interface InstanceSet {
+  readonly name: string;
+  readonly shape: Shape;
+  readonly material: Material;
+  readonly count: number;
+  /** False when `sample` ignores time, so that a backend can upload once. */
+  readonly dynamic: boolean;
+  /** Writes `count` × 12 floats, object→world. Must be a pure function of `t` in seconds. */
+  readonly sample: (t: number, out: Float32Array, offset: number) => void;
+}
+
+/** One-sided unless noted. `size` is full width and height, or diameter for discs. */
+export interface AreaLight {
+  readonly name: string;
+  readonly shape: 'rect' | 'disc';
+  readonly position: Vec3;
+  /** The light faces this point. */
+  readonly target: Vec3;
+  readonly size: readonly [number, number];
+  /** Linear RGB radiance. */
+  readonly radiance: Vec3;
+  /** Whether camera rays see the emitter. Reflections always do. */
+  readonly visible?: boolean;
+  /** 0 = uniform emitter … 1 = strong falloff to the edges, like a real softbox. */
+  readonly falloff?: number;
+  /** Roll about the facing axis. */
+  readonly roll?: number;
+}
+
+/** Smooth procedural sky or studio dome. `wgsl` defines `fn environment(d: vec3f) -> vec3f`. */
+export interface Environment {
+  readonly wgsl: string;
+}
+
+export interface SceneValue {
+  readonly kind: 'scene';
+  readonly instances: readonly InstanceSet[];
+  readonly lights: readonly AreaLight[];
+  readonly environment?: Environment;
+}
+
+export interface CameraPose {
+  readonly position: Vec3;
+  readonly target: Vec3;
+  readonly up?: Vec3;
+  /** Millimetres on a 36 mm wide sensor. */
+  readonly focalLength: number;
+  /** Lens aperture. Infinity disables depth of field. */
+  readonly fStop: number;
+  /** Scene units. Defaults to the distance to the target. */
+  readonly focusDistance?: number;
+}
+export interface CameraValue {
+  readonly kind: 'camera';
+  readonly sample: (t: number) => CameraPose;
+}
+
+/** Rigid or affine motion as a function of time. */
+export interface MotionValue {
+  readonly kind: 'motion';
+  readonly dynamic: boolean;
+  readonly sample: (t: number, out: Affine) => void;
+}
+
+/** A field exists on both processors. `wgsl` defines `fn <id>(p: vec3f, t: f32) -> f32|vec3f`. */
+export interface ScalarField { readonly kind: 'scalar-field'; readonly id: string; readonly wgsl: string; readonly at: (p: Vec3, t: number) => number }
+export interface VectorField { readonly kind: 'vector-field'; readonly id: string; readonly wgsl: string; readonly at: (p: Vec3, t: number) => Vec3 }
+
+/** Extend by declaration merging: `declare module '@genesis/sdk' { interface ValueTypes { smoke: SmokeGrid } }`. */
+export interface ValueTypes {
+  scene: SceneValue;
+  mesh: MeshData;
+  material: Material;
+  camera: CameraValue;
+  motion: MotionValue;
+  scalarField: ScalarField;
+  vectorField: VectorField;
+}
+export type ValueTypeName = keyof ValueTypes & string;
+
+/** Definition of `Surface` that every surface program may read and write. Coordinates are object space. */
+export const SURFACE_WGSL = /* wgsl */ `
+struct Surface {
+  p: vec3f,          // object-space position
+  n: vec3f,          // geometric object-space normal, read only by convention
+  shade_n: vec3f,    // object-space shading normal, may be perturbed
+  tangent: vec3f,    // object-space direction of the brushing, need not be normalised
+  base: vec3f,
+  roughness: f32,
+  anisotropy: f32,
+  film: f32,         // nanometres
+  coat: f32,
+  footprint: f32,    // approximate size of one pixel in object units, for filtering detail
+  seed: f32,         // per-instance random number in [0,1)
+}
+`;
+
+export const emptyScene = (): SceneValue => ({ kind: 'scene', instances: [], lights: [] });
+
+export function mergeScenes(...parts: readonly SceneValue[]): SceneValue {
+  const environment = parts.findLast((s) => s.environment)?.environment;
+  return {
+    kind: 'scene',
+    instances: parts.flatMap((s) => s.instances),
+    lights: parts.flatMap((s) => s.lights),
+    ...(environment ? { environment } : {}),
+  };
+}
+
+/** Places a scene's instances under a parent motion. Lights keep their own placement. */
+export function transformScene(scene: SceneValue, parent: MotionValue): SceneValue {
+  return {
+    ...scene,
+    instances: scene.instances.map((set) => {
+      const local = new Float32Array(set.count * 12);
+      const world = new Float32Array(12);
+      return {
+        ...set,
+        dynamic: set.dynamic || parent.dynamic,
+        sample: (t, out, offset) => {
+          set.sample(t, local, 0);
+          parent.sample(t, world);
+          for (let i = 0; i < set.count; i++) multiplyAffine(world, local, out, offset + i * 12, 0, i * 12);
+        },
+      };
+    }),
+  };
+}

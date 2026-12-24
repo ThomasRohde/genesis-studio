@@ -1,0 +1,16 @@
+import { GeneratorRegistry, type AnyGenerator } from '@genesis/sdk';
+import { waveCam } from './mechanics/wave-cam.ts';
+import { epicyclicTrain } from './mechanics/epicyclic.ts';
+import { balance } from './mechanics/balance.ts';
+import { movementFrame } from './mechanics/movement-frame.ts';
+import { watchStudio } from './studio/lighting.ts';
+import { orbitCamera } from './studio/cameras.ts';
+
+export * from './surface/finishes.ts';
+export * from './surface/metals.ts';
+export * from './instances.ts';
+export * from './mechanics/wave-cam.ts';
+export { waveCam, epicyclicTrain, balance, movementFrame, watchStudio, orbitCamera };
+
+export const generators: readonly AnyGenerator[] = [waveCam, epicyclicTrain, balance, movementFrame, watchStudio, orbitCamera];
+export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators);

@@ -1,0 +1,157 @@
+import {
+  GenesisError, refsOf, resolveParams, toDiagnostics, type AnyGenerator, type Diagnostic, type GeneratorRegistry,
+  type NodeRef, type SceneDocument, type SceneEdit, type SceneNode,
+} from '@genesis/sdk';
+
+const problem = (code: string, message: string, path?: string, hint?: string): Diagnostic => ({ severity: 'error', code, message, ...(path ? { path } : {}), ...(hint ? { hint } : {}) });
+
+/** Checks a document against the registry without cooking anything. */
+export function validateDocument(doc: SceneDocument, registry: GeneratorRegistry): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  if (doc.genesis !== 1) out.push(problem('scene.version', `unsupported document version ${String(doc.genesis)}`));
+  for (const [k, lo, hi] of [['duration', 1 / 240, 3600], ['fps', 1, 240], ['shutter', 0, 1], ['metresPerUnit', 1e-9, 1e9]] as const) {
+    if (!(doc[k] >= lo && doc[k] <= hi)) out.push(problem('scene.range', `${doc[k]} is outside [${lo}, ${hi}]`, k));
+  }
+  const kinds = new Map<string, AnyGenerator>();
+  const seen = new Set<string>();
+  doc.nodes.forEach((n) => {
+    const path = `nodes.${n.id}`;
+    if (!/^[a-z][a-z0-9-]*$/.test(n.id)) out.push(problem('node.id', `"${n.id}" must be lower-case letters, digits and dashes`, path));
+    if (seen.has(n.id)) out.push(problem('node.duplicate', `two nodes are called "${n.id}"`, path));
+    seen.add(n.id);
+    try {
+      const g = registry.resolve(n.generator, `${path}.generator`);
+      kinds.set(n.id, g);
+      out.push(...resolveParams(g.params, n.params ?? {}, `${path}.params`).diagnostics);
+    } catch (e) { out.push(...toDiagnostics(e)); }
+  });
+  const check = (r: NodeRef, want: string | undefined, path: string): void => {
+    const g = kinds.get(r.node);
+    if (!seen.has(r.node)) { out.push(problem('ref.node', `there is no node "${r.node}"`, path, `nodes: ${[...seen].join(', ')}`)); return; }
+    if (!g) return;
+    const port = g.outputs[r.output];
+    if (!port) out.push(problem('ref.output', `${g.id} has no output "${r.output}"`, path, `outputs: ${Object.keys(g.outputs).join(', ')}`));
+    else if (want && port.type !== want) out.push(problem('ref.type', `expected ${want}, but ${r.node}.${r.output} is ${port.type}`, path));
+  };
+  for (const n of doc.nodes) {
+    const g = kinds.get(n.id);
+    if (!g) continue;
+    const given = n.inputs ?? {};
+    for (const [name, port] of Object.entries(g.inputs)) {
+      const r = given[name], path = `nodes.${n.id}.inputs.${name}`;
+      if (r === undefined) { if (!port.optional && !port.many) out.push(problem('input.missing', `${g.id} needs a ${port.type}`, path)); continue; }
+      if (Array.isArray(r) && !port.many) out.push(problem('input.single', 'this input takes one connection', path));
+      for (const one of Array.isArray(r) ? (r as NodeRef[]) : [r as NodeRef]) check(one, port.type, path);
+    }
+    for (const name of Object.keys(given)) if (!(name in g.inputs)) out.push(problem('input.unknown', `${g.id} has no input "${name}"`, `nodes.${n.id}.inputs.${name}`, `inputs: ${Object.keys(g.inputs).join(', ') || 'none'}`));
+  }
+  if (doc.output.length === 0) out.push(problem('scene.output', 'the scene shows nothing', 'output', 'reference at least one scene output'));
+  doc.output.forEach((r, i) => check(r, 'scene', `output.${i}`));
+  if (doc.shots.length === 0) out.push(problem('scene.shots', 'the scene has no camera shot', 'shots'));
+  doc.shots.forEach((s, i) => {
+    check(s.camera, 'camera', `shots.${i}.camera`);
+    if (!(s.end > s.start)) out.push(problem('shot.range', `shot "${s.id}" ends before it starts`, `shots.${i}`));
+  });
+  (doc.tracks ?? []).forEach((t, i) => {
+    const g = kinds.get(t.node), path = `tracks.${i}`;
+    if (!seen.has(t.node)) out.push(problem('track.node', `there is no node "${t.node}"`, path));
+    else if (g && !(t.param in g.params)) out.push(problem('track.param', `${g.id} has no parameter "${t.param}"`, path));
+    else if (g) t.keys.forEach((k, j) => {
+      out.push(...resolveParams(g.params, { [t.param]: k.value }, `${path}.keys.${j}`).diagnostics);
+      if (j > 0 && k.t <= t.keys[j - 1].t) out.push(problem('track.order', 'keys must be in increasing time', `${path}.keys.${j}`));
+    });
+  });
+  try { topological(doc); } catch (e) { out.push(...toDiagnostics(e)); }
+  return out;
+}
+
+/** Nodes in dependency order. Throws on a cycle and names it. */
+export function topological(doc: SceneDocument): SceneNode[] {
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  const state = new Map<string, 1 | 2>();
+  const order: SceneNode[] = [];
+  const visit = (id: string, trail: readonly string[]): void => {
+    const n = byId.get(id);
+    if (!n || state.get(id) === 2) return;
+    if (state.get(id) === 1) throw new GenesisError(problem('graph.cycle', [...trail.slice(trail.indexOf(id)), id].join(' → '), `nodes.${id}`));
+    state.set(id, 1);
+    for (const r of refsOf(n)) visit(r.node, [...trail, id]);
+    state.set(id, 2);
+    order.push(n);
+  };
+  for (const n of doc.nodes) visit(n.id, []);
+  return order;
+}
+
+const nodeOf = (doc: SceneDocument, id: string): SceneNode => {
+  const n = doc.nodes.find((x) => x.id === id);
+  if (!n) throw new GenesisError(problem('edit.node', `there is no node "${id}"`, undefined, `nodes: ${doc.nodes.map((x) => x.id).join(', ')}`));
+  return n;
+};
+
+/** Pure. Returns a new document and never touches the old one. */
+export function applyEdit(doc: SceneDocument, edit: SceneEdit): SceneDocument {
+  const swap = (id: string, f: (n: SceneNode) => SceneNode): SceneDocument => { nodeOf(doc, id); return { ...doc, nodes: doc.nodes.map((n) => (n.id === id ? f(n) : n)) }; };
+  switch (edit.op) {
+    case 'set-param': return swap(edit.node, (n) => ({ ...n, params: { ...n.params, [edit.param]: edit.value } }));
+    case 'reset-param': return swap(edit.node, (n) => ({ ...n, params: Object.fromEntries(Object.entries(n.params ?? {}).filter(([k]) => k !== edit.param)) }));
+    case 'add-node':
+      if (doc.nodes.some((n) => n.id === edit.value.id)) throw new GenesisError(problem('node.duplicate', `a node called "${edit.value.id}" exists already`));
+      return { ...doc, nodes: [...doc.nodes, edit.value] };
+    case 'remove-node': {
+      nodeOf(doc, edit.node);
+      const users = doc.nodes.filter((n) => refsOf(n).some((r) => r.node === edit.node)).map((n) => n.id);
+      if (users.length) throw new GenesisError(problem('edit.in-use', `"${edit.node}" feeds ${users.join(', ')}`, undefined, 'disconnect those nodes first'));
+      if (doc.shots.some((s) => s.camera.node === edit.node)) throw new GenesisError(problem('edit.in-use', `"${edit.node}" is a camera used by a shot`, undefined, 'change the shots first'));
+      return { ...doc, nodes: doc.nodes.filter((n) => n.id !== edit.node), output: doc.output.filter((r) => r.node !== edit.node), tracks: (doc.tracks ?? []).filter((t) => t.node !== edit.node) };
+    }
+    case 'update-node': return swap(edit.node, (n) => ({ ...n, ...edit.value, id: n.id }));
+    case 'set-track': return { ...doc, tracks: [...(doc.tracks ?? []).filter((t) => t.node !== edit.value.node || t.param !== edit.value.param), edit.value] };
+    case 'remove-track': return { ...doc, tracks: (doc.tracks ?? []).filter((t) => t.node !== edit.node || t.param !== edit.param) };
+    case 'set-shots': return { ...doc, shots: edit.value };
+    case 'set-output': return { ...doc, output: edit.value };
+    case 'set-grade': return { ...doc, grade: { ...doc.grade, ...edit.value } };
+    case 'set-scene': return { ...doc, ...edit.value };
+  }
+}
+
+export interface HistoryEntry { readonly label: string; readonly author: string; readonly at: number; readonly document: SceneDocument }
+
+/** Linear history with undo and redo. Every entry says who changed what. */
+export class History {
+  private entries: HistoryEntry[];
+  private cursor = 0;
+  private readonly limit: number;
+  constructor(document: SceneDocument, limit = 200) {
+    this.limit = limit;
+    this.entries = [{ label: 'Open', author: 'system', at: Date.now(), document }]; }
+  get current(): SceneDocument { return this.entries[this.cursor].document; }
+  get list(): { entries: readonly HistoryEntry[]; cursor: number } { return { entries: this.entries, cursor: this.cursor }; }
+  /** Entries with the same `merge` key made within a second collapse, so that dragging a slider is one step. */
+  push(document: SceneDocument, label: string, author: string): void {
+    const last = this.entries[this.cursor];
+    const merge = this.cursor > 0 && last.label === label && last.author === author && Date.now() - last.at < 1000;
+    this.entries = [...this.entries.slice(0, merge ? this.cursor : this.cursor + 1), { label, author, at: Date.now(), document }].slice(-this.limit);
+    this.cursor = this.entries.length - 1;
+  }
+  undo(): boolean { if (this.cursor === 0) return false; this.cursor--; return true; }
+  redo(): boolean { if (this.cursor >= this.entries.length - 1) return false; this.cursor++; return true; }
+}
+
+export function describeEdits(edits: readonly SceneEdit[]): string {
+  if (edits.length !== 1) return `${edits.length} changes`;
+  const e = edits[0];
+  switch (e.op) {
+    case 'set-param': return `Set ${e.node}.${e.param}`;
+    case 'reset-param': return `Reset ${e.node}.${e.param}`;
+    case 'add-node': return `Add ${e.value.id}`;
+    case 'remove-node': return `Remove ${e.node}`;
+    case 'update-node': return `Update ${e.node}`;
+    case 'set-track': return `Animate ${e.value.node}.${e.value.param}`;
+    case 'remove-track': return `Stop animating ${e.node}.${e.param}`;
+    case 'set-shots': return 'Edit shots';
+    case 'set-output': return 'Change output';
+    case 'set-grade': return `Grade: ${Object.keys(e.value).join(', ')}`;
+    case 'set-scene': return `Scene: ${Object.keys(e.value).join(', ')}`;
+  }
+}

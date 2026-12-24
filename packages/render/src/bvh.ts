@@ -1,0 +1,177 @@
+import type { MeshData } from '@genesis/sdk';
+
+/**
+ * Binary BVH in the Aila-Laine layout: each 64-byte node stores both children's boxes, so one fetch decides both.
+ * Words 3 and 7 hold the child references. A leaf reference is LEAF | (count << 24) | first, count ≤ 63.
+ */
+export const LEAF = 0x80000000;
+export const NODE_FLOATS = 16;
+
+export interface Bvh {
+  readonly nodes: Float32Array;
+  readonly nodeCount: number;
+  /** Leaf order → primitive index. */
+  readonly order: Uint32Array;
+  readonly depth: number;
+}
+
+/** Reusable scratch memory, because the top level is rebuilt for every sample of the shutter. */
+export class BvhBuilder {
+  private order = new Uint32Array(0);
+  private centres = new Float32Array(0);
+  private nodes = new Float32Array(0);
+  private bits = new Uint32Array(0);
+  private readonly bins = 12;
+  private readonly binBox = new Float32Array(12 * 6);
+  private readonly binCount = new Uint32Array(12);
+  private readonly right = new Float32Array(12);
+  private next = 0;
+  private deepest = 0;
+
+  /** `boxes` holds min and max per primitive (6 floats). The result aliases scratch memory until the next build. */
+  build(boxes: Float32Array, count: number, leafSize: number): Bvh {
+    if (this.order.length < count) {
+      this.order = new Uint32Array(count);
+      this.centres = new Float32Array(count * 3);
+      this.nodes = new Float32Array(Math.max(1, count) * NODE_FLOATS);
+      this.bits = new Uint32Array(this.nodes.buffer);
+    }
+    for (let i = 0; i < count; i++) {
+      this.order[i] = i;
+      for (let k = 0; k < 3; k++) this.centres[i * 3 + k] = (boxes[i * 6 + k] + boxes[i * 6 + 3 + k]) * 0.5;
+    }
+    this.next = 1;
+    this.deepest = 0;
+    if (count === 0) {
+      this.nodes.fill(0, 0, 16);
+      this.emptySide(0, 0); this.emptySide(0, 1);
+    } else {
+      const box = new Float32Array(6);
+      this.bound(boxes, 0, count, box);
+      const mid = count > 1 ? this.split(boxes, 0, count, box, count <= leafSize) : 0;
+      if (mid > 0) this.children(0, boxes, 0, mid, count, leafSize, 1);
+      else { this.side(0, 0, box, (LEAF | (count << 24)) >>> 0); this.emptySide(0, 1); }
+    }
+    return { nodes: this.nodes, nodeCount: this.next, order: this.order, depth: this.deepest };
+  }
+
+  private children(node: number, boxes: Float32Array, start: number, mid: number, end: number, leafSize: number, depth: number): void {
+    this.deepest = Math.max(this.deepest, depth);
+    for (const s of [0, 1] as const) {
+      const a = s === 0 ? start : mid, b = s === 0 ? mid : end;
+      const box = new Float32Array(6);
+      this.bound(boxes, a, b, box);
+      const n = b - a;
+      const cut = n > 1 ? this.split(boxes, a, b, box, n <= leafSize) : 0;
+      if (cut > 0) {
+        const child = this.next++;
+        this.side(node, s, box, child);
+        this.children(child, boxes, a, cut, b, leafSize, depth + 1);
+      } else this.side(node, s, box, (LEAF | (n << 24) | a) >>> 0);
+    }
+  }
+  private side(node: number, s: 0 | 1, b: Float32Array, reference: number): void {
+    const o = node * NODE_FLOATS + s * 8;
+    this.nodes[o] = b[0]; this.nodes[o + 1] = b[1]; this.nodes[o + 2] = b[2]; this.bits[o + 3] = reference;
+    this.nodes[o + 4] = b[3]; this.nodes[o + 5] = b[4]; this.nodes[o + 6] = b[5]; this.bits[o + 7] = 0;
+  }
+  private emptySide(node: number, s: 0 | 1): void {
+    this.side(node, s, new Float32Array([1e30, 1e30, 1e30, -1e30, -1e30, -1e30]), LEAF);
+  }
+  private bound(boxes: Float32Array, a: number, b: number, out: Float32Array): void {
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (let i = a; i < b; i++) {
+      const o = this.order[i] * 6;
+      if (boxes[o] < x0) x0 = boxes[o];
+      if (boxes[o + 1] < y0) y0 = boxes[o + 1];
+      if (boxes[o + 2] < z0) z0 = boxes[o + 2];
+      if (boxes[o + 3] > x1) x1 = boxes[o + 3];
+      if (boxes[o + 4] > y1) y1 = boxes[o + 4];
+      if (boxes[o + 5] > z1) z1 = boxes[o + 5];
+    }
+    out[0] = x0; out[1] = y0; out[2] = z0; out[3] = x1; out[4] = y1; out[5] = z1;
+  }
+
+  /** Binned surface-area split. Returns the partition point, or 0 to make a leaf. */
+  private split(boxes: Float32Array, a: number, b: number, box: Float32Array, mayStop: boolean): number {
+    const { order, centres, bins, binBox, binCount, right } = this;
+    const area = (o: Float32Array, i: number): number => {
+      const x = o[i + 3] - o[i], y = o[i + 4] - o[i + 1], z = o[i + 5] - o[i + 2];
+      return x < 0 ? 0 : x * y + y * z + z * x;
+    };
+    let best = Infinity, bestAxis = -1, bestBin = 0, bestLo = 0, bestScale = 0;
+    for (let axis = 0; axis < 3; axis++) {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = a; i < b; i++) { const c = centres[order[i] * 3 + axis]; if (c < lo) lo = c; if (c > hi) hi = c; }
+      if (hi - lo < 1e-9) continue;
+      const k = bins / (hi - lo);
+      binCount.fill(0);
+      for (let i = 0; i < bins; i++) { binBox.fill(Infinity, i * 6, i * 6 + 3); binBox.fill(-Infinity, i * 6 + 3, i * 6 + 6); }
+      for (let i = a; i < b; i++) {
+        const q = order[i], j = Math.min(bins - 1, ((centres[q * 3 + axis] - lo) * k) | 0);
+        binCount[j]++;
+        for (let c = 0; c < 3; c++) {
+          if (boxes[q * 6 + c] < binBox[j * 6 + c]) binBox[j * 6 + c] = boxes[q * 6 + c];
+          if (boxes[q * 6 + 3 + c] > binBox[j * 6 + 3 + c]) binBox[j * 6 + 3 + c] = boxes[q * 6 + 3 + c];
+        }
+      }
+      const run = new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+      const grow = (j: number): void => { for (let c = 0; c < 3; c++) { run[c] = Math.min(run[c], binBox[j * 6 + c]); run[c + 3] = Math.max(run[c + 3], binBox[j * 6 + 3 + c]); } };
+      let n = 0;
+      for (let j = bins - 1; j > 0; j--) { grow(j); n += binCount[j]; right[j] = n ? area(run, 0) * n : 0; }
+      run.fill(Infinity, 0, 3); run.fill(-Infinity, 3, 6);
+      n = 0;
+      for (let j = 1; j < bins; j++) {
+        grow(j - 1); n += binCount[j - 1];
+        if (n === 0 || n === b - a) continue;
+        const cost = area(run, 0) * n + right[j];
+        if (cost < best) { best = cost; bestAxis = axis; bestBin = j; bestLo = lo; bestScale = k; }
+      }
+    }
+    const n = b - a;
+    if (bestAxis < 0) return mayStop ? 0 : a + (n >> 1);
+    // Traversal step is priced at 1.2 primitive tests.
+    if (mayStop && best / Math.max(1e-20, area(box, 0)) + 1.2 >= n) return 0;
+    let i = a, j = b - 1;
+    while (i <= j) {
+      const left = Math.min(bins - 1, ((centres[order[i] * 3 + bestAxis] - bestLo) * bestScale) | 0) < bestBin;
+      if (left) i++;
+      else { const t = order[i]; order[i] = order[j]; order[j] = t; j--; }
+    }
+    return i === a || i === b ? a + (n >> 1) : i;
+  }
+}
+
+/** Octahedral normal in two 16-bit halves. */
+export function packNormal(x: number, y: number, z: number): number {
+  const s = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1;
+  let u = x / s, v = y / s;
+  if (z < 0) { const pu = u; u = (1 - Math.abs(v)) * (pu >= 0 ? 1 : -1); v = (1 - Math.abs(pu)) * (v >= 0 ? 1 : -1); }
+  const q = (f: number): number => Math.round(Math.min(1, Math.max(-1, f)) * 32767) & 0xffff;
+  return ((q(v) << 16) | q(u)) >>> 0;
+}
+
+export interface Blas { readonly nodes: Float32Array; readonly nodeCount: number; readonly triangles: Float32Array; readonly triangleCount: number; readonly box: Float32Array; readonly depth: number }
+
+/** Bottom level for one mesh. Triangles are stored in leaf order as v0|n0, e1|n1, e2|n2. */
+export function buildBlas(mesh: MeshData): Blas {
+  const n = mesh.indices.length / 3;
+  const { positions: P, normals: N, indices: I } = mesh;
+  const boxes = new Float32Array(n * 6);
+  const box = new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+  for (let t = 0; t < n; t++) {
+    for (let k = 0; k < 3; k++) {
+      const a = P[I[t * 3] * 3 + k], b = P[I[t * 3 + 1] * 3 + k], c = P[I[t * 3 + 2] * 3 + k];
+      boxes[t * 6 + k] = Math.min(a, b, c); boxes[t * 6 + 3 + k] = Math.max(a, b, c);
+      box[k] = Math.min(box[k], boxes[t * 6 + k]); box[k + 3] = Math.max(box[k + 3], boxes[t * 6 + 3 + k]);
+    }
+  }
+  const bvh = new BvhBuilder().build(boxes, n, 4);
+  const triangles = new Float32Array(n * 12), bits = new Uint32Array(triangles.buffer);
+  for (let i = 0; i < n; i++) {
+    const t = bvh.order[i], a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3, o = i * 12;
+    for (let k = 0; k < 3; k++) { triangles[o + k] = P[a + k]; triangles[o + 4 + k] = P[b + k] - P[a + k]; triangles[o + 8 + k] = P[c + k] - P[a + k]; }
+    bits[o + 3] = packNormal(N[a], N[a + 1], N[a + 2]); bits[o + 7] = packNormal(N[b], N[b + 1], N[b + 2]); bits[o + 11] = packNormal(N[c], N[c + 1], N[c + 2]);
+  }
+  return { nodes: bvh.nodes.slice(0, bvh.nodeCount * NODE_FLOATS), nodeCount: bvh.nodeCount, triangles, triangleCount: n, box, depth: bvh.depth };
+}

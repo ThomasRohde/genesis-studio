@@ -1,0 +1,35 @@
+{
+  "name": "genesis-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent-native procedural graphics and cinematic production environment on WebGPU",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@11.24.0",
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@genesis/agent": "workspace:*",
+    "@genesis/geometry": "workspace:*",
+    "@genesis/gpu": "workspace:*",
+    "@genesis/library": "workspace:*",
+    "@genesis/render": "workspace:*",
+    "@genesis/runtime": "workspace:*",
+    "@genesis/sdk": "workspace:*",
+    "@types/node": "26.6.12",
+    "@types/three": "0.188.0",
+    "@types/ws": "8.18.2",
+    "@webgpu/types": "0.1.74",
+    "playwright-core": "1.66.1",
+    "three": "0.188.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2",
+    "ws": "8.23.4",
+    "zod": "4.6.7"
+  }
+}

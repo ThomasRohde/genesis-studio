@@ -1,0 +1,251 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { createServer as createVite } from 'vite';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
+import { ROOT, STATE_DIR, STATE_FILE } from './client.ts';
+import { composeSheet, encodePng } from './png.ts';
+import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
+
+/**
+ * Render host. Serves the studio, keeps a warm headless Chrome on the real GPU and exposes one RPC endpoint.
+ * Bound to 127.0.0.1, guarded by a token made at launch and by exact Host and Origin checks.
+ */
+const token = randomBytes(32).toString('hex');
+const IDLE_MS = 30 * 60_000;
+const fail = (code: string, message: string, hint?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(hint ? { hint } : {}) });
+const say = (...a: unknown[]): void => console.log(new Date().toISOString(), ...a);
+
+const http = createServer((q, r) => void handle(q, r));
+http.listen(Number(process.env['GENESIS_PORT'] ?? 0), '127.0.0.1');
+await once(http, 'listening');
+const port = (http.address() as AddressInfo).port;
+const origin = `http://127.0.0.1:${port}`;
+const vite = await createVite({ root: join(ROOT, 'apps/studio'), configFile: join(ROOT, 'vite.config.ts'), appType: 'mpa', server: { middlewareMode: true, hmr: { server: http } } });
+
+// ---------------------------------------------------------------- page bridge
+let page: WebSocket | null = null;
+let waiting: ((ws: WebSocket) => void)[] = [];
+let gpuInfo: unknown = null;
+const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
+const uploads = new Map<string, (b: Buffer) => void>();
+const wss = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 });
+
+http.on('upgrade', (q, socket, head) => {
+  const url = new URL(q.url ?? '/', origin);
+  if (url.pathname !== '/genesis/bridge') return; // Vite's own socket
+  if (q.headers.host !== `127.0.0.1:${port}` || q.headers.origin !== origin || !sameToken(url.searchParams.get('token'))) { socket.destroy(); return; }
+  wss.handleUpgrade(q, socket, head, (ws) => {
+    ws.on('message', (raw) => {
+      const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; id?: string; reply?: RpcResult };
+      if (m.log) say('[page]', m.log);
+      if (m.ready) {
+        gpuInfo = m.ready; page = ws;
+        say('page ready', JSON.stringify(m.ready).slice(0, 200));
+        waiting.forEach((f) => f(ws)); waiting = [];
+      }
+      if (m.id && m.reply) {
+        const p = pending.get(m.id);
+        pending.delete(m.id);
+        if (m.reply.ok) p?.resolve(m.reply.result); else p?.reject(new GenesisError(m.reply.diagnostics as never));
+      }
+    });
+    ws.on('close', () => {
+      if (page !== ws) return;
+      page = null;
+      for (const p of pending.values()) p.reject(fail('page.closed', 'the render page went away during the call', 'source changed or the GPU was lost. Try again'));
+      pending.clear();
+    });
+  });
+});
+async function ask(method: string, params: unknown): Promise<unknown> {
+  ensureChrome();
+  const ws = page ?? (await Promise.race([
+    new Promise<WebSocket>((r) => waiting.push(r)),
+    new Promise<never>((_, no) => setTimeout(() => no(fail('page.timeout', 'the render page did not start within 60 s', 'see .genesis/host.log')), 60_000)),
+  ]));
+  const id = randomBytes(8).toString('hex');
+  return new Promise((ok, no) => { pending.set(id, { resolve: ok, reject: no }); ws.send(JSON.stringify({ id, method, params })); });
+}
+async function pixels(request: Omit<PageRender, 'upload'>): Promise<PageRenderResult & { rgba: Buffer }> {
+  const upload = randomBytes(16).toString('hex');
+  const body = new Promise<Buffer>((r) => uploads.set(upload, r));
+  try { const result = (await ask('page.render', { ...request, upload })) as PageRenderResult; return { ...result, rgba: await body }; } finally { uploads.delete(upload); }
+}
+
+// ---------------------------------------------------------------- browser
+let chrome: ChildProcess | null = null;
+function ensureChrome(): void {
+  if (chrome && chrome.exitCode === null) return;
+  const candidates = [process.env['GENESIS_CHROME'], 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
+  const exe = candidates.find((c) => c && existsSync(c));
+  if (!exe) throw fail('chrome.missing', 'no Chrome or Edge found', 'set GENESIS_CHROME to the executable');
+  chrome = spawn(exe, [
+    '--headless=new', `--user-data-dir=${join(STATE_DIR, 'chrome')}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio',
+    '--force-high-performance-gpu', '--use-webgpu-power-preference=force-high-performance', '--enable-webgpu-developer-features', '--enable-dawn-features=allow_unsafe_apis',
+    '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+    `${origin}/headless.html#${token}`,
+  ], { stdio: 'ignore', windowsHide: true });
+  chrome.on('exit', (code) => { say('chrome exited', code); page = null; });
+}
+
+// ---------------------------------------------------------------- commands
+interface Job { id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; done: number; total: number; out: string; startedAt: number; msPerFrame: number; error?: unknown; stop: boolean }
+const jobs = new Map<string, Job>();
+const inside = (path: string): string => {
+  const full = isAbsolute(path) ? path : resolve(ROOT, path), rel = relative(ROOT, full);
+  if (rel.startsWith('..') || isAbsolute(rel)) throw fail('path.outside', `${path} is outside the project`, 'write under out/');
+  mkdirSync(dirname(full), { recursive: true });
+  return full;
+};
+const stamp = (): string => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+const base = (i: CommandInput<'render.frame'> | CommandInput<'render.sheet'> | CommandInput<'render.video'>): Omit<PageRender, 'upload' | 'time'> =>
+  clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces }) as Omit<PageRender, 'upload' | 'time'>;
+
+const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>) => Promise<unknown> } = {
+  'host.status': async () => ({ origin, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/`, jobs: [...jobs.values()].map(report) }),
+  'host.stop': async () => { setTimeout(shutdown, 100); return { stopping: true }; },
+  'scene.save': async ({ name }) => {
+    const doc = (await ask('scene.get', {})) as SceneDocument;
+    const out = inside(`scenes/saved/${name}.scene.json`);
+    writeFileSync(out, `${JSON.stringify({ ...doc, name }, null, 2)}\n`);
+    return { path: relative(ROOT, out).replaceAll('\\', '/') };
+  },
+  'render.frame': async (i) => {
+    const r = await pixels({ ...base(i), time: i.time });
+    const out = inside(i.out ?? `out/frames/${i.scene ?? 'open'}-${stamp()}.png`);
+    writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }));
+    return { path: relative(ROOT, out).replaceAll('\\', '/'), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
+  },
+  'render.sheet': async (i) => {
+    type Tile = { label: string; request: Omit<PageRender, 'upload'> };
+    const b = { ...base(i), time: i.time };
+    const tiles: Tile[] = [
+      ...(i.times ?? []).map((time): Tile => ({ label: `t=${time}`, request: { ...b, time } })),
+      ...(i.shots ?? []).map((shot): Tile => ({ label: shot, request: { ...b, shot } })),
+      ...(i.variations?.seeds ?? []).map((seed): Tile => ({ label: `seed ${seed}`, request: { ...b, variation: clean({ seed, amount: i.variations!.amount, nodes: i.variations!.nodes }) as NonNullable<PageRender['variation']> } })),
+      ...(i.sweep?.values ?? []).map((v): Tile => ({ label: `${i.sweep!.param}=${String(v)}`, request: { ...b, edits: [...(i.edits ?? []), { op: 'set-param', node: i.sweep!.node, param: i.sweep!.param, value: v }] } })),
+    ];
+    if (tiles.length === 0 || tiles.length > 64) throw fail('sheet.size', `a sheet needs 1 to 64 pictures, got ${tiles.length}`, 'give times, shots, variations or sweep');
+    const images: Buffer[] = [], legend: object[] = [];
+    for (const t of tiles) { const r = await pixels(t.request); images.push(r.rgba); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); }
+    const sheet = composeSheet(images, i.width, i.height, i.columns ?? Math.ceil(Math.sqrt(tiles.length)));
+    const out = inside(i.out ?? `out/sheets/${i.scene ?? 'open'}-${stamp()}.png`);
+    writeFileSync(out, encodePng(sheet.width, sheet.height, sheet.rgba));
+    return { path: relative(ROOT, out).replaceAll('\\', '/'), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend };
+  },
+  'render.video': async (i) => {
+    const doc = (await ask('page.document', clean({ scene: i.scene, edits: i.edits }))) as SceneDocument;
+    const fps = i.fps ?? doc.fps, first = Math.round(i.from * fps), last = Math.round((i.to ?? doc.duration) * fps);
+    if (last <= first) throw fail('video.range', 'the range holds no frames');
+    const ext = { h264: 'mp4', h265: 'mp4', prores: 'mov', ffv1: 'mkv' }[i.codec];
+    const out = inside(i.out ?? `out/video/${doc.name}-${stamp()}.${ext}`);
+    const job: Job = { id: randomBytes(4).toString('hex'), state: 'running', done: 0, total: last - first, out: relative(ROOT, out).replaceAll('\\', '/'), startedAt: Date.now(), msPerFrame: 0, stop: false };
+    jobs.set(job.id, job);
+    void encode(job, i, fps, first, out).catch((e: unknown) => { job.state = 'failed'; job.error = toDiagnostics(e); say('job failed', e); });
+    return report(job);
+  },
+  'job.status': async ({ id }) => report(jobOf(id)),
+  'job.cancel': async ({ id }) => { jobOf(id).stop = true; return report(jobOf(id)); },
+};
+const jobOf = (id: string): Job => { const j = jobs.get(id); if (!j) throw fail('job.unknown', `there is no job ${id}`); return j; };
+const report = (j: Job): object => ({ id: j.id, state: j.state, done: j.done, total: j.total, out: j.out, secondsPerFrame: +(j.msPerFrame / 1000).toFixed(2), secondsLeft: Math.round((j.msPerFrame * (j.total - j.done)) / 1000), ...(j.error ? { error: j.error } : {}) });
+
+async function encode(job: Job, i: CommandInput<'render.video'>, fps: number, first: number, out: string): Promise<void> {
+  const tag = 'range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709';
+  const filter = (format: string): string[] => ['-vf', `scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+lanczos,format=${format},setparams=${tag}`];
+  const codec = {
+    h264: [...filter('yuv420p'), '-c:v', 'libx264', '-preset', 'slow', '-crf', '15', '-movflags', '+faststart'],
+    h265: [...filter('yuv420p10le'), '-c:v', 'libx265', '-preset', 'medium', '-crf', '16', '-tag:v', 'hvc1', '-movflags', '+faststart'],
+    prores: [...filter('yuv422p10le'), '-c:v', 'prores_ks', '-profile:v', '3', '-vendor', 'apl0'],
+    ffv1: ['-c:v', 'ffv1', '-level', '3', '-pix_fmt', 'bgr0'],
+  }[i.codec];
+  const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${i.width}x${i.height}`, '-r', String(fps), '-i', '-', ...codec, out], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
+  let errors = '';
+  ff.stderr.on('data', (d: Buffer) => { errors += String(d); });
+  const ended = new Promise<number | null>((r, no) => { ff.on('close', r); ff.on('error', no); });
+  ff.stdin.on('error', () => undefined);
+  try {
+    for (let f = 0; f < job.total && !job.stop; f++) {
+      const began = Date.now();
+      const { rgba } = await pixels({ ...base(i), time: (first + f) / fps });
+      if (ff.exitCode !== null) break;
+      if (!ff.stdin.write(rgba)) await Promise.race([once(ff.stdin, 'drain'), ended]);
+      job.done++;
+      const ms = Date.now() - began;
+      job.msPerFrame = job.msPerFrame ? job.msPerFrame * 0.9 + ms * 0.1 : ms;
+      touch();
+    }
+  } finally { ff.stdin.end(); }
+  const code = await ended;
+  if (code !== 0) throw fail('ffmpeg.failed', errors.trim() || `ffmpeg ended with ${code}`);
+  job.state = job.stop ? 'cancelled' : 'done';
+}
+
+async function run(method: string, params: unknown): Promise<RpcResult> {
+  try {
+    if (!Object.hasOwn(commands, method)) throw fail('command.unknown', `there is no command "${method}"`, `commands: ${Object.keys(commands).join(', ')}`);
+    const spec = commands[method as CommandName];
+    const parsed = spec.input.safeParse(params ?? {});
+    if (!parsed.success) throw new GenesisError(parsed.error.issues.map((x) => ({ severity: 'error' as const, code: 'command.input', message: x.message, path: x.path.join('.') })));
+    const result = spec.on === 'host' ? await (handlers as Record<string, (i: unknown) => Promise<unknown>>)[method](parsed.data) : await ask(method, parsed.data);
+    return { ok: true, result };
+  } catch (e) { return { ok: false, diagnostics: toDiagnostics(e) }; }
+}
+
+// ---------------------------------------------------------------- http
+function sameToken(given: string | null | undefined): boolean {
+  const a = Buffer.from(given ?? ''), b = Buffer.from(token);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+const read = async (q: IncomingMessage, limit: number): Promise<Buffer> => {
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const c of q) { size += (c as Buffer).length; if (size > limit) throw fail('http.too-large', 'request body is too large'); parts.push(c as Buffer); }
+  return Buffer.concat(parts);
+};
+async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
+  const send = (status: number, body: unknown): void => { r.writeHead(status, { 'content-type': 'application/json' }); r.end(JSON.stringify(body)); };
+  try {
+    if (q.headers.host !== `127.0.0.1:${port}` || (q.headers.origin !== undefined && q.headers.origin !== origin)) { send(403, { error: 'wrong host or origin' }); return; }
+    const url = new URL(q.url ?? '/', origin);
+    if (!url.pathname.startsWith('/genesis/')) { vite.middlewares(q, r); return; }
+    if (!sameToken(q.headers.authorization?.replace(/^Bearer /, ''))) { send(401, { error: 'missing or wrong token' }); return; }
+    touch();
+    if (url.pathname === '/genesis/ping') { send(200, { ok: true }); return; }
+    if (q.method === 'POST' && url.pathname.startsWith('/genesis/upload/')) {
+      const deliver = uploads.get(url.pathname.slice(16));
+      const body = await read(q, 512 << 20);
+      if (!deliver) { send(404, { error: 'nobody waits for this upload' }); return; }
+      deliver(body); send(200, { ok: true }); return;
+    }
+    if (q.method === 'POST' && url.pathname === '/genesis/rpc' && q.headers['content-type'] === 'application/json') {
+      const { method, params } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown };
+      send(200, await run(method, params)); touch(); return;
+    }
+    send(404, { error: 'not found' });
+  } catch (e) { if (!r.headersSent) send(500, { ok: false, diagnostics: toDiagnostics(e) }); }
+}
+
+// ---------------------------------------------------------------- lifetime
+let lastUse = Date.now();
+function touch(): void { lastUse = Date.now(); }
+function shutdown(): void {
+  chrome?.kill();
+  rmSync(STATE_FILE, { force: true });
+  process.exit(0);
+}
+setInterval(() => { if (Date.now() - lastUse > IDLE_MS && ![...jobs.values()].some((j) => j.state === 'running')) { say('idle, stopping'); shutdown(); } }, 60_000);
+process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
+process.on('unhandledRejection', (e) => say('unhandled', e));
+
+mkdirSync(STATE_DIR, { recursive: true });
+writeFileSync(STATE_FILE, JSON.stringify({ port, token, pid: process.pid }), { mode: 0o600 });
+say(`Genesis host ready at ${origin}/`);
+ensureChrome();

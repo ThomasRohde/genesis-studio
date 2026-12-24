@@ -1,0 +1,8 @@
+{
+  "name": "@genesis/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@genesis/sdk": "workspace:*", "@genesis/gpu": "workspace:*", "@genesis/render": "workspace:*" }
+}

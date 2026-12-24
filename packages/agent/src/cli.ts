@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+import * as z from 'zod';
+import { call, connect } from './client.ts';
+import { commands, type CommandName } from './protocol.ts';
+
+const [, , name, ...rest] = process.argv;
+const usage = (): string => ['Usage: genesis <command> [--name value …] [--json {…}]', '', ...Object.entries(commands).map(([k, c]) => `  ${k.padEnd(20)} ${c.about}`), '', 'genesis <command> --help shows its arguments. Values may be JSON.', 'render.video waits for the job unless --detach is given.'].join('\n');
+
+if (!name || name === '--help' || name === 'help') { console.log(usage()); process.exit(0); }
+if (!Object.hasOwn(commands, name)) { console.error(`unknown command "${name}"\n\n${usage()}`); process.exit(2); }
+const command = name as CommandName;
+if (rest.includes('--help')) { console.log(`${name}: ${commands[command].about}\n${JSON.stringify(z.toJSONSchema(commands[command].input, { io: 'input' }), null, 2)}`); process.exit(0); }
+
+const params: Record<string, unknown> = {};
+let detach = false;
+for (let i = 0; i < rest.length; i++) {
+  const m = /^--([a-zA-Z]+)(?:=(.*))?$/s.exec(rest[i]);
+  if (!m) { console.error(`expected --name value, got "${rest[i]}"`); process.exit(2); }
+  if (m[1] === 'detach') { detach = true; continue; }
+  const text = m[2] ?? rest[++i];
+  if (text === undefined) { console.error(`--${m[1]} needs a value`); process.exit(2); }
+  let v: unknown = text;
+  try { v = JSON.parse(text); } catch { /* plain text */ }
+  if (m[1] === 'json') Object.assign(params, v); else params[m[1]] = v;
+}
+
+const show = (v: unknown): void => console.log(JSON.stringify(v, null, 2));
+try {
+  const state = await connect(command !== 'host.stop');
+  let r = await call(state, command, params);
+  if (r.ok && command === 'render.video' && !detach) {
+    let job = r.result as { id: string; state: string; done: number; total: number; secondsLeft: number };
+    while (job.state === 'running') {
+      await new Promise((f) => setTimeout(f, 2000));
+      r = await call(state, 'job.status', { id: job.id });
+      if (!r.ok) break;
+      job = r.result as typeof job;
+      process.stderr.write(`\r${job.done}/${job.total} frames, about ${job.secondsLeft} s left   `);
+    }
+    process.stderr.write('\n');
+  }
+  if (r.ok) show(r.result);
+  else { for (const d of r.diagnostics) console.error(`${d.severity} [${d.code}]${d.path ? ` ${d.path}:` : ''} ${d.message}${d.hint ? `\n  hint: ${d.hint}` : ''}`); process.exitCode = 1; }
+} catch (e) { console.error(e instanceof Error ? e.message : e); process.exitCode = 1; }

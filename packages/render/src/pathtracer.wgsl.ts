@@ -1,0 +1,508 @@
+import { SURFACE_WGSL, type Environment, type SurfaceProgram } from '@genesis/sdk';
+
+export const DEFAULT_ENVIRONMENT: Environment = {
+  wgsl: /* wgsl */ `fn environment(d: vec3f) -> vec3f { return mix(vec3f(0.012, 0.013, 0.016), vec3f(0.05, 0.055, 0.065), smoothstep(-0.2, 1.0, d.y)); }`,
+};
+
+/** Shared by both backends: maps a program slot to its call. Slot 0 means no finish. */
+export const surfaceDispatch = (programs: readonly SurfaceProgram[]): string => /* wgsl */ `
+${programs.map((q) => q.wgsl).join('\n')}
+fn apply_finish(slot: u32, s: ptr<function, Surface>, a: vec4f, b: vec4f) {
+  switch slot {
+${programs.map((q, i) => `    case ${i + 1}u: { ${q.id}(s, a, b); }`).join('\n')}
+    default: {}
+  }
+}`;
+
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment): string => /* wgsl */ `
+const PI = 3.14159265359;
+const INF = 1e30;
+const LEAF = 0x80000000u;
+
+struct Frame {
+  cam_pos: vec3f, sample_index: u32,
+  cam_right: vec3f, light_count: u32,
+  cam_up: vec3f, max_bounces: u32,
+  cam_forward: vec3f, seed: u32,
+  size: vec2u, tile: vec2u,            // tile = first row, row count
+  lens_radius: f32, focus: f32, clamp_indirect: f32, pixel_angle: f32,
+}
+struct Node { lo0: vec3f, c0: u32, hi0: vec3f, p0: u32, lo1: vec3f, c1: u32, hi1: vec3f, p1: u32 }
+struct Tri { v0: vec3f, n0: u32, e1: vec3f, n1: u32, e2: vec3f, n2: u32 }
+struct Inst { r0: vec4f, r1: vec4f, r2: vec4f, root: u32, material: u32, seed: f32, flags: u32 }  // world → object rows
+struct Mat {
+  base: vec3f, metallic: f32,
+  roughness: f32, anisotropy: f32, ior: f32, transmission: f32,
+  absorption: vec3f, coat: f32,
+  emission: vec3f, coat_roughness: f32,
+  film: f32, film_ior: f32, finish: u32, pad: u32,
+  a: vec4f, b: vec4f,
+}
+struct Light { pos: vec3f, half_u: f32, u: vec3f, half_v: f32, v: vec3f, disc: f32, n: vec3f, visible: f32, radiance: vec3f, falloff: f32 }
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(0) @binding(1) var<storage, read> blas: array<Node>;
+@group(0) @binding(2) var<storage, read> tris: array<Tri>;
+@group(0) @binding(3) var<storage, read> tlas: array<Node>;
+@group(0) @binding(4) var<storage, read> insts: array<Inst>;
+@group(0) @binding(5) var<storage, read> mats: array<Mat>;
+@group(0) @binding(6) var<storage, read> lights: array<Light>;
+@group(0) @binding(7) var<storage, read_write> accum: array<vec4f>;   // sum of radiance, sum of luminance²
+@group(0) @binding(8) var<storage, read_write> guide: array<vec4f>;   // sum of [albedo, log depth] then [normal, 1]
+
+${SURFACE_WGSL}
+${surfaceDispatch(programs)}
+${environment.wgsl}
+
+// ---------------------------------------------------------------- sampling
+// Shuffled, Owen-scrambled Sobol (0,2) points, padded per dimension pair (Burley 2020).
+var<private> px_seed: u32;
+var<private> dim: u32;
+fn hash_u(x: u32) -> u32 { var h = x; h = (h ^ (h >> 16u)) * 0x7feb352du; h = (h ^ (h >> 15u)) * 0x846ca68bu; return h ^ (h >> 16u); }
+fn lk(x0: u32, seed: u32) -> u32 {
+  var x = x0 + seed; x ^= x * 0x6c50b47cu; x ^= x * 0xb82f1e52u; x ^= x * 0xc7afe638u; x ^= x * 0x8d22f6e6u; return x;
+}
+fn owen(x: u32, seed: u32) -> u32 { return reverseBits(lk(reverseBits(x), seed)); }
+fn sobol_y(i: u32) -> u32 {
+  var v = i; v ^= v << 16u; v ^= (v & 0x00ff00ffu) << 8u; v ^= (v & 0x0f0f0f0fu) << 4u; v ^= (v & 0x33333333u) << 2u; v ^= (v & 0x55555555u) << 1u; return v;
+}
+fn unit(x: u32) -> f32 { return min(f32(x) * 2.3283064365386963e-10, 0.99999994); }
+fn rand2() -> vec2f {
+  dim += 1u;
+  let s = hash_u(px_seed ^ (dim * 0x9e3779b9u));
+  let i = owen(frame.sample_index, s);
+  return vec2f(unit(lk(i, hash_u(s ^ 0xa511e9b3u))), unit(lk(sobol_y_rev(i), hash_u(s ^ 0x63d83595u))));
+}
+// reverseBits(sobol) cancels the outer reversal of the Owen scramble, so both axes stay in reversed form until here.
+fn sobol_y_rev(i: u32) -> u32 { return sobol_y(i); }
+fn rand1() -> f32 { return rand2().x; }
+
+// ---------------------------------------------------------------- traversal
+struct Hit { t: f32, u: f32, v: f32, tri: u32, inst: u32 }
+var<private> stack: array<u32, 64>;
+
+fn slab(lo: vec3f, hi: vec3f, o: vec3f, inv: vec3f, tmax: f32) -> f32 {
+  let a = (lo - o) * inv; let b = (hi - o) * inv;
+  let n = min(a, b); let f = max(a, b);
+  let t0 = max(max(n.x, n.y), max(n.z, 0.0));
+  let t1 = min(min(f.x, f.y), min(f.z, tmax));
+  return select(INF, t0, t0 <= t1 * 1.0000004);
+}
+fn safe_inv(d: vec3f) -> vec3f { return 1.0 / select(d, vec3f(1e-20), abs(d) < vec3f(1e-20)); }
+
+fn sphere_hit(o: vec3f, d: vec3f, tmin: f32) -> f32 {
+  let a = dot(d, d); let b = dot(o, d);
+  let q = o - (b / a) * d;                       // closest approach keeps precision far away
+  let disc = 1.0 - dot(q, q);
+  if (disc < 0.0) { return INF; }
+  let s = sqrt(disc / a); let m = -b / a;
+  if (m - s > tmin) { return m - s; }
+  if (m + s > tmin) { return m + s; }
+  return INF;
+}
+
+fn hit_blas(root: u32, o: vec3f, d: vec3f, base: u32, inst: u32, any: bool, hit: ptr<function, Hit>) -> bool {
+  let inv = safe_inv(d);
+  var sp = base;
+  var cur = root;
+  loop {
+    if ((cur & LEAF) == 0u) {
+      let n = blas[cur];
+      let t0 = slab(n.lo0, n.hi0, o, inv, (*hit).t);
+      let t1 = slab(n.lo1, n.hi1, o, inv, (*hit).t);
+      let near0 = t0 <= t1;
+      let tn = min(t0, t1); let tf = max(t0, t1);
+      if (tn < INF) {
+        if (tf < INF && sp < 64u) { stack[sp] = select(n.c0, n.c1, near0); sp += 1u; }
+        cur = select(n.c1, n.c0, near0);
+        continue;
+      }
+    } else {
+      let count = (cur >> 24u) & 0x3fu; let first = cur & 0xffffffu;
+      for (var i = first; i < first + count; i++) {
+        let tr = tris[i];
+        let p = cross(d, tr.e2); let det = dot(tr.e1, p);
+        if (abs(det) < 1e-20) { continue; }
+        let f = 1.0 / det; let s = o - tr.v0;
+        let u = f * dot(s, p); if (u < 0.0 || u > 1.0) { continue; }
+        let q = cross(s, tr.e1); let v = f * dot(d, q); if (v < 0.0 || u + v > 1.0) { continue; }
+        let t = f * dot(tr.e2, q);
+        if (t > 0.0 && t < (*hit).t) { *hit = Hit(t, u, v, i, inst); if (any) { return true; } }
+      }
+    }
+    if (sp == base) { break; }
+    sp -= 1u; cur = stack[sp];
+  }
+  return false;
+}
+
+fn to_object_p(i: Inst, p: vec3f) -> vec3f { let q = vec4f(p, 1.0); return vec3f(dot(i.r0, q), dot(i.r1, q), dot(i.r2, q)); }
+fn to_object_d(i: Inst, d: vec3f) -> vec3f { return vec3f(dot(i.r0.xyz, d), dot(i.r1.xyz, d), dot(i.r2.xyz, d)); }
+fn to_world_n(i: Inst, n: vec3f) -> vec3f { return normalize(i.r0.xyz * n.x + i.r1.xyz * n.y + i.r2.xyz * n.z); }
+
+fn trace(o: vec3f, d: vec3f, tmax: f32) -> Hit {
+  var hit = Hit(tmax, 0.0, 0.0, 0u, 0xffffffffu);
+  let inv = safe_inv(d);
+  var sp = 0u; var cur = 0u;
+  loop {
+    if ((cur & LEAF) == 0u) {
+      let n = tlas[cur];
+      let t0 = slab(n.lo0, n.hi0, o, inv, hit.t);
+      let t1 = slab(n.lo1, n.hi1, o, inv, hit.t);
+      let near0 = t0 <= t1;
+      let tn = min(t0, t1); let tf = max(t0, t1);
+      if (tn < INF) {
+        if (tf < INF && sp < 32u) { stack[sp] = select(n.c0, n.c1, near0); sp += 1u; }
+        cur = select(n.c1, n.c0, near0);
+        continue;
+      }
+    } else {
+      let count = (cur >> 24u) & 0x3fu; let first = cur & 0xffffffu;
+      for (var k = first; k < first + count; k++) {
+        let it = insts[k];
+        let oo = to_object_p(it, o); let od = to_object_d(it, d);
+        if ((it.flags & 1u) != 0u) {
+          let t = sphere_hit(oo, od, 0.0);
+          if (t < hit.t) { hit = Hit(t, 0.0, 0.0, 0u, k); }
+        } else { _ = hit_blas(it.root, oo, od, sp, k, false, &hit); }
+      }
+    }
+    if (sp == 0u) { break; }
+    sp -= 1u; cur = stack[sp];
+  }
+  return hit;
+}
+
+// Fraction of light that survives. Refractive objects tint the shadow instead of blocking it (no focused caustics).
+fn visibility(o: vec3f, d: vec3f, tmax: f32) -> vec3f {
+  let inv = safe_inv(d);
+  var through = vec3f(1.0);
+  var sp = 0u; var cur = 0u;
+  loop {
+    if ((cur & LEAF) == 0u) {
+      let n = tlas[cur];
+      let t0 = slab(n.lo0, n.hi0, o, inv, tmax);
+      let t1 = slab(n.lo1, n.hi1, o, inv, tmax);
+      if (min(t0, t1) < INF) {
+        let near0 = t0 <= t1;
+        if (max(t0, t1) < INF && sp < 32u) { stack[sp] = select(n.c0, n.c1, near0); sp += 1u; }
+        cur = select(n.c1, n.c0, near0);
+        continue;
+      }
+    } else {
+      let count = (cur >> 24u) & 0x3fu; let first = cur & 0xffffffu;
+      for (var k = first; k < first + count; k++) {
+        let it = insts[k];
+        let oo = to_object_p(it, o); let od = to_object_d(it, d);
+        var h = Hit(tmax, 0.0, 0.0, 0u, 0u);
+        var blocked = false;
+        if ((it.flags & 1u) != 0u) { blocked = sphere_hit(oo, od, 0.0) < tmax; }
+        else { blocked = hit_blas(it.root, oo, od, sp, k, true, &h); }
+        if (blocked) {
+          if ((it.flags & 2u) == 0u) { return vec3f(0.0); }
+          through *= 0.85 * exp(-mats[it.material].absorption * 0.3);
+        }
+      }
+    }
+    if (sp == 0u) { break; }
+    sp -= 1u; cur = stack[sp];
+  }
+  return through;
+}
+
+// ---------------------------------------------------------------- shading
+fn oct(e: u32) -> vec3f {
+  let f = unpack2x16snorm(e);
+  var n = vec3f(f, 1.0 - abs(f.x) - abs(f.y));
+  let t = max(-n.z, 0.0);
+  n.x += select(t, -t, n.x >= 0.0); n.y += select(t, -t, n.y >= 0.0);
+  return normalize(n);
+}
+fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+fn pow5(x: f32) -> f32 { let y = x * x; return y * y * x; }
+
+struct Lobe {
+  f0: vec3f, ax: f32,
+  diffuse: vec3f, ay: f32,
+  coat: f32, coat_a: f32, film: f32, film_ior: f32,
+  p_spec: f32, p_coat: f32, metal: f32,
+}
+
+fn film_sensitivity(opd: f32, shift: vec3f) -> vec3f {
+  let phase = 2.0 * PI * opd * 1e-9;
+  let val = vec3f(5.4856e-13, 4.4201e-13, 5.2481e-13); let pos = vec3f(1.6810e+06, 1.7953e+06, 2.2084e+06); let vr = vec3f(4.3278e+09, 9.3046e+09, 6.6121e+09);
+  var xyz = val * sqrt(2.0 * PI * vr) * cos(pos * phase + shift) * exp(-(phase * phase) * vr);
+  xyz.x += 9.7470e-14 * sqrt(2.0 * PI * 4.5282e+09) * cos(2.2399e+06 * phase + shift.x) * exp(-4.5282e+09 * phase * phase);
+  xyz /= 1.0685e-7;
+  return vec3f(dot(xyz, vec3f(3.2404542, -1.5371385, -0.4985314)), dot(xyz, vec3f(-0.9692660, 1.8760108, 0.0415560)), dot(xyz, vec3f(0.0556434, -0.2040259, 1.0572252)));
+}
+// Belcour & Barla 2017: interference in a dielectric film over a conductor.
+fn film_fresnel(cos1: f32, thickness: f32, eta2: f32, base: vec3f) -> vec3f {
+  let s2 = (1.0 - cos1 * cos1) / (eta2 * eta2);
+  let cos2 = sqrt(max(0.0, 1.0 - s2));
+  let r0 = pow((1.0 - eta2) / (1.0 + eta2), 2.0);
+  let r12 = r0 + (1.0 - r0) * pow5(1.0 - cos1);
+  let t121 = 1.0 - r12;
+  let bs = sqrt(clamp(base, vec3f(0.0), vec3f(0.9999)));
+  let base_ior = (1.0 + bs) / (1.0 - bs);
+  let r1 = pow((base_ior - eta2) / (base_ior + eta2), vec3f(2.0));
+  let r23 = r1 + (1.0 - r1) * pow5(1.0 - cos2);
+  let phi23 = select(vec3f(0.0), vec3f(PI), base_ior < vec3f(eta2));
+  let opd = 2.0 * eta2 * thickness * cos2;
+  let phi = vec3f(PI) + phi23 - vec3f(PI) + vec3f(select(0.0, PI, eta2 < 1.0));
+  let r123 = clamp(r12 * r23, vec3f(1e-5), vec3f(0.9999)); let rs = sqrt(r123);
+  let rsum = t121 * t121 * r23 / (1.0 - r123);
+  var i = r12 + rsum;
+  var cm = rsum - t121;
+  for (var m = 1; m <= 2; m++) { cm *= rs; i += cm * 2.0 * film_sensitivity(f32(m) * opd, f32(m) * (phi + PI)); }
+  return max(i, vec3f(0.0));
+}
+
+fn ggx_d(h: vec3f, ax: f32, ay: f32) -> f32 { let k = vec3f(h.x / ax, h.y / ay, h.z); let l = dot(k, k); return 1.0 / (PI * ax * ay * l * l); }
+fn lambda(v: vec3f, ax: f32, ay: f32) -> f32 { let q = (v.x * v.x * ax * ax + v.y * v.y * ay * ay) / max(1e-12, v.z * v.z); return (sqrt(1.0 + q) - 1.0) * 0.5; }
+// Dupuy & Benyoub 2023: visible normals by sampling a spherical cap.
+fn vndf(wi: vec3f, ax: f32, ay: f32, u: vec2f) -> vec3f {
+  let w = normalize(vec3f(wi.x * ax, wi.y * ay, wi.z));
+  let phi = 2.0 * PI * u.x; let z = (1.0 - u.y) * (1.0 + w.z) - w.z;
+  let s = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
+  let h = vec3f(s * cos(phi), s * sin(phi), z) + w;
+  return normalize(vec3f(h.x * ax, h.y * ay, max(h.z, 1e-7)));
+}
+
+fn fresnel(l: Lobe, c: f32) -> vec3f {
+  var f = l.f0 + (1.0 - l.f0) * pow5(1.0 - c);
+  if (l.film > 0.0) { f = film_fresnel(max(c, 0.001), l.film, l.film_ior, l.f0); }
+  return f;
+}
+// Value includes the cosine. All vectors in the local frame with z along the normal.
+fn eval_bsdf(l: Lobe, wo: vec3f, wi: vec3f, pdf: ptr<function, f32>) -> vec3f {
+  *pdf = 0.0;
+  if (wi.z <= 0.0 || wo.z <= 0.0) { return vec3f(0.0); }
+  let h = normalize(wo + wi); let c = max(dot(wo, h), 0.0);
+  let d = ggx_d(h, l.ax, l.ay); let lo = lambda(wo, l.ax, l.ay); let li = lambda(wi, l.ax, l.ay);
+  let f = fresnel(l, c);
+  // Turquin 2019 style compensation for energy lost between microfacets.
+  let a = sqrt(l.ax * l.ay); let ess = 1.0 - a * (0.28 + 0.35 * a) * (1.0 - 0.5 * wo.z);
+  let ms = 1.0 + l.f0 * (1.0 / max(ess, 0.3) - 1.0);
+  var value = f * ms * d / (4.0 * wo.z * (1.0 + lo + li));
+  let p_spec = d / (4.0 * wo.z * (1.0 + lo));
+  value += l.diffuse * (1.0 - f * (1.0 - l.metal)) * wi.z / PI;
+  var out_pdf = l.p_spec * p_spec + (1.0 - l.p_spec) * wi.z / PI;
+  if (l.coat > 0.0) {
+    let fc = (0.04 + 0.96 * pow5(1.0 - c)) * l.coat;
+    let dc = ggx_d(h, l.coat_a, l.coat_a); let lco = lambda(wo, l.coat_a, l.coat_a); let lci = lambda(wi, l.coat_a, l.coat_a);
+    value = value * (1.0 - fc) + vec3f(fc * dc / (4.0 * wo.z * (1.0 + lco + lci)));
+    out_pdf = mix(out_pdf, dc / (4.0 * wo.z * (1.0 + lco)), l.p_coat);
+  }
+  *pdf = out_pdf;
+  return value;
+}
+fn sample_bsdf(l: Lobe, wo: vec3f, u: vec2f, pick: vec2f) -> vec3f {
+  if (l.coat > 0.0 && pick.y < l.p_coat) { return reflect(-wo, vndf(wo, l.coat_a, l.coat_a, u)); }
+  if (pick.x < l.p_spec) { return reflect(-wo, vndf(wo, l.ax, l.ay, u)); }
+  let r = sqrt(u.x); let phi = 2.0 * PI * u.y;
+  return vec3f(r * cos(phi), r * sin(phi), sqrt(max(0.0, 1.0 - u.x)));
+}
+
+fn light_radiance(l: Light, a: f32, b: f32) -> vec3f {
+  let r = select(max(abs(a), abs(b)), length(vec2f(a, b)), l.disc > 0.5);
+  return l.radiance * mix(1.0, 0.12 + 0.88 * (1.0 - smoothstep(0.15, 1.0, r)), l.falloff);
+}
+fn light_area(l: Light) -> f32 { return select(4.0, PI, l.disc > 0.5) * l.half_u * l.half_v; }
+
+struct LightHit { t: f32, index: u32, radiance: vec3f, pdf: f32 }
+fn hit_lights(o: vec3f, d: vec3f, tmax: f32, camera: bool) -> LightHit {
+  var best = LightHit(tmax, 0xffffffffu, vec3f(0.0), 0.0);
+  for (var i = 0u; i < frame.light_count; i++) {
+    let l = lights[i];
+    let c = -dot(d, l.n);
+    if (c <= 1e-5 || (camera && l.visible < 0.5)) { continue; }
+    let t = dot(o - l.pos, l.n) / c;
+    if (t <= 1e-4 || t >= best.t) { continue; }
+    let q = o + d * t - l.pos;
+    let a = dot(q, l.u) / l.half_u; let b = dot(q, l.v) / l.half_v;
+    if (select(abs(a) > 1.0 || abs(b) > 1.0, a * a + b * b > 1.0, l.disc > 0.5)) { continue; }
+    best = LightHit(t, i, light_radiance(l, a, b), t * t / (c * light_area(l)));
+  }
+  return best;
+}
+
+fn basis(n: vec3f, t: vec3f) -> mat3x3f {
+  var x = t - n * dot(n, t);
+  if (dot(x, x) < 1e-8) { x = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9); x -= n * dot(n, x); }
+  x = normalize(x);
+  return mat3x3f(x, cross(n, x), n);
+}
+
+fn dielectric(c: f32, eta: f32) -> f32 {   // eta = n_incident / n_transmitted
+  let s2 = eta * eta * (1.0 - c * c); if (s2 >= 1.0) { return 1.0; }
+  let ct = sqrt(1.0 - s2);
+  let a = (eta * c - ct) / (eta * c + ct); let b = (c - eta * ct) / (c + eta * ct);
+  return 0.5 * (a * a + b * b);
+}
+
+fn clamp_lum(c: vec3f, m: f32) -> vec3f { let l = lum(c); return select(c, c * (m / l), l > m); }
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let px = vec2u(gid.x, gid.y + frame.tile.x);
+  if (px.x >= frame.size.x || px.y >= frame.size.y || gid.y >= frame.tile.y) { return; }
+  let index = px.y * frame.size.x + px.x;
+  px_seed = hash_u(index ^ hash_u(frame.seed)); dim = 0u;
+
+  // Tent-filtered pixel footprint, thin lens.
+  let j = rand2(); let k = j * 2.0 - 1.0;
+  let tent = sign(k) * (1.0 - sqrt(max(vec2f(0.0), 1.0 - abs(k)))) * 0.9;
+  let ndc = (vec2f(px) + 0.5 + tent - vec2f(frame.size) * 0.5) / f32(frame.size.x);
+  var d = normalize(frame.cam_forward + frame.cam_right * ndc.x * 2.0 - frame.cam_up * ndc.y * 2.0);
+  var o = frame.cam_pos;
+  let lens = rand2();
+  if (frame.lens_radius > 0.0) {
+    let focus_p = o + d * (frame.focus / dot(d, frame.cam_forward) * length(frame.cam_forward) );
+    let r = sqrt(lens.x) * frame.lens_radius; let phi = lens.y * 2.0 * PI;
+    o += normalize(frame.cam_right) * r * cos(phi) + normalize(frame.cam_up) * r * sin(phi);
+    d = normalize(focus_p - o);
+  }
+
+  var radiance = vec3f(0.0); var beta = vec3f(1.0);
+  var pdf_prev = 0.0; var specular = true; var medium = vec3f(0.0); var cone = 0.0; var travelled = 0.0;
+  var g_albedo = vec3f(0.0); var g_normal = vec3f(0.0); var g_depth = 0.0; var guided = false;
+
+  for (var bounce = 0u; bounce <= frame.max_bounces; bounce++) {
+    let hit = trace(o, d, INF);
+    let lh = hit_lights(o, d, hit.t, bounce == 0u);
+    if (any(medium > vec3f(0.0))) { beta *= exp(-medium * min(min(hit.t, lh.t), 1e4)); }
+    if (lh.index != 0xffffffffu) {
+      let w = select(pdf_prev * pdf_prev / (pdf_prev * pdf_prev + lh.pdf * lh.pdf), 1.0, specular);
+      let c = beta * lh.radiance * w;
+      radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
+      break;
+    }
+    if (hit.inst == 0xffffffffu) {
+      let c = beta * environment(d);
+      radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
+      break;
+    }
+    let it = insts[hit.inst]; let m = mats[it.material];
+    travelled += hit.t; 
+    let p_obj = to_object_p(it, o) + to_object_d(it, d) * hit.t;
+    var ng: vec3f; var ns: vec3f;
+    if ((it.flags & 1u) != 0u) { ng = normalize(p_obj); ns = ng; }
+    else {
+      let tr = tris[hit.tri];
+      ng = normalize(cross(tr.e1, tr.e2));
+      ns = normalize(oct(tr.n0) * (1.0 - hit.u - hit.v) + oct(tr.n1) * hit.u + oct(tr.n2) * hit.v);
+    }
+    let scale = length(it.r0.xyz);
+    var s = Surface(p_obj, ns, ns, vec3f(1.0, 0.0, 0.0), m.base, m.roughness, m.anisotropy, m.film, m.coat, (travelled * frame.pixel_angle + cone) * scale, it.seed);
+    if (m.finish > 0u) { apply_finish(m.finish, &s, m.a, m.b); }
+    var gn = to_world_n(it, ng);
+    var n = to_world_n(it, s.shade_n);
+    let p = o + d * hit.t;
+    let entering = dot(d, gn) < 0.0;
+    gn = select(-gn, gn, entering);
+    if (dot(n, gn) < 0.0) { n = -n; }
+
+    if (!guided && (bounce == 0u || specular)) {
+      g_albedo = mix(s.base, vec3f(1.0), m.transmission); g_normal = n; g_depth = log2(1.0 + travelled); guided = m.transmission < 0.5;
+    }
+    if (any(m.emission > vec3f(0.0)) && entering) { radiance += beta * m.emission; }
+    let eps = 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z)))) * 0.25;
+
+    if (m.transmission > 0.5) {
+      let eta = select(m.ior, 1.0 / m.ior, entering);
+      let u = rand2();
+      var h = n;
+      let a = s.roughness * s.roughness;
+      if (a > 0.0005) { let b = basis(n, vec3f(0.0)); let wo = transpose(b) * -d; if (wo.z > 0.0) { h = b * vndf(wo, a, a, rand2()); } }
+      let c = clamp(dot(-d, h), 0.0, 1.0);
+      let f = dielectric(c, eta);
+      if (u.x < f) { d = reflect(d, h); o = p + gn * eps; }
+      else {
+        let r = refract(d, h, eta);
+        if (dot(r, r) < 0.5) { d = reflect(d, h); o = p + gn * eps; }
+        else { d = normalize(r); o = p - gn * eps; medium = select(vec3f(0.0), m.absorption, entering); }
+      }
+      specular = true;
+      cone += a * hit.t;
+    } else {
+      // Bends the shading normal back where it would face away from the viewer.
+      let facing = dot(n, -d);
+      if (facing < 0.02) { n = normalize(n - d * (0.02 - facing)); }
+      let tangent = normalize(to_world_t(it, s.tangent));
+      let fr = basis(n, tangent);
+      let wo = transpose(fr) * -d;
+      var l: Lobe;
+      let alpha = max(s.roughness * s.roughness, 0.0012);
+      let asp = sqrt(1.0 - 0.95 * clamp(s.anisotropy, 0.0, 1.0));
+      // Brushing runs along the tangent: smooth along it, rough across it.
+      l.ax = max(alpha * asp, 0.0012); l.ay = min(1.0, alpha / asp);
+      l.metal = m.metallic;
+      let f0d = pow((m.ior - 1.0) / (m.ior + 1.0), 2.0);
+      l.f0 = mix(vec3f(f0d), s.base, m.metallic);
+      l.diffuse = s.base * (1.0 - m.metallic);
+      l.coat = s.coat; l.coat_a = max(m.coat_roughness * m.coat_roughness, 0.0012);
+      l.film = s.film; l.film_ior = m.film_ior;
+      let fv = lum(fresnel(l, clamp(wo.z, 0.0, 1.0)));
+      l.p_spec = select(clamp(fv / max(1e-4, fv + lum(l.diffuse)), 0.15, 0.95), 1.0, m.metallic > 0.999);
+      l.p_coat = select(0.0, clamp(l.coat * (0.04 + 0.96 * pow5(1.0 - wo.z)) + 0.1, 0.1, 0.8), l.coat > 0.0);
+      let start = p + gn * eps;
+
+      // One sample on every light, then a single shadow ray for one of them, chosen by contribution.
+      var chosen_wi = vec3f(0.0); var chosen_t = 0.0; var chosen_c = vec3f(0.0); var total = 0.0;
+      for (var i = 0u; i < frame.light_count; i++) {
+        let lt = lights[i];
+        let u = rand2(); let pick = rand1();
+        var q = u * 2.0 - 1.0;
+        if (lt.disc > 0.5) { let r = sqrt(u.x); q = vec2f(r * cos(2.0 * PI * u.y), r * sin(2.0 * PI * u.y)); }
+        let to = lt.pos + lt.u * q.x * lt.half_u + lt.v * q.y * lt.half_v - start;
+        let d2 = dot(to, to); let dist = sqrt(d2); let wi = to / dist;
+        let cl = -dot(wi, lt.n);
+        if (cl <= 1e-5 || dot(wi, gn) <= 0.0) { continue; }
+        var pb = 0.0;
+        let f = eval_bsdf(l, wo, transpose(fr) * wi, &pb);
+        let pl = d2 / (cl * light_area(lt));
+        let c = f * light_radiance(lt, q.x, q.y) * (pl / (pl * pl + pb * pb));
+        let w = lum(c);
+        if (w <= 0.0) { continue; }
+        total += w;
+        if (pick * total < w) { chosen_wi = wi; chosen_t = dist; chosen_c = c / w; }
+      }
+      if (total > 0.0) {
+        let c = beta * chosen_c * total;
+        if (max(c.x, max(c.y, c.z)) > 1e-5) {
+          let v = c * visibility(start, chosen_wi, chosen_t * 0.9999);
+          radiance += select(clamp_lum(v, frame.clamp_indirect), v, bounce == 0u);
+        }
+      }
+
+      let wi = sample_bsdf(l, wo, rand2(), rand2());
+      if (wi.z <= 0.0) { break; }
+      var pdf = 0.0;
+      let f = eval_bsdf(l, wo, wi, &pdf);
+      if (pdf <= 0.0) { break; }
+      d = normalize(fr * wi);
+      if (dot(d, gn) <= 0.0) { break; }
+      beta *= f / pdf;
+      pdf_prev = pdf; 
+      specular = false;
+      o = start;
+      cone += alpha * hit.t;
+    }
+    if (bounce >= 2u) {
+      let q = clamp(max(beta.x, max(beta.y, beta.z)), 0.05, 0.98);
+      if (rand1() > q) { break; }
+      beta /= q;
+    }
+  }
+  if (all(radiance < vec3f(INF)) && all(radiance >= vec3f(0.0))) {
+    let y = lum(radiance);
+    accum[index] += vec4f(radiance, y * y);
+    guide[index * 2u] += vec4f(g_albedo, g_depth);
+    guide[index * 2u + 1u] += vec4f(g_normal, 1.0);
+  }
+}
+
+// World direction of an object-space tangent. Valid for rigid transforms with uniform scale.
+fn to_world_t(i: Inst, t: vec3f) -> vec3f { return i.r0.xyz * t.x + i.r1.xyz * t.y + i.r2.xyz * t.z; }
+`;
