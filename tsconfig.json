@@ -6,5 +6,5 @@
     "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "allowImportingTsExtensions": true, "noEmit": true,
     "jsx": "react-jsx", "jsxImportSource": "preact", "skipLibCheck": true
   },
-  "include": ["packages/*/src", "packages/*/test", "apps/*/src", "apps/*/test", "scenes", "vite.config.ts", "vitest.config.ts"]
+  "include": ["packages/*/src", "packages/*/test", "apps/*/src", "apps/*/test", "scenes", "tools", "vite.config.ts", "vitest.config.ts"]
 }
