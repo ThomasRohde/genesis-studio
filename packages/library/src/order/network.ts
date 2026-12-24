@@ -21,6 +21,14 @@ export interface Network {
   readonly cells: readonly Uint16Array[];
 }
 
+/**
+ * Who trades places when the order dissolves. `coins` lets chance decide for every pair. `tiles` lets it decide for whole
+ * tiles, as large as the way that they travel. `weave` leaves nothing to chance: whole lines move, and the number of a line,
+ * read backwards in binary, says in which stages. So the longest way is taken by every second line, the next by every second
+ * pair of lines and so on, and half of all pieces rest in every stage.
+ */
+export type Disorder = 'coins' | 'tiles' | 'weave';
+
 /** Moves the whole population one stage on. `swap` answers for the lower cell of a pair. */
 function exchange(at: Uint16Array, axis: 0 | 1, bit: number, bits: number, swap: (cell: number, pieceLow: number, pieceHigh: number) => boolean): Uint16Array {
   const mask = 1 << (bit + axis * bits), piece = new Uint16Array(at.length), out = at.slice();
@@ -33,13 +41,17 @@ function exchange(at: Uint16Array, axis: 0 | 1, bit: number, bits: number, swap:
   return out;
 }
 
-export function sortingNetwork(bits: number, random: Random): Network {
+export function sortingNetwork(bits: number, random: Random, disorder: Disorder = 'coins'): Network {
   const side = 1 << bits, count = side * side, home = Uint16Array.from({ length: count }, (_, i) => i);
   const disturb: Uint16Array[] = [home], down: Stage[] = [];
   for (let bit = 0; bit < bits; bit++) for (const axis of [0, 1] as const) {
     // A pair and its neighbour pair along the other axis flip the same coin. That lets the two axes of a scale trade places.
     const r = random.stream(`coins ${axis} ${bit}`), coins = Uint8Array.from({ length: count }, () => (r.next() < 0.5 ? 1 : 0)), other = 1 << (bit + (1 - axis) * bits);
-    disturb.push(exchange(disturb[disturb.length - 1], axis, bit, bits, (c) => coins[c & ~other] === 1));
+    // The largest tiles are the whole sheet, and there the coin must fall for a trade. A line may not ask the digit that its
+    // neighbour pair differs in, so the middle digit of an odd number asks the next one.
+    const tile = ~(((1 << bit) - 1) * (1 + side)) & ~other, mirrored = bits - 1 - bit, line = 1 << ((mirrored === bit ? (bit + 1) % bits : mirrored) + (1 - axis) * bits);
+    const trades = disorder === 'coins' ? (c: number) => coins[c & ~other] === 1 : disorder === 'tiles' ? (c: number) => bit === bits - 1 || coins[c & tile] === 1 : (c: number) => (c & line) !== 0;
+    disturb.push(exchange(disturb[disturb.length - 1], axis, bit, bits, trades));
     down.push({ axis, distance: 1 << bit });
   }
   const sort: Uint16Array[] = [disturb[disturb.length - 1]], up: Stage[] = [];

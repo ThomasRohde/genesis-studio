@@ -21,7 +21,7 @@ const cut = (id: string, label: string, start: number, end: number, pose: Pose):
   };
 };
 /** Where the piece lies that jumps alone. The film ends and begins close to it. */
-const SOLO = { x: (21 - 31.5) * 10, y: 212, z: (59 - 31.5) * 10 };
+const SOLO = { x: (16 - 31.5) * 10, y: 212, z: (59 - 31.5) * 10 };
 /**
  * A zoom looks even when the distance grows by equal factors, so the camera leaves slowly while it is close and brakes when
  * it comes close. It turns to another point only while it is far away, where that hardly moves the picture.
@@ -34,7 +34,7 @@ const cuts = [
   cut('glide', 'Glide', 8, 10.5, { azimuth: [[8, -128, 'linear'], [10.5, -106]], elevation: [[8, 17, 'linear'], [10.5, 22]], distance: [[8, 215, 'linear'], [10.5, 330]], targetX: [[8, -20, 'linear'], [10.5, 30]], targetZ: 40, targetY: 208, focalLength: 45, fStop: 13 }),
   cut('close', 'Closing', 10.5, 14, { azimuth: [[10.5, -40, 'linear'], [14, -72]], elevation: [[10.5, 17], [14, 26]], distance: [[10.5, 1240], [14, 1230]], targetY: [[10.5, 190], [14, 165]], focalLength: 45, fStop: 16 }),
   cut('ring', 'Ring', 14, 18, { azimuth: [[14, -100, 'linear'], [18, -70]], elevation: [[14, 22], [17.5, 36], [18, 36]], distance: [[14, 1240], [17.5, 1230], [18, 1230]], targetY: [[14, 155], [17.5, 135], [18, 135]], focalLength: 45, fStop: 16 }),
-  cut('bloom', 'Bloom', 18, 23.5, { azimuth: [[18, -100, 'linear'], [23.5, -82]], elevation: [[18, 30], [20, 40], [22, 40], [23.5, 52]], distance: [[18, 1350], [20.75, 2300], [21.75, 2300], [22.7, 2750], [23.5, 1900]], targetY: [[18, 160], [20.75, -10], [21.75, -10], [22.75, 260], [23.5, 180]], focalLength: 45, fStop: 22 }),
+  cut('bloom', 'Bloom', 18, 23.5, { azimuth: [[18, -100, 'linear'], [23.5, -82]], elevation: [[18, 30], [20, 40], [22, 40], [23.5, 52]], distance: [[18, 1350], [20.75, 2300], [21.75, 2300], [22.7, 2700], [23.5, 2250]], targetY: [[18, 160], [20.75, -10], [21.75, -10], [22.75, 260], [23.5, 180]], focalLength: 45, fStop: 22 }),
   cut('unrest', 'Unrest', 23.5, DURATION, { azimuth: [[23.5, -84, 'linear'], [30, -112]], elevation: [[23.5, 52], [24.75, 52], [29.25, 27]], distance: [[23.5, 860], [24.75, 860, PUSH], [29.25, 125]], targetX: [[24.75, 0, EARLY], [29.25, SOLO.x]], targetY: [[23.5, 200], [24.75, 205], [29.25, SOLO.y]], targetZ: [[24.75, 40, EARLY], [29.25, SOLO.z]], focalLength: 32, fStop: 13 }),
 ];
 
@@ -49,7 +49,7 @@ export default defineScene({
   description: '4096 glazed and gilded pieces are sorted by a real sorting network, close into a ring without a gap, bloom into a sun and lose their order again. No piece ever touches another.',
   seed: 5, duration: DURATION, fps: 24, loop: true, metresPerUnit: 0.001, shutter: 0.3,
   nodes: [
-    { id: 'pieces', label: 'Pieces', generator: 'choreography.perfect-order@1' },
+    { id: 'pieces', label: 'Pieces', generator: 'choreography.perfect-order@1', params: { disorder: 'weave' } },
     { id: 'light', label: 'Daylight', generator: 'lighting.daylight-studio@1' },
     ...cuts.map((c) => c.node),
   ],

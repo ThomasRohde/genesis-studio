@@ -44,6 +44,27 @@ describe('the sorting network', () => {
   });
 });
 
+describe('the kinds of disorder', () => {
+  it.each(['tiles', 'weave'] as const)('%s is sorted by the same network', (disorder) => {
+    for (const bits of [3, 4, 5, 6]) {
+      const { cells } = sortingNetwork(bits, createRandom(1), disorder), count = 4 ** bits;
+      expect([...cells[2 * bits]]).toEqual(Array.from({ length: count }, (_, i) => i));
+      expect([...cells[4 * bits]]).toEqual([...cells[0]]);
+      for (const at of cells) expect(new Set(at).size).toBe(count);
+      expect(cells[0].filter((c, i) => c === i).length).toBeLessThanOrEqual(2 ** bits);
+    }
+  });
+  it('weave moves whole lines, and half of them in every stage', () => {
+    const { cells, stages, side } = sortingNetwork(6, createRandom(1), 'weave');
+    stages.forEach(({ axis }, k) => {
+      const moved = new Array<number>(side).fill(0);
+      cells[k].forEach((c, piece) => { if (cells[k + 1][piece] !== c) moved[axis === 0 ? Math.floor(c / side) : c % side]++; });
+      expect(moved.filter((m) => m === side), `stage ${k}`).toHaveLength(side / 2);
+      expect(moved.filter((m) => m === 0), `stage ${k}`).toHaveLength(side / 2);
+    });
+  });
+});
+
 describe('the film', () => {
   it('never lets two pieces touch', () => {
     // A piece fits in a ball of one spacing. Neighbours on a bent sheet are a chord apart, which is 0.04 % shorter.
@@ -115,7 +136,7 @@ describe('the events', () => {
     expect(of('close')).toHaveLength(SIDE); expect(of('open')).toHaveLength(SIDE);
     expect(of('open')[0].t).toBeGreaterThan(19); expect(of('open')[SIDE - 1].t).toBeCloseTo(20.75, 1);
     const landings = of('landing');
-    expect(landings[landings.length - 1].t).toBeLessThan(28.01); expect(landings.length).toBeGreaterThan(24 * SIDE * 0.95);
+    expect(landings[landings.length - 1].t).toBeLessThan(28.01); expect(landings).toHaveLength(24 * SIDE / 2);
   });
   it('happen where and when the pieces come to rest', () => {
     const moved = (t: number, dt: number, near: readonly number[], reach: number): number => {

@@ -29,6 +29,7 @@ export const perfectOrder = defineGenerator({
     chroma: p.float(1, { min: 0, max: 1.4, group: 'Colour' }),
     swell: p.float(6, { min: 0, max: 20, group: 'Colour', description: 'Height of the waves in the finished pattern, in pieces.' }),
     folds: p.int(4, { min: 1, max: 16, group: 'Colour', description: 'Waves across the sheet. They become petals round the torus and the sun.' }),
+    disorder: p.choice('coins', ['coins', 'tiles', 'weave'], { group: 'Pieces', description: 'Who trades places when the order dissolves: pairs by chance, whole tiles by chance, or whole lines by a rule, half of them in every stage.' }),
     order: p.float(0, { min: 0, max: 24, group: 'Score', live: true, description: 'Stages of the network that are done. 4 × bits is a whole cycle.' }),
     form: p.float(0, { min: 0, max: 4, group: 'Score', live: true }),
     turn: p.float(0, { min: -20, max: 20, group: 'Score', live: true, description: 'Turns of all rings together.' }),
@@ -39,7 +40,7 @@ export const perfectOrder = defineGenerator({
     pulse: p.float(0, { min: 0, max: 1, group: 'Score', live: true, description: 'Way of one swell along all rows at once, from their first piece to beyond their last. In the sun that is outwards.' }),
     pulseHeight: p.float(3.2, { min: 0, max: 6, group: 'Score', description: 'In spacings.' }),
     solo: p.float(0, { min: 0, max: 1, group: 'Score', live: true, description: 'One piece jumps and turns over once, alone. Move it only while order rests.' }),
-    soloColumn: p.int(21, { min: 0, max: 63, group: 'Score' }), soloRow: p.int(59, { min: 0, max: 63, group: 'Score', description: 'Row of the piece that jumps alone. The first exchange starts at the last row.' }),
+    soloColumn: p.int(16, { min: 0, max: 63, group: 'Score' }), soloRow: p.int(59, { min: 0, max: 63, group: 'Score', description: 'Row of the piece that jumps alone. The first exchange starts at the last row.' }),
     rippleHeight: p.float(2.2, { min: 0, max: 6, group: 'Score', description: 'In spacings.' }),
     somersaults: p.int(1, { min: 0, max: 3, group: 'Cascade', description: 'Turns of a piece while it changes places. Its gilt side flashes in flight.' }),
     returnSomersaults: p.int(0, { min: 0, max: 3, group: 'Cascade', description: 'The same while the order dissolves again. 0 keeps the glaze on top.' }),
@@ -53,7 +54,7 @@ export const perfectOrder = defineGenerator({
   inputs: {}, outputs: { scene: { type: 'scene' }, events: { type: 'events', description: 'Exchanges, landings, closing rings, the opening sun and every other moment of the score.' } },
   examples: { 'small': { bits: 4, folds: 2, swell: 2 }, 'half sorted': { order: 6 }, 'torus': { order: 12, form: 2 }, 'sun': { order: 12, form: 3 } },
   cook({ params: q, signals: s, context }) {
-    const net = sortingNetwork(q.bits, context.random.stream('coins')), n = net.side, count = n * n, S = q.spacing, last = net.stages.length, c = (n - 1) / 2;
+    const net = sortingNetwork(q.bits, context.random.stream('coins'), q.disorder), n = net.side, count = n * n, S = q.spacing, last = net.stages.length, c = (n - 1) / 2;
     const reach = (n / 4) * S, begins = (stage: number): ((x: number) => number) => (stage < last / 2 ? SORTING[stage % 4] : spreading);
     if (q.sheetHeight > 0 && q.sheetHeight < reach + S / 2) throw new GenesisError({ severity: 'error', code: 'order.floor', message: `pieces dip ${reach} below the sheet, and it hangs only ${q.sheetHeight} above the floor`, hint: `raise sheetHeight above ${reach + S / 2}` });
     const bend: Bend = { side: n, spacing: S, sheetHeight: q.sheetHeight, ringHeight: q.ringHeight, sunHeight: q.sunHeight, lag: q.bendLag, openLag: q.openLag, petals: q.wings };
