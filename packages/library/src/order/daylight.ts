@@ -42,7 +42,7 @@ export const daylightStudio = defineGenerator({
   tags: ['light', 'daylight', 'high key'], temporal: 'static', cost: { cookMs: 5, triangles: 8000, instances: 1 },
   params: {
     sun: p.float(900, { min: 0, max: 20000, group: 'Sun', description: 'Radiance. The light on the floor grows with this and with the square of the size.' }), sunTemperature: p.float(4700, { min: 1800, max: 12000, unit: 'K', group: 'Sun' }),
-    sunAzimuth: p.float(145, { min: -720, max: 720, unit: '°', group: 'Sun' }), sunElevation: p.float(42, { min: 5, max: 89, unit: '°', group: 'Sun' }),
+    sunAzimuth: p.float(-168, { min: -720, max: 720, unit: '°', group: 'Sun' }), sunElevation: p.float(42, { min: 5, max: 89, unit: '°', group: 'Sun' }),
     sunSize: p.float(200, { min: 5, max: 1500, group: 'Sun', description: 'Diameter. A larger sun has softer shadows.' }),
     window: p.float(2.2, { min: 0, max: 60, group: 'Window' }), windowTemperature: p.float(7200, { min: 1800, max: 12000, unit: 'K', group: 'Window' }), windowAzimuth: p.float(-20, { min: -720, max: 720, unit: '°', group: 'Window' }),
     sky: p.float(0.32, { min: 0, max: 10, group: 'Sky' }),

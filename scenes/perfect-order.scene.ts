@@ -21,13 +21,13 @@ const cut = (id: string, label: string, start: number, end: number, pose: Pose):
   };
 };
 const cuts = [
-  cut('storm', 'Storm', 0, 5, { azimuth: [[0, -122, 'linear'], [5, -106]], elevation: [[0, 31], [1.75, 17], [5, 27]], distance: [[0, 400], [1.75, 700], [5, 760]], targetY: [[0, 205], [1.75, 235], [5, 205]], focalLength: 30, fStop: 16 }),
+  cut('storm', 'Storm', 0, 5, { azimuth: [[0, -122, 'linear'], [5, -106]], elevation: [[0, 31], [2.75, 18], [5, 25]], distance: [[0, 460], [2.75, 690], [5, 740]], targetY: [[0, 205], [2.75, 230], [5, 205]], focalLength: 30, fStop: 16 }),
   cut('settle', 'Settling', 5, 7, { azimuth: [[5, -64, 'linear'], [7, -70]], elevation: [[5, 50, 'linear'], [7, 40]], distance: [[5, 760, 'linear'], [7, 560]], targetY: 205, focalLength: 40, fStop: 16 }),
   cut('click', 'Click', 7, 9.5, { azimuth: [[7, -118, 'linear'], [9.5, -106]], elevation: [[7, 24, 'linear'], [9.5, 20]], distance: [[7, 250, 'linear'], [9.5, 330]], targetX: 20, targetZ: 40, targetY: 208, focalLength: 45, fStop: 11 }),
   cut('close', 'Closing', 9.5, 13.5, { azimuth: [[9.5, -38, 'linear'], [13.5, -72]], elevation: [[9.5, 17], [13.5, 26]], distance: [[9.5, 1150], [13.5, 1080]], targetY: [[9.5, 185], [13.5, 165]], focalLength: 45, fStop: 16 }),
   cut('ring', 'Ring', 13.5, 19, { azimuth: [[13.5, -100, 'linear'], [19, -66]], elevation: [[13.5, 22], [18.5, 38], [19, 38]], distance: [[13.5, 1060], [18.5, 980], [19, 980]], targetY: 162, focalLength: 45, fStop: 16 }),
   cut('bloom', 'Bloom', 19, 24.5, { azimuth: [[19, -100, 'linear'], [24.5, -84]], elevation: [[19, 14], [19.5, 14], [22, 82], [22.75, 82], [24.5, 52]], distance: [[19, 1050], [21.75, 1750], [23.25, 1750], [24.5, 1150]], targetY: [[19, 172], [21.75, 95], [22.75, 95], [24.5, 200]], focalLength: 45, fStop: 22 }),
-  cut('unrest', 'Unrest', 24.5, DURATION, { azimuth: [[24.5, -146, 'linear'], [30, -122]], elevation: [[24.5, 30], [28, 17], [30, 31]], distance: [[24.5, 420], [28, 700], [30, 400]], targetY: [[24.5, 205], [28, 235], [30, 205]], focalLength: 30, fStop: 16 }),
+  cut('unrest', 'Unrest', 24.5, DURATION, { azimuth: [[24.5, -146, 'linear'], [30, -122]], elevation: [[24.5, 30], [27.25, 18], [30, 31]], distance: [[24.5, 460], [27.25, 690], [30, 460]], targetY: [[24.5, 205], [27.25, 230], [30, 205]], focalLength: 30, fStop: 16 }),
 ];
 
 /**
@@ -51,9 +51,9 @@ export default defineScene({
     track('pieces', 'order', [...stages(0, 0, SORT), ...stages(24.5, 12, DISTURB)], 'linear'),
     track('pieces', 'ripple', [[8.5, 0], [10, 1]], 'linear'),
     track('pieces', 'form', [[9, 0], [11, 1], [11.5, 1], [13.5, 2], [19, 2], [21.5, 3], [23, 3], [24.5, 4], [30, 4]], 'linear'),
-    // The fastest ring moves half a spacing per frame. Faster, and its pieces would seem to stand still or run backwards.
-    track('pieces', 'wave', [[13.5, 0], [15.75, 0.27], [18, 0]]),
-    track('pieces', 'drift', [[14, 0], [17.5, 0.25]]),
+    // The fastest ring moves about a third of a spacing per frame. At half a spacing its pieces would seem to flicker or run backwards.
+    track('pieces', 'wave', [[13.5, 0, [0.3, 0, 0.7, 1]], [15.75, 0.19, [0.3, 0, 0.7, 1]], [18, 0]]),
+    track('pieces', 'drift', [[14, 0], [17.5, 0.08]]),
     track('pieces', 'flip', [[17, 0], [18.5, 1], [21, 1], [23, 2]], 'linear'),
     ...cuts.flatMap((c) => c.tracks),
   ],
