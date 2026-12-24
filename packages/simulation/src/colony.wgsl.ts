@@ -105,8 +105,10 @@ fn slope(t: texture_3d<f32>, c: vec3f, pick: vec4f) -> vec3f {
 
   // Light: a rested body fires when enough of its neighbours do, then it needs time to recover.
   // That is all it takes for fronts, rings and spirals. Now and then a small zone fires by itself.
-  let zone = vec3u(at(s.p) * f32(u.grid) / 6.0);
-  let spark = hash3(vec3u(zone.x + zone.y * 512u + zone.z * 262144u, u.seed + 7u, u.step / 4u)).x < u.spark * u.dt * 4.0;
+  // The zones form a lattice, but what lights up in one is a ragged ball somewhere inside it, so no straight edge ever shows.
+  let q = at(s.p) * f32(u.grid) / 6.0; let zone = vec3u(q);
+  let luck = hash3(vec3u(zone.x + zone.y * 512u + zone.z * 262144u, u.seed + 7u, u.step / 4u)); let spot = hash3(vec3u(bitcast<u32>(luck.x), zone.x, zone.y + zone.z * 512u));
+  let spark = luck.x < u.spark * u.dt * 4.0 && distance(q - vec3f(zone), 0.35 + 0.3 * spot) < 0.2 + 0.15 * fract(s.seed * 193.3);
   if (s.phase > 0.0) { s.phase += u.dt * mix(0.94, 1.06, fract(s.seed * 57.31)); if (s.phase - 1.0 > u.period) { s.phase = 0.0; } }
   else if (spark || mark.y > u.threshold * max(mark.w, 0.05)) { s.phase = 1.0; }
   let firing = s.phase > 0.0 && s.phase - 1.0 < 0.1 * u.period;
