@@ -33,6 +33,10 @@ describe('BVH holds every primitive exactly once inside its boxes', () => {
     if (n) check(b.nodes, b.nodeCount, b.order, boxes, n);
     else expect(b.nodeCount).toBe(1);
   });
+  it('has room for its one node when there is nothing in the scene', () => {
+    const t = new BvhBuilder().build(new Float32Array(0), 0, 2);
+    expect(t.nodeCount).toBe(1); expect(t.nodes.length).toBeGreaterThanOrEqual(NODE_FLOATS);
+  });
   it('reuses its memory for smaller builds', () => {
     const builder = new BvhBuilder();
     builder.build(random(800, 20), 800, 2);

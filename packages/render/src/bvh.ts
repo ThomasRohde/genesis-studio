@@ -29,8 +29,9 @@ const NO_BOX = new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infin
 export class BvhBuilder {
   private order = new Uint32Array(0);
   private centres = new Float32Array(0);
-  private nodes = new Float32Array(0);
-  private bits = new Uint32Array(0);
+  /** Even a tree over nothing has one node. */
+  private nodes = new Float32Array(NODE_FLOATS);
+  private bits = new Uint32Array(this.nodes.buffer);
   private readonly bins = 12;
   private readonly binBox = new Float32Array(12 * 6);
   private readonly binCount = new Uint32Array(12);
