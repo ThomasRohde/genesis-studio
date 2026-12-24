@@ -388,7 +388,7 @@ const lab = {
     }
     // Older revisions have lights without a cone. The report names what it left out.
     const skipped: string[] = [];
-    out.push(...(await (await import('./blur.ts')).blur(engine)));
+    out.push(...(await (await import('./blur.ts')).blur(engine)), ...(await (await import('./even.ts')).even(engine)));
     if (/interface AreaLight \{[^}]*\breadonly spread\?/.test(contracts)) out.push(...(await this.cones())); else skipped.push('lights with a cone, because AreaLight has no `spread` in these sources');
     if (/\breadonly unlit\?/.test(contracts)) out.push(...(await (await import('./unlit.ts')).unlit(engine))); else skipped.push('unlit surfaces, because Material has no `unlit` in these sources');
     // One ball, three representations.

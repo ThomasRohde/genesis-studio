@@ -15,7 +15,7 @@ Exit code 0 means that every check passed, 1 that one failed, 2 that the argumen
 |---|---|
 | `shaders` | Every scene, generator default, example and surface program compiles without a warning, in the path tracer and in the preview. |
 | `visual` | Six small pictures of `calibration`, `perpetual-machine` and `infinite-cathedral` are the same apart from noise. |
-| `physics` | White furnaces, lights, light cones and fog agree with exact answers. The denoiser adds no light around blurred outlines. One ball looks the same as a sphere, a mesh and an implicit surface. |
+| `physics` | White furnaces, lights, light cones and fog agree with exact answers. The denoiser adds no light around blurred outlines, and no grid to even light. One ball looks the same as a sphere, a mesh and an implicit surface. |
 | `optics` | Beams of light agree with geometry and optics: a spot, a glass slab, a flint prism and a grating per colour, a shaft in fog, the same shaft in a mirror, and pulses that travel. |
 | `alpha` | Transparent pictures cover what geometry says, and over black, grey and near white they differ from a real background by no more than mixing display values explains. |
 | `budgets` | Time per sample, triangles, instances, memory, cooking and compiling stay inside `budgets.json`. |
@@ -39,7 +39,7 @@ node tools/frames.ts films/emergence.frames --count 0    # all frames of a folde
 ```
 It needs the lossless film or the PNG frames, and says where the grid is. Exit code 1 means that a frame shows one. `visual` looks for it too: a grid that the reference does not have is a failure, and `visual --accept` warns when a new reference has one.
 
-A picture counts as faulty when more than 1% of its area has over 2.1 times as much of the finest pitch as of the pitches around it, in waves at least 0.2 brightness steps (of 255) high. The proof is in `test/lattice.test.ts`, with one place of Emergence at 21 s, with the filter and without. It misses a grid that covers less than about 1% of the picture, and one that is much fainter than the grain. The faint one in the fire shot of World Engine is only just found (1.4%).
+A picture counts as faulty when more than 1% of its area has over 2.1 times as much of the finest pitch as of the pitches around it, in waves at least 0.2 brightness steps (of 255) high. `physics` tests the filter itself, on evenly lit blurred light and in even fog. The proof is in `test/lattice.test.ts`, with one place of Emergence at 21 s, with the filter and without. It misses a grid that covers less than about 1% of the picture, and one that is much fainter than the grain. The faint one in the fire shot of World Engine is only just found (1.4%).
 
 ## When the browser crashes
 On an overloaded GPU, Chrome sometimes gives up. The check then runs once more in a new browser, and its first note starts with `RETRIED`. If that happens on a quiet GPU, look for a cause.

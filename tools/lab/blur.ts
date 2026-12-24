@@ -12,7 +12,7 @@ const W = 160, WIDE = 4, PIXELS = W / WIDE;                                     
 const DISTANCE = 20, FOCUS = 15, STOP = 8, FOCAL = 180;
 const LENS = FOCAL / 10 / (2 * STOP);                                          // radius in units of 10 mm
 const DISC = PIXELS * LENS * (DISTANCE - FOCUS) / FOCUS, BALL = PIXELS * DISTANCE / Math.sqrt(DISTANCE ** 2 - 1);
-const half = (x: number): number => { const e = (x >> 10) & 31, m = x & 1023; return (x & 32768 ? -1 : 1) * (e === 0 ? m * 2 ** -24 : (1 + m / 1024) * 2 ** (e - 15)); };
+export const half = (x: number): number => { const e = (x >> 10) & 31, m = x & 1023; return (x & 32768 ? -1 : 1) * (e === 0 ? m * 2 ** -24 : (1 + m / 1024) * 2 ** (e - 15)); };
 
 export async function blur(engine: Engine): Promise<BlurCase[]> {
   const { gpu, tracer, post } = engine, out: BlurCase[] = [];
