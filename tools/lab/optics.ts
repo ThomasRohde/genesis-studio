@@ -1,6 +1,6 @@
 import { circle, extrude } from '@genesis/geometry';
 import type { Engine } from '@genesis/runtime';
-import { DEFAULT_GRADE, LAMBDA_MAX, LAMBDA_MIN, refractiveIndex, wavelengthRgb, xform, type BeamLight, type CameraPose, type InstanceSet, type Material, type SceneValue, type Shape, type Vec3 } from '@genesis/sdk';
+import { DEFAULT_GRADE, LAMBDA_MAX, LAMBDA_MIN, refractiveIndex, wavelengthRgb, xform, type BeamLight, type CameraPose, type InstanceSet, type Material, type SceneValue, type Shape } from '@genesis/sdk';
 
 /** Beams, glass, gratings and pulses against answers from geometry and optics. */
 export interface OpticsCase { name: string; got: number; want: number; tolerance: number }
