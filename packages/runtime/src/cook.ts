@@ -90,6 +90,8 @@ export class Cooker {
    * Brings every simulation to the last step at or before `time`. Returns true when any state changed, which means
    * that accumulated samples are stale. Steps of different simulations interleave by time, producers first.
    */
+  /** Steps per submission. It follows the time they take, because Windows resets a GPU that is busy for two seconds. */
+  private batch = 1;
   async advance(time: number, onProgress?: (done: number, total: number) => void): Promise<boolean> {
     if (!this.device) return false;
     const { device } = this;
@@ -114,14 +116,17 @@ export class Cooker {
       await device.queue.onSubmittedWorkDone(); // keeps each submission short and the queue shallow
     };
     while (left() > 0) {
+      const began = performance.now(), size = Math.min(this.batch, left());
       await submit((encoder) => {
-        for (let k = 0; k < MAX_BATCHED_STEPS; k++) {
+        for (let k = 0; k < size; k++) {
           let next: (typeof active)[number] | undefined;
           for (const s of active) if (s.entry.steps < s.want && (!next || s.entry.steps * s.sim.timestep < next.entry.steps * next.sim.timestep - 1e-9)) next = s;
           if (!next) break;
           next.sim.step(next.entry.steps++, encoder);
         }
       });
+      const ms = performance.now() - began;
+      if (ms > 150) this.batch = Math.max(1, this.batch >> 1); else if (ms < 60 && size === this.batch) this.batch = Math.min(MAX_BATCHED_STEPS, this.batch * 2);
       onProgress?.(total - left(), total);
     }
     if (active.some((s) => s.sim.present)) await submit((encoder) => { for (const s of active) s.sim.present?.(encoder); });

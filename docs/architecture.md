@@ -15,7 +15,8 @@ scenes/*.scene.ts ──► SceneDocument ──► Cooker ──► SceneValue 
 | `gpu` | The one device, memory tracking, shader diagnostics, readback | sdk |
 | `render` | Path tracer, raster preview, BVH, denoiser, bloom, grade | sdk, gpu |
 | `runtime` | Validation, edits, history, cached cooking, simulation stepping, `Engine` | sdk, gpu, render |
-| `library` | Generators and surface programs | sdk, geometry |
+| `simulation` | Stateful GPU generators | sdk |
+| `library` | Generators and surface programs, and the list of all generators | sdk, geometry, simulation |
 | `agent` | Protocol table, render host, CLI, MCP server | sdk |
 | `apps/studio` | The studio, the headless render page and the bridge between page and host | all |
 

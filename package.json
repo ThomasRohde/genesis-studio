@@ -12,7 +12,8 @@
     "genesis": "node packages/agent/src/cli.ts",
     "typecheck": "tsc",
     "test": "vitest run",
-    "check": "tsc && vitest run"
+    "check": "tsc && vitest run",
+    "quality": "node tools/quality.ts"
   },
   "devDependencies": {
     "@genesis/agent": "workspace:*",
