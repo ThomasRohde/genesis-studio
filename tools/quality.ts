@@ -3,6 +3,7 @@ import { checkBudgets, compareCosts } from './checks/budgets.ts';
 import { checkHost } from './checks/host.ts';
 import { checkLifecycle } from './checks/lifecycle.ts';
 import { checkOptics } from './checks/optics.ts';
+import { checkPlay } from './checks/play.ts';
 import { checkPhysics } from './checks/physics.ts';
 import { runCheck, type Report } from './checks/report.ts';
 import { checkShaders } from './checks/shaders.ts';
@@ -16,6 +17,7 @@ const USAGE = `Usage: node tools/quality.ts [check …] [options]
   physics     light, glass and metal agree with theory
   optics      beams, prisms, gratings and pulses agree with theory
   budgets     time, memory and size stay inside tools/budgets.json
+  play        how fast the studio plays each shot. It reports and never fails
   lifecycle   nothing leaks, and a dead GPU process is survived
   host        the command line, its error messages and its access rules
   Without a name, all of them run.
@@ -52,6 +54,7 @@ const checks: Record<string, (lab: LabBrowser) => Promise<Report>> = {
     return withOther((other) => checkPictures(lab, other, only), () => checkPictures(lab, undefined, only));
   },
   budgets: (lab) => withOther((other) => compareCosts(lab, other), () => checkBudgets(lab)),
+  play: checkPlay,
   lifecycle: checkLifecycle, // last, because it kills the GPU process of the browser
 };
 for (const n of names) if (!Object.hasOwn(checks, n)) { console.error(`unknown check "${n}"\n\n${USAGE}`); process.exit(2); }

@@ -204,6 +204,35 @@ const lab = {
     return { cookMs, prepareMs, blasMs: stats.blasMs, compileMs: pipelines.reduce((a, p) => a + p.ms, 0), triangles: stats.triangles, uniqueMeshes: stats.uniqueMeshes, instances: stats.instances, lights: stats.lights, bytes, rounds, post };
   },
 
+  /**
+   * Plays consecutive frames of every shot in the way the studio does, and waits for the GPU after each one. A scene of little
+   * but implicit shapes gets one traced sample at 0.4 of the size, as in the studio. Showing the picture in a window is not included.
+   */
+  async play(s: { scene: string; width: number; height: number; frames: number }) {
+    const doc = documentOf(s.scene), shots: { shot: string; traced: boolean; missing: string[]; width: number; height: number; cook: number[]; steps: number[]; total: number[] }[] = [];
+    for (const { id, start } of doc.shots) shots.push(await engine.exclusive(async () => {
+      const first = await engine.cook(start, doc), all = first.scene.instances;
+      const traced = all.some((i) => i.shape.kind === 'implicit') && all.every((i) => i.shape.kind === 'implicit' || i.count < 4);
+      const size = (n: number): number => Math.round((n * (traced ? 0.4 : 1)) / 8) * 8, width = size(s.width), height = size(s.height);
+      const cook: number[] = [], steps: number[] = [], total: number[] = [], warm = 8;
+      for (let i = 0; i < warm + s.frames; i++) {
+        const time = (start + i / doc.fps) % doc.duration, t0 = performance.now(), cooked = await engine.cook(time, doc), t1 = performance.now();
+        await engine.advance(time);
+        const t2 = performance.now(), view = engine.view(cooked, { time, width, height, shot: id });
+        if (traced) {
+          const { tracer, post } = engine;
+          await engine.check(cooked); tracer.reset(width, height);
+          await tracer.sample(view, { seed: 1 });
+          await post.resolve(width, height, tracer.accum!, tracer.guide!, 1, 2.5); await post.finish(doc.grade, 1);
+        } else await engine.preview(view);
+        await engine.gpu.device.queue.onSubmittedWorkDone();
+        if (i >= warm) { cook.push(t1 - t0); steps.push(t2 - t1); total.push(performance.now() - t0); }
+      }
+      return { shot: id, traced, missing: traced ? [] : [...await engine.notDrawnInPreview(first.scene)], width, height, cook, steps, total };
+    }));
+    return { fps: doc.fps, shots };
+  },
+
   /** Opens, resizes, edits and closes scenes, and counts what stays behind. */
   async lifecycle(s: { cycles: number }) {
     engine.dispose();
