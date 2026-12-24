@@ -1,0 +1,45 @@
+import { defineScene, ref, type Ease, type ParamTrack, type SceneNode, type Shot } from '@genesis/sdk';
+
+type Keys = readonly (readonly [seconds: number, value: number])[];
+const track = (node: string, param: string, keys: Keys, ease: Ease = 'smooth'): ParamTrack => ({ node, param, keys: keys.map(([t, value]) => ({ t, value, ease })) });
+
+/** One shot: a camera that drifts evenly from its first pose to its last. */
+interface Pose { azimuth: number; elevation: number; distance: number; focusOffset: number; targetY?: number }
+const cut = (id: string, label: string, start: number, end: number, lens: { focalLength: number; fStop: number }, from: Pose, to: Pose): { node: SceneNode; shot: Shot; tracks: ParamTrack[] } => ({
+  node: { id: `cam-${id}`, label: `${label} camera`, generator: 'camera.orbit@1', params: { targetY: 0, ...from, ...lens } },
+  shot: { id, label, start, end, camera: ref(`cam-${id}`, 'camera') },
+  tracks: (Object.keys(from) as (keyof Pose)[]).filter((k) => from[k] !== to[k]).map((k) => track(`cam-${id}`, k, [[start, from[k]!], [end, to[k]!]], 'linear')),
+});
+const cuts = [
+  cut('rest', 'Rest', 0, 5, { focalLength: 85, fStop: 8 }, { azimuth: -96, elevation: 6, distance: 480, focusOffset: -55 }, { azimuth: -88, elevation: 9, distance: 420, focusOffset: -55 }),
+  cut('stir', 'Unrest', 5, 11, { focalLength: 60, fStop: 8 }, { azimuth: -70, elevation: 16, distance: 440, focusOffset: -50 }, { azimuth: -100, elevation: 6, distance: 420, focusOffset: -50 }),
+  cut('knot', 'Knot', 11, 18, { focalLength: 60, fStop: 8 }, { azimuth: -115, elevation: 32, distance: 440, focusOffset: -30 }, { azimuth: -75, elevation: 20, distance: 400, focusOffset: -30 }),
+  cut('dance', 'Dance', 18, 24, { focalLength: 60, fStop: 8 }, { azimuth: -60, elevation: 10, distance: 420, focusOffset: -40 }, { azimuth: -95, elevation: 18, distance: 450, focusOffset: -40 }),
+  cut('one', 'One', 24, 30, { focalLength: 85, fStop: 8 }, { azimuth: -84, elevation: 4, distance: 460, focusOffset: -55 }, { azimuth: -92, elevation: 9, distance: 520, focusOffset: -55 }),
+];
+
+/** Units are millimetres. The forces only push the liquids; surface tension draws every shape. */
+export default defineScene({
+  name: 'liquid-alchemy',
+  title: 'Liquid Alchemy',
+  description: 'A drop of liquid metal sleeps inside a clear one. It wakes, tears itself into sheets and threads, ties itself into a knot, dances as three, and becomes one again. The two liquids are simulated together and never mix.',
+  seed: 3, duration: 30, fps: 24, loop: false, metresPerUnit: 0.001, shutter: 0.5,
+  nodes: [
+    { id: 'liquid', label: 'Liquids', generator: 'simulation.liquid@1', params: { metal: 0.5 } },
+    { id: 'light', label: 'Light', generator: 'lighting.mirror-room@1' },
+    ...cuts.map((c) => c.node),
+  ],
+  output: [ref('liquid', 'scene'), ref('light', 'scene')],
+  shots: cuts.map((c) => c.shot),
+  tracks: [
+    track('liquid', 'pulse', [[0, 0], [1, 0], [3, 260], [5, 0], [30, 0]]),
+    track('liquid', 'stir', [[0, 0], [3.5, 0], [6, 420], [9.5, 420], [12, 60], [18, 60], [20, 160], [24, 0], [30, 0]]),
+    track('liquid', 'gather', [[0, 3], [4, 3], [6, 2.5], [11, 2.5], [13, 1], [23.5, 1], [25, 6], [30, 6]]),
+    track('liquid', 'knot', [[0, 0], [10, 0], [12.5, 70], [16.5, 70], [18.5, 0], [30, 0]]),
+    track('liquid', 'knotTurn', [[0, 0], [10, 0], [19, 150], [30, 150]], 'linear'),
+    track('liquid', 'orbit', [[0, 0], [17.5, 0], [19.5, 40], [23, 40], [24.5, 0], [30, 0]]),
+    track('liquid', 'orbitAngle', [[0, 0], [17, 0], [25, 560], [30, 900]], 'linear'),
+    ...cuts.flatMap((c) => c.tracks),
+  ],
+  grade: { exposure: 0, contrast: 1.1, saturation: 1.05, bloom: 0.06, vignette: 0.35, grain: 0.01 },
+});

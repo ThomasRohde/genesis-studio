@@ -25,3 +25,37 @@ export const voidStage = defineGenerator({
     ].filter((l) => Math.max(...l.radiance) > 0) } } };
   },
 });
+
+/** Surroundings for mirrors and glass. They only live in the environment, because a mirror needs something soft to look at, not something bright. */
+export const mirrorStage = defineGenerator({
+  id: 'lighting.mirror-room', version: '1.0.0', category: 'lighting',
+  title: 'Room for mirrors', summary: 'Soft panels overhead, two coloured strips at the sides and a warm floor, with a dark belt at eye level so that the background stays quiet.',
+  notes: 'There are no area lights in it, so rough and diffuse surfaces look noisy here. Use lighting.void for those.',
+  tags: ['light', 'reflection', 'studio'], temporal: 'static', cost: { cookMs: 1 },
+  params: {
+    top: p.float(5, { min: 0, max: 100, group: 'Overhead' }), topColor: p.color([1, 0.95, 0.88], { group: 'Overhead' }), panels: p.float(2.2, { min: 0.2, max: 12, group: 'Overhead', description: 'Number of panels across the ceiling.' }),
+    left: p.float(7, { min: 0, max: 100, group: 'Sides' }), leftColor: p.color([1, 0.42, 0.12], { group: 'Sides' }), leftAzimuth: p.float(175, { min: -360, max: 360, unit: '°', group: 'Sides' }),
+    right: p.float(8, { min: 0, max: 100, group: 'Sides' }), rightColor: p.color([0.22, 0.55, 1], { group: 'Sides' }), rightAzimuth: p.float(20, { min: -360, max: 360, unit: '°', group: 'Sides' }), stripWidth: p.float(9, { min: 1, max: 90, unit: '°', group: 'Sides' }),
+    floor: p.float(0.35, { min: 0, max: 20, group: 'Floor' }), floorColor: p.color([1, 0.6, 0.35], { group: 'Floor' }),
+    horizon: p.float(0.018, { min: 0, max: 2, group: 'Floor' }), horizonColor: p.color([0.4, 0.55, 0.9], { group: 'Floor' }),
+  },
+  inputs: {}, outputs: { scene: { type: 'scene' } },
+  cook({ params: q }) {
+    const n = (x: number): string => x.toFixed(5), c = (v: Vec3, k: number): string => `vec3f(${v.map((x) => n(x * k)).join(', ')})`, rad = Math.PI / 180;
+    const strip = (az: number, colour: Vec3, power: number): string => `
+  { let a = dot(normalize(vec2f(d.x, -d.z) + vec2f(1e-6, 0.0)), vec2f(${n(Math.cos(az * rad))}, ${n(Math.sin(az * rad))}));
+    let across = acos(clamp(a, -1.0, 1.0)) / ${n(q.stripWidth * rad)};
+    c += ${c(colour, power)} * smoothstep(1.0, 0.55, across) * smoothstep(-0.55, -0.2, d.y) * smoothstep(0.72, 0.4, d.y) * (0.55 + 0.45 * d.y); }`;
+    return { outputs: { scene: { kind: 'scene', instances: [], lights: [], environment: { wgsl: /* wgsl */ `
+fn environment(d: vec3f) -> vec3f {
+  var c = ${c(q.horizonColor, q.horizon)} * (0.35 + 0.65 * exp(-abs(d.y + 0.08) * 5.0));
+  c += ${c(q.floorColor, q.floor)} * smoothstep(-0.25, -1.0, d.y);
+  if (d.y > 0.0) { // panels on a flat ceiling, so they run together towards the horizon like real ones
+    let q = d.xz / max(d.y, 0.05);
+    let row = abs(fract(q.x * ${n(q.panels / 4)} + 0.5) - 0.5) * 2.0;
+    c += ${c(q.topColor, q.top)} * smoothstep(0.62, 0.42, row) * smoothstep(1.5, 1.1, abs(q.x)) * smoothstep(1.7, 1.2, abs(q.y)) * smoothstep(0.42, 0.6, d.y);
+  }${strip(q.leftAzimuth, q.leftColor, q.left)}${strip(q.rightAzimuth, q.rightColor, q.right)}
+  return c;
+}` } } } };
+  },
+});

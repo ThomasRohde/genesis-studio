@@ -14,6 +14,8 @@ const submit = async (f: (e: GPUCommandEncoder) => void): Promise<number> => {
 const best = async (f: (e: GPUCommandEncoder) => void): Promise<string> => { let m = Infinity; for (let i = 0; i < 8; i++) m = Math.min(m, await submit(f)); return `${m.toFixed(1)} ms`; };
 const expect = (ok: boolean, what: string): void => { if (!ok) throw new Error(what); };
 
+const stillCamera = { id: 'check.camera', version: '1.0.0', category: 'camera', title: '', summary: '', tags: [], temporal: 'static', params: {}, inputs: {}, outputs: { camera: { type: 'camera' } }, cook: () => ({ outputs: { camera: { kind: 'camera', sample: () => ({ position: [0, 0, 1], target: [0, 0, 0], up: [0, 1, 0], focalLength: 50, fStop: 8, focusDistance: 1 }) } } }) };
+
 const checks: Record<string, () => Promise<string>> = {
   async 'sort is ordered and stable'() {
     const notes: string[] = [];
@@ -78,7 +80,6 @@ const checks: Record<string, () => Promise<string>> = {
     device.createBuffer = (d) => { const b = create(d); if (d.label === 'colony agents') agents = b; return b; };
     try {
       const params: Record<string, ParamValue> = { bodies: 60_000, grid: 64, body: 0.9, align: 1, inoculate: 0.02, chemistry: 2, shells: 1, coarseness: 1, spark: 0.05 };
-      const camera = { id: 'check.camera', version: '1.0.0', category: 'camera', title: '', summary: '', tags: [], temporal: 'static', params: {}, inputs: {}, outputs: { camera: { type: 'camera' } }, cook: () => ({ outputs: { camera: { kind: 'camera', sample: () => ({ position: [0, 0, 1], target: [0, 0, 0], up: [0, 1, 0], focalLength: 50, fStop: 8, focusDistance: 1 }) } } }) };
       const doc: SceneDocument = { genesis: 1, name: 'x', title: 'x', seed: 5, duration: 10, fps: 24, loop: false, metresPerUnit: 0.001, shutter: 0.5, nodes: [{ id: 'a', generator: 'simulation.colony@1', params }, { id: 'c', generator: 'check.camera@1' }], output: [{ node: 'a', output: 'scene' }], shots: [{ id: 's', start: 0, end: 10, camera: { node: 'c', output: 'camera' } }], grade: { exposure: 0, contrast: 1, saturation: 1, temperature: 0, bloom: 0, vignette: 0, grain: 0 } };
       /** The bodies as sorted text of their bits, because their order in memory may differ. */
       const state = async (cooker: Cooker, stops: readonly number[]): Promise<string[]> => {
@@ -92,13 +93,42 @@ const checks: Record<string, () => Promise<string>> = {
         }
         return out.sort();
       };
-      const a = new Cooker(new GeneratorRegistry().register(camera as never, ...simulationGenerators), device), b = new Cooker(new GeneratorRegistry().register(camera as never, ...simulationGenerators), device);
+      const a = new Cooker(new GeneratorRegistry().register(stillCamera as never, ...simulationGenerators), device), b = new Cooker(new GeneratorRegistry().register(stillCamera as never, ...simulationGenerators), device);
       const once = await state(a, [2]), again = await state(a, [0.5, 0.7, 2]), other = await state(b, [0.1, 3, 1, 1.5, 2]);
       const differ = (p: string[], q: string[]): number => p.reduce((n, x, i) => n + (x === q[i] ? 0 : 1), 0);
       expect(differ(once, again) === 0, `${differ(once, again)} bodies differ after a second run`);
       expect(differ(once, other) === 0, `${differ(once, other)} bodies differ after jumping back and forth`);
       a.dispose(); b.dispose();
       return `${once.length} bodies equal bit for bit after 120 steps, three different ways`;
+    } finally { device.createBuffer = create; }
+  },
+  async 'liquid at rest stays a round ball of constant volume'() {
+    let drops: GPUBuffer | null = null;
+    const create = device.createBuffer.bind(device), notes: string[] = [];
+    device.createBuffer = (d) => { const b = create(d); if (d.label === 'liquid drops') drops = b; return b; };
+    try {
+      for (const tension of [0, 1]) {
+        const params: Record<string, ParamValue> = { drops: 100_000, grid: 64, detail: 1, stir: 0, gather: 0, tension, tension2: tension };
+        const doc: SceneDocument = { genesis: 1, name: 'x', title: 'x', seed: 5, duration: 10, fps: 24, loop: false, metresPerUnit: 0.001, shutter: 0.5, nodes: [{ id: 'a', generator: 'simulation.liquid@1', params }, { id: 'c', generator: 'check.camera@1' }], output: [{ node: 'a', output: 'scene' }], shots: [{ id: 's', start: 0, end: 10, camera: { node: 'c', output: 'camera' } }], grade: { exposure: 0, contrast: 1, saturation: 1, temperature: 0, bloom: 0, vignette: 0, grain: 0 } };
+        const cooker = new Cooker(new GeneratorRegistry().register(stillCamera as never, ...simulationGenerators), device);
+        await cooker.cook(doc);
+        for (const t of [0, 0.5, 1]) {
+          await cooker.advance(t);
+          const f = new Float32Array(await read(drops!)), n = f.length / 20;
+          /** Radius that holds 98% of the drops inside a narrow cone around a direction. */
+          const reach = (dirs: number[][]): number => {
+            const r: number[] = [];
+            for (let i = 0; i < n; i++) { const p = [f[i * 20] - 32, f[i * 20 + 1] - 32, f[i * 20 + 2] - 32], l = Math.hypot(p[0], p[1], p[2]); if (dirs.some((d) => (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) / Math.hypot(...d) > 0.97 * l)) r.push(l); }
+            return r.sort((a, b) => a - b)[Math.floor(r.length * 0.98)];
+          };
+          const signs = [-1, 1], axis = reach(signs.flatMap((k) => [[k, 0, 0], [0, k, 0], [0, 0, k]])), corner = reach(signs.flatMap((a) => signs.flatMap((b) => signs.map((c) => [a, b, c]))));
+          let speed = 0; for (let i = 0; i < n; i++) speed += Math.hypot(f[i * 20 + 4], f[i * 20 + 5], f[i * 20 + 6]) / n;
+          notes.push(`tension ${tension}, ${t} s: axis ${axis.toFixed(2)}, corner ${corner.toFixed(2)}, speed ${speed.toFixed(2)} cells/s`);
+          expect(Math.abs(axis / corner - 1) < 0.04 && Math.abs(axis / 14.5 - 1) < 0.08, notes.join('\n      '));
+        }
+        cooker.dispose();
+      }
+      return notes.join('\n      ');
     } finally { device.createBuffer = create; }
   },
 };

@@ -2,6 +2,7 @@ import { applyEdit, Cooker } from '../../runtime/src/index.ts';
 import { GeneratorRegistry, type SceneDocument, type SceneEdit, type SceneValue } from '@genesis/sdk';
 import { Gpu } from '@genesis/gpu';
 import { simulationGenerators } from '../src/index.ts';
+import { passTimer } from './timer.ts';
 
 /**
  * A quick look inside a colony without path tracing. One column for each time. Rows: all bodies from the front,
@@ -13,25 +14,7 @@ const createTexture = device.createTexture.bind(device), createBuffer = device.c
 device.createTexture = (d) => { const t = createTexture(d); if (d.label) textures.set(d.label, t); return t; };
 device.createBuffer = (d) => { const b = createBuffer(d); if (d.label) buffers.set(d.label, b); return b; };
 
-// GPU time of labelled passes. Wall time says little on a shared GPU.
-const SLOTS = 1024, set = device.createQuerySet({ type: 'timestamp', count: SLOTS * 2 }), resolved = createBuffer({ size: SLOTS * 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }), mapped = createBuffer({ size: SLOTS * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-let timed: string[] = [];
-const begin = GPUCommandEncoder.prototype.beginComputePass;
-GPUCommandEncoder.prototype.beginComputePass = function (d) {
-  if (!d?.label || timed.length >= SLOTS) return begin.call(this, d);
-  const i = timed.push(d.label) - 1;
-  return begin.call(this, { ...d, timestampWrites: { querySet: set, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 } });
-};
-async function times(): Promise<string> {
-  const e = device.createCommandEncoder(), n = timed.length;
-  e.resolveQuerySet(set, 0, n * 2, resolved, 0); e.copyBufferToBuffer(resolved, 0, mapped, 0, SLOTS * 16);
-  device.queue.submit([e.finish()]);
-  await mapped.mapAsync(GPUMapMode.READ);
-  const v = new BigUint64Array(mapped.getMappedRange()), by = new Map<string, number[]>();
-  timed.forEach((l, i) => by.set(l, [...(by.get(l) ?? []), Number(v[i * 2 + 1] - v[i * 2]) / 1e6]));
-  mapped.unmap(); timed = [];
-  return [...by].map(([l, a]) => { a.sort((x, y) => x - y); return `${l} ${a[0].toFixed(2)} best, ${a[a.length >> 1].toFixed(2)} median ms (${a.length})`; }).join('; ');
-}
+const times = passTimer(device);
 
 const half = (h: number): number => { const e = (h >> 10) & 31, m = h & 1023, s = h & 32768 ? -1 : 1; return s * (e ? 2 ** (e - 15) * (1 + m / 1024) : 2 ** -14 * (m / 1024)); };
 async function slice(label: string, channel: number): Promise<{ n: number; v: Float32Array }> {
