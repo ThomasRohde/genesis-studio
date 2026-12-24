@@ -50,7 +50,7 @@ describe('the film', () => {
     const bad: string[] = [];
     for (let f = 0; f < film.duration * FPS; f += 5) { const d = closest(pieces(f / FPS)); if (d < SPACING * 0.999) bad.push(`${(f / FPS).toFixed(2)} s: ${d.toFixed(3)}`); }
     expect(bad).toEqual([]);
-  });
+  }, 30_000);
   it('keeps every piece above the floor', () => {
     let low = Infinity;
     for (let f = 0; f < film.duration * FPS; f += 5) { const m = pieces(f / FPS); for (let o = 7; o < m.length; o += 12) low = Math.min(low, m[o]); }

@@ -2,17 +2,17 @@
 
 Each round has a new critic, a separate agent that sees only pictures, never the code or earlier scores. Scores run from 0 to 10. The critics saw sheets and stills, not playback, so rhythm and flicker are inferred. Performance was not judged, and the total is scaled over the other 90 points.
 
-| Criterion | Weight | Round 1 | Round 2 | Round 3 |
-|---|---|---|---|---|
-| Composition | 15 | 5.5 | 6.5 | 6.5 |
-| Lighting and materials | 15 | 5 | 6.5 | 6 |
-| Motion | 15 | 6 | 6.5, provisional | 6, provisional |
-| Geometric richness | 10 | 6 | 6 | 6.5 |
-| Originality | 10 | 5 | 5.5 | 5.5 |
-| Computational complexity | 10 | 6.5 | 6.5 | 7 |
-| Technical execution | 10 | 5.5 | 6.5 | 6 |
-| Emotional impact | 5 | 4.5 | 5.5 | 5 |
-| **Total** | 90 | **5.6** | **6.3** | **6.1** |
+| Criterion | Weight | Round 1 | Round 2 | Round 3 | Round 4 |
+|---|---|---|---|---|---|
+| Composition | 15 | 5.5 | 6.5 | 6.5 | 6 |
+| Lighting and materials | 15 | 5 | 6.5 | 6 | 6 |
+| Motion | 15 | 6 | 6.5, provisional | 6, provisional | 6, provisional |
+| Geometric richness | 10 | 6 | 6 | 6.5 | 6.5 |
+| Originality | 10 | 5 | 5.5 | 5.5 | 5.5 |
+| Computational complexity | 10 | 6.5 | 6.5 | 7 | 6.5 |
+| Technical execution | 10 | 5.5 | 6.5 | 6 | 6 |
+| Emotional impact | 5 | 4.5 | 5.5 | 5 | 5.5 |
+| **Total** | 90 | **5.6** | **6.3** | **6.1** | **6.0** |
 
 ## Round 1
 
@@ -55,4 +55,21 @@ A new critic judged the third version from 24 frames of the same size. The total
 | The brass lines compete with the rays | The square is gone, the spokes are weaker, and the drawing fades while the rings open |
 | Weakest shot: the finished pattern from above at 8 s | A low glide over the surface while the last rows land, which runs on into the swell |
 
-The changes are the work of the author, and no independent critic has judged the fourth version.
+## Round 4
+
+After the third round the first pictures of the fourth version showed a floor washed out by the window light, so the stage was made neutral and darker before a new critic saw it. That critic judged 24 small frames and four stills in full HD with 128 samples. Strongest moments: the gold ring at 17.7 s, the finished gradient with its swell at 9.2 to 9.9 s, and the single piece above its empty place.
+
+| Fault, worst first | What was done |
+|---|---|
+| The open sun is weaker than the ring before it: thin rays on a pale ground | The floor is much darker, most of all while the sun is open. The rays stay thin, because the whole sun must fit in the frame |
+| Sorting reads as disorder | Not changed. The network exchanges in parallel, and long exchanges cross half the sheet |
+| The opening is tangled at 19.4 s | The camera stands higher from the start |
+| Empty staging in wide shots | Not changed |
+| The ring touches the lower edge, the folding fan leaves the upper edge | Both are inside the frame now |
+| Weakest shot: the first half of the return to disorder | The camera starts closer |
+
+The pale ground that every round complained about came from the sheen of the floor and not from its colour. At a refractive index of 1.5 it reflects 4 % of a strong sun, however dark it is painted. Four times less colour took one spot of the floor at 21.15 s from 123 to 113 of 255. An index of 1.2 took it to 57.
+
+After the first round the total stays near 6. The faults that come back in every round, the unruly look of the sorting and the bare stage, belong to the idea of the scene and not to its settings. The corrections after round 4 have not been judged by an independent critic.
+
+Not checked: the finished film in motion, and flicker of the gold rims at full sampling.

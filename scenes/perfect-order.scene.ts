@@ -1,7 +1,7 @@
-import { defineScene, ref, type Ease, type ParamTrack, type SceneNode, type Shot } from '@genesis/sdk';
+import { defineScene, ref, type Ease, type ParamTrack, type SceneNode, type Shot, type Vec3 } from '@genesis/sdk';
 
-type Keys = readonly (readonly [seconds: number, value: number, ease?: Ease])[];
-const track = (node: string, param: string, keys: Keys, ease: Ease = 'smooth'): ParamTrack => ({ node, param, keys: keys.map(([t, value, own]) => ({ t, value, ease: own ?? ease })) });
+type Keys<V = number> = readonly (readonly [seconds: number, value: V, ease?: Ease])[];
+const track = (node: string, param: string, keys: Keys<number | Vec3>, ease: Ease = 'smooth'): ParamTrack => ({ node, param, keys: keys.map(([t, value, own]) => ({ t, value, ease: own ?? ease })) });
 
 /** 120 beats per minute, so a beat is half a second and every event starts on a frame. */
 const DURATION = 30;
@@ -33,9 +33,9 @@ const cuts = [
   cut('settle', 'Settling', 6, 8, { azimuth: [[6, -64, 'linear'], [8, -70]], elevation: [[6, 50, 'linear'], [8, 44]], distance: [[6, 760, 'linear'], [8, 600]], targetY: 205, focalLength: 40, fStop: 16 }),
   cut('glide', 'Glide', 8, 10.5, { azimuth: [[8, -128, 'linear'], [10.5, -106]], elevation: [[8, 17, 'linear'], [10.5, 22]], distance: [[8, 215, 'linear'], [10.5, 330]], targetX: [[8, -20, 'linear'], [10.5, 30]], targetZ: 40, targetY: 208, focalLength: 45, fStop: 13 }),
   cut('close', 'Closing', 10.5, 14, { azimuth: [[10.5, -40, 'linear'], [14, -72]], elevation: [[10.5, 17], [14, 26]], distance: [[10.5, 1240], [14, 1230]], targetY: [[10.5, 190], [14, 165]], focalLength: 45, fStop: 16 }),
-  cut('ring', 'Ring', 14, 18, { azimuth: [[14, -100, 'linear'], [18, -70]], elevation: [[14, 22], [17.5, 36], [18, 36]], distance: [[14, 1220], [17.5, 1130], [18, 1130]], targetY: 158, focalLength: 45, fStop: 16 }),
-  cut('bloom', 'Bloom', 18, 23.5, { azimuth: [[18, -100, 'linear'], [23.5, -82]], elevation: [[18, 26], [22, 38], [23.5, 52]], distance: [[18, 1350], [20.75, 2400], [22, 2400], [23.5, 1400]], targetY: [[18, 165], [20.75, -20], [22, -20], [23.5, 200]], focalLength: 45, fStop: 22 }),
-  cut('unrest', 'Unrest', 23.5, DURATION, { azimuth: [[23.5, -84, 'linear'], [30, -112]], elevation: [[23.5, 52], [24.75, 52], [29.25, 27]], distance: [[23.5, 960], [24.75, 1040, PUSH], [29.25, 125]], targetX: [[24.75, 0, EARLY], [29.25, SOLO.x]], targetY: [[23.5, 200], [24.75, 205], [29.25, SOLO.y]], targetZ: [[24.75, 40, EARLY], [29.25, SOLO.z]], focalLength: 32, fStop: 13 }),
+  cut('ring', 'Ring', 14, 18, { azimuth: [[14, -100, 'linear'], [18, -70]], elevation: [[14, 22], [17.5, 36], [18, 36]], distance: [[14, 1240], [17.5, 1230], [18, 1230]], targetY: [[14, 155], [17.5, 135], [18, 135]], focalLength: 45, fStop: 16 }),
+  cut('bloom', 'Bloom', 18, 23.5, { azimuth: [[18, -100, 'linear'], [23.5, -82]], elevation: [[18, 30], [20, 40], [22, 40], [23.5, 52]], distance: [[18, 1350], [20.75, 2300], [21.75, 2300], [22.7, 2750], [23.5, 1900]], targetY: [[18, 160], [20.75, -10], [21.75, -10], [22.75, 260], [23.5, 180]], focalLength: 45, fStop: 22 }),
+  cut('unrest', 'Unrest', 23.5, DURATION, { azimuth: [[23.5, -84, 'linear'], [30, -112]], elevation: [[23.5, 52], [24.75, 52], [29.25, 27]], distance: [[23.5, 860], [24.75, 860, PUSH], [29.25, 125]], targetX: [[24.75, 0, EARLY], [29.25, SOLO.x]], targetY: [[23.5, 200], [24.75, 205], [29.25, SOLO.y]], targetZ: [[24.75, 40, EARLY], [29.25, SOLO.z]], focalLength: 32, fStop: 13 }),
 ];
 
 /**
@@ -78,6 +78,8 @@ export default defineScene({
     track('light', 'sky', [[0, 0.17], [10, 0.17], [12, 0.06], [18, 0.05], [20.6, 0.22], [22, 0.22], [24.5, 0.17], [30, 0.17]]),
     // The line of reflections travels over the sheet, round the ring and out through the sun.
     track('light', 'stripElevation', [[0, 40], [8, 22], [10.5, 48], [14, 20], [18, 62], [20.6, 30], [22, 58], [30, 40]]),
+    // The floor sinks into the dark under the open sun, so that the rays are the brightest thing in the film.
+    track('light', 'floor', [[0, [0.008, 0.013, 0.023]], [18, [0.008, 0.013, 0.023]], [20.4, [0.002, 0.0035, 0.008]], [22.25, [0.002, 0.0035, 0.008]], [24.5, [0.008, 0.013, 0.023]], [30, [0.008, 0.013, 0.023]]]),
     track('light', 'plan', [[0, 0.5], [12, 0.5], [18, 0.4], [20, 0.15], [22, 0.15], [24, 0.5], [30, 0.5]]),
     ...cuts.flatMap((c) => c.tracks),
   ],

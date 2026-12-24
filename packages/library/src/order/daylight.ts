@@ -47,7 +47,7 @@ export const daylightStudio = defineGenerator({
     strip: p.float(12, { min: 0, max: 200, group: 'Strip', description: 'A long narrow light. Polished parts show it as a line that travels when its height changes.' }), stripTemperature: p.float(6000, { min: 1800, max: 12000, unit: 'K', group: 'Strip' }),
     stripAzimuth: p.float(90, { min: -720, max: 720, unit: '°', group: 'Strip' }), stripElevation: p.float(35, { min: 5, max: 89, unit: '°', group: 'Strip' }),
     sky: p.float(0.2, { min: 0, max: 10, group: 'Sky' }),
-    floor: p.color([0.008, 0.013, 0.023], { group: 'Room' }), plan: p.float(0.55, { min: 0, max: 1, group: 'Room', description: 'Strength of the lines on the floor.' }),
+    floor: p.color([0.008, 0.013, 0.023], { group: 'Room' }), floorIor: p.float(1.2, { min: 1.05, max: 2, group: 'Room', description: 'Sheen of the floor. Under a strong sun a dark floor of 1.5 looks grey, because it reflects 4 % of the light whatever its colour. 1.2 reflects 0.8 %.' }), plan: p.float(0.55, { min: 0, max: 1, group: 'Room', description: 'Strength of the lines on the floor.' }),
     spacing: p.float(10, { min: 1, max: 100, group: 'Room', locked: true }), side: p.int(64, { min: 8, max: 64, group: 'Room', locked: true }),
   },
   inputs: {}, outputs: { scene: { type: 'scene' } },
@@ -65,7 +65,7 @@ export const daylightStudio = defineGenerator({
     const g = q.sky.toFixed(5);
     return { outputs: { scene: {
       kind: 'scene', lights,
-      instances: [fixed('room', room, { name: 'plaster', baseColor: q.floor, metallic: 0, roughness: 0.85, finish: { program: GROUND_PLAN, a: [q.spacing, q.side, 2, q.plan] } }, [xform()])],
+      instances: [fixed('room', room, { name: 'plaster', baseColor: q.floor, metallic: 0, roughness: 0.85, ior: q.floorIor, finish: { program: GROUND_PLAN, a: [q.spacing, q.side, 2, q.plan] } }, [xform()])],
       environment: { wgsl: `fn environment(d: vec3f) -> vec3f { return ${g} * mix(vec3f(0.95, 0.93, 0.9), vec3f(0.86, 0.96, 1.1), smoothstep(0.0, 0.9, d.y)); }` },
     } } };
   },
