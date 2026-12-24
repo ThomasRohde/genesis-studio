@@ -585,9 +585,17 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
   }
 
   // ---------------------------------------------------------------- host
+  /** Shows the host that a call comes from this window, for what only a person may do. It lives here and nowhere else. */
+  private ticket: string | null = null;
+  private readonly hostListeners = new Set<(event: string, data: unknown) => void>();
+  onHost(f: (event: string, data: unknown) => void): () => void { this.hostListeners.add(f); return () => { this.hostListeners.delete(f); }; }
+  /** Takes what the host says over the bridge. Null means that the connection ended, and the ticket with it. */
+  readonly hear = (event: string | null, data?: unknown): void => {
+    if (event === null) this.ticket = null; else if (event === 'ticket') { this.ticket = String(data); for (const f of this.hostListeners) f('ready', null); } else for (const f of this.hostListeners) f(event, data);
+  };
   async call<T>(method: string, params: unknown): Promise<T> {
     if (!this.token) throw new GenesisError({ severity: 'error', code: 'host.none', message: 'this window has no render host', hint: 'open the studio with: pnpm genesis studio.open' });
-    const r = await fetch('/genesis/rpc', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${this.token}` }, body: JSON.stringify({ method, params }) });
+    const r = await fetch('/genesis/rpc', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${this.token}`, ...(this.ticket ? { 'x-genesis-window': this.ticket } : {}) }, body: JSON.stringify({ method, params }) });
     const reply = (await r.json()) as RpcResult;
     if (!reply.ok) throw new GenesisError(reply.diagnostics as never);
     return reply.result as T;

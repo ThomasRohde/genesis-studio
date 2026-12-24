@@ -23,7 +23,7 @@ try {
   engine.open(findScene(listScenes().find((s) => s.name === last)?.name ?? 'perpetual-machine'));
   session = new Session(engine, token);
   await session.resume();
-  if (token) connectBridge(engine, token, 'studio');
+  if (token) connectBridge(engine, token, 'studio', session.hear);
   render(<App session={session} />, root);
   session.run();
   if (import.meta.env.DEV) Object.assign(window, { genesis: session });

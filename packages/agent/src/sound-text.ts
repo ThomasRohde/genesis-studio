@@ -3,7 +3,7 @@ import { DEFINERS, SPECS, type Family, type ValueSpec } from '@genesis/sound';
 import { GenesisError } from '@genesis/sdk';
 
 /** Finds and changes the numbers of a soundtrack in its source text. Nothing is run, so half-written code cannot do harm here. */
-export interface Place { readonly id: string; readonly path: string; readonly value: number; readonly start: number; readonly end: number; readonly line: number; readonly column: number; readonly endColumn: number }
+export interface Place { readonly id: string; readonly path: string; readonly value: number; /** As it is written. */ readonly text: string; readonly start: number; readonly end: number; readonly line: number; readonly column: number; readonly endColumn: number }
 export interface PartPlace { readonly id: string; readonly path: string; readonly family: Family; readonly line: number }
 export interface Found { readonly parts: readonly PartPlace[]; readonly values: readonly Place[] }
 
@@ -32,7 +32,7 @@ export function findValues(path: string, text: string): Found {
       const given = properties((n['arguments'] as Node[])[0]), id = given.get('id')?.['value'];
       if (typeof id === 'string') {
         parts.push({ id, path, family, line: at(n.start).line });
-        for (const [name, v] of properties(given.get('values'))) { const x = numberOf(v); if (x !== null) values.push({ id: `${id}.${name}`, path, value: x, start: v.start, end: v.end, ...at(v.start), endColumn: at(v.end).column }); }
+        for (const [name, v] of properties(given.get('values'))) { const x = numberOf(v); if (x !== null) values.push({ id: `${id}.${name}`, path, value: x, text: text.slice(v.start, v.end), start: v.start, end: v.end, ...at(v.start), endColumn: at(v.end).column }); }
       }
     }
     for (const [k, v] of Object.entries(n)) if (k !== 'type' && typeof v === 'object') visit(v);

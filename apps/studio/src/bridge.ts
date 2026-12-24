@@ -74,16 +74,18 @@ async function versions(engine: Engine): Promise<{ browser: string; driver: stri
   return { browser: list.filter((b) => !/not.?a.?brand/i.test(b.brand)).map((b) => `${b.brand} ${b.version}`).sort().join(', '), driver: info.driver || info.description };
 }
 
-/** Connects a page to the host. Returns a function that closes the connection. */
-export function connectBridge(engine: Engine, token: string, role: 'render' | 'studio' = 'render'): () => void {
+/** Connects a page to the host. Returns a function that closes the connection. The host may also tell a studio window about events, and null means that the connection ended. */
+export function connectBridge(engine: Engine, token: string, role: 'render' | 'studio' = 'render', onEvent: (event: string | null, data?: unknown) => void = () => undefined): () => void {
   const execute = createExecutor(engine, token);
   const ws = new WebSocket(`ws://${location.host}/genesis/bridge?role=${role}&token=${token}`);
   ws.onopen = async () => ws.send(JSON.stringify({ ready: { ...engine.gpu.info, ...(await versions(engine)) } }));
   ws.onmessage = async (e) => {
-    const { id, method, params } = JSON.parse(String(e.data)) as { id: string; method: string; params: never };
+    const { event, data, id, method, params } = JSON.parse(String(e.data)) as { event?: string; data?: unknown; id: string; method: string; params: never };
+    if (event !== undefined) { onEvent(event, data); return; }
     let reply: RpcResult;
     try { reply = { ok: true, result: await execute(method, params) }; } catch (error) { reply = { ok: false, diagnostics: toDiagnostics(error) }; }
     ws.send(JSON.stringify({ id, reply }));
   };
+  ws.onclose = () => onEvent(null);
   return () => ws.close();
 }

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ParamTrack } from '@genesis/sdk';
 import { QUICK_SAMPLES, labelOf, type Session } from './session.ts';
 import { useSession } from './parts.tsx';
+import type { ViewName } from './views.ts';
 
 export const clock = (t: number, fps: number): string => { const f = Math.round(t * fps), s = Math.floor(f / fps); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}:${String(f % fps).padStart(2, '0')}`; };
 
@@ -29,7 +30,7 @@ export function Film({ session }: { session: Session }): JSX.Element {
 }
 
 /** The scene itself is the ruler: real frames of the cut, redrawn when the scene rests. */
-function Strip({ session: s }: { session: Session }): JSX.Element {
+export function Strip({ session: s, view = 'film' }: { session: Session; view?: ViewName }): JSX.Element {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), [width, setWidth] = useState(0);
   const h = 54, w = Math.round(h * s.ratio), n = Math.max(1, Math.ceil(width / w)), doc = s.document;
   useEffect(() => { const o = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) setWidth(Math.round(e.contentRect.width)); }); o.observe(box.current!); return () => o.disconnect(); }, []);
@@ -40,7 +41,7 @@ function Strip({ session: s }: { session: Session }): JSX.Element {
       const stateful = doc.nodes.some((x) => s.generatorOf(x).temporal === 'stateful');
       for (let i = 0; i < n && live; i++) {
         // One tracer serves both pictures. The large one comes first, and it keeps still while the strip fills.
-        while (live && (s.playing || !s.views.shown.has('film') || (s.onlyTraced && s.readout.samples < QUICK_SAMPLES))) { s.stripping = false; await new Promise((r) => setTimeout(r, 400)); }
+        while (live && (s.playing || !s.views.shown.has(view) || (s.onlyTraced && s.readout.samples < QUICK_SAMPLES))) { s.stripping = false; await new Promise((r) => setTimeout(r, 400)); }
         s.stripping = live && s.onlyTraced;
         const time = Math.min(doc.duration - 1 / doc.fps, ((i + 0.5) * w * doc.duration) / width);
         if (!live || stateful) return; // stepping a simulation back and forth for a ruler costs too much

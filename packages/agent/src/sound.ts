@@ -36,7 +36,14 @@ export interface SoundState {
   news: number; last: { readonly n: number; readonly what: string }[];
   /** Result of the last round, so that the agent hears it. */
   verdict: 'kept' | 'undone' | null;
-  round: { files: Record<string, string>; known: Record<string, string>; measured: SoundReport['mix'] | null } | null;
+  round: { at: number; files: Record<string, string>; known: Record<string, string>; measured: SoundReport['mix'] | null } | null;
+}
+/** Answer of `sound.state`. */
+export interface SoundView extends Omit<SoundState, 'round'> {
+  readonly round: boolean; /** When the round began. */ readonly began: number | null; readonly beforeRound: Measured | null; readonly measured: { readonly mix: Measured; readonly sounds: Readonly<Record<string, Measured>> } | null; readonly goalMet: { readonly value: number; readonly met: boolean } | null;
+  readonly parts: readonly PartPlace[]; readonly values: readonly Omit<Place, 'start' | 'end'>[]; readonly files: readonly { readonly path: string; readonly hash: string }[]; readonly problem: readonly Diagnostic[];
+  readonly was: readonly { readonly id: string; readonly value: number; readonly text: string }[]; readonly changed: readonly { readonly path: string; readonly was: string | null }[];
+  readonly conflicts: readonly { readonly id: string; readonly held: number; readonly now: number | null }[]; readonly outside: readonly string[];
 }
 export interface Tools {
   /** Runs the sound code apart from the host. */
@@ -113,13 +120,16 @@ export class SoundDesk {
   }
   private inLane<T>(f: () => Promise<T> | T): Promise<T> { const r = this.lane.then(f); this.lane = r.catch(() => undefined); return r; }
 
-  view(scene: string): object {
+  view(scene: string): SoundView {
     const s = this.state(scene), texts = this.texts(scene), { round, ...open } = s;
     let found: ReturnType<typeof SoundDesk.find> = { parts: [], values: new Map() }, problem: readonly Diagnostic[] = [];
     try { found = SoundDesk.find(texts); } catch (e) { if (!(e instanceof GenesisError)) throw e; problem = e.diagnostics; }
     return {
-      ...open, round: round !== null, measured: this.measured?.key.startsWith(`${scene}/`) ? { mix: this.measured.report.mix, sounds: this.measured.report.sounds } : null, beforeRound: round?.measured ?? null,
+      ...open, round: round !== null, began: round?.at ?? null, measured: this.measured?.key.startsWith(`${scene}/`) ? { mix: this.measured.report.mix, sounds: this.measured.report.sounds } : null, beforeRound: round?.measured ?? null,
       goalMet: this.goalMet(s), parts: found.parts, values: [...found.values.values()].map(({ start: _s, end: _e, ...v }) => v), files: Object.entries(texts).map(([path, text]) => ({ path, hash: hashOf(text) })), problem,
+      // What the round changed, for the marks in the editor and the old curves in the network.
+      was: round ? Object.entries(round.files).flatMap(([path, text]) => (text === texts[path] ? [] : findValues(path, text).values.flatMap((v) => { const now = found.values.get(v.id); return now && now.value !== v.value ? [{ id: v.id, value: v.value, text: v.text }] : []; }))) : [],
+      changed: round ? Object.entries(texts).flatMap(([path, text]) => (round.files[path] === text ? [] : [{ path, was: round.files[path] ?? null }])) : [],
       // Somebody can always write the files without these commands. It cannot be prevented, so it is shown.
       conflicts: Object.entries(s.held).flatMap(([id, h]) => { const now = found.values.get(id)?.value ?? null; return now === h.value ? [] : [{ id, held: h.value, now }]; }),
       outside: round ? [...new Set([...Object.keys(round.known), ...Object.keys(texts)])].filter((p) => round.known[p] !== (texts[p] === undefined ? undefined : hashOf(texts[p]))) : [],
@@ -181,13 +191,13 @@ export class SoundDesk {
     const report = await this.measure(scene);
     return this.inLane(() => {
       const s = this.state(scene);
-      if (s.paused !== null) this.mayChange({ ...s, round: s.round ?? { files: {}, known: {}, measured: null } });
+      if (s.paused !== null) this.mayChange({ ...s, round: s.round ?? { at: 0, files: {}, known: {}, measured: null } });
       if (s.round) throw fail('sound.open', `a round is open already: "${s.task}"`, 'go on with it, or ask the person to decide with sound.listen');
       if (goal?.sound !== undefined && !report.sounds[goal.sound]) throw fail('sound.unknown', `there is no sound "${goal.sound}"`, `sounds: ${Object.keys(report.sounds).join(', ')}`);
       const files = this.texts(scene);
       mkdirSync(this.dir, { recursive: true });
       writeFileSync(this.planFile(scene), JSON.stringify(report.plan));
-      Object.assign(s, { task, goal: goal ?? null, status: 'working', part: null, says: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), verdict: null, round: { files, known: Object.fromEntries(Object.entries(files).map(([p, t]) => [p, hashOf(t)])), measured: report.mix } });
+      Object.assign(s, { task, goal: goal ?? null, status: 'working', part: null, says: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), verdict: null, round: { at: Date.now(), files, known: Object.fromEntries(Object.entries(files).map(([p, t]) => [p, hashOf(t)])), measured: report.mix } });
       this.alive(s); this.save(s);
       return this.view(scene);
     });
