@@ -17,6 +17,7 @@ The first command starts a render host that stops by itself after 30 idle minute
 
 ## Working side by side
 - Add `--frozen` to any command for a second host that works from a snapshot of the source. Use it for long renders. `host.stop --frozen` ends it, and the next start takes a new snapshot.
+- A film that stopped continues when you run the same `render.video` command with the same `--out`. Its frames are in `<out>.frames`. See "Films" in docs/architecture.md.
 - `--mode preview` draws with the real-time backend. A whole film takes about a minute, so check motion with it before any path-traced film.
 - Look for strobing: a repeated part must not move by about half its spacing per frame. `experiments/strobe.py` measures it.
 - `node packages/agent/src/mcp.ts` is the MCP server. `.mcp.json` registers it for clients that read that file. Its tools come from the same table as the CLI.

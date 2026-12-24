@@ -1,4 +1,5 @@
-import { crc32, deflateSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { crc32, deflate, deflateSync } from 'node:zlib';
 
 const chunk = (type: string, data: Uint8Array): Buffer => {
   const out = Buffer.alloc(data.length + 12);
@@ -9,8 +10,8 @@ const chunk = (type: string, data: Uint8Array): Buffer => {
   return out;
 };
 
-/** 8-bit sRGB PNG with Up filtering. Metadata travels as text chunks, so a picture knows how it was made. */
-export function encodePng(width: number, height: number, rgba: Uint8Array, text: Readonly<Record<string, string>> = {}): Buffer {
+/** Rows of RGB with Up filtering, as PNG compresses them. */
+function scanlines(width: number, height: number, rgba: Uint8Array): Buffer {
   const stride = width * 3, raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y++) {
     const o = y * (stride + 1);
@@ -20,14 +21,21 @@ export function encodePng(width: number, height: number, rgba: Uint8Array, text:
       raw[o + 1 + x * 3 + c] = y ? v - rgba[((y - 1) * width + x) * 4 + c] : v;
     }
   }
+  return raw;
+}
+function assemble(width: number, height: number, packed: Uint8Array, text: Readonly<Record<string, string>>): Buffer {
   const head = Buffer.alloc(13);
   head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head.set([8, 2, 0, 0, 0], 8);
   return Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('sRGB', new Uint8Array([0])),
     ...Object.entries(text).map(([k, v]) => chunk('tEXt', Buffer.from(`${k}\0${v}`, 'latin1'))),
-    chunk('IDAT', deflateSync(raw, { level: 6 })), chunk('IEND', new Uint8Array(0)),
+    chunk('IDAT', packed), chunk('IEND', new Uint8Array(0)),
   ]);
 }
+/** 8-bit sRGB PNG with Up filtering. Metadata travels as text chunks, so a picture knows how it was made. */
+export const encodePng = (width: number, height: number, rgba: Uint8Array, text: Readonly<Record<string, string>> = {}): Buffer => assemble(width, height, deflateSync(scanlines(width, height, rgba), { level: 6 }), text);
+/** The same picture, compressed faster and beside the caller. For the frames of a film. */
+export const packPng = async (width: number, height: number, rgba: Uint8Array): Promise<Buffer> => assemble(width, height, await promisify(deflate)(scanlines(width, height, rgba), { level: 2 }), {});
 
 /** Longest side that agents see at full detail. */
 export const LOOK = 1568;

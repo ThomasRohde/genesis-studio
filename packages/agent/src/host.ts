@@ -9,6 +9,7 @@ import { build, createServer as createVite, type Plugin } from 'vite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
 import { FROZEN, ROOT, STATE_DIR, STATE_FILE } from './client.ts';
+import { encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun } from './film.ts';
 import { composeSheet, encodePng, LOOK, shrink } from './png.ts';
 import { Projects } from './project.ts';
 import { serveSketch } from './sketch.ts';
@@ -29,6 +30,8 @@ http.listen(Number(process.env['GENESIS_PORT'] ?? 0), '127.0.0.1');
 await once(http, 'listening');
 const port = (http.address() as AddressInfo).port;
 const origin = `http://127.0.0.1:${port}`;
+/** Code of the pictures. A frozen host keeps the code it started with, so the hash is taken once, before the snapshot. */
+const frozenSource = FROZEN ? sourceHash(ROOT) : '';
 const web = { root: join(ROOT, 'apps/studio'), configFile: join(ROOT, 'vite.config.ts') };
 /** Closes three gaps in Vite's hot reload that matter when files are half written or come back. */
 const sourceChanges: Plugin = { name: 'genesis:source-changes', hotUpdate: { order: 'post', handler({ file, modules, timestamp }) {
@@ -152,7 +155,11 @@ function ensureChrome(): void {
 }
 
 // ---------------------------------------------------------------- commands
-interface Job { id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; done: number; total: number; out: string; startedAt: number; msPerFrame: number; error?: unknown; stop: boolean }
+interface Job {
+  id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; done: number; total: number; out: string; startedAt: number; msPerFrame: number; error?: unknown; stop: boolean;
+  /** Folder of the finished frames, and what the job has to say about them. */
+  frames: string; reused: number; lostPages: number; notes: string[];
+}
 const jobs = new Map<string, Job>();
 const inside = (path: string): string => {
   const full = isAbsolute(path) ? path : resolve(ROOT, path), rel = relative(ROOT, full);
@@ -160,6 +167,7 @@ const inside = (path: string): string => {
   mkdirSync(dirname(full), { recursive: true });
   return full;
 };
+const shown = (path: string): string => relative(ROOT, path).replaceAll('\\', '/');
 /** A picture small enough for an agent to look at. Large renders get a reduced copy next to the host's state. */
 const lookAt = (path: string, width: number, height: number, rgba: Uint8Array): string => {
   if (Math.max(width, height) <= LOOK) return relative(ROOT, path).replaceAll('\\', '/');
@@ -218,49 +226,95 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const doc = (await ask('page.document', clean({ scene: i.scene, edits: i.edits }))) as SceneDocument;
     const fps = i.fps ?? doc.fps, first = Math.round(i.from * fps), last = Math.round((i.to ?? doc.duration) * fps);
     if (last <= first) throw fail('video.range', 'the range holds no frames');
-    const ext = { h264: 'mp4', h265: 'mp4', prores: 'mov', ffv1: 'mkv' }[i.codec];
-    const out = inside(i.out ?? `out/video/${doc.name}-${stamp()}.${ext}`);
-    const job: Job = { id: randomBytes(4).toString('hex'), state: 'running', done: 0, total: last - first, out: relative(ROOT, out).replaceAll('\\', '/'), startedAt: Date.now(), msPerFrame: 0, stop: false };
-    jobs.set(job.id, job);
-    void encode(job, i, doc, fps, first, out).catch((e: unknown) => { job.state = 'failed'; job.error = toDiagnostics(e); say('job failed', e); });
-    return report(job);
+    const out = inside(i.out ?? `out/video/${doc.name}-${stamp()}.${EXTENSION[i.codec]}`);
+    const plan: FilmPlan = { document: doc, fps, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode, ...(i.shot ? { shot: i.shot } : {}) };
+    const film = Film.open(Film.folder(out), plan);
+    try {
+      const notes: string[] = [];
+      if (i.redoFrom !== undefined) { const n = film.setAside(Math.round(i.redoFrom * fps), stamp()); if (n) notes.push(`${n} finished frames from ${i.redoFrom} s on were set aside and are rendered again`); }
+      const have = film.finished(first, last).length, room = film.room(last - first - have);
+      notes.push(`needs up to ${room.needed} for frames, ${room.free} are free`);
+      const job: Job = { id: randomBytes(4).toString('hex'), state: 'running', done: have, total: last - first, out: shown(out), startedAt: Date.now(), msPerFrame: 0, stop: false, frames: shown(film.dir), reused: have, lostPages: 0, notes };
+      jobs.set(job.id, job);
+      void produce(job, i, film, first, last, out).catch((e: unknown) => { job.state = 'failed'; job.error = toDiagnostics(e); say('job failed', e); }).finally(() => film.close());
+      return report(job);
+    } catch (e) { film.close(); throw e; }
   },
   'job.status': async ({ id }) => report(jobOf(id)),
   'job.cancel': async ({ id }) => { jobOf(id).stop = true; return report(jobOf(id)); },
 };
 const jobOf = (id: string): Job => { const j = jobs.get(id); if (!j) throw fail('job.unknown', `there is no job ${id}`); return j; };
-const report = (j: Job): object => ({ id: j.id, state: j.state, done: j.done, total: j.total, out: j.out, secondsPerFrame: +(j.msPerFrame / 1000).toFixed(2), secondsLeft: Math.round((j.msPerFrame * (j.total - j.done)) / 1000), ...(j.error ? { error: j.error } : {}) });
+const report = (j: Job): object => ({ id: j.id, state: j.state, done: j.done, total: j.total, out: j.out, secondsPerFrame: +(j.msPerFrame / 1000).toFixed(2), secondsLeft: Math.round((j.msPerFrame * (j.total - j.done)) / 1000), frames: j.frames, ...(j.reused ? { reused: j.reused } : {}), ...(j.lostPages ? { lostPages: j.lostPages } : {}), notes: j.notes, ...(j.error ? { error: j.error } : {}) });
 
-async function encode(job: Job, i: CommandInput<'render.video'>, doc: SceneDocument, fps: number, first: number, out: string): Promise<void> {
-  const tag = 'range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709';
-  const filter = (format: string): string[] => ['-vf', `scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+lanczos,format=${format},setparams=${tag}`];
-  const codec = {
-    h264: [...filter('yuv420p'), '-c:v', 'libx264', '-preset', 'slow', '-crf', '15', '-movflags', '+faststart'],
-    h265: [...filter('yuv420p10le'), '-c:v', 'libx265', '-preset', 'medium', '-crf', '16', '-tag:v', 'hvc1', '-movflags', '+faststart'],
-    prores: [...filter('yuv422p10le'), '-c:v', 'prores_ks', '-profile:v', '3', '-vendor', 'apl0'],
-    ffv1: ['-c:v', 'ffv1', '-level', '3', '-pix_fmt', 'bgr0'],
-  }[i.codec];
-  const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${i.width}x${i.height}`, '-r', String(fps), '-i', '-', ...codec, out], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
-  let errors = '';
-  ff.stderr.on('data', (d: Buffer) => { errors += String(d); });
-  const ended = new Promise<number | null>((r, no) => { ff.on('close', r); ff.on('error', no); });
-  ff.stdin.on('error', () => undefined);
-  try {
-    for (let f = 0; f < job.total && !job.stop; f++) {
-      const began = Date.now();
-      const { rgba } = await pixels({ ...base(i), scene: undefined, edits: undefined, document: doc, time: (first + f) / fps });
-      if (ff.exitCode !== null) break;
-      if (!ff.stdin.write(rgba)) await Promise.race([once(ff.stdin, 'drain'), ended]);
-      job.done++;
-      const ms = Date.now() - began;
-      job.msPerFrame = job.msPerFrame ? job.msPerFrame * 0.9 + ms * 0.1 : ms;
-      touch();
+const codeOf = (e: unknown): string => (e instanceof GenesisError ? e.diagnostics[0]?.code ?? '' : '');
+const machine = (): FilmMachine => {
+  const g = (gpuInfo ?? {}) as { vendor?: string; architecture?: string; driver?: string; browser?: string };
+  return { source: FROZEN ? frozenSource : sourceHash(ROOT), browser: g.browser ?? '', gpu: [g.vendor, g.architecture].filter(Boolean).join(' '), driver: g.driver ?? '' };
+};
+const LOST_IN_A_ROW = 3;
+
+/**
+ * Renders the frames that are missing and makes the video from all of them. Before it adds to frames of an earlier run,
+ * or goes on in a new page, it renders finished ones again. They must come out the same to the last bit, so that a film
+ * can never change its look or jump in the middle.
+ */
+async function produce(job: Job, i: CommandInput<'render.video'>, film: Film, first: number, last: number, out: string): Promise<void> {
+  const { plan } = film, doc = plan.document;
+  const draw = async (frame: number): Promise<Buffer> => (await pixels({ ...base(i), scene: undefined, edits: undefined, document: doc, time: frame / plan.fps })).rgba;
+  let entry = null as FilmRun | null, before = film.lastRun?.machine, inARow = 0;
+  /** The page that has shown that it draws this film as before. Any other page has to show it first. */
+  let proved: WebSocket | null = null;
+  const prove = async (next: number): Promise<void> => {
+    const stateful = await simulated(doc); // also starts the page, whose versions are needed next
+    const all = film.finished(first, last), now = machine();
+    // The neighbour shows a simulation that went another way. With other code or another driver, more of the film is asked.
+    const near = all.filter((f) => f < next).at(-1) ?? all[0];
+    const again = near === undefined ? [] : before && JSON.stringify(before) === JSON.stringify(now) ? [near] : [...new Set([all[0], all[all.length >> 1], near])].sort((x, y) => x - y);
+    for (const f of again) {
+      const d = await film.compare(f, await draw(f));
+      if (!d) continue;
+      const cut = doc.shots.findLast((s) => s.start * plan.fps <= next)?.start ?? 0;
+      throw fail('film.differs', `${d}. Likely reason: ${reasons(before, now, stateful)}`, stateful && f === near ? `--redoFrom ${cut} starts again at the last cut, where a jump cannot be seen. The old frames are set aside` : 'go back to the code and browser of the first run, or start a new film with another --out. The finished frames stay');
     }
-  } finally { ff.stdin.end(); }
-  const code = await ended;
-  if (code !== 0) throw fail('ffmpeg.failed', errors.trim() || `ffmpeg ended with ${code}`);
-  job.state = job.stop ? 'cancelled' : 'done';
+    if (again.length) job.notes.push(`frames rendered again and identical: ${spans(again)}${before && before.source !== now.source ? ', although the source changed' : ''}`);
+    entry ??= film.begin(now, again);
+    before = now; proved = page;
+  };
+  for (let f = first; f < last && !job.stop;) {
+    if (film.has(f)) { f++; continue; }
+    const began = Date.now();
+    try {
+      if (!proved || proved !== page) await prove(f);
+      const rgba = await draw(f);
+      if (proved !== page) continue;
+      await film.put(f, rgba);
+    } catch (e) {
+      if (!['page.closed', 'page.timeout', 'page.broken'].includes(codeOf(e)) || ++inARow > LOST_IN_A_ROW) throw e;
+      job.lostPages++; proved = null;
+      if (entry) entry.lostPages++;
+      say(`render page lost at frame ${f}, try ${inARow} of ${LOST_IN_A_ROW}`);
+      await film.settled();
+      await new Promise((r) => setTimeout(r, 2000 * inARow));
+      touch(); continue;
+    }
+    inARow = 0; f++; job.done++;
+    if (entry) entry.rendered++;
+    const ms = Date.now() - began;
+    job.msPerFrame = job.msPerFrame ? job.msPerFrame * 0.9 + ms * 0.1 : ms;
+    touch();
+  }
+  await film.settled();
+  let count = 0;
+  while (first + count < last && film.has(first + count)) count++;
+  if (count === 0) { job.state = 'cancelled'; job.notes.push('no frame was finished, so there is no video'); return; }
+  await encodeFilm(film, first, count, i.codec, out);
+  job.state = count === last - first ? 'done' : 'cancelled';
+  if (job.state === 'cancelled') job.notes.push(`the video holds the first ${count} frames. Run the same command with --out ${job.out} to continue`);
 }
+const simulated = async (doc: SceneDocument): Promise<boolean> => {
+  const list = (await ask('generators.list', {})) as { id: string; temporal?: string }[];
+  return doc.nodes.some((n) => list.find((g) => g.id === n.generator.split('@')[0])?.temporal === 'stateful');
+};
 
 async function run(method: string, params: unknown): Promise<RpcResult> {
   try {

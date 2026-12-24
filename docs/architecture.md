@@ -29,6 +29,19 @@ scenes/*.scene.ts ──► SceneDocument ──► Cooker ──► SceneValue 
 5. Work is cut into submissions of about 100 ms, because Windows resets a GPU that is busy for 2 s.
 6. The denoiser uses measured variance, normals, albedo and depth. Then come bloom, AgX tone mapping and the grade.
 
+## Films
+
+`render.video` writes every finished frame as a PNG into `<out>.frames`, and makes the video from them at the end. `film.json` in that folder holds the plan: the whole scene document and every setting that changes a pixel. The file name of the video and its codec are not part of the plan.
+
+- **Stop and continue.** The same command with the same `--out` renders only what is missing. A later `--to` makes the film longer. `job.cancel`, a crash or a restart of the computer cost the frames that were in work, and nothing else. A crashed host blocks the folder for up to 30 s.
+- **Another format** of the same film needs no render: give the same name with another ending, such as `--codec prores --out out/a.mov` after `out/a.mp4`. H.264 and H.265 share the ending mp4, so the second replaces the first.
+- **No silent change of look.** Before a run adds to finished frames, or goes on after its page was lost, it renders one of them again and compares every pixel. When the source, the browser or the GPU driver changed, it compares three. A difference stops the film and names the first changed pixel and the likely reason. An edit that changes no compared frame goes through, and the report says so. Such an edit can still change the frames in between, so use `--frozen` for anything long.
+- **Simulations** replay from their start in a new page, which takes a while late in a film. Emergence came out identical after 15 s of replay, with a tenth of its bodies. If a replay ever differs, `--redoFrom <seconds>` starts again at a cut and sets the old frames aside.
+- **Disk.** The job says how much the frames can take, and refuses to start when less than 2 GB would stay free. Frames are never deleted. Remove the folder yourself when the film is final.
+- **Lost pages** are tried again three times in a row. The report counts them as `lostPages`.
+
+The command ends with exit code 1 unless every frame is in the video.
+
 ## Agents
 
 `packages/agent/src/protocol.ts` lists every operation once. The CLI, the MCP server and argument checks derive from it. The host spawns Chrome without a window on the discrete GPU, and the page dials back. Pixels return over HTTP from an offscreen texture, never from a screenshot. The host listens on 127.0.0.1 only, and checks a per-launch token, `Host` and `Origin`.

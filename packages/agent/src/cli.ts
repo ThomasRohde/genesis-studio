@@ -4,7 +4,7 @@ import type { HostState } from './client.ts';
 import { commands, type CommandName } from './protocol.ts';
 
 const [, , name, ...rest] = process.argv;
-const usage = (): string => ['Usage: genesis <command> [--name value …] [--json {…}]', '', ...Object.entries(commands).map(([k, c]) => `  ${k.padEnd(20)} ${c.about}`), '', 'genesis <command> --help shows its arguments. Values may be JSON.', 'render.video waits for the job unless --detach is given.',
+const usage = (): string => ['Usage: genesis <command> [--name value …] [--json {…}]', '', ...Object.entries(commands).map(([k, c]) => `  ${k.padEnd(20)} ${c.about}`), '', 'genesis <command> --help shows its arguments. Values may be JSON.', 'render.video waits for the job unless --detach is given. The same command with the same --out continues a film that stopped.',
   '--frozen uses a second host that works from a snapshot of the source, so edits cannot disturb it. host.stop --frozen ends it, and the next start takes a new snapshot.'].join('\n');
 
 if (!name || name === '--help' || name === 'help') { console.log(usage()); process.exit(0); }
@@ -42,6 +42,7 @@ try {
       process.stderr.write(`\r${job.done}/${job.total} frames, about ${job.secondsLeft} s left   `);
     }
     process.stderr.write('\n');
+    if (job.state !== 'done') process.exitCode = 1; // a script must not take half a film for a whole one
   }
   if (r.ok) show(r.result);
   else { for (const d of r.diagnostics) console.error(`${d.severity} [${d.code}]${d.path ? ` ${d.path}:` : ''} ${d.message}${d.hint ? `\n  hint: ${d.hint}` : ''}`); process.exitCode = 1; }

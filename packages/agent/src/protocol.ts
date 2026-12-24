@@ -92,11 +92,13 @@ export const commands = {
     }),
   },
   'render.video': {
-    on: 'host', about: 'Starts a job that renders frame by frame and encodes with ffmpeg. Returns a job id.',
-    input: z.object({ ...picture, width: picture.width.default(1280), height: picture.height.default(720), from: z.number().min(0).default(0), to: z.number().optional(), fps: z.number().min(1).max(120).optional(), codec: z.enum(['h264', 'h265', 'prores', 'ffv1']).default('h264'), out: z.string().optional() }),
+    on: 'host', about: 'Starts a job that renders frame by frame and encodes with ffmpeg. Returns a job id. Finished frames stay in a folder next to the file, so the same command with the same out continues a film that stopped, and another codec needs no new render.',
+    input: z.object({ ...picture, width: picture.width.default(1280), height: picture.height.default(720), from: z.number().min(0).default(0), to: z.number().optional(), fps: z.number().min(1).max(120).optional(), codec: z.enum(['h264', 'h265', 'prores', 'ffv1']).default('h264'),
+      out: z.string().optional().describe('Video path inside the project. The frames of out/a.mp4 live in out/a.frames.'),
+      redoFrom: z.number().min(0).optional().describe('Seconds. Finished frames from here on are set aside, not deleted, and rendered again.') }),
   },
   'job.status': { on: 'host', about: 'Progress of a job.', input: z.object({ id: z.string() }) },
-  'job.cancel': { on: 'host', about: 'Stops a job. Finished frames are kept in the file.', input: z.object({ id: z.string() }) },
+  'job.cancel': { on: 'host', about: 'Stops a job after the frame at hand. The finished frames are kept, and the video holds the first of them.', input: z.object({ id: z.string() }) },
 } as const satisfies Record<string, CommandSpec>;
 
 export type CommandName = keyof typeof commands;

@@ -1,0 +1,209 @@
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { open, rename } from 'node:fs/promises';
+import { extname, join, relative } from 'node:path';
+import { GenesisError, type SceneDocument } from '@genesis/sdk';
+import { packPng } from './png.ts';
+
+/**
+ * A film on disk: one picture per finished frame and a film.json that says what they show. The video file is made from
+ * them at the end, so a film can stop at any moment and continue later, and a second format costs no second render.
+ */
+
+/** Everything that decides how a frame looks. Two runs with equal plans may share their frames. */
+export interface FilmPlan {
+  readonly document: SceneDocument; readonly fps: number; readonly width: number; readonly height: number;
+  readonly samples: number; readonly denoise: number; readonly bounces: number; readonly mode: 'final' | 'preview'; readonly shot?: string;
+}
+/** What else can change a pixel. It may change between two runs, and then more frames are compared. */
+export interface FilmMachine { readonly source: string; readonly browser: string; readonly gpu: string; readonly driver: string }
+export interface FilmRun { readonly startedAt: string; readonly machine: FilmMachine; readonly compared: readonly number[]; rendered: number; lostPages: number }
+interface FilmFile { readonly format: 1; readonly plan: FilmPlan; readonly runs: FilmRun[] }
+
+const MANIFEST = 'film.json', LOCK = 'film.lock', LOCK_BEAT = 5_000, LOCK_STALE = 30_000, RESERVE = 2 * 2 ** 30;
+const fail = (code: string, message: string, hint?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(hint ? { hint } : {}) });
+const nameOf = (frame: number): string => `f${String(frame).padStart(6, '0')}.png`;
+const gigabytes = (n: number): string => (n < 2 ** 30 ? `${Math.ceil(n / 2 ** 20)} MB` : `${(n / 2 ** 30).toFixed(1)} GB`);
+
+/** Text that a person may change without changing the picture. */
+const visible = (p: FilmPlan): unknown => {
+  const { title: _t, description: _d, nodes, shots, ...doc } = p.document;
+  return JSON.parse(JSON.stringify({ ...p, document: { ...doc, nodes: nodes.map(({ label: _l, ...n }) => n), shots: shots.map(({ label: _l, ...s }) => s) } })) as unknown;
+};
+/** Path of the first value that differs, or null. Order of keys does not count. */
+export function firstDifference(a: unknown, b: unknown, path = ''): string | null {
+  if (Object.is(a, b)) return null;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return `${path || 'value'}: ${JSON.stringify(a) ?? 'absent'} before, ${JSON.stringify(b) ?? 'absent'} now`;
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>;
+  for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) { const d = firstDifference(x[k], y[k], path ? `${path}.${k}` : k); if (d) return d; }
+  return null;
+}
+
+/** Runs of numbers, such as "0-119, 240". */
+export function spans(frames: readonly number[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < frames.length;) { let j = i; while (frames[j + 1] === frames[j] + 1) j++; out.push(i === j ? `${frames[i]}` : `${frames[i]}-${frames[j]}`); i = j + 1; }
+  return out.join(', ');
+}
+
+/** Hash of all code that can reach a picture. Scenes are not part of it, because the document is in the plan. */
+export function sourceHash(root: string): string {
+  const h = createHash('sha256');
+  const add = (path: string): void => { h.update(relative(root, path).replaceAll('\\', '/')).update('\0').update(readFileSync(path)).update('\0'); };
+  const walk = (dir: string): void => { for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) if (e.isDirectory()) walk(join(dir, e.name)); else add(join(dir, e.name)); };
+  for (const p of ['sdk', 'geometry', 'gpu', 'render', 'runtime', 'simulation', 'library']) walk(join(root, 'packages', p, 'src'));
+  add(join(root, 'apps/studio/src/bridge.ts')); add(join(root, 'pnpm-lock.yaml'));
+  return h.digest('hex').slice(0, 16);
+}
+
+export class Film {
+  readonly dir: string;
+  readonly plan: FilmPlan;
+  private readonly runs: FilmRun[];
+  private readonly beat: NodeJS.Timeout;
+  private readonly writing = new Set<Promise<void>>();
+  private broken: unknown = null;
+
+  private constructor(dir: string, plan: FilmPlan, runs: FilmRun[]) {
+    this.dir = dir; this.plan = plan; this.runs = runs;
+    this.beat = setInterval(() => { try { const now = new Date(); utimesSync(join(dir, LOCK), now, now); } catch { /* removed by hand */ } }, LOCK_BEAT);
+    this.beat.unref();
+  }
+
+  /** The frames of `out/a.mp4` live in `out/a.frames`, so every format of a film finds the same ones. */
+  static folder(out: string): string { return `${out.slice(0, out.length - extname(out).length)}.frames`; }
+
+  /** Opens the frames of an earlier run with the same plan, or starts a new film. One writer at a time. */
+  static open(dir: string, plan: FilmPlan): Film {
+    const file = join(dir, MANIFEST), lock = join(dir, LOCK);
+    let runs: FilmRun[] = [];
+    if (existsSync(file)) {
+      const before = JSON.parse(readFileSync(file, 'utf8')) as FilmFile;
+      if (before.format !== 1) throw fail('film.format', `${file} has the unknown format ${String(before.format)}`);
+      const d = firstDifference(visible(before.plan), visible(plan));
+      if (d) throw fail('film.changed', `the frames in ${dir} show another film. ${d}`, 'give another --out to start a new film. The old frames stay');
+      runs = before.runs;
+    } else if (existsSync(dir) && readdirSync(dir).length) throw fail('film.folder', `${dir} is not empty and holds no ${MANIFEST}`, 'give another --out');
+    mkdirSync(dir, { recursive: true });
+    if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < LOCK_STALE) throw fail('film.busy', `another job writes to ${dir}`, 'wait for it or cancel it. After a crash the folder is free again within 30 s');
+    rmSync(lock, { force: true });
+    try { closeSync(openSync(lock, 'wx')); } catch { throw fail('film.busy', `another job has just started to write to ${dir}`); }
+    for (const f of readdirSync(dir)) if (f.endsWith('.part')) rmSync(join(dir, f)); // half a frame from a crash
+    const film = new Film(dir, plan, runs);
+    film.save();
+    return film;
+  }
+
+  private save(): void {
+    const file = join(this.dir, MANIFEST), text: FilmFile = { format: 1, plan: this.plan, runs: this.runs };
+    writeFileSync(`${file}.part`, `${JSON.stringify(text, null, 1)}\n`, { flush: true });
+    renameSync(`${file}.part`, file);
+  }
+  get lastRun(): FilmRun | undefined { return this.runs.at(-1); }
+  begin(machine: FilmMachine, compared: readonly number[]): FilmRun {
+    const run: FilmRun = { startedAt: new Date().toISOString(), machine, compared, rendered: 0, lostPages: 0 };
+    this.runs.push(run); this.save();
+    return run;
+  }
+
+  path(frame: number): string { return join(this.dir, nameOf(frame)); }
+  /** A file counts only when it is whole: right size in its head, and the end marker of a PNG in its tail. */
+  has(frame: number): boolean {
+    let fd: number;
+    try { fd = openSync(this.path(frame), 'r'); } catch { return false; }
+    try {
+      const size = statSync(this.path(frame)).size, head = Buffer.alloc(24), tail = Buffer.alloc(8);
+      if (size < 45) return false;
+      readSync(fd, head, 0, 24, 0); readSync(fd, tail, 0, 8, size - 8);
+      return head.readUInt32BE(16) === this.plan.width && head.readUInt32BE(20) === this.plan.height && tail.toString('latin1', 0, 4) === 'IEND';
+    } finally { closeSync(fd); }
+  }
+  finished(first: number, last: number): number[] { const out: number[] = []; for (let f = first; f < last; f++) if (this.has(f)) out.push(f); return out; }
+
+  /** Refuses before the first frame, because a film that fills the disk stops everything else on the computer too. */
+  room(frames: number): { readonly needed: string; readonly free: string } {
+    const s = statfsSync(this.dir), free = s.bavail * s.bsize, needed = frames * this.plan.width * this.plan.height * 3;
+    if (needed + RESERVE > free) throw fail('film.disk', `${frames} frames need up to ${gigabytes(needed)}, and only ${gigabytes(free)} are free`, `${gigabytes(RESERVE)} always stay free. Make room or render a smaller film`);
+    return { needed: gigabytes(needed), free: gigabytes(free) };
+  }
+
+  /** Packs and writes in the background, a few frames at a time. `settled` waits for all of them. */
+  async put(frame: number, rgba: Uint8Array): Promise<void> {
+    const { width, height } = this.plan, path = this.path(frame);
+    const job: Promise<void> = (async () => {
+      const png = await packPng(width, height, rgba), part = `${path}.part`, file = await open(part, 'w');
+      try { await file.writeFile(png); await file.sync(); } finally { await file.close(); }
+      await rename(part, path);
+    })().catch((e: unknown) => { this.broken ??= e; }).finally(() => { this.writing.delete(job); });
+    this.writing.add(job);
+    if (this.writing.size >= 4) await Promise.race(this.writing);
+    if (this.broken) throw this.broken;
+  }
+  async settled(): Promise<void> { await Promise.all(this.writing); if (this.broken) throw this.broken; }
+
+  /** Moves the frames from here on aside. Nothing is deleted. */
+  setAside(from: number, stamp: string): number {
+    const old = readdirSync(this.dir).filter((f) => /^f\d{6}\.png$/.test(f) && Number(f.slice(1, 7)) >= from);
+    if (old.length === 0) return 0;
+    const to = join(this.dir, `set-aside-${stamp}`);
+    mkdirSync(to, { recursive: true });
+    for (const f of old) renameSync(join(this.dir, f), join(to, f));
+    return old.length;
+  }
+
+  /** Compares a frame that was rendered again with the finished one. Null when every pixel is the same. */
+  async compare(frame: number, rgba: Uint8Array): Promise<string | null> {
+    const { width, height } = this.plan;
+    const before = await run('ffmpeg', ['-loglevel', 'error', '-i', this.path(frame), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+    if (before.length !== width * height * 3) throw fail('film.frame', `cannot read ${this.path(frame)} again`);
+    let at = -1, count = 0, square = 0;
+    for (let i = 0; i < width * height; i++) {
+      let off = false;
+      for (let c = 0; c < 3; c++) { const d = before[i * 3 + c] - rgba[i * 4 + c]; if (d) { off = true; square += d * d; } }
+      if (off) { count++; if (at < 0) at = i; }
+    }
+    if (at < 0) return null;
+    const px = (a: Uint8Array, o: number): string => `(${a[o]}, ${a[o + 1]}, ${a[o + 2]})`, psnr = 10 * Math.log10((255 * 255 * width * height * 3) / square);
+    return `frame ${frame} comes out differently. The first of ${count} changed pixels is x ${at % width}, y ${Math.floor(at / width)}: ${px(before, at * 3)} before, ${px(rgba, at * 4)} now. The pictures agree to ${psnr.toFixed(1)} dB`;
+  }
+
+  close(): void {
+    clearInterval(this.beat);
+    try { this.save(); } finally { rmSync(join(this.dir, LOCK), { force: true }); }
+  }
+}
+
+/** Why the same frame can come out differently, as far as the records of the two runs tell. */
+export function reasons(before: FilmMachine | undefined, now: FilmMachine, simulated: boolean): string {
+  const changed = before ? ([['source', 'the source code'], ['browser', 'the browser'], ['gpu', 'the GPU'], ['driver', 'the GPU driver']] as const).filter(([k]) => before[k] !== now[k]).map(([k, what]) => (k === 'source' ? `${what} changed` : `${what} changed from ${before[k] || 'unknown'} to ${now[k] || 'unknown'}`)) : [];
+  if (changed.length) return changed.join(', and ');
+  return simulated ? 'code, browser and driver are the same, so the simulation does not replay exactly' : 'code, browser and driver are the same, so the scene or the renderer depends on something that is not in the document';
+}
+
+const run = (exe: string, args: readonly string[]): Promise<Buffer> => new Promise((ok, no) => {
+  const p = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }), parts: Buffer[] = [];
+  let errors = '';
+  p.stdout.on('data', (d: Buffer) => parts.push(d)); p.stderr.on('data', (d: Buffer) => { errors += String(d); });
+  p.on('error', no); p.on('close', (code) => (code === 0 ? ok(Buffer.concat(parts)) : no(fail('ffmpeg.failed', errors.trim() || `${exe} ended with ${code}`))));
+});
+
+export type Codec = 'h264' | 'h265' | 'prores' | 'ffv1';
+export const EXTENSION: Record<Codec, string> = { h264: 'mp4', h265: 'mp4', prores: 'mov', ffv1: 'mkv' };
+
+/** Encodes frames first … first + count − 1. The file appears under its name only when it is complete. */
+export async function encodeFilm(film: Film, first: number, count: number, codec: Codec, out: string): Promise<void> {
+  const tag = 'range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709';
+  const filter = (format: string): string[] => ['-vf', `scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+lanczos,format=${format},setparams=${tag}`];
+  const how: Record<Codec, string[]> = {
+    h264: [...filter('yuv420p'), '-c:v', 'libx264', '-preset', 'slow', '-crf', '15', '-movflags', '+faststart'],
+    h265: [...filter('yuv420p10le'), '-c:v', 'libx265', '-preset', 'medium', '-crf', '16', '-tag:v', 'hvc1', '-movflags', '+faststart'],
+    prores: [...filter('yuv422p10le'), '-c:v', 'prores_ks', '-profile:v', '3', '-vendor', 'apl0'],
+    ffv1: ['-c:v', 'ffv1', '-level', '3', '-pix_fmt', 'bgr0'],
+  };
+  const ext = extname(out), part = `${out.slice(0, out.length - ext.length)}.part${ext}`;
+  try {
+    await run('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(film.plan.fps), '-start_number', String(first), '-i', join(film.dir, 'f%06d.png'), '-frames:v', String(count), ...how[codec], part]);
+    renameSync(part, out);
+  } finally { rmSync(part, { force: true }); }
+}

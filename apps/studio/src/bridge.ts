@@ -40,7 +40,7 @@ export function createExecutor(engine: Engine, token: string): (method: string, 
         instances: cooked.scene.instances.map((s) => ({ name: s.name, count: s.count, trianglesEach: s.shape.kind === 'mesh' ? s.shape.indices.length / 3 : s.shape.kind === 'sphere' ? 'exact sphere' : s.shape.kind, material: s.material.name, moves: s.dynamic })),
       };
     }),
-    'generators.list': ({ category }: CommandInput<'generators.list'>) => engine.registry.list().filter((g) => !category || g.category === category).map((g) => ({ id: g.id, version: g.version, category: g.category, title: g.title, summary: g.summary })),
+    'generators.list': ({ category }: CommandInput<'generators.list'>) => engine.registry.list().filter((g) => !category || g.category === category).map((g) => ({ id: g.id, version: g.version, category: g.category, title: g.title, summary: g.summary, temporal: g.temporal })),
     'generators.describe': ({ id }: CommandInput<'generators.describe'>) => engine.registry.describe(engine.registry.resolve(id)),
     'page.document': ({ scene, edits }: { scene?: string; edits?: unknown[] }) => pick(scene, edits),
     'page.render': async (i: PageRender): Promise<PageRenderResult> => {
@@ -59,11 +59,20 @@ export function createExecutor(engine: Engine, token: string): (method: string, 
   };
 }
 
+/** Exact versions of what can change a pixel without a change in the source. Chrome names the driver only with its developer features on. */
+async function versions(engine: Engine): Promise<{ browser: string; driver: string }> {
+  type Brands = { fullVersionList?: { brand: string; version: string }[] };
+  const data = (navigator as { userAgentData?: { getHighEntropyValues(hints: string[]): Promise<Brands> } }).userAgentData;
+  const list = (await data?.getHighEntropyValues(['fullVersionList']).catch(() => undefined))?.fullVersionList ?? [];
+  const info = engine.gpu.adapter.info as GPUAdapterInfo & { driver?: string };
+  return { browser: list.filter((b) => !/not.?a.?brand/i.test(b.brand)).map((b) => `${b.brand} ${b.version}`).sort().join(', '), driver: info.driver || info.description };
+}
+
 /** Connects a page to the host. Returns a function that closes the connection. */
 export function connectBridge(engine: Engine, token: string, role: 'render' | 'studio' = 'render'): () => void {
   const execute = createExecutor(engine, token);
   const ws = new WebSocket(`ws://${location.host}/genesis/bridge?role=${role}&token=${token}`);
-  ws.onopen = () => ws.send(JSON.stringify({ ready: engine.gpu.info }));
+  ws.onopen = async () => ws.send(JSON.stringify({ ready: { ...engine.gpu.info, ...(await versions(engine)) } }));
   ws.onmessage = async (e) => {
     const { id, method, params } = JSON.parse(String(e.data)) as { id: string; method: string; params: never };
     let reply: RpcResult;
