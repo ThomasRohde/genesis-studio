@@ -21,7 +21,7 @@ export const dayRing = defineGenerator({
     const gold: Material = { ...metals.gold, roughness: 0.2 };
     const arm = tube(Array.from({ length: 25 }, (_, k) => { const a = (k / 24) * Math.PI * 0.5; return [R - (R - q.inner * 0.42) * (1 - Math.cos(a)), q.height - t + (q.foot - 2 - q.height + t) * Math.sin(a), 0] as const; }), (u) => 1.1 - 0.35 * u, 14);
     const instances = [
-      fixed('ring', ring, metals.turned('turned bronze', F0.bronze, 0.27), [xform().translate(0, q.height, 0)]),
+      fixed('ring', ring, metals.turned('turned bronze', F0.bronze, 0.42), [xform().translate(0, q.height, 0)]),
       fixed('hour marks', mark(1.5, 0.3), gold, hours.filter((i) => i % 6).map((i) => at(i, R + w * 0.58))),
       fixed('quarter marks', mark(1.9, 0.75), gold, hours.filter((i) => i % 6 === 0).map((i) => at(i, R + w * 0.55))),
       moving('sun bead', UNIT_SPHERE, { name: 'sun bead', baseColor: [0.9, 0.6, 0.25], metallic: 0, roughness: 0.4, emission: [q.glow, q.glow * 0.56, q.glow * 0.2] }, 1, (time) => {

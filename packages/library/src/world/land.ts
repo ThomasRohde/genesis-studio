@@ -257,9 +257,11 @@ export function growLand(o: LandOptions): Land {
   g2.each((x, z, i) => {
     const d = Math.hypot(x, z), c = far[i];
     if (land2[i]) {
-      if (d < o.crater * 1.9) {
-        const a = Math.atan2(-z, x), notch = o.flows.reduce((v, deg, k) => v + (k ? 0.9 : 1.7) * Math.exp(-((wrap(a - (deg * Math.PI) / 180) / 0.42) ** 2)), 0), lip = o.peak * 0.985 - notch + 1.1 * rough(x / 3.2, z / 3.2), bowl = lip - o.peak * 0.13 * (1 - (d / o.crater) ** 2) ** 0.8;
-        h[i] = d < o.crater ? bowl : mix(Math.min(h[i], lip), h[i], smoothstep(o.crater * 1.2, o.crater * 1.9, d));
+      if (d < o.crater * 3) {
+        const a = Math.atan2(-z, x), notch = o.flows.reduce((v, deg, k) => v + (k ? 0.9 : 1.7) * Math.exp(-((wrap(a - (deg * Math.PI) / 180) / 0.42) ** 2)), 0), lip = o.peak * 0.93 - notch + 1.1 * rough(x / 3.2, z / 3.2), bowl = lip - o.peak * 0.13 * (1 - (d / o.crater) ** 2) ** 0.8;
+        // Rain has worn the summit down. The last eruptions built the rim up again: steep near the top, and level with the old flank further out.
+        const out = d - o.crater, flank = lip - 1.32 * out + 0.018 * out * out + 0.5 * rough(Math.cos(a) * 9, Math.sin(a) * 9 + 40) * smoothstep(0, 3, out);
+        h[i] = d < o.crater ? bowl : Math.max(h[i], flank);
       }
       const flat = smoothstep(4.2, 0.4, h[i]) * smoothstep(3.6, 0, c);     // waves have planed the lowest land
       h[i] = mix(h[i], Math.max(0.02, Math.min(h[i], c * 0.2 + 0.03)), flat * smoothstep(-0.25, 0.3, rock(x / 16 + 7, z / 16)));

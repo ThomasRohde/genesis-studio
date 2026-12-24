@@ -1,5 +1,8 @@
 import { noiseWgsl, num as f } from './day.ts';
 
+/** Seconds between two starts of one drift. A day holds a whole number of them. */
+const BEAT = 0.4;
+
 /** half = half width of the box, tall = its height. n × m cells of air, f × fh of finished cloud, c × ch of light, b × bh blocks of 8 cloud cells. */
 export interface Sizes { readonly half: number; readonly tall: number; readonly n: number; readonly m: number; readonly f: number; readonly fh: number; readonly c: number; readonly ch: number; readonly b: number; readonly bh: number; readonly radius: number }
 
@@ -12,7 +15,8 @@ struct U {
 
 /**
  * Air on a grid with everything stored in the middle of a cell. motion = velocity and warmth, load = cloud, ash, rain and
- * vapour, drift = how far the air at a place has come, which carries the fine pattern of the cloud along.
+ * vapour, drift = how far the air at a place has come, which carries the fine pattern of the cloud along. A fast jet would
+ * stretch that pattern to nothing, so there are two drifts that start over in turn while the other one shows.
  */
 export const AIR = (z: Sizes): string => /* wgsl */ `${UNIFORMS}${noiseWgsl('q')}
 @group(0) @binding(0) var<uniform> u: U;
@@ -27,6 +31,8 @@ export const AIR = (z: Sizes): string => /* wgsl */ `${UNIFORMS}${noiseWgsl('q')
 @group(0) @binding(9) var out_drift: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(10) var out_one: texture_storage_3d<r32float, write>;
 @group(0) @binding(11) var press: texture_3d<f32>;
+@group(0) @binding(12) var drift_b: texture_3d<f32>;
+@group(0) @binding(13) var out_drift_b: texture_storage_3d<rgba16float, write>;
 const N = vec3i(${z.n}, ${z.m}, ${z.n}); const CELL = ${f((2 * z.half) / z.n)};
 fn place(i: vec3i) -> vec3f { return (vec3f(i) + 0.5) * CELL - vec3f(${f(z.half)}, 0.0, ${f(z.half)}); }
 fn uvw(p: vec3f) -> vec3f { return (p + vec3f(${f(z.half)}, 0.0, ${f(z.half)})) / vec3f(${f(2 * z.half)}, ${f(z.tall)}, ${f(2 * z.half)}); }
@@ -40,7 +46,9 @@ fn outside(i: vec3i) -> bool { return any(i.xz < vec2i(0)) || any(i.xz >= N.xz) 
   var s = textureSampleLevel(load, smp, uvw(back), 0.0); s.z = textureSampleLevel(load, smp, uvw(back + vec3f(0.0, u.fall * u.dt, 0.0)), 0.0).z;
   if (back.y > ${f(z.tall - 1)}) { s = vec4f(0.0); }
   textureStore(out_load, i, s);
-  let d = textureSampleLevel(drift, smp, uvw(back), 0.0).xyz + back - p; textureStore(out_drift, i, vec4f(d * exp(-0.4 * u.dt), 0.0));
+  let beat = u.t / ${f(BEAT)}; let fresh = u.dt / ${f(BEAT)};
+  textureStore(out_drift, i, vec4f(select(textureSampleLevel(drift, smp, uvw(back), 0.0).xyz, vec3f(0.0), fract(beat) < fresh) + back - p, 0.0));
+  textureStore(out_drift_b, i, vec4f(select(textureSampleLevel(drift_b, smp, uvw(back), 0.0).xyz, vec3f(0.0), fract(beat + 0.5) < fresh) + back - p, 0.0));
 }
 
 fn curl(i: vec3i) -> vec3f {
@@ -56,20 +64,21 @@ fn curl(i: vec3i) -> vec3f {
   let dry = s.x * min(1.0, 0.16 * u.dt) * step(s.w, most * 0.8); s.x -= dry; s.w += dry * 0.5;
   let drops = max(s.x - 0.14, 0.0) * min(1.0, 1.5 * u.rain * u.dt); s.x -= drops; s.z += drops;
   // Forces: warmth lifts, load pulls down, layers push back, and swirls keep the turn that the grid would lose.
-  m.y += u.dt * u.lift * (m.w - 5.0 * s.y - 9.0 * s.z - 1.5 * s.x); m.w -= u.dt * u.layers * m.y * (1.0 + 11.0 * smoothstep(48.0, 66.0, p.y));   // a lid of warm air, under which the plume spreads m.w *= exp(-0.06 * u.dt);
+  m.y += u.dt * u.lift * (m.w - 5.0 * s.y - 9.0 * s.z - 1.5 * s.x); 
+  m.w -= u.dt * u.layers * m.y * (1.0 + 11.0 * smoothstep(48.0, 66.0, p.y)); m.w *= exp(-0.06 * u.dt);   // a lid of warm air, under which the plume spreads
   if (all(i > vec3i(1)) && all(i < N - 2)) {
     let c = curl(i); let e = vec3f(length(curl(i + vec3i(1, 0, 0))) - length(curl(i - vec3i(1, 0, 0))), length(curl(i + vec3i(0, 1, 0))) - length(curl(i - vec3i(0, 1, 0))), length(curl(i + vec3i(0, 0, 1))) - length(curl(i - vec3i(0, 0, 1))));
     m = vec4f(m.xyz + u.dt * u.swirl * CELL * cross(e / max(length(e), 1e-4), c), m.w);
   }
   // The vent.
-  let from_vent = vec3f(p.x, (p.y - u.peak - 1.0) * 1.2, p.z); let vent = smoothstep(u.crater * 1.25, u.crater * 0.6, length(from_vent));
+  let from_vent = vec3f(p.x, (p.y - u.peak - 1.0) * 1.2, p.z); let vent = smoothstep(u.crater * 1.45, u.crater * 0.6, length(from_vent));
   if (vent > 0.0 && u.jet > 0.0) {
     let shake = vec3f(q_noise(vec3f(p.xz * 0.5, u.t * 7.0)), q_noise(vec3f(p.zx * 0.5 + 9.0, u.t * 9.0)), q_noise(vec3f(p.xz * 0.5 + 21.0, u.t * 7.0)));
     let k = vent * min(1.0, 14.0 * u.dt); m = mix(m, vec4f(vec3f(0.0, u.jet * (1.0 + 0.3 * shake.y), 0.0) + shake * u.jet * 0.34 + vec3f(p.x, 0.0, p.z) * 1.4, u.heat), k); s = vec4f(mix(s.x, 0.35, k), mix(s.y, u.ash, k), s.z, mix(s.w, 0.5, k));
   }
   for (var j = 0; j < 4; j++) {
     let e = u.entries[j]; if (e.z <= 0.0) { continue; }
-    let w = smoothstep(4.6, 1.4, length(p - vec3f(e.x, 1.4, e.y) + 1.2 * q_noise(vec3f(p.xz * 0.6, u.t * 3.0)))) * e.z * (0.7 + 0.6 * q_noise(vec3f(p.xz * 0.35 + 5.0, u.t * 1.7)));
+    let w = smoothstep(7.0, 2.6, length(p - vec3f(e.x, 1.0, e.y)) + 4.0 * q_noise(vec3f(p.xz * 0.42, u.t * 1.9))) * e.z * clamp(0.35 + 1.5 * q_noise(vec3f(p.xz * 0.3 + 5.0, u.t * 1.3)), 0.0, 1.0);
     if (w > 0.0) { let k = min(1.0, 7.0 * u.dt * w); s.x = mix(s.x, 0.95, k); s.w = mix(s.w, 0.8, k); m.w = mix(m.w, 13.0, k); m.y = mix(m.y, 11.0, k); }
   }
   // Moist air from the warm sea feeds the storm at the height of its base, in patches that wander.
@@ -83,6 +92,8 @@ fn speed(i: vec3i, me: vec3f) -> vec3f { if (solid(i)) { return vec3f(0.0); } if
 @compute @workgroup_size(4, 4, 4) fn diverge(@builtin(global_invocation_id) g: vec3u) {
   let i = vec3i(g); if (any(i >= N)) { return; } let v = textureLoad(motion, i, 0).xyz; var d = 0.0;
   if (!solid(i)) { d = 0.5 * (speed(i + vec3i(1, 0, 0), v).x - speed(i - vec3i(1, 0, 0), v).x + speed(i + vec3i(0, 1, 0), v).y - speed(i - vec3i(0, 1, 0), v).y + speed(i + vec3i(0, 0, 1), v).z - speed(i - vec3i(0, 0, 1), v).z); }
+  // Gas leaves the melt and expands at the vent, so more air has to flow out there than comes in.
+  let q = place(i) - vec3f(0.0, u.peak + 2.0, 0.0); d -= CELL * 0.16 * u.jet * smoothstep(u.crater * 1.45, 0.0, length(q));
   textureStore(out_one, i, vec4f(d));
 }
 fn push(i: vec3i, me: f32) -> f32 { if (solid(i)) { return me; } if (outside(i)) { return 0.0; } return textureLoad(press, i, 0).x; }
@@ -107,8 +118,18 @@ export const BLOCKS = (z: Sizes): { bake: string; block: string } => ({
 @group(0) @binding(4) var<storage, read_write> fine: array<u32>;
 @group(0) @binding(5) var thin: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(6) var<storage, read> done: array<u32>;
+@group(0) @binding(7) var drift_b: texture_3d<f32>;
 fn uvw(p: vec3f) -> vec3f { return (p + vec3f(${f(z.half)}, 0.0, ${f(z.half)})) / vec3f(${f(2 * z.half)}, ${f(z.tall)}, ${f(2 * z.half)}); }
 fn billow(p: vec3f) -> f32 { var q = p; var s = 0.0; var a = 0.52; for (var k = 0; k < 5; k++) { s += a * (1.0 - abs(q_noise(q)) * 1.7); q = q_turn(q) * 2.07 + 11.0; a *= 0.52; } return s; }
+// Heaps with sharp creases between them, as in a cauliflower.
+fn puff(p: vec3f) -> f32 { var q = p; var s = 0.0; var a = 0.5; for (var k = 0; k < 5; k++) { s += a * min(abs(q_noise(q)) * 2.6, 1.0); q = q_turn(q) * 2.07 + 11.0; a *= 0.52; } return s; }
+// The edge of a jet is one cell of air wide, too thin for the noise to shape and steep enough to show the grid. This spreads it over four cells.
+fn soft(p: vec3f) -> vec4f {
+  const C = ${f((2 * z.half) / z.n)}; var s = 2.0 * textureSampleLevel(load, smp, uvw(p), 0.0);
+  for (var k = 0; k < 8; k++) { s += textureSampleLevel(load, smp, uvw(p + C * (vec3f(f32(k & 1), f32((k >> 1u) & 1), f32(k >> 2u)) * 2.0 - 1.0)), 0.0); }
+  for (var k = 0; k < 3; k++) { var e = vec3f(0.0); e[k] = 2.0 * C; s += textureSampleLevel(load, smp, uvw(p + e), 0.0) + textureSampleLevel(load, smp, uvw(p - e), 0.0); }
+  return max(s / 16.0, vec4f(0.0));
+}
 fn storm() -> f32 { return smoothstep(5.6, 9.0, u.t) * (1.0 - smoothstep(20.5, 23.4, u.t)); }
 fn fair(p: vec3f) -> f32 {
   let keep = u.fair * (1.0 - storm()); if (keep <= 0.0 || p.y < 21.0 || p.y > 39.0) { return 0.0; }
@@ -124,18 +145,22 @@ fn fair(p: vec3f) -> f32 {
   }
   return best * keep;
 }
-// The last shower moves away while the sun comes out behind the viewer.
-fn shower(p: vec3f) -> f32 { let w = smoothstep(18.6, 19.8, u.t) * (1.0 - smoothstep(21.6, 23.2, u.t)); if (w <= 0.0) { return 0.0; } let r = length(p.xz); let out = (r - 60.0 - 4.0 * (u.t - 20.0)) / 22.0; return w * exp(-3.0 * out * out) * smoothstep(0.15, 0.8, dot(p.xz, vec2f(-0.944, -0.33)) / max(r, 1.0)) * smoothstep(74.0, 40.0, p.y); }
+// The last shower waits until the sun is so high that the whole bow finds room in the air above the island.
+fn shower(p: vec3f) -> f32 { let w = smoothstep(20.2, 21.2, u.t) * (1.0 - smoothstep(22.4, 23.3, u.t)); if (w <= 0.0) { return 0.0; } let r = length(p.xz); let out = max(abs(r - 62.0) - 10.0, 0.0) / 26.0; return w * exp(-3.0 * out * out) * smoothstep(-0.6, 0.1, dot(p.xz, vec2f(-0.99, 0.14)) / max(r, 1.0)) * smoothstep(98.0, 88.0, p.y); }
 fn streaks(p: vec3f) -> f32 { let y = (p.y + u.fall * u.t) * 0.05; return smoothstep(-0.25, 0.8, q_noise(vec3f(p.x * 0.75 + p.y * 0.1, y, p.z * 0.75)) + 0.6 * q_noise(vec3f(p.x * 0.21, y * 0.4, p.z * 0.21))); }
 struct Mix { cloud: f32, ash: f32, rain: f32, fair: f32 }
 fn parts(p: vec3f) -> Mix {
   let edge = smoothstep(${f(z.radius + 1.5)}, ${f(z.radius - 9)}, length(p.xz)) * smoothstep(${f(z.tall)}, ${f(z.tall - 6)}, p.y); var m = Mix(0.0, 0.0, 0.0, 0.0); if (edge <= 0.0) { return m; }
-  let s = max(textureSampleLevel(load, smp, uvw(p), 0.0), vec4f(0.0)); let thick = s.x + s.y;
+  let s = soft(p); let thick = s.x + s.y;
   if (thick > 0.004) {
-    let d = textureSampleLevel(drift, smp, uvw(p), 0.0).xyz; let n = clamp(billow((p + d) * 0.115), 0.0, 1.0);
-    let cut = u.carve * (1.0 - n) * mix(0.62, 0.18, smoothstep(0.2, 1.1, thick)); let v = clamp((1.35 * thick - cut) / max(1.0 - cut, 0.1), 0.0, 1.0) * edge; m.ash = v * s.y / thick; m.cloud = v - m.ash;
+    let beat = u.t / ${f(BEAT)}; let wa = 1.0 - abs(2.0 * fract(beat) - 1.0); let wb = 1.0 - wa;
+    let na = puff((p + textureSampleLevel(drift, smp, uvw(p), 0.0).xyz) * 0.115); let nb = puff((p + textureSampleLevel(drift_b, smp, uvw(p), 0.0).xyz) * 0.115 + 40.0);
+    // The first blast grows faster than any pattern can follow. Its heaps are laid out around its middle and grow with it.
+    let ball = p - vec3f(0.0, u.peak + 26.0 * max(u.t - 5.2, 0.0), 0.0); let blast = smoothstep(6.7, 5.9, u.t) * step(5.0, u.t); let nc = puff(normalize(ball + 1e-3) * 1.9 + vec3f(0.0, 3.0 - 0.9 * (u.t - 5.2), 0.0));
+    let nm = clamp(0.5 + ((na - 0.5) * wa + (nb - 0.5) * wb) / sqrt(wa * wa + wb * wb), 0.0, 1.0); let n = mix(nm, nc, blast);
+    let body = 1.0 - exp(-1.9 * thick); let v = clamp(1.7 * (body - u.carve * (1.0 - n) * mix(0.6, 1.0, smoothstep(0.1, 0.6, thick))), 0.0, 1.0) * edge; m.ash = v * s.y / thick; m.cloud = v - m.ash;
   }
-  let wet = s.z * 0.55 + 0.065 * shower(p); if (wet > 0.002) { m.rain = min(wet, 0.5) * streaks(p) * 0.35 * edge; }
+  let wet = s.z * 0.55 + 0.035 * shower(p); if (wet > 0.002) { m.rain = min(wet, 0.5) * streaks(p) * 0.35 * edge; }
   m.fair = fair(p) * edge; return m;
 }
 @compute @workgroup_size(4, 4, 4) fn bake(@builtin(global_invocation_id) g: vec3u) {
@@ -148,8 +173,8 @@ fn value(i: vec3u) -> f32 { let q = min(i, vec3u(${z.f - 1}u, ${z.fh - 1}u, ${z.
   if (g.x >= ${z.c}u || g.y >= ${z.ch}u || g.z >= ${z.c}u) { return; }
   let k = ${f(z.f / z.c)}; var sum = 0.0; for (var j = 0u; j < 27u; j++) { sum += value(vec3u((vec3f(g) + (vec3f(f32(j % 3u), f32((j / 3u) % 3u), f32(j / 9u)) + 0.5) / 3.0) * k)); }
   let p = (vec3f(g) + 0.5) * ${f((2 * z.half) / z.c)} - vec3f(${f(z.half)}, 0.0, ${f(z.half)}); let m = parts(p); let s = max(textureSampleLevel(load, smp, uvw(p), 0.0), vec4f(0.0));
-  let all = s.x + s.y + s.z * 0.3 + 0.065 * shower(p) + m.fair + 1e-4;
-  textureStore(thin, g, vec4f(sum / 27.0 * u.density, clamp(s.y / all, 0.0, 1.0), clamp((s.z * 0.3 + 0.065 * shower(p)) / all, 0.0, 1.0), 0.0));
+  let all = s.x + s.y + s.z * 0.3 + 0.035 * shower(p) + m.fair + 1e-4;
+  textureStore(thin, g, vec4f(sum / 27.0 * u.density, clamp(s.y / all, 0.0, 1.0), clamp((s.z * 0.3 + 0.035 * shower(p)) / all, 0.0, 1.0), 0.0));
 }`,
   block: /* wgsl */ `
 @group(0) @binding(0) var<storage, read_write> fine: array<u32>;   // only read, but it shares a buffer with what is written
@@ -252,8 +277,8 @@ fn ${id}_at(prim: u32, p: vec3f, time: f32, a: vec4f, b: vec4f) -> TracedPoint {
   let sheen = 0.62 * ${id}_lobe(c, 0.72) + 0.38 * ${id}_lobe(c, -0.22); var glow = white * (shine.xyz * (l.x * sheen * 1.25 + deep * mix(0.052, 0.024, m.x)) + blue * l.y * 0.34 + moon + (fire + bolt) * 0.28);
   // Drops send a bow back at 42 degrees and a fainter one at 51, with the colours turned round.
   if (m.y > 0.01) {
-    let angle = degrees(acos(clamp(-c, -1.0, 1.0))); let first = exp(-pow((vec3f(angle) - vec3f(42.6, 41.5, 40.4)) / 0.62, vec3f(2.0))); let second = exp(-pow((vec3f(angle) - vec3f(50.2, 51.6, 53.2)) / 0.95, vec3f(2.0)));
-    let bow = a.z * (first + 0.2 * second) + 0.012 + 0.03 * smoothstep(41.0, 20.0, angle) + 0.25 * ${id}_lobe(c, 0.8);
+    let angle = degrees(acos(clamp(-c, -1.0, 1.0))); let first = exp(-pow((vec3f(angle) - vec3f(42.7, 41.5, 40.3)) / 0.95, vec3f(2.0))); let second = exp(-pow((vec3f(angle) - vec3f(50.1, 51.6, 53.2)) / 1.4, vec3f(2.0)));
+    let bow = a.z * (first + 0.14 * second) + 0.012 + 0.03 * smoothstep(41.0, 20.0, angle) + 0.25 * ${id}_lobe(c, 0.8);
     glow = mix(glow, shine.xyz * l.x * bow * 1.6 + blue * l.y * 0.2 + moon * 0.7 + (fire + bolt) * 0.12, m.y);
   }
   let air = shine.xyz * l.x * (vec3f(0.2, 0.42, 1.0) * 0.0597 * (1.0 + c * c) * 1.5 + vec3f(0.9, 0.8, 0.7) * 0.4 * ${id}_lobe(c, 0.7)) + blue * l.y * 0.2 + moon * 0.5 + (fire + bolt) * 0.09;

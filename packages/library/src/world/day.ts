@@ -15,7 +15,7 @@ export const RAIN = 12.6, DRY = 20.6;
 export const smooth = smoothstep;
 export const wrapDay = (t: number): number => ((t % DAY) + DAY) % DAY;
 
-const ELEVATION: readonly (readonly [number, number])[] = [[0, 24], [4, 50], [8, 17], [9.6, 7], [11.4, 2.2], [12.6, -8], [14.8, -34], [17.5, -13], [19, 0], [21, 12], [24, 24]];
+const ELEVATION: readonly (readonly [number, number])[] = [[0, 36], [4, 50], [8, 17], [9.6, 7], [11.4, 2.2], [12.6, -8], [14.8, -34], [17.5, -13], [18.8, 0], [21, 31], [24, 36]];
 /** Hermite curve through the keys, with slopes taken from the neighbours across midnight. */
 const elevation = (time: number): number => {
   const t = wrapDay(time), k = ELEVATION, n = k.length - 1; let i = 0;
