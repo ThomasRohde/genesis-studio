@@ -54,6 +54,16 @@ Two changed copies of a shader can lie over the draft. Both exist in this window
 
 A frozen host leaves the editor out (`source.frozen.tsx`), because nobody can edit there.
 
+### TSL sketches
+
+A sketch teaches TSL, the shading language of three.js, and has nothing to do with the film. It exports the parts of a material (`colorNode`, `positionNode` and so on) and a `shape`. Its text stays in this browser, and nothing is written to disk.
+
+- `sketch/frame.ts` runs it in a frame with an origin of its own (see Trust). three.js remembers where in the sketch each node was made. While it writes the shader, the frame notes the type and the WGSL of each node and the lines of the sketch behind each line of WGSL.
+- `ui/easel.ts` is the studio's side: the sketches, the frame, and what the frame reports. `ui/sketch.tsx` shows the text, the picture and the WGSL.
+- `code/tsl.ts` holds what is known about each word, `code/js.ts` turns mistakes into reasons and repairs, and `code/tsl-language.ts` brings both into the editor.
+- A shown value is written to a variable at the place where its node is computed. The frame then draws it into floating-point numbers and reads them back, so the number under the mouse is exact.
+- three.js 0.188 frees the buffer behind `time` with the first material that used it. The frame therefore keeps old materials and frees them together.
+
 A draft passes three stages while it is typed, and each one names the line that is wrong:
 1. The TypeScript service checks types.
 2. The host bundles the draft, and a worker in a sandboxed frame cooks the open scene with it. The frame has no origin, network, storage or GPU, and it ends after 12 seconds.
@@ -66,3 +76,5 @@ Broken source does not need a restart. Each scene file loads on its own, so a ha
 ## Trust
 
 A saved scene or generator runs as trusted code in the page. The sandboxed frame protects only the trial of a draft, so read a module from a stranger before you save it.
+
+A TSL sketch runs on a second origin, `http://localhost:<port>`, that has two files and may connect to nothing. It cannot read the studio, its token or a source file. ADR 0003 has the reasons and the limits.

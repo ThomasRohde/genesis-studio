@@ -5,7 +5,8 @@ import { LOOKS, type FrameView, type Look } from '@genesis/render';
 import { brokenScenes, findScene, isSaved, listScenes, onScenes } from '../scenes.ts';
 import { GuideLook, TRACED_LOOKS } from './guides.ts';
 import { Profiler } from './profiler.ts';
-import { capLoops, changedIn, checkShader, withPrograms, withValue } from './shader.ts';
+import { capLoops } from '../code/loops.ts';
+import { changedIn, checkShader, withPrograms, withValue } from './shader.ts';
 import { ValueLook, type ValueReading } from './value.ts';
 import type { Problem } from './sandbox.ts';
 import { Views } from './views.ts';
@@ -56,6 +57,9 @@ export class Session {
   readonly lostBefore: boolean;
   /** Node whose source the editor should bring to the front next. */
   sourceFor: string | null = null;
+  /** The editor that was used last. The Explain view speaks about it. */
+  writing: 'code' | 'sketch' = 'code';
+  write(where: 'code' | 'sketch'): void { if (this.writing !== where) { this.writing = where; this.changed(); } }
   /** Said once about something that happened outside this window. */
   notice: { text: string; action?: { label: string; run: () => void } } | null = null;
   /** Shader programs of a draft, already limited, that replace those of the scene in this window only. */

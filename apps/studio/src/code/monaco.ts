@@ -2,6 +2,7 @@ import * as monaco from 'monaco-editor/editor/editor.api';
 import 'monaco-editor/features/register.all';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import { conf, language } from 'monaco-editor/languages/definitions/typescript/typescript';
+import { tslNames } from './tsl.ts';
 import { allWords } from './words.ts';
 import { KEYWORDS } from './wgsl.ts';
 
@@ -31,6 +32,18 @@ monaco.languages.setMonarchTokensProvider(LANGUAGE, {
     ],
     shaderComment: [[/\*\//, 'comment', '@pop'], [/`/, { token: '@rematch', next: '@pop' }], [/./, 'comment']],
   },
+} as monaco.languages.IMonarchLanguage);
+
+/** A sketch is JavaScript whose words come from TSL. */
+export const TSL = 'tsl', WGSL = 'wgsl-result';
+monaco.languages.register({ id: TSL });
+monaco.languages.setLanguageConfiguration(TSL, conf);
+monaco.languages.setMonarchTokensProvider(TSL, { ...base, tslNames: tslNames().filter((n) => n !== 'shape'), tokenizer: { ...base.tokenizer, common: [[/[a-zA-Z_$][\w$]*/, { cases: { '@tslNames': 'known.wgsl', '@keywords': 'keyword', '@default': 'identifier' } }], ...(base.tokenizer.common as monaco.languages.IMonarchLanguageRule[])] } } as monaco.languages.IMonarchLanguage);
+/** The shader that a sketch became. It is only read. */
+monaco.languages.register({ id: WGSL });
+monaco.languages.setMonarchTokensProvider(WGSL, {
+  defaultToken: '', brackets: base.brackets, wgslKeys: [...KEYWORDS], wgslCalls: names('function'), wgslTypes: names('type'),
+  tokenizer: { root: [[/\/\/.*/, 'comment'], [/@[a-z_]\w*/, 'attribute.wgsl'], [/(\.)([a-zA-Z_]\w*)/, ['delimiter', 'identifier']], [/[a-zA-Z_]\w*/, { cases: { '@wgslKeys': 'keyword', '@wgslTypes': 'type.wgsl', '@wgslCalls': 'known.wgsl', '@default': 'identifier' } }], [/(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?[fhiu]?/, 'number'], [/[{}()[\]]/, '@brackets'], [/[-+*/%<>=!&|^~,;:.]/, 'delimiter']] },
 } as monaco.languages.IMonarchLanguage);
 
 // The same greys as the rest of the studio, so the eye judges colour in the picture and nowhere else.

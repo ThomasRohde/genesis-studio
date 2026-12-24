@@ -4,11 +4,12 @@ import { explain, type Fix } from '../code/explain.ts';
 import { connectLanguage } from '../code/language.ts';
 import { Lens } from '../code/lens.ts';
 import { LANGUAGE, monaco, OPTIONS } from '../code/monaco.ts';
-import { digitsOf, edited, showValue, stepOf, turnable, writeNumber, type Digits } from '../code/probe.ts';
+import { digitsOf, edited, showValue, turnable, writeNumber, type Digits } from '../code/probe.ts';
 import { subjectAt, type Subject } from '../code/subject.ts';
 import { placeIn, templateAt, templates, toFile } from '../code/templates.ts';
 import { runTrial, type Problem, type TrialBundle } from './sandbox.ts';
 import type { Session } from './session.ts';
+import { dragNumbers, type Turner } from './turn.ts';
 import { shadersOf } from './shader.ts';
 
 export interface FileInfo { readonly path: string; readonly writable: boolean; readonly bytes: number; readonly generators: readonly string[] }
@@ -21,7 +22,7 @@ const KEPT = 'genesis.drafts', OPEN = 'genesis.open', TEACH = 'genesis.explanati
 const said = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message.split('\n')[0]}${d.hint ? `. ${d.hint.replace(/^./, (c) => c.toUpperCase())}` : ''}`).join(' ');
 
 /** Files, drafts and checks of one window. The views only show it, so closing them loses nothing. */
-export class Desk {
+export class Desk implements Turner {
   readonly s: Session;
   readonly lens: Lens;
   files: readonly FileInfo[] = [];
@@ -157,7 +158,8 @@ export class Desk {
     this.editor = e;
     e.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void this.save());
     e.onDidChangeCursorPosition(() => { this.shownWhy = ''; this.point(); });
-    this.dragNumbers(e, parent);
+    e.onDidFocusEditorText(() => { this.s.write('code'); });
+    dragNumbers(e, parent, this);
     this.present();
     void this.begin().then(() => this.refresh());
     return () => { if (this.now) this.now.view = e.saveViewState(); if (this.editor === e) this.editor = null; e.dispose(); };
@@ -253,23 +255,6 @@ export class Desk {
     this.turning = null; if (!t.sheet.model.isDisposed()) t.sheet.model.pushStackElement();
     if (this.now === t.sheet) { this.point(); void this.check(); }
     this.redraw();
-  }
-  private dragNumbers(e: monaco.editor.IStandaloneCodeEditor, parent: HTMLElement): void {
-    const start = (m: PointerEvent): void => {
-      if (!m.altKey || m.button !== 0) return;
-      const at = e.getTargetAtClientPoint(m.clientX, m.clientY)?.position, d = at && this.now ? this.numberAt(this.now.model.getOffsetAt(at)) : null;
-      if (!at || !d) return;
-      m.preventDefault(); m.stopPropagation();
-      e.setPosition(at); e.focus();
-      if (!this.grab(d)) return;
-      const x0 = m.clientX, step = stepOf(d), move = (n: PointerEvent): void => this.drag(d.value + Math.round((n.clientX - x0) / (d.whole ? 8 : 2)) * step);
-      const up = (): void => { parent.removeEventListener('pointermove', move, true); for (const end of ['pointerup', 'pointercancel']) parent.removeEventListener(end, up, true); parent.classList.remove('dragging'); this.release(); };
-      parent.setPointerCapture(m.pointerId); parent.classList.add('dragging');
-      parent.addEventListener('pointermove', move, true); for (const end of ['pointerup', 'pointercancel']) parent.addEventListener(end, up, true);
-    };
-    parent.addEventListener('pointerdown', start, true);
-    // Monaco also listens to the mouse, and Alt would give it a second cursor.
-    parent.addEventListener('mousedown', (m) => { if (this.turning) { m.preventDefault(); m.stopPropagation(); } }, true);
   }
   setTeach(on: boolean): void { this.teach = on; localStorage.setItem(TEACH, on ? 'on' : 'off'); this.mark(); this.redraw(); }
 

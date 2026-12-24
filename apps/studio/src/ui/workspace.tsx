@@ -24,6 +24,7 @@ function later(load: () => Promise<Panel>): Panel {
 const PANELS: Record<ViewName, Panel> = {
   picture: Stage, scene: Tree, library: Library, variations: Variations, history: Steps, settings: Inspector, film: Film, curves: Curves, performance: Performance,
   files: later(async () => (await import('./source.tsx')).Files), code: later(async () => (await import('./source.tsx')).Code), problems: later(async () => (await import('./source.tsx')).Problems), explain: later(async () => (await import('./source.tsx')).Explain),
+  sketch: later(async () => (await import('./source.tsx')).Sketch), 'sketch-picture': later(async () => (await import('./source.tsx')).SketchPicture), 'sketch-wgsl': later(async () => (await import('./source.tsx')).SketchWgsl),
 };
 
 /** Where a closed view comes back when nothing is left of the group it was in. */
@@ -34,7 +35,8 @@ const HOME: Record<ViewName, Home> = {
   variations: { with: ['library', 'scene', 'history', 'files'], side: 'left', size: 300 }, history: { with: ['scene', 'library', 'variations', 'files'], side: 'left', size: 252 },
   settings: { with: ['explain'], side: 'right', size: 304 },
   film: { with: ['curves', 'performance', 'problems'], side: 'below', size: 170 }, curves: { with: ['film', 'performance', 'problems'], side: 'below', size: 300 }, performance: { with: ['film', 'curves', 'problems'], side: 'below', size: 300 },
-  files: { with: ['scene', 'library'], side: 'left', size: 220 }, code: { with: [], side: 'right', size: 760 }, problems: { with: ['film', 'curves', 'performance'], side: 'below', size: 170 }, explain: { with: ['settings'], side: 'right', size: 340 },
+  files: { with: ['scene', 'library'], side: 'left', size: 220 }, code: { with: ['sketch'], side: 'right', size: 760 }, problems: { with: ['film', 'curves', 'performance'], side: 'below', size: 170 }, explain: { with: ['settings'], side: 'right', size: 340 },
+  sketch: { with: ['code'], side: 'left', size: 700 }, 'sketch-picture': { with: [], side: 'right', size: 480 }, 'sketch-wgsl': { with: ['problems'], side: 'below', size: 300 },
 };
 
 /** A row or column of the starting layouts. The first view of a group is in front. */
@@ -42,16 +44,18 @@ interface Place { views: readonly ViewName[]; at?: ViewName; side?: Home['side']
 function starting(name: LayoutName, w: number, h: number): readonly Place[] {
   // A narrow window has room for one column.
   if (w < 900) return name === 'picture' ? [{ views: ['picture'] }, { views: ['settings', 'scene', 'film', 'library'], side: 'below', h: Math.round(h * 0.45) }]
-    : [{ views: ['code', 'files'] }, { views: ['picture', 'explain', 'problems', 'settings'], side: 'below', h: Math.round(h * 0.4) }];
+    : name === 'code' ? [{ views: ['code', 'files'] }, { views: ['picture', 'explain', 'problems', 'settings'], side: 'below', h: Math.round(h * 0.4) }]
+      : [{ views: ['sketch', 'sketch-wgsl'] }, { views: ['sketch-picture', 'explain'], side: 'below', h: Math.round(h * 0.4) }];
   const side = Math.round(Math.min(560, w * 0.3));
   if (name === 'picture') return [
     { views: ['picture'] }, { views: ['film', 'curves', 'performance'], side: 'below', h: 200 },
     { views: ['scene', 'library', 'variations', 'history'], at: 'picture', side: 'left', w: 272 }, { views: ['settings'], at: 'picture', side: 'right', w: 304 },
   ];
-  return [
+  if (name === 'code') return [
     { views: ['code'] }, { views: ['film', 'curves', 'problems'], side: 'below', h: 132 },
     { views: ['files', 'scene'], at: 'code', side: 'left', w: 210 }, { views: ['picture'], at: 'code', side: 'right', w: side }, { views: ['explain', 'settings'], at: 'picture', side: 'below', h: Math.round(h * 0.42) },
   ];
+  return [{ views: ['sketch'] }, { views: ['sketch-wgsl'], side: 'below', h: Math.round(h * 0.26) }, { views: ['sketch-picture'], at: 'sketch', side: 'right', w: Math.round(Math.min(900, w * 0.42)) }, { views: ['explain'], at: 'sketch-picture', side: 'below', h: Math.round(h * 0.32) }];
 }
 
 interface Kept { now: LayoutName; saved: Partial<Record<LayoutName, SerializedDockview>>; friends: Partial<Record<ViewName, ViewName[]>> }
@@ -72,7 +76,7 @@ export function Workspace({ session: s, onWindow }: { session: Session; onWindow
     api = createDockview(box.current!, {
       createComponent: ({ name }) => content(name), popoutUrl: '/popout.html', floatingGroupBounds: 'boundedWithinViewport', scrollbars: 'native',
       theme: { name: 'genesis', className: 'genesis-dock', colorScheme: 'dark', gap: 1, dndTabIndicator: 'line', dndOverlayMounting: 'absolute' },
-      getTabContextMenuItems: () => ['maximize', 'float', 'popout', 'separator', 'close', 'closeOthers'],
+      getTabContextMenuItems: ({ panel }) => ['maximize', 'float', ...(panel.id === 'sketch-picture' ? [] : (['popout'] as const)), 'separator', 'close', 'closeOthers'],
       createWatermarkComponent: () => {
         const element = document.createElement('div');
         element.className = 'watermark';
@@ -81,7 +85,8 @@ export function Workspace({ session: s, onWindow }: { session: Session; onWindow
     });
     const has = (v: ViewName): boolean => api.getPanel(v) !== undefined;
     const panel = (v: ViewName, where: Parameters<DockviewApi['addPanel']>[0]['position'], size: { w?: number; h?: number } = {}, inactive = false): void => {
-      api.addPanel({ id: v, component: v, title: VIEWS[v], inactive, minimumWidth: 120, minimumHeight: 60, ...(where ? { position: where } : {}), ...(size.w ? { initialWidth: size.w } : {}), ...(size.h ? { initialHeight: size.h } : {}) });
+      // A frame starts again when it moves in the page, so its panel keeps its element in place.
+      api.addPanel({ id: v, component: v, title: VIEWS[v], inactive, renderer: v === 'sketch-picture' ? 'always' : 'onlyWhenVisible', minimumWidth: 120, minimumHeight: 60, ...(where ? { position: where } : {}), ...(size.w ? { initialWidth: size.w } : {}), ...(size.h ? { initialHeight: size.h } : {}) });
     };
     const build = (name: LayoutName): void => {
       api.clear();

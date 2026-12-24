@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { capLoops, findLine } from '../src/ui/shader.ts';
+import { capLoops } from '../src/code/loops.ts';
+import { findLine } from '../src/ui/shader.ts';
 import { decode } from '../src/ui/sandbox.ts';
 
 describe('capLoops', () => {
   it('ends every kind of loop and keeps the lines', () => {
     const src = 'fn f(n: u32) -> f32 {\n  var a = 0.0;\n  for (var i = 0u; i < n; i++) { // for { {\n    while a < 3.0 { a += 1.0; }\n  }\n  loop { a += 1.0; if (a > 9.0) { break; } }\n  return a;\n}', out = capLoops(src, 'my.program');
-    expect(out.split('\n')).toHaveLength(src.split('\n').length);
+    expect(out.split('\n')).toHaveLength(src.split('\n').length + 1);
     expect(out.match(/break; \}/g)).toHaveLength(4);
     expect(out.match(/var turns_\d = 0u/g)).toHaveLength(3);
-    expect(out.startsWith('var<private> spent_my_program: u32; fn f')).toBe(true);
+    expect(out.endsWith('\nvar<private> spent_my_program: u32;')).toBe(true); // directives must stay first
     const plain = out.replace(/\/\/.*$/gm, '');
     expect(plain.split('{').length).toBe(plain.split('}').length);
   });
