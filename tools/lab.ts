@@ -139,6 +139,9 @@ export class LabBrowser {
   }
 }
 
+/** Chrome gave up, as it sometimes does when the GPU or the memory is overloaded. That says nothing about the sources. */
+export const browserCrashed = (e: unknown): boolean => e instanceof Error && /Target crashed|Target page, context or browser has been closed/.test(e.message);
+
 export interface GpuLoad { name: string; driver: string; utilisation: number; memoryMiB: number; clockMHz: number; maxClockMHz: number; temperature: number; slowed: string[] }
 /** What the GPU is doing now, other programs included. Null without nvidia-smi. */
 export function gpuLoad(): GpuLoad | null {

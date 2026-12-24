@@ -14,7 +14,7 @@ Exit code 0 means that every check passed, 1 that one failed, 2 that the argumen
 | Check | What it proves |
 |---|---|
 | `shaders` | Every scene, generator default, example and surface program compiles without a warning, in the path tracer and in the preview. |
-| `visual` | The calibration pictures are the same apart from noise. |
+| `visual` | Six small pictures of `calibration`, `perpetual-machine` and `infinite-cathedral` are the same apart from noise. |
 | `physics` | White furnaces, lights and fog agree with exact answers. One ball looks the same as a sphere, a mesh and an implicit surface. |
 | `budgets` | Time per sample, triangles, instances, memory, cooking and compiling stay inside `budgets.json`. |
 | `lifecycle` | GPU memory does not grow and returns to zero. A dead GPU process is reported, and a new engine works. |
@@ -23,7 +23,12 @@ Exit code 0 means that every check passed, 1 that one failed, 2 that the argumen
 ## When a picture changed
 Open the difference picture that the check names (`out/quality/visual`): before, after, difference. If the change is wanted, run `visual --accept`, **look at the new pictures** in `baselines/`, and commit them with the change that caused them. Never accept to make a check pass.
 
-Identical pixels pass at once. Otherwise the check renders several pictures with other random numbers and compares the averages with the noise. `visual --prove` plants nine faults, such as a key light that is 2% too bright, and two harmless changes. Run it after any change to `image.ts` or `checks/visual.ts`.
+Identical pixels pass at once. Otherwise the check renders several pictures with other random numbers and compares the averages with the noise. `visual --prove` plants twelve faults, such as a key light that is 2% too bright or fog that is 10% denser, and four harmless changes. Run it after any change to `image.ts` or `checks/visual.ts`.
+
+`--only machine` limits any of this to pictures whose name starts like that. Use it to save GPU time. A wanted change to one of these scenes also changes its picture, so accept it in the same commit.
+
+## When the browser crashes
+On an overloaded GPU, Chrome sometimes gives up. The check then runs once more in a new browser, and its first note starts with `RETRIED`. If that happens on a quiet GPU, look for a cause.
 
 ## Reading the budgets
 Other programs use the same GPU, and it slows down when it is hot, so milliseconds change by a factor of three from minute to minute. Costs are therefore multiples of a fixed kernel (`lab/reference.wgsl.ts`) that runs before and after every sample. Even so, the same code measured 1.3 on a quiet GPU and 2.6 on a busy one. The limits only catch a cost that grows two to three times. For less, use `--against`: it found 1.00 ± 0.05 for identical code on `calibration`, but only 0.7 to 1.6 on `perpetual-machine`. Raise a limit in the commit that needs it, and say why.

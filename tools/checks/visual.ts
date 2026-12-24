@@ -13,8 +13,12 @@ export const PICTURES: Readonly<Record<string, PictureSpec>> = {
   'calibration-still': { ...small, scene: 'calibration', time: 0 },
   'calibration-discs': { ...small, scene: 'calibration', time: 0, edits: [{ op: 'set-param', node: 'camera', param: 'targetZ', value: 32 }, { op: 'set-param', node: 'camera', param: 'distance', value: 330 }, { op: 'set-param', node: 'camera', param: 'elevation', value: 42 }] },
   'calibration-lens': { ...small, scene: 'calibration', time: 1.3, edits: [{ op: 'set-param', node: 'camera', param: 'fStop', value: 1.4 }, { op: 'set-param', node: 'camera', param: 'focusOffset', value: -40 }, { op: 'set-param', node: 'orb', param: 'turns', value: 8 }, { op: 'set-scene', value: { shutter: 1 } }] },
+  'machine-heart': { width: 384, height: 216, samples: 32, denoise: 2.5, scene: 'perpetual-machine', shot: 'heart', time: 17 },
+  'cathedral-fog': { width: 384, height: 216, samples: 32, denoise: 3.5, scene: 'infinite-cathedral', time: 2 },
   'calibration-preview': { ...small, scene: 'calibration', time: 0, mode: 'preview' },
 };
+/** Pictures whose name starts with `only`. */
+const chosen = (only: string): [string, PictureSpec][] => Object.entries(PICTURES).filter(([name]) => name.startsWith(only));
 const shoot = async (lab: LabBrowser, spec: PictureSpec, noise?: number): Promise<Picture> => {
   const { rgba } = await lab.run('picture', noise === undefined ? spec : { ...spec, noise });
   return { width: spec.width, height: spec.height, rgba: Buffer.from(rgba, 'base64'), text: {} };
@@ -33,10 +37,10 @@ const describe = (v: Verdict): string => (v.ok ? `same picture, other noise (${v
 const save = (name: string, data: Uint8Array): string => { mkdirSync(OUT, { recursive: true }); const file = join(OUT, name); writeFileSync(file, data); return relative(ROOT, file).replaceAll('\\', '/'); };
 
 /** Stores what is rendered now as the reference. Open the pictures before you commit them. */
-export async function acceptPictures(lab: LabBrowser): Promise<Report> {
+export async function acceptPictures(lab: LabBrowser, only = ''): Promise<Report> {
   const r = report('visual accept'), load = gpuLoad();
   mkdirSync(STORE, { recursive: true });
-  for (const [name, spec] of Object.entries(PICTURES)) {
+  for (const [name, spec] of chosen(only)) {
     const now = await shoot(lab, spec);
     const text = { Software: 'Genesis Studio', Source: lab.source, Spec: JSON.stringify(spec), Machine: `${load?.name ?? 'unknown GPU'}, driver ${load?.driver ?? '?'}, Chrome ${lab.chrome}` };
     writeFileSync(join(STORE, `${name}.png`), encodePng(now.width, now.height, now.rgba, text));
@@ -47,9 +51,9 @@ export async function acceptPictures(lab: LabBrowser): Promise<Report> {
 }
 
 /** Compares with the stored references, or with what another revision renders now on the same GPU. */
-export async function checkPictures(lab: LabBrowser, against?: LabBrowser): Promise<Report> {
+export async function checkPictures(lab: LabBrowser, against?: LabBrowser, only = ''): Promise<Report> {
   const r = report('visual');
-  for (const [name, spec] of Object.entries(PICTURES)) {
+  for (const [name, spec] of chosen(only)) {
     const file = join(STORE, `${name}.png`);
     if (!against && !existsSync(file)) { r.failures.push(`${name} has no reference. Look at the picture, then run: node tools/quality.ts visual --accept`); continue; }
     const before = against ? await shoot(against, spec) : decodePng(readFileSync(file));
@@ -76,16 +80,21 @@ const FAULTS: readonly Fault[] = [
   { name: 'oxide film 5% thicker', picture: 'calibration-still', patches: [{ file: 'packages/render/src/film.wgsl.ts', find: 'let opd = 2.0 * eta2 * thickness * cos2;', replace: 'let opd = 2.1 * eta2 * thickness * cos2;' }] },
   { name: 'denoiser three times stronger', picture: 'calibration-discs', patches: [{ file: 'packages/render/src/post.ts', find: 'let sigma = u.strength * sqrt(', replace: 'let sigma = 3.0 * u.strength * sqrt(' }] },
   { name: 'Geneva stripes without their fan', picture: 'calibration-discs', patches: [{ file: 'packages/library/src/surface/finishes.ts', find: 'let t = across * cos(f * 1.1) + along * sin(f * 1.1);', replace: 'let t = across;' }] },
+  { name: 'wave 3% higher', picture: 'machine-heart', edits: param('wave', 'lift', 14.42) },
+  { name: 'fog 10% denser', picture: 'cathedral-fog', edits: param('light', 'air', 0.33) },
+  { name: 'cathedral ribs 10% thicker', picture: 'cathedral-fog', edits: param('halls', 'rib', 0.01155) },
   { name: 'light weights that do not add up', picture: 'calibration-still', patches: [{ file: kernel, find: '(pl / (pl * pl + pb * pb))', replace: '(1.0 / (pl + pb))' }] },
   { name: 'other random numbers', harmless: true, picture: 'calibration-still', patches: [{ file: kernel, find: 'dim * 0x9e3779b9u', replace: 'dim * 0x9e3779b1u' }] },
+  { name: 'other random numbers in the machine', harmless: true, picture: 'machine-heart', patches: [{ file: kernel, find: 'dim * 0x9e3779b9u', replace: 'dim * 0x9e3779b1u' }] },
+  { name: 'other random numbers in fog', harmless: true, picture: 'cathedral-fog', patches: [{ file: kernel, find: 'dim * 0x9e3779b9u', replace: 'dim * 0x9e3779b1u' }] },
   { name: 'other random numbers through the lens', harmless: true, picture: 'calibration-lens', patches: [{ file: kernel, find: 'dim * 0x9e3779b9u', replace: 'dim * 0x9e3779b1u' }] },
 ];
 
 /** Plants known faults in copies of the sources and checks that the comparison notices each of them. */
-export async function provePictures(clean: LabBrowser, rev?: string): Promise<Report> {
+export async function provePictures(clean: LabBrowser, rev?: string, only = ''): Promise<Report> {
   const r = report('visual prove'), studied = new Map<string, Promise<Statistics>>();
   const reference = (name: string): Promise<Statistics> => { if (!studied.has(name)) studied.set(name, study(clean, PICTURES[name], 'before')); return studied.get(name)!; };
-  await pool(FAULTS, 3, async (f) => {
+  await pool(FAULTS.filter((f) => f.picture.startsWith(only)), 3, async (f) => {
     const spec = PICTURES[f.picture];
     let lab = clean;
     try {
