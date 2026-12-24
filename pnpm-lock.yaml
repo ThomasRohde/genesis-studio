@@ -101,9 +101,18 @@ importers:
 
   packages/agent:
     dependencies:
+      '@genesis/library':
+        specifier: workspace:*
+        version: link:../library
+      '@genesis/runtime':
+        specifier: workspace:*
+        version: link:../runtime
       '@genesis/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@genesis/sound':
+        specifier: workspace:*
+        version: link:../sound
       '@modelcontextprotocol/server':
         specifier: 2.6.0
         version: 2.6.0

@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { soundCommands } from './sound-commands.ts';
 
 /**
  * One table describes every operation. The page executes them, the host forwards them, and the CLI and the MCP
@@ -48,7 +49,7 @@ const projectName = z.string().regex(/^[a-z0-9-]+$/).describe('Small letters, di
 const sourcePath = z.string().max(300).describe('Path inside the project, such as scenes/calibration.scene.ts.');
 const draftText = z.string().max(524_288);
 /** `destroys` marks commands that replace or remove something a person made. MCP clients ask before they run them. */
-interface CommandSpec { readonly on: 'host' | 'page'; readonly about: string; readonly input: z.ZodType; readonly destroys?: true }
+interface CommandSpec { readonly on: 'host' | 'page'; readonly about: string; readonly input: z.ZodType; readonly destroys?: true; /** Works only from a studio window. The MCP server does not offer it. */ readonly by?: 'person' }
 
 export const commands = {
   'host.status': { on: 'host', about: 'Adapter, open scene and running jobs.', input: z.object({}) },
@@ -101,6 +102,7 @@ export const commands = {
       redoFrom: z.number().min(0).optional().describe('Seconds. Finished frames from here on are set aside, not deleted, and rendered again.') }),
   },
   'job.status': { on: 'host', about: 'Progress of a job.', input: z.object({ id: z.string() }) },
+  ...soundCommands,
   'job.cancel': { on: 'host', about: 'Stops a job after the frame at hand. The finished frames are kept, and the video holds the first of them.', input: z.object({ id: z.string() }) },
 } as const satisfies Record<string, CommandSpec>;
 

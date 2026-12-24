@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -13,8 +13,10 @@ import { assertCodec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, t
 import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './png.ts';
 import { Projects } from './project.ts';
 import { isSketch, serveSketch } from './sketch.ts';
-import { bundleTrial, checkSource, listSource, readSource, stopChecker, writeSource } from './source.ts';
+import { isSoundPath, runSound, SoundDesk } from './sound.ts';
+import { bundleTrial, checkSource, listSource, locate, readSource, stopChecker, writeSource } from './source.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
+import { sameSecret, Windows } from './windows.ts';
 
 /**
  * Render host. Serves the studio, keeps a warm headless Chrome on the real GPU and exposes one RPC endpoint.
@@ -67,6 +69,7 @@ async function snapshot(): Promise<(q: IncomingMessage, r: ServerResponse) => vo
 let page: WebSocket | null = null;
 /** An open studio window owns the open scene. Agents then edit what the person sees, while renders stay in the headless page. */
 let studio: WebSocket | null = null;
+const windows = new Windows();
 let waiting: { yes: (ws: WebSocket) => void; no: (e: GenesisError) => void }[] = [];
 /** Set while the render page sits there without having started. It belongs to the socket of that page and goes with it. */
 let broken: { ws: WebSocket; error: GenesisError } | null = null;
@@ -89,7 +92,7 @@ http.on('upgrade', (q, socket, head) => {
     ws.on('message', (raw) => {
       const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; failed?: unknown; id?: string; reply?: RpcResult };
       if (m.log) say('[page]', m.log);
-      if (m.ready && url.searchParams.get('role') === 'studio') { studio = ws; say('studio connected'); } else if (m.ready) {
+      if (m.ready && url.searchParams.get('role') === 'studio') { studio = ws; windows.open(ws); say('studio connected'); } else if (m.ready) {
         gpuInfo = m.ready; page = ws; broken = null;
         say('page ready', JSON.stringify(m.ready).slice(0, 200));
         waiting.forEach((f) => f.yes(ws)); waiting = [];
@@ -107,6 +110,7 @@ http.on('upgrade', (q, socket, head) => {
       }
     });
     ws.on('close', () => {
+      windows.close(ws);
       if (studio === ws) { studio = null; say('studio closed'); }
       if (broken?.ws === ws) broken = null;
       if (page !== ws) return;
@@ -188,7 +192,12 @@ const base = (i: CommandInput<'render.frame'> | CommandInput<'render.sheet'> | C
   clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode }) as Omit<PageRender, 'upload' | 'time'>;
 
 const projects = new Projects();
-const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>) => Promise<unknown> } = {
+const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
+  run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
+  open: async () => (studio ? ((await ask('scene.get', {})) as SceneDocument) : null),
+});
+/** `person` is true for calls from a studio window. */
+const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, person: boolean) => Promise<unknown> } = {
   'host.status': async () => ({ origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: studio !== null, jobs: [...jobs.values()].map(report) }),
   'studio.open': async () => { spawn(browser(), [`--app=${origin}/#${token}`, '--start-maximized'], { detached: true, stdio: 'ignore' }).unref(); return { opened: `${origin}/` }; },
   'host.stop': async () => { setTimeout(shutdown, 100); return { stopping: true }; },
@@ -205,7 +214,36 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'source.read': async ({ path }) => readSource(path),
   'source.check': async ({ path, text }) => checkSource(path, text),
   'source.trial': async ({ path, text }) => bundleTrial(path, text),
-  'source.write': async ({ path, text, base }) => { const r = writeSource(path, text, base); say('source written', r.path); return r; },
+  'source.write': async ({ path, text, base }, person) => {
+    // The real path counts, so another spelling does not get around the rule.
+    const at = locate(path, 'write').path;
+    if (!isSoundPath(at)) { const r = writeSource(path, text, base); say('source written', r.path); return r; }
+    if (!person) throw fail('source.sound', `${at} is sound code, and a person may have paused the work or hold a value in it`, 'an agent uses sound.write. In the studio, wait until the window is connected again and save once more. The text in the editor is still there');
+    return sound.saved(at, text, base);
+  },
+  'sound.list': async () => sound.list(),
+  'sound.state': async ({ scene }) => sound.view(scene),
+  'sound.begin': async ({ scene, task, goal }) => sound.begin(scene, task, goal),
+  'sound.work': async ({ scene, part, says }) => sound.work(scene, part, says),
+  'sound.set': async ({ scene, id, to, why }) => sound.set(scene, id, to, why),
+  'sound.write': async ({ scene, path, text, base, why }) => sound.write(scene, path, text, base, why),
+  'sound.undo': async ({ scene, step, why }) => sound.undo(scene, step, why),
+  'sound.measure': async ({ scene }) => { const r = await sound.measure(scene); return { mix: r.mix, sounds: r.sounds }; },
+  'sound.render': async ({ scene, sound: only, before, film, out }) => {
+    const wav = await sound.render(scene, only, before, film), full = inside(out ?? `out/sound/${film ?? scene}-${stamp()}.wav`);
+    writeFileSync(full, wav);
+    return { path: shown(full), bytes: wav.length };
+  },
+  'sound.listen': async ({ scene, says }) => sound.listen(scene, says),
+  'sound.wait': async ({ scene, since, seconds }) => sound.wait(scene, since, seconds),
+  'sound.answer': async ({ scene, note, text }) => sound.answer(scene, note, text),
+  'sound.before': async ({ scene }) => sound.before(scene),
+  'sound.pause': async ({ scene, on }) => sound.pause(scene, on),
+  'sound.hold': async ({ scene, id, from, to }) => sound.hold(scene, id, from, to),
+  'sound.release': async ({ scene, id, back }) => sound.release(scene, id, back),
+  'sound.note': async ({ scene, part, text }) => sound.note(scene, part, text),
+  'sound.revert': async ({ scene, step }) => sound.revert(scene, step),
+  'sound.decide': async ({ scene, keep }) => sound.decide(scene, keep),
   'render.frame': async (i) => {
     const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }), screen = toScreen(r.rgba, i.depth);
     const out = inside(i.out ?? `out/frames/${i.scene ?? 'open'}-${stamp()}.png`);
@@ -324,22 +362,20 @@ const simulated = async (doc: SceneDocument): Promise<boolean> => {
   return doc.nodes.some((n) => list.find((g) => g.id === n.generator.split('@')[0])?.temporal === 'stateful');
 };
 
-async function run(method: string, params: unknown): Promise<RpcResult> {
+async function run(method: string, params: unknown, person: boolean): Promise<RpcResult> {
   try {
     if (!Object.hasOwn(commands, method)) throw fail('command.unknown', `there is no command "${method}"`, `commands: ${Object.keys(commands).join(', ')}`);
     const spec = commands[method as CommandName];
+    if ('by' in spec && !person) throw fail('command.person', `${method} is for the person at the studio window`, 'agents read sound.state and wait with sound.wait');
     const parsed = spec.input.safeParse(params ?? {});
     if (!parsed.success) throw new GenesisError(parsed.error.issues.map((x) => ({ severity: 'error' as const, code: 'command.input', message: x.message, path: x.path.join('.') })));
-    const result = spec.on === 'host' ? await (handlers as Record<string, (i: unknown) => Promise<unknown>>)[method](parsed.data) : await ask(method, parsed.data);
+    const result = spec.on === 'host' ? await (handlers as Record<string, (i: unknown, person: boolean) => Promise<unknown>>)[method](parsed.data, person) : await ask(method, parsed.data);
     return { ok: true, result };
   } catch (e) { return { ok: false, diagnostics: toDiagnostics(e) }; }
 }
 
 // ---------------------------------------------------------------- http
-function sameToken(given: string | null | undefined): boolean {
-  const a = Buffer.from(given ?? ''), b = Buffer.from(token);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
+const sameToken = (given: string | null | undefined): boolean => sameSecret(given, token);
 const read = async (q: IncomingMessage, limit: number): Promise<Buffer> => {
   const parts: Buffer[] = [];
   let size = 0;
@@ -369,7 +405,7 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
     }
     if (q.method === 'POST' && url.pathname === '/genesis/rpc' && q.headers['content-type'] === 'application/json') {
       const { method, params } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown };
-      send(200, await run(method, params)); touch(); return;
+      send(200, await run(method, params, windows.person(q.headers['x-genesis-window']))); touch(); return;
     }
     send(404, { error: 'not found' });
   } catch (e) { if (!r.headersSent) send(500, { ok: false, diagnostics: toDiagnostics(e) }); }

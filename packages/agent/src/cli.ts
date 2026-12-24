@@ -4,7 +4,7 @@ import type { HostState } from './client.ts';
 import { commands, type CommandName } from './protocol.ts';
 
 const [, , name, ...rest] = process.argv;
-const usage = (): string => ['Usage: genesis <command> [--name value …] [--json {…}]', '', ...Object.entries(commands).map(([k, c]) => `  ${k.padEnd(20)} ${c.about}`), '', 'genesis <command> --help shows its arguments. Values may be JSON.', 'render.video waits for the job unless --detach is given. The same command with the same --out continues a film that stopped.',
+const usage = (): string => ['Usage: genesis <command> [--name value …] [--json {…}]', '', ...Object.entries(commands).map(([k, c]) => `  ${k.padEnd(20)} ${'by' in c ? '(studio window only) ' : ''}${c.about}`), '', 'genesis <command> --help shows its arguments. Values may be JSON.', 'render.video waits for the job unless --detach is given. The same command with the same --out continues a film that stopped.',
   '--frozen uses a second host that works from a snapshot of the source, so edits cannot disturb it. host.stop --frozen ends it, and the next start takes a new snapshot.'].join('\n');
 
 if (!name || name === '--help' || name === 'help') { console.log(usage()); process.exit(0); }

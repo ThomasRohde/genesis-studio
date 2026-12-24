@@ -1,0 +1,29 @@
+# ADR 0004: Sound is code, an agent works on it and a person decides
+
+Date: 2026-12-24. Status: accepted. The architecture owner agreed to the contract, the process and the window ticket. The rules of the work come from the design of the Sound view that the project's owner approved.
+
+| # | Decision | Why | What it costs |
+|---|---|---|---|
+| 1 | Generators tell what their mechanism does (`events`, see docs/contracts.md). A soundtrack under `scenes/sound/<scene>` listens to it | A tick falls when a tooth meets a tooth, also after somebody changes the machine. No time is written by hand | Each mechanism has to report its events |
+| 2 | The code becomes a plan of plain numbers, and only the plan becomes samples | The studio, a worker and the command line get the same samples. The state before a round of work is stored as a plan and still plays when the code has changed | A plan of 24 seconds is about 0.7 MB |
+| 3 | The camera of the cut is the ear | Near is loud, and a cut in the picture is a cut in the sound | Every film with other cameras needs a sound file of its own (`sound.render --film`) |
+| 4 | The host runs sound code only in a separate Node process under `--permission`: it reads `packages`, `scenes` and `node_modules`, and has no files to write, no network, no programs, no GPU, 60 seconds and 1 GB | The host never runs code of a scene. The token of the host stays out of reach | A measurement takes about 4 seconds |
+| 5 | Values are plain numbers in the code. The host finds them by parsing and changes only that number | One source of truth for the editor, the network, a person and an agent | A value that is computed in the code cannot be dragged |
+
+## Rules of the work
+
+From the approved design: the agent does the work and the person watches.
+
+- A pause stops the agent before its next change. The host refuses the change, whatever the agent does.
+- A value that the person set stays. `sound.set` and `sound.write` refuse to change, hide or remove it.
+- Only the person keeps a round or takes all of it back. The agent measures, but it cannot hear, so it asks the person to listen.
+- A refusal says who paused or holds what, and since when. `sound.state` shows the same, so nothing happens in silence.
+- The agent answers every note.
+- Sound code that fails its types or does not run is refused or taken back.
+
+These commands (`by: 'person'`) work only from a studio window. The host gives each window a ticket over its own socket, and the ticket ends with that socket. **This is no protection.** It keeps an honest agent from doing by mistake what is the person's to do. A program with a shell can write the files directly. The host cannot prevent that, so it compares and shows it: `conflicts` lists held values that say something else now, and `outside` lists files that changed around the commands.
+
+## What this does not cover
+
+- Nobody has judged the sound but the person who listens. Measurements only say what changed.
+- Seen in a test with Node 25.9: file writes, the host's state file, child processes and `fetch` are refused. Windows gives every process a few variables such as the user name, so sound code can read those, but it has no way to send them.

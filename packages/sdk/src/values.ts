@@ -240,7 +240,7 @@ export interface ScalarField { readonly kind: 'scalar-field'; readonly id: strin
 export interface VectorField { readonly kind: 'vector-field'; readonly id: string; readonly wgsl: string; readonly at: (p: Vec3, t: number) => Vec3 }
 
 /** Two surfaces that meet, such as a pair of teeth. */
-export interface Contact { readonly t: number; readonly at: Vec3; /** Speed of the parts at that place, in scene units per second. */ readonly speed: number; /** Which part, such as the number of a planet or a ball. */ readonly part: number }
+export interface Contact { readonly t: number; readonly at: Vec3; /** Speed of the parts at that place, in scene units per second. */ readonly speed: number; /** Which part, such as the number of a planet or a ball. */ readonly part: number; /** How much it matters, from 0 to 1, where the mechanism knows it. */ readonly weight?: number; /** End in seconds of something that lasts. */ readonly until?: number }
 /**
  * Moments that one mechanism makes. They are sorted, lie in [0, duration) and are equal for equal parameters. In a loop
  * the end is the start of the next round, so an event at the seam stands at 0 and never at `duration`.

@@ -12,7 +12,7 @@ import { ROOT } from './client.ts';
  * closed: a fixed list of folders, resolved on disk, plain .ts files only, and nothing that starts with a dot.
  */
 const WRITABLE = ['scenes', 'packages/library/src', 'packages/simulation/src'] as const;
-const READABLE = [...WRITABLE, 'packages/sdk/src', 'packages/geometry/src', 'packages/gpu/src', 'packages/render/src', 'packages/runtime/src'] as const;
+const READABLE = [...WRITABLE, 'packages/sdk/src', 'packages/geometry/src', 'packages/gpu/src', 'packages/render/src', 'packages/runtime/src', 'packages/sound/src'] as const;
 const MAX_BYTES = 512 << 10;
 const TRIAL = 'apps/studio/src/trial';
 const fail = (code: string, message: string, hint?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(hint ? { hint } : {}) });

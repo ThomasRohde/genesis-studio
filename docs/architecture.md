@@ -17,7 +17,8 @@ scenes/*.scene.ts ──► SceneDocument ──► Cooker ──► SceneValue 
 | `runtime` | Validation, edits, history, cached cooking, simulation stepping, `Engine` | sdk, gpu, render |
 | `simulation` | Stateful GPU generators | sdk |
 | `library` | Generators and surface programs, and the list of all generators | sdk, geometry, simulation |
-| `agent` | Protocol table, render host, CLI, MCP server | sdk |
+| `sound` | Sound code to plan, plan to samples, measurement, WAV. Runs anywhere without a GPU | sdk |
+| `agent` | Protocol table, render host, CLI, MCP server, the process that runs sound code | sdk, sound. The sound process also library and runtime |
 | `apps/studio` | The studio, the headless render page and the bridge between page and host | all |
 
 ## How a frame is made
@@ -65,6 +66,9 @@ A camera is a node like any other: a pure function of time that returns a pose. 
 ## Agents
 
 `packages/agent/src/protocol.ts` lists every operation once. The CLI, the MCP server and argument checks derive from it. The host spawns Chrome without a window on the discrete GPU, and the page dials back. Pixels return over HTTP from an offscreen texture, never from a screenshot. The host listens on 127.0.0.1 only, and checks a per-launch token, `Host` and `Origin`.
+
+### Agents and sound
+Sound is worked on in rounds: `sound.begin` with the task in the person's words, `sound.work` to say where, `sound.set` and `sound.write` for changes, `sound.wait` and `sound.answer` for what the person says, `sound.listen` to ask them to decide. `source.write` refuses files under `scenes/sound` to agents, because a person may have paused the work or hold a value there. See [ADR 0004](adr/0004-sound.md). `sound.render` writes a WAV to `out/sound/`, or where `--out` says.
 
 ## The studio window
 

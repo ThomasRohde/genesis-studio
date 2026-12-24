@@ -96,7 +96,7 @@ A generator may offer an output `events` of type `events`: what its mechanism do
 - Compute them when somebody asks, not in `cook`. A person who drags a parameter must not wait for them.
 - The list is sorted by time, lies in [0, duration), and is equal for equal parameters.
 - In a loop the end is the start of the next round. An event at the seam stands at 0 and never at `duration`, so none is missing and none comes twice.
-- `at` is where it happens, in scene units. `speed` is the speed of the parts there, in scene units per second. `part` tells planets or spheres apart.
+- `at` is where it happens, in scene units. `speed` is the speed of the parts there, in scene units per second. `part` tells planets or spheres apart. `weight` (0 to 1) and `until` (seconds) are optional, for events that matter more or last.
 - Do not claim more than the mechanism does. The balance of the tourbillon swings freely, so its stream is a swing and not an escapement.
 
 ## Adding a generator

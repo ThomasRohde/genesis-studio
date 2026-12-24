@@ -35,27 +35,24 @@ export function loudness(s: Stereo): number {
 }
 
 /** In place, for a length that is a power of two. */
-export function fft(re: Float64Array, im: Float64Array): void {
+export function fft(re: Float64Array, im: Float64Array, turn = turnsOf(re.length)): void {
   const n = re.length;
-  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
-  for (let len = 2; len <= n; len <<= 1) {
-    const step = (-2 * Math.PI) / len, half = len >> 1;
-    for (let k = 0; k < half; k++) {
-      const c = Math.cos(step * k), s = Math.sin(step * k);
-      for (let i = k; i < n; i += len) { const j = i + half, x = re[j] * c - im[j] * s, y = re[j] * s + im[j] * c; re[j] = re[i] - x; im[j] = im[i] - y; re[i] += x; im[i] += y; }
-    }
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { const a = re[i], b = im[i]; re[i] = re[j]; re[j] = a; im[i] = im[j]; im[j] = b; } }
+  for (let half = 1, stride = n >> 1; half < n; half <<= 1, stride >>= 1) for (let i = 0; i < n; i += half * 2) for (let k = 0; k < half; k++) {
+    const c = turn[k * stride * 2], s = turn[k * stride * 2 + 1], a = i + k, b = a + half, x = re[b] * c - im[b] * s, y = re[b] * s + im[b] * c;
+    re[b] = re[a] - x; im[b] = im[a] - y; re[a] += x; im[a] += y;
   }
 }
+const turnsOf = (n: number): Float64Array => { const t = new Float64Array(n); for (let k = 0; k < n / 2; k++) { t[k * 2] = Math.cos((-2 * Math.PI * k) / n); t[k * 2 + 1] = Math.sin((-2 * Math.PI * k) / n); } return t; };
 const SIZE = 8192;
 /** Mean power of the whole length per bin of 5.9 Hz. */
 export function spectrum(s: Stereo): Float64Array {
-  const out = new Float64Array(SIZE / 2), hop = SIZE / 2, n = s.left.length;
+  const out = new Float64Array(SIZE / 2), hop = SIZE / 2, n = s.left.length, re = new Float64Array(SIZE), im = new Float64Array(SIZE), turn = turnsOf(SIZE), hann = Float64Array.from({ length: SIZE }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / SIZE));
   let count = 0;
   for (let at = 0; at < n; at += hop) {
     // Left and right travel as one complex signal. The two halves of the result hold both powers.
-    const re = new Float64Array(SIZE), im = new Float64Array(SIZE);
-    for (let i = 0; i < SIZE && at + i < n; i++) { const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / SIZE); re[i] = s.left[at + i] * w; im[i] = s.right[at + i] * w; }
-    fft(re, im); count++;
+    for (let i = 0; i < SIZE; i++) { re[i] = at + i < n ? s.left[at + i] * hann[i] : 0; im[i] = at + i < n ? s.right[at + i] * hann[i] : 0; }
+    fft(re, im, turn); count++;
     for (let k = 1; k < SIZE / 2; k++) out[k] += (re[k] ** 2 + im[k] ** 2 + re[SIZE - k] ** 2 + im[SIZE - k] ** 2) / 2;
   }
   for (let k = 0; k < out.length; k++) out[k] /= Math.max(1, count);

@@ -10,11 +10,12 @@ import { commands, type CommandName } from './protocol.ts';
  * MCP server over stdio. Every tool comes from the protocol table, so it can do what the CLI can do.
  * Renders return the picture itself, because an agent has to look at what it made.
  */
-const READS = /\.(status|list|get|history|validate|inspect|describe|read|check|trial|versions)$/;
+const READS = /\.(status|list|get|history|validate|inspect|describe|read|check|trial|versions|state|measure|wait)$/;
 const instructions = `Genesis Studio makes pictures and films from code. Work in a loop: edit the scene, validate it, render a small frame, look at it, criticise it, refine it.
 Start with scene_list and generators_list. generators_describe gives the parameters of a generator. scene_open and scene_edit work on the open scene, which a person may be watching in the studio window.
 render_frame with mode "preview" is instant. mode "final" is path traced: 16 to 32 samples for a look, 128 or more for judging. render_sheet compares times, shots, variations or parameter values in one picture.
-Never call a picture good before you have looked at it.`;
+Never call a picture good before you have looked at it.
+Sound is code under scenes/sound. Work in rounds: sound_begin with the person's words, sound_work to say where you are, sound_set and sound_write for changes, sound_listen to ask the person. They watch, may pause you, hold values and leave notes: read each answer's "news", call sound_wait, and answer every note with sound_answer. You measure sound but cannot hear it, so never call it good. Only the person can keep a round.`;
 
 async function run(command: CommandName, input: unknown): Promise<CallToolResult> {
   const reply = await call(await connect(), command, input);
@@ -29,6 +30,7 @@ async function run(command: CommandName, input: unknown): Promise<CallToolResult
 serveStdio(() => {
   const server = new McpServer({ name: 'genesis-studio', version: '0.1.0' }, { capabilities: { tools: {} }, instructions });
   for (const [name, c] of Object.entries(commands) as [CommandName, (typeof commands)[CommandName]][]) {
+    if ('by' in c) continue;
     server.registerTool(name.replace('.', '_'), {
       description: c.about, inputSchema: c.input,
       annotations: { readOnlyHint: READS.test(name), destructiveHint: 'destroys' in c, openWorldHint: false },
