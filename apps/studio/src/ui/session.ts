@@ -1,4 +1,5 @@
 import { defineScene, GenesisError, ref, resolveParams, toDiagnostics, sampleTrack, type AnyGenerator, type Diagnostic, type ParamDef, type ParamTrack, type ParamValue, type SceneDocument, type SceneEdit, type SceneNode, type SceneValue, type Shot } from '@genesis/sdk';
+import type { ComponentChild } from 'preact';
 import type { CookedScene, Engine } from '@genesis/runtime';
 import type { RpcResult } from '@genesis/agent';
 import { LOOKS, type FrameView, type Look } from '@genesis/render';
@@ -8,7 +9,7 @@ import { Profiler } from './profiler.ts';
 import { capLoops } from '../code/loops.ts';
 import { changedIn, checkShader, withPrograms, withValue } from './shader.ts';
 import { ValueLook, type ValueReading } from './value.ts';
-import type { CodeAt, Place } from './place.ts';
+import type { CodeAt, Change, Place } from './place.ts';
 import type { Problem } from './sandbox.ts';
 import { Views } from './views.ts';
 import { fly, freeFrom, orbitParams, poseOf, type FreeCamera } from './view.ts';
@@ -62,6 +63,14 @@ export class Session {
   reveal(p: Place): void { this.wanted = p; if (p.focus) this.views.show('code'); this.changed(); }
   /** The line that a person chose in the editor. */
   codeAt: CodeAt | null = null;
+  /** Marked changes by file. The editor shows them there and as a dot on the tab. */
+  changes: ReadonlyMap<string, readonly Change[]> = new Map();
+  /** Marks what changed in a file. An empty list takes the marks away. */
+  mark(file: string, changes: readonly Change[]): void { const all = new Map(this.changes); if (changes.length) all.set(file, changes); else all.delete(file); this.changes = all; this.changed(); }
+  /** Draws below the text of the file in front, or gives null for files that it has nothing to say about. */
+  below: ((file: string) => ComponentChild) | null = null;
+  /** Tells the time while something else must lead, such as sound that plays. It gets the seconds since the last picture, and null means that the studio counts. */
+  clock: ((dt: number) => number | null) | null = null;
   /** The editor that was used last. The Explain view speaks about it. */
   writing: 'code' | 'sketch' = 'code';
   write(where: 'code' | 'sketch'): void { if (this.writing !== where) { this.writing = where; this.changed(); } }
@@ -443,7 +452,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       const now = await new Promise<number>((r) => requestAnimationFrame(r));
       const dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
-      if (this.playing) this.time = (this.time + dt) % this.document.duration;
+      if (this.playing) this.time = Math.max(0, this.clock?.(dt) ?? this.time + dt) % this.document.duration;
       if (this.free && this.held.size) {
         const h = this.held, way = (plus: string, minus: string): number => (Number(h.has(plus)) - Number(h.has(minus))) * dt * 0.6;
         this.steer((c) => fly(c, way('d', 'a'), way('e', 'q'), way('w', 's')));

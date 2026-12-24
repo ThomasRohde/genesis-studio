@@ -20,10 +20,10 @@ const groupOf = (path: string): string => GROUPS.find(([p]) => path.startsWith(p
 /** The text of the open files, with everything that happens to it. */
 export function Code({ session }: { session: Session }): JSX.Element {
   const d = useDesk(session), box = useRef<HTMLDivElement>(null), x = d.now, first = d.problems.find((p) => p.severity === 'error') ?? d.problems[0];
-  const move = useWindow(session, box);
+  const move = useWindow(session, box), below = x && session.below?.(x.path);
   useEffect(() => d.mount(box.current!), [d, move]);
   return <div class="code-view">
-    <div class="files-open" role="tablist" aria-label="Open files">{d.tabs.map((path) => { const edited = d.sheets.get(path)?.dirty ?? false; return <span key={path} class={path === x?.path ? 'on' : ''}><button role="tab" aria-selected={path === x?.path} title={path} onClick={() => void d.go(path)}>{path.split('/').pop()}{edited && <i aria-label="edited" />}</button><button class="close" aria-label={`Close ${short(path)}`} onClick={() => void d.close(path)}>×</button></span>; })}</div>
+    <div class="files-open" role="tablist" aria-label="Open files">{d.tabs.map((path) => { const edited = d.sheets.get(path)?.dirty ?? false; return <span key={path} class={path === x?.path ? 'on' : ''}><button role="tab" aria-selected={path === x?.path} title={path} onClick={() => void d.go(path)}>{path.split('/').pop()}{edited && <i aria-label="edited" />}{d.s.changes.has(path) && <i class="changed" aria-label="changed by the agent" />}</button><button class="close" aria-label={`Close ${short(path)}`} onClick={() => void d.close(path)}>×</button></span>; })}</div>
     <div class="code-tools">
       <button class="main" disabled={!x?.dirty} title="Ctrl+S" onClick={() => void d.save()}>Save</button><button disabled={!x?.dirty} onClick={() => d.revert()}>Revert</button><span class="gap" />
       <label class="inline"><input type="checkbox" class="switch" checked={d.live} onChange={(e) => d.setLive(e.currentTarget.checked)} />Show shader drafts in the picture</label>
@@ -32,6 +32,7 @@ export function Code({ session }: { session: Session }): JSX.Element {
     {d.ask ? <Ask d={d} /> : d.held && <div class="ask held" role="status"><p>The agent is now in {short(d.pathOf(d.held) ?? 'another file')}.</p><button onClick={() => void d.follow(true)}>Go there</button><button onClick={() => d.stay()}>Stay here</button></div>}
     {!d.ask && !d.held && d.missing && d.missing === x?.path && <div class="ask held" role="status"><p>That passage is not in this file any more.</p><button onClick={() => d.stay()}>Close</button></div>}
     <div class="code" key={move} ref={box} />
+    {below && <div class="code-below">{below}</div>}
     <div class={`code-foot ${first?.severity ?? ''}`} role="status">{first ? <><button class="say" onClick={() => d.jump(first)}><b>{first.line !== undefined && `Line ${first.line}: `}{(d.teach && first.say) || first.message}</b></button>{first.fix && x?.writable && <button onClick={() => d.apply(first.fix!)}>{first.fix.label}</button>}{d.problems.length > 1 && <button onClick={() => d.s.views.show('problems')}>All {d.problems.length}</button>}</> : <span>{d.busy ? 'Checking' : d.status || (x ? '' : 'Choose a file in the Files view.')}</span>}</div>
   </div>;
 }

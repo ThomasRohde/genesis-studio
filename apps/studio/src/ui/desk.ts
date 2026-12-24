@@ -8,7 +8,7 @@ import { digitsOf, edited, showValue, turnable, writeNumber, type Digits } from 
 import { subjectAt, type Subject } from '../code/subject.ts';
 import { placeIn, templateAt, templates, toFile } from '../code/templates.ts';
 import { runTrial, type Problem, type TrialBundle } from './sandbox.ts';
-import { linesOf, type Place } from './place.ts';
+import { linesOf, type Change, type Place } from './place.ts';
 import type { Session } from './session.ts';
 import { dragNumbers, type Turner } from './turn.ts';
 import { shadersOf } from './shader.ts';
@@ -59,6 +59,8 @@ export class Desk implements Turner {
   private touched = -Infinity;
   private visit: string | null = null;
   private asked = 0;
+  /** The changes that the front file shows now. */
+  private changes: { readonly of: readonly Change[] | undefined; readonly sheet: Sheet; readonly ids: string[] } | null = null;
   /** The picture does not show the chosen value yet. */
   preparing = false;
   /** The text that the shown value was last made from. */
@@ -84,7 +86,7 @@ export class Desk implements Turner {
     });
     import.meta.hot?.on('vite:afterUpdate', () => void this.refresh());
     connectLanguage((m) => { const x = [...this.sheets.values()].find((y) => y.model === m); return x ? { lens: this.lens, disk: x.disk, teach: this.teach, findings: x === this.now ? this.problems : [] } : null; });
-    s.subscribe(() => { if (s.wanted && this.editor) void this.follow(); if (this.shown && this.shown.scene !== s.document.name) this.hide(); if (this.seenShaders !== shadersVersion()) { clearTimeout(this.timers.inspect); this.timers.inspect = window.setTimeout(() => void this.inspect(), 300); } });
+    s.subscribe(() => { if (s.wanted && this.editor) void this.follow(); if (this.editor && this.changes?.of !== (this.now && s.changes.get(this.now.path))) this.markChanges(); if (this.shown && this.shown.scene !== s.document.name) this.hide(); if (this.seenShaders !== shadersVersion()) { clearTimeout(this.timers.inspect); this.timers.inspect = window.setTimeout(() => void this.inspect(), 300); } });
   }
   listen(f: () => void): () => void { this.hear.add(f); return () => { this.hear.delete(f); }; }
   redraw(): void { this.s.views.count('problems', this.problems.filter((p) => p.severity === 'error').length); for (const f of this.hear) f(); }
@@ -187,6 +189,15 @@ export class Desk implements Turner {
     this.visit = p.by === 'agent' && (!known || visited === path) ? path : null;
     this.redraw();
   }
+  /** Lays the marks of changes over the front file. The old text is drawn and never becomes part of the file. */
+  private markChanges(): void {
+    const x = this.now, old = this.changes;
+    if (old && !old.sheet.model.isDisposed()) old.sheet.model.deltaDecorations(old.ids, []);
+    if (!x) { this.changes = null; return; }
+    const of = this.s.changes.get(x.path), m = x.model;
+    const fits = (of ?? []).filter((c) => c.line >= 1 && c.line <= m.getLineCount() && c.to > c.from && m.getLineContent(c.line).slice(c.from - 1, c.to - 1) === c.now);
+    this.changes = { of, sheet: x, ids: m.deltaDecorations([], fits.map((c) => ({ range: new monaco.Range(c.line, c.from, c.line, c.to), options: { inlineClassName: 'change-now', ...(c.was ? { before: { content: c.was, inlineClassName: 'change-was', inlineClassNameAffectsLetterSpacing: true } } : {}), overviewRuler: { color: '#c9a45c', position: monaco.editor.OverviewRulerLane.Left }, stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges } }))) };
+  }
   stay(): void { this.held = null; this.missing = null; this.redraw(); }
   private unmark(): void { const m = this.marked; this.marked = null; if (m && !m.sheet.model.isDisposed()) m.sheet.model.deltaDecorations(m.ids, []); }
   /** A person used the editor. */
@@ -223,7 +234,7 @@ export class Desk implements Turner {
     if (!e || !x) return;
     e.setModel(x.model); e.updateOptions({ readOnly: !x.writable, readOnlyMessage: { value: 'This file is part of the engine and can only be read here.' } });
     if (x.view) e.restoreViewState(x.view);
-    this.mark(); this.point();
+    this.markChanges(); this.mark(); this.point();
   }
   /** Looks up the word under the cursor for the Explain view. */
   private point(): void {
@@ -404,7 +415,7 @@ export class Desk implements Turner {
       this.take(x, r.text, r.hash);
     } catch (e) { this.status = said(e); this.redraw(); }
   }
-  private take(x: Sheet, text: string, hash: string): void { x.disk = text.replaceAll('\r\n', '\n'); x.base = hash; this.replace(x, 0, x.model.getValueLength(), x.disk); x.dirty = false; this.ask = null; this.redraw(); void this.check(); }
+  private take(x: Sheet, text: string, hash: string): void { x.disk = text.replaceAll('\r\n', '\n'); x.base = hash; this.replace(x, 0, x.model.getValueLength(), x.disk); x.dirty = false; this.ask = null; if (this.now === x) this.markChanges(); this.redraw(); void this.check(); }
   async settle(way: 'theirs' | 'mine'): Promise<void> {
     const x = this.now;
     if (!x) return;

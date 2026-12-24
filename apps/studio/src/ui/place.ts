@@ -22,6 +22,16 @@ export interface Place {
 /** The line that a person chose in the editor. A place that was only shown does not count, so two views cannot chase each other. */
 export interface CodeAt { readonly file: string; readonly line: number }
 
+/** A piece of code that somebody else changed: the old text shows struck through before the new one. It changes nothing in the file. */
+export interface Change {
+  readonly line: number;
+  /** Columns from 1, `to` is behind the last character. */
+  readonly from: number; readonly to: number;
+  readonly was: string;
+  /** The text that must stand there. When the file says something else, the mark is left out. */
+  readonly now: string;
+}
+
 /** The lines that a place means in a text, or null when it names none that exist. */
 export function linesOf(p: Place, text: string): { readonly from: number; readonly to: number } | null {
   const lines = text.split('\n'), at = p.find ? text.indexOf(p.find) : -1;
