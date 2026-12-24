@@ -83,6 +83,7 @@ const FAULTS: readonly Fault[] = [
   { name: 'wave 3% higher', picture: 'machine-heart', scale: { node: 'wave', param: 'lift', by: 1.03 } },
   { name: 'fog 10% denser', picture: 'cathedral-fog', scale: { node: 'light', param: 'air', by: 1.1 } },
   { name: 'cathedral ribs 10% thicker', picture: 'cathedral-fog', scale: { node: 'halls', param: 'rib', by: 1.1 } },
+  { name: 'denoiser blind to the lens', picture: 'calibration-lens', patches: [{ file: 'packages/render/src/post.ts', find: 'let disc = select(', replace: 'let disc = 0.0 * select(' }] },
   { name: 'light weights that do not add up', picture: 'calibration-still', patches: [{ file: kernel, find: '(pl / (pl * pl + pb * pb))', replace: '(1.0 / (pl + pb))' }] },
   { name: 'other random numbers', harmless: true, picture: 'calibration-still', patches: [{ file: kernel, find: 'dim * 0x9e3779b9u', replace: 'dim * 0x9e3779b1u' }] },
   { name: 'other random numbers in the machine', harmless: true, picture: 'machine-heart', patches: [{ file: kernel, find: 'dim * 0x9e3779b9u', replace: 'dim * 0x9e3779b1u' }] },

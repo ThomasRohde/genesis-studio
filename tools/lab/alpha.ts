@@ -19,7 +19,7 @@ export async function alpha(engine: Engine): Promise<AlphaCase[]> {
     await tracer.prepare(value, transparent); tracer.reset(W, W);
     const view: FrameView = { scene: value, camera: () => pose, time: 0, shutter: 0, width: W, height: W, metresPerUnit: 0.01, grade: { ...DEFAULT_GRADE, vignette: 0, grain: 0, ...o.grade } };
     for (let i = 0; i < samples; i++) await tracer.sample(view, { seed: 1 });
-    await post.resolve(W, W, tracer.accum!, tracer.guide!, samples, denoise, transparent);
+    await post.resolve(W, W, tracer.accum!, tracer.guide!, samples, denoise, transparent, tracer.lens);
     return new Uint16Array(await gpu.readBytes(await post.finishDeep(view.grade, 1, transparent)));
   });
   const mean = (a: Uint16Array, c: number): number => { let s = 0; for (let i = c; i < a.length; i += 4) s += a[i] / 65535; return s / (W * W); };

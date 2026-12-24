@@ -93,7 +93,7 @@ const FRONT: CameraPose = { position: [0, 0, 20], target: [0, 0, 0], focalLength
 const lab = {
   info: () => ({ gpu: engine.gpu.info, scenes: listScenes().map((s) => s.name), generators: engine.registry.list().map((g) => `${g.id}@${g.version}`), errors: engine.gpu.errors, lost }),
 
-  /** Compiles every kernel that the project can produce and renders a thumbnail with each, which also builds the pipelines. */
+  /** Compiles every kernel that the project can produce and renders a thumbnail with each, which also builds the pipelines. A camera brings no kernel. */
   async shaders() {
     await drainShaders();
     const results: { name: string; ok: boolean; compileMs: number; bytes: number; problems: string[] }[] = [];
@@ -137,7 +137,7 @@ const lab = {
     try { await (await import('./unlit.ts')).unlitKernels(engine); } catch (e) { glows.push(...toDiagnostics(e).map((d) => `${d.code}: ${d.message}`)); }
     await settle('unlit surface', glows);
     await attempt('all programs together', pathTracerWgsl([...surfaces.values()], DEFAULT_ENVIRONMENT, [...implicits.values()]), true);
-    return { results, surfaces: [...surfaces.keys()].sort(), implicits: [...implicits.keys()].sort(), uncovered: engine.registry.list().map((g) => g.id).filter((id) => !covered.has(id)) };
+    return { results, surfaces: [...surfaces.keys()].sort(), implicits: [...implicits.keys()].sort(), uncovered: engine.registry.list().filter((g) => !covered.has(g.id) && Object.values(g.outputs).some((o) => o.type !== 'camera')).map((g) => g.id) };
   },
 
   async picture(s: PictureSpec) {
@@ -153,7 +153,7 @@ const lab = {
       await engine.tracer.prepare(cooked.scene);
       engine.tracer.reset(width, height);
       for (let i = 0; i < samples; i++) await engine.tracer.sample(view, { seed });
-      await engine.post.resolve(width, height, engine.tracer.accum!, engine.tracer.guide!, engine.tracer.samples, denoise);
+      await engine.post.resolve(width, height, engine.tracer.accum!, engine.tracer.guide!, engine.tracer.samples, denoise, false, engine.tracer.lens);
       return { rgba: toBase64(await engine.gpu.readRgba8(await engine.post.finish(cooked.document.grade, seed % 65521))), ms: performance.now() - began };
     });
   },
@@ -191,7 +191,7 @@ const lab = {
     for (let i = 0; i < 9; i++) {
       const { passes } = await timePasses(engine.gpu.device, async () => {
         await reference.run();
-        await engine.post.resolve(s.width, s.height, engine.tracer.accum!, engine.tracer.guide!, engine.tracer.samples, 1.5);
+        await engine.post.resolve(s.width, s.height, engine.tracer.accum!, engine.tracer.guide!, engine.tracer.samples, 1.5, false, engine.tracer.lens);
         await engine.post.finish(cooked.document.grade, 1);
         await engine.gpu.device.queue.onSubmittedWorkDone();
         await reference.run();
@@ -226,7 +226,7 @@ const lab = {
           const { tracer, post } = engine;
           await engine.check(cooked); tracer.reset(width, height);
           await tracer.sample(view, { seed: 1 });
-          await post.resolve(width, height, tracer.accum!, tracer.guide!, 1, 2.5); await post.finish(doc.grade, 1);
+          await post.resolve(width, height, tracer.accum!, tracer.guide!, 1, 2.5, false, tracer.lens); await post.finish(doc.grade, 1);
         } else await engine.preview(view);
         await engine.gpu.device.queue.onSubmittedWorkDone();
         if (i >= warm) { cook.push(t1 - t0); steps.push(t2 - t1); total.push(performance.now() - t0); }
@@ -248,6 +248,8 @@ const lab = {
         for (const [width, height] of [[64, 36], [48, 48]]) await engine.render({ width, height, samples: 1, time: (i % 3) * 0.25 }, doc);
         await engine.render({ width: 64, height: 36, samples: 1 }, { ...doc, seed: doc.seed + i + 1 }); // cooks everything again
       }
+      // Memory follows the time and the seed, so every cycle ends with the same pictures before anything is counted.
+      for (const name of names) await engine.render({ width: 64, height: 36, samples: 1, time: 0 }, findScene(name));
       const m = memory(); after.push(m.objects); bytes.push(m.bytes);
     }
     const tracked = engine.gpu.memory, seen = memory();
@@ -375,6 +377,7 @@ const lab = {
     }
     // Older revisions have lights without a cone. The report names what it left out.
     const skipped: string[] = [];
+    out.push(...(await (await import('./blur.ts')).blur(engine)));
     if (/interface AreaLight \{[^}]*\breadonly spread\?/.test(contracts)) out.push(...(await this.cones())); else skipped.push('lights with a cone, because AreaLight has no `spread` in these sources');
     if (/\breadonly unlit\?/.test(contracts)) out.push(...(await (await import('./unlit.ts')).unlit(engine))); else skipped.push('unlit surfaces, because Material has no `unlit` in these sources');
     // One ball, three representations.
