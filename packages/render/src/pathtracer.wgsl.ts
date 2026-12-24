@@ -183,6 +183,8 @@ export interface KernelOptions {
   readonly beams?: boolean;
   /** Camera rays that meet nothing leave the pixel uncovered instead of showing the environment. */
   readonly transparent?: boolean;
+  /** Some material is `unlit`: a path that hits it takes its emission and ends. */
+  readonly unlit?: boolean;
 }
 const GLOW_STEPS = 40;
 /**
@@ -540,7 +542,7 @@ export const TANGENT_WGSL = /* wgsl */ `
 fn to_world_t(i: Inst, t: vec3f) -> vec3f { return i.r0.xyz * t.x + i.r1.xyz * t.y + i.r2.xyz * t.z; }
 `;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics })}${medium && glow ? glowWgsl(medium) : ''}
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false, unlit = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics })}${medium && glow ? glowWgsl(medium) : ''}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let px = vec2u(gid.x, gid.y + frame.tile.x);
@@ -617,14 +619,14 @@ ${traced.length ? '    else if ((it.flags & 8u) != 0u) { let q = traced_point(it
 
     if (!guided && (bounce == 0u || specular)) {
       g_albedo = mix(s.base, vec3f(1.0), m.transmission);
-${medium ? '      g_albedo = mix(medium_row().base, g_albedo, haze);   // the fog in front is not textured by the surface behind' : ''}
+${unlit ? '      if ((it.flags & 16u) != 0u) { g_albedo = vec3f(1.0); }   // its light is no reflection, so there is no colour to divide by\n' : ''}${medium ? '      g_albedo = mix(medium_row().base, g_albedo, haze);   // the fog in front is not textured by the surface behind' : ''}
       g_normal = n; g_depth = log2(1.0 + travelled); guided = m.transmission < 0.5;
     }
-    if (any(s.emission > vec3f(0.0)) && entering) {
+    if (any(s.emission > vec3f(0.0)) && ${unlit ? '(entering || (it.flags & 16u) != 0u)' : 'entering'}) {
       let c = beta * s.emission;
       radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
     }
-    // Marched hits stop short of the surface by up to a pixel, so secondary rays start further out.
+${unlit ? '    if ((it.flags & 16u) != 0u) { break; }\n' : ''}    // Marched hits stop short of the surface by up to a pixel, so secondary rays start further out.
     let slack = select(0.0, travelled * frame.pixel_angle, (it.flags & 4u) != 0u);
     let eps = slack + 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z)))) * 0.25;
 

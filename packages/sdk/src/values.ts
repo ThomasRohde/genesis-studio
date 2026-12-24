@@ -94,6 +94,11 @@ export interface Material {
   readonly filmIor?: number;
   readonly emission?: Vec3;
   /**
+   * The surface shows its emission from both sides and nothing else: no reflection, no lamps, no light sent on. A path ends
+   * there. For clouds, smoke and anything else whose finish has worked out the light itself. Not together with `transmission`.
+   */
+  readonly unlit?: boolean;
+  /**
    * Abbe number of a transmissive material, from 5 to 120. It says how little the glass spreads colours: 20 is a heavy flint,
    * 60 a plain crown. `ior` then holds at 587.6 nm. Without it every wavelength bends the same.
    */

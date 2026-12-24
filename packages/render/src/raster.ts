@@ -5,6 +5,7 @@ import type { Gpu } from '@genesis/gpu';
 import { LOOKS, type FrameView } from './frame.ts';
 import { FILM_WGSL } from './film.wgsl.ts';
 import { lightFrame, packSpread } from './pathtracer.ts';
+import { unlitOf } from './unlit.ts';
 import { CONE_WGSL, DEFAULT_ENVIRONMENT } from './pathtracer.wgsl.ts';
 
 /**
@@ -66,7 +67,7 @@ fn lights_along(lights: ptr<storage, array<vec4f>, read>, count: i32, p: vec3f, 
 }
 `;
 
-const shade = (finish: string | null): string => /* wgsl */ `
+const shade = (finish: string | null, unlit = false): string => /* wgsl */ `
 fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<storage, array<vec4f>, read>, id: u32, op: vec3f, on: vec3f, eye: vec3f,
                 base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool, view_look: vec2f, part: f32) -> vec4f {
   let m0 = rows[id * 3u]; let m1 = rows[id * 3u + 1u]; let m2 = rows[id * 3u + 2u];
@@ -85,7 +86,7 @@ fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<
   if (dot(t, t) < 1e-8) { t = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9); t -= n * dot(n, t); }
   t = normalize(t); let b = cross(n, t);
   if (view_look.x > 0.5) { return vec4f(data_look(i32(view_look.x), p, n, wo, s.base, s.roughness, dist / view_look.y, fract(part * 0.7548776662 + f32(id) * 0.61803398875)), 1.0); }
-  let wl = vec3f(dot(wo, t), dot(wo, b), dot(wo, n));
+${unlit ? '  return vec4f(min(s.emission, vec3f(200.0)), 1.0);' : /* wgsl */ `  let wl = vec3f(dot(wo, t), dot(wo, b), dot(wo, n));
   // Widen the lobe where a pixel covers many normals, so that small parts do not sparkle.
   let bend = min(0.18, 0.5 * dot(fwidth(n), fwidth(n)));
   let alpha = sqrt(s.roughness * s.roughness * s.roughness * s.roughness + bend); let aspect = sqrt(max(0.05, 1.0 - 0.9 * s.anisotropy));
@@ -120,7 +121,7 @@ fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<
       body = s.base * (body / 6.0 + environment(n));
     }
   }
-  return vec4f(min(spec + body + s.emission, vec3f(200.0)), 1.0);
+  return vec4f(min(spec + body + s.emission, vec3f(200.0)), 1.0);`}
 }`;
 
 type Rows = { attribute: StorageBufferAttribute; set: InstanceSet };
@@ -190,9 +191,9 @@ export class RasterPreview {
       const data = new Float32Array(set.count * 12);
       set.sample(0, data, 0);
       const attribute = new StorageBufferAttribute(data, 4), rows = storage(attribute, 'vec4').toReadOnly();
-      const m = set.material, f = m.finish, id = f?.program.id ?? '';
-      let fn = programs.get(id) as ((...a: unknown[]) => Node) | undefined;
-      if (!fn) { fn = wgslFn(shade(f ? id : null), [common, ...(f ? [wgsl(f.program.wgsl)] : [])]) as unknown as (...a: unknown[]) => Node; programs.set(id, fn); }
+      const m = set.material, f = m.finish, id = f?.program.id ?? '', unlit = unlitOf(m), key = unlit ? `${id} unlit` : id;
+      let fn = programs.get(key) as ((...a: unknown[]) => Node) | undefined;
+      if (!fn) { fn = wgslFn(shade(f ? id : null, unlit), [common, ...(f ? [wgsl(f.program.wgsl)] : [])]) as unknown as (...a: unknown[]) => Node; programs.set(key, fn); }
       const at = instanceIndex.mul(3), h = vec4(positionGeometry, 1);
       const material = new NodeMaterial();
       material.side = m.transmission ? FrontSide : DoubleSide;

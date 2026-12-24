@@ -5,6 +5,7 @@ import { cameraBasis, lightFrame, type FrameView } from './frame.ts';
 import { LightTracer } from './lighttracer.ts';
 export { lightFrame };
 import { DEFAULT_ENVIRONMENT, pathTracerWgsl } from './pathtracer.wgsl.ts';
+import { unlitOf } from './unlit.ts';
 
 export interface PathTracerStats {
   readonly triangles: number; readonly uniqueMeshes: number; readonly instances: number; readonly lights: number;
@@ -130,7 +131,7 @@ export class PathTracer {
       this.glowLayout = this.gpu.device.createBindGroupLayout({ label: 'beam region', entries: [at(0, 'uniform'), at(1, 'read-only-storage')] });
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [this.layout, tracedLayout ?? this.gpu.device.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), this.glowLayout] });
     }
-    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit, transparent }), layout);
+    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit, transparent, unlit: scene.instances.some((s) => unlitOf(s.material)) }), layout);
     this.lit = lit; this.transparent = transparent;
     this.tracedLayout = tracedLayout; this.traced = traced; this.tracedBind = null;
     const began = performance.now();
@@ -167,7 +168,7 @@ export class PathTracer {
       const material = materials.indexOf(set.material), { shape } = set;
       const mesh = set.shape.kind === 'mesh' ? meshes.get(set.shape.key) : undefined;
       const boxed = shape.kind === 'implicit' || shape.kind === 'traced';
-      this.sets.push({ set, first: this.count, root: boxed ? materials.length + shapes.indexOf(shape) : (mesh?.root ?? 0), box: boxed ? new Float32Array([...shape.min, ...shape.max]) : (mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1])), material, flags: (shape.kind === 'sphere' ? 1 : shape.kind === 'implicit' ? 4 : shape.kind === 'traced' ? 8 : 0) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) });
+      this.sets.push({ set, first: this.count, root: boxed ? materials.length + shapes.indexOf(shape) : (mesh?.root ?? 0), box: boxed ? new Float32Array([...shape.min, ...shape.max]) : (mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1])), material, flags: (shape.kind === 'sphere' ? 1 : shape.kind === 'implicit' ? 4 : shape.kind === 'traced' ? 8 : 0) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) | (unlitOf(set.material) ? 16 : 0) });
       this.count += set.count;
     }
     this.world = new Float32Array(this.count * 12);

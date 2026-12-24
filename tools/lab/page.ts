@@ -133,6 +133,9 @@ const lab = {
     };
     for (const q of surfaces.values()) await attempt(`finish ${q.id} alone`, SURFACE_WGSL + surfaceDispatch([q]), false);
     for (const q of implicits.values()) await attempt(`implicit ${q.id} alone`, q.wgsl, false);
+    const glows: string[] = [];
+    try { await (await import('./unlit.ts')).unlitKernels(engine); } catch (e) { glows.push(...toDiagnostics(e).map((d) => `${d.code}: ${d.message}`)); }
+    await settle('unlit surface', glows);
     await attempt('all programs together', pathTracerWgsl([...surfaces.values()], DEFAULT_ENVIRONMENT, [...implicits.values()]), true);
     return { results, surfaces: [...surfaces.keys()].sort(), implicits: [...implicits.keys()].sort(), uncovered: engine.registry.list().map((g) => g.id).filter((id) => !covered.has(id)) };
   },
@@ -373,6 +376,7 @@ const lab = {
     // Older revisions have lights without a cone. The report names what it left out.
     const skipped: string[] = [];
     if (/interface AreaLight \{[^}]*\breadonly spread\?/.test(contracts)) out.push(...(await this.cones())); else skipped.push('lights with a cone, because AreaLight has no `spread` in these sources');
+    if (/\breadonly unlit\?/.test(contracts)) out.push(...(await (await import('./unlit.ts')).unlit(engine))); else skipped.push('unlit surfaces, because Material has no `unlit` in these sources');
     // One ball, three representations.
     const lit = (shape: Shape): SceneValue => ({ kind: 'scene', instances: [still(shape, material({ baseColor: [0.8, 0.5, 0.3], metallic: 1, roughness: 0.3 }))], environment: uniform(0.1), lights: [{ name: 'l', shape: 'rect', position: [-6, 8, 9], target: [0, 0, 0], size: [5, 5], radiance: [6, 6, 6] }] });
     const exact = await measure(lit(round.sphere), FRONT, 128, 96, 1);

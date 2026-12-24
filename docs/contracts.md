@@ -1,6 +1,6 @@
 # Shared contracts
 
-Status: **stable at 0.6 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. 0.5 adds `AreaLight.spread` and `ImplicitShape.detail`. 0.6 adds `SceneValue.beams`, `SceneValue.beamRegion`, `Material.dispersion`, `Material.thin` and `Material.grating`. 0.7 defines what a transparent picture holds. 0.8 adds the value type `events` (thread "Build the Sound view"). 0.9 adds `SceneDocument.aspect` and `recut`. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
+Status: **stable at 0.6 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. 0.5 adds `AreaLight.spread` and `ImplicitShape.detail`. 0.6 adds `SceneValue.beams`, `SceneValue.beamRegion`, `Material.dispersion`, `Material.thin` and `Material.grating`. 0.7 defines what a transparent picture holds. 0.8 adds the value type `events` (thread "Build the Sound view"). 0.9 adds `SceneDocument.aspect` and `recut`. 0.10 adds `Material.unlit`. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
 
 The types are the contract. This page says what the types cannot.
 
@@ -49,6 +49,14 @@ A traced shape owns its buffers through `context.scope.own`. The path tracer rea
 `AreaLight.spread` limits a light to a cone. Direct sampling, chance hits, reflections, fog and the raster preview apply the same factor. From outside the cone the emitter is not seen. Fog is sampled only inside the cone, so a narrow shaft costs few samples. A lamp hidden in a tube gives the same light with far more noise.
 
 A finish may write `Surface.emission`. Paths that hit such a surface see its light, but it is not sampled as a light. Use it for many small or dim emitters, and an `AreaLight` for anything that has to light the scene.
+
+`Material.unlit` is for clouds, smoke and other shapes that work out their own light. The finish runs and writes `Surface.emission`. The path takes that light and ends.
+
+- A random point inside a cloud has no real side, so emission counts from both sides, whatever the normal says. The normal still steers the denoiser.
+- For the denoiser the colour of such a surface is white, because its light is not a reflection.
+- It casts a shadow like any other surface. A `traced` shape can let shadow rays pass by chance in its `any_hit` test. Photons of beams end at it.
+- A pixel of a transparent picture is covered as often as its paths hit the surface.
+- The raster preview shows the emission alone. Shapes that the preview cannot draw stay out of it as before.
 
 ## Air
 

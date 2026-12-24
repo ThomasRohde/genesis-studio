@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { BeamLight, Material } from '@genesis/sdk';
 import { packBeams, regionGrid } from '../src/lighttracer.ts';
-import { BEAM_FLOATS, MAX_PHOTONS, MAX_SPLATS, SPLAT_LIMIT, SPLAT_UNIT } from '../src/lighttracer.wgsl.ts';
+import { BEAM_FLOATS, lightTracerWgsl, MAX_PHOTONS, MAX_SPLATS, SPLAT_LIMIT, SPLAT_UNIT } from '../src/lighttracer.wgsl.ts';
 import { opticOf } from '../src/pathtracer.ts';
+import { DEFAULT_ENVIRONMENT, pathTracerWgsl } from '../src/pathtracer.wgsl.ts';
+import { unlitOf } from '../src/unlit.ts';
 
 const beam = (m: Partial<BeamLight> = {}): BeamLight => ({ name: 'b', shape: 'rect', position: [0, 1, 0], target: [0, 0, 0], size: [2, 3], irradiance: [1, 1, 1], ...m });
 describe('light tracer', () => {
@@ -32,5 +34,17 @@ describe('light tracer', () => {
   it('packs what a material does to wavelengths into one number', () => {
     expect([opticOf(glass({})), opticOf(glass({ dispersion: 30 })), opticOf(glass({ thin: true })), opticOf(glass({ thin: true, grating: 600 })), opticOf(glass({ dispersion: 30, transmission: 0 }))]).toEqual([0, 30, -1, -601, 0]);
     for (const m of [{ dispersion: 2 }, { grating: 600 }, { thin: true, grating: 5 }, { thin: true, dispersion: 30 }]) expect(() => opticOf(glass(m))).toThrow();
+  });
+});
+describe('unlit materials', () => {
+  const m = (x: Partial<Material>): Material => ({ name: 'cloud', baseColor: [0, 0, 0], metallic: 0, roughness: 1, ...x });
+  it('are off unless asked for, and refuse to be glass', () => {
+    expect([unlitOf(m({})), unlitOf(m({ unlit: false })), unlitOf(m({ unlit: true }))]).toEqual([false, false, true]);
+    expect(() => unlitOf(m({ unlit: true, transmission: 1 }))).toThrow(/unlit and transmissive/);
+  });
+  it('change the kernels only when a scene has one', () => {
+    const flag = '(it.flags & 16u)', path = (unlit: boolean): string => pathTracerWgsl([], DEFAULT_ENVIRONMENT, [], [], undefined, { unlit }), light = (unlit: boolean): string => lightTracerWgsl([], DEFAULT_ENVIRONMENT, [], [], undefined, false, unlit);
+    expect([path(true), light(true)].map((k) => k.includes(flag))).toEqual([true, true]);
+    expect([path(false), light(false)].map((k) => k.includes(flag))).toEqual([false, false]);
   });
 });

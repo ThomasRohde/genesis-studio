@@ -58,7 +58,7 @@ ${region ? '  else if (i < job.cells_at + job.dims.x * job.dims.y * job.dims.z) 
  * Follows light forwards from the beams. Every point where it scatters, in haze or on a surface, is joined to a random
  * point of the lens. That draws shafts and focused caustics, which a path from the camera would never find.
  */
-export const lightTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[], traced: readonly TracedShape[], medium: Medium | undefined, region: boolean): string => /* wgsl */ `
+export const lightTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[], traced: readonly TracedShape[], medium: Medium | undefined, region: boolean, unlit = false): string => /* wgsl */ `
 // All photons share one sequence, so they fill the beam evenly instead of clumping.
 var<private> photon: u32;
 var<private> soft: bool;
@@ -186,7 +186,7 @@ ${medium ? `    if (!solid) {
     way += hit.t * ior;
 
     let it = insts[hit.inst]; let m = mats[it.material]; let p = o + d * hit.t;
-    let away = length(p - frame.cam_pos) * frame.pixel_angle; let p_obj = to_object_p(it, o) + to_object_d(it, d) * hit.t;
+${unlit ? '    if ((it.flags & 16u) != 0u) { break; }   // an unlit surface takes light in and sends none on\n' : ''}    let away = length(p - frame.cam_pos) * frame.pixel_angle; let p_obj = to_object_p(it, o) + to_object_d(it, d) * hit.t;
     var ng: vec3f; var ns: vec3f; var data = vec4f(0.0);
     if ((it.flags & 1u) != 0u) { ng = normalize(p_obj); ns = ng; }
     else if ((it.flags & 4u) != 0u) { ng = implicit_normal(it.root, p_obj, max(implicit_size(mats[it.root], p_obj) * 1e-5, away * length(it.r0.xyz) * 0.5)); ns = ng; }

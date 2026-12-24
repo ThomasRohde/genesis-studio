@@ -2,6 +2,7 @@ import { GenesisError, type BeamLight, type Environment, type SceneValue, type S
 import type { Gpu } from '@genesis/gpu';
 import { BEAM_FLOATS, JOB_BYTES, lightTracerWgsl, MAX_PHOTONS, mergeWgsl } from './lighttracer.wgsl.ts';
 import { lightFrame } from './frame.ts';
+import { unlitOf } from './unlit.ts';
 
 const refuse = (code: string, message: string, hint: string): never => { throw new GenesisError({ severity: 'error', code, message, hint }); };
 const within = (x: number, lo: number, hi: number): boolean => x >= lo && x <= hi;
@@ -72,7 +73,7 @@ export class LightTracer {
     const data = packBeams(scene.beams ?? []), region = scene.beamRegion && scene.medium ? scene.beamRegion : undefined;
     const layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout ?? this.none, this.layout] });
     [this.pipeline, this.merge] = await Promise.all([
-      this.gpu.compute('photons', lightTracerWgsl(parts.programs, parts.environment, parts.implicits, parts.traced, scene.medium, region !== undefined), layout),
+      this.gpu.compute('photons', lightTracerWgsl(parts.programs, parts.environment, parts.implicits, parts.traced, scene.medium, region !== undefined, scene.instances.some((s) => unlitOf(s.material))), layout),
       this.gpu.compute('photon merge', mergeWgsl(region !== undefined)),
     ]);
     this.release();
