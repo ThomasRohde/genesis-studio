@@ -35,8 +35,8 @@ const picture = {
   scene: z.string().optional().describe('Scene name. Defaults to the open scene. Naming one renders it as written in source and leaves the open scene alone.'),
   edits: z.array(editSchema).optional().describe('Temporary edits, applied for this render only.'),
   shot: z.string().optional().describe('Shot id. Defaults to the shot that covers the time.'),
-  width: z.number().int().min(16).max(8192).default(960),
-  height: z.number().int().min(16).max(8192).default(540),
+  width: z.number().int().min(16).max(8192).optional().describe('Pixels. Without a size the picture takes its shape from the scene, and with one side the other follows.'),
+  height: z.number().int().min(16).max(8192).optional(),
   samples: z.number().int().min(1).max(65536).default(48).describe('Paths per pixel. 32 for a look, 128 for judging, 256 or more for delivery.'),
   mode: z.enum(['final', 'preview']).default('final').describe('final is path traced. preview is the real-time look: instant, without shadows, inter-reflections, motion blur or depth of field.'),
   denoise: z.number().min(0).max(4).default(2.5).describe('0 is off. Scenes in fog need 3 to 4.'),
@@ -89,7 +89,7 @@ export const commands = {
   'render.sheet': {
     on: 'host', about: 'Contact sheet: one picture per time, shot, variation seed or parameter value.',
     input: z.object({
-      ...picture, width: picture.width.default(480), height: picture.height.default(270), samples: picture.samples.default(24), time: z.number().min(0).default(0), columns: z.number().int().min(1).max(12).optional(), out: z.string().optional(),
+      ...picture, samples: picture.samples.default(24), time: z.number().min(0).default(0), columns: z.number().int().min(1).max(12).optional(), out: z.string().optional(),
       times: z.array(z.number()).optional(), shots: z.array(z.string()).optional(),
       variations: z.object({ seeds: z.array(z.number().int()), amount: z.number().min(0).max(1).default(0.25), nodes: z.array(z.string()).optional() }).optional(),
       sweep: z.object({ node: z.string(), param: z.string(), values: z.array(value) }).optional(),
@@ -97,9 +97,17 @@ export const commands = {
   },
   'render.video': {
     on: 'host', about: 'Starts a job that renders frame by frame and encodes with ffmpeg. Returns a job id. Finished frames stay in a folder next to the file, so the same command with the same out continues a film that stopped, and another codec needs no new render.',
-    input: z.object({ ...picture, depth, transparent, width: picture.width.default(1280), height: picture.height.default(720), from: z.number().min(0).default(0), to: z.number().optional(), fps: z.number().min(1).max(120).optional(), codec: z.enum(['h264', 'h265', 'prores', 'ffv1', 'vp9']).default('h264').describe('A transparent film needs prores, vp9 or ffv1.'),
+    input: z.object({ ...picture, depth, transparent, from: z.number().min(0).default(0), to: z.number().optional(), fps: z.number().min(1).max(120).optional(), codec: z.enum(['h264', 'h265', 'prores', 'ffv1', 'vp9']).default('h264').describe('A transparent film needs prores, vp9 or ffv1.'),
       out: z.string().optional().describe('Video path inside the project. The frames of out/a.mp4 live in out/a.frames.'),
       redoFrom: z.number().min(0).optional().describe('Seconds. Finished frames from here on are set aside, not deleted, and rendered again.') }),
+  },
+  'film.reel': {
+    on: 'host', about: 'Joins parts of finished films into one, after the list of cuts in reels/<name>.reel.json. Renders nothing. Next to the video it leaves <name>.cues.json, which says where every cut lies, for a sound track.',
+    input: z.object({
+      name: projectName, codec: z.enum(['h264', 'h265', 'prores', 'ffv1', 'vp9']).default('h264'), out: z.string().optional().describe('Video path inside the project.'),
+      sound: z.string().optional().describe('Sound file for the whole reel. It takes the place of the one in the list.'),
+      draft: z.boolean().default(false).describe('Leaves out clips whose film is not there yet, instead of refusing.'),
+    }),
   },
   'job.status': { on: 'host', about: 'Progress of a job.', input: z.object({ id: z.string() }) },
   ...soundCommands,

@@ -9,7 +9,8 @@ import { build, createServer as createVite, type Plugin } from 'vite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
 import { FROZEN, ROOT, STATE_DIR, STATE_FILE } from './client.ts';
-import { assertCodec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun } from './film.ts';
+import { assertCodec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
+import { makeReel, readReel } from './reel.ts';
 import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './png.ts';
 import { Projects } from './project.ts';
 import { isSketch, serveSketch } from './sketch.ts';
@@ -188,7 +189,14 @@ const lookAt = (path: string, width: number, height: number, rgba: Uint8Array, c
 };
 const stamp = (): string => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-const base = (i: CommandInput<'render.frame'> | CommandInput<'render.sheet'> | CommandInput<'render.video'>): Omit<PageRender, 'upload' | 'time'> =>
+interface Size { readonly width: number; readonly height: number }
+/** The size that was asked for. What is missing follows from the shape that the cameras of the scene were made for. */
+async function sizeOf(i: { scene?: string | undefined; edits?: unknown[] | undefined; width?: number | undefined; height?: number | undefined }, long: number, doc?: SceneDocument): Promise<Size> {
+  if (i.width !== undefined && i.height !== undefined) return { width: i.width, height: i.height };
+  const { aspect } = doc ?? ((await ask('page.document', clean({ scene: i.scene, edits: i.edits }))) as SceneDocument);
+  return fitSize(aspect, long, i.width, i.height);
+}
+const base = (i: (CommandInput<'render.frame'> | CommandInput<'render.sheet'> | CommandInput<'render.video'>) & Size): Omit<PageRender, 'upload' | 'time'> =>
   clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode }) as Omit<PageRender, 'upload' | 'time'>;
 
 const projects = new Projects();
@@ -244,13 +252,15 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.note': async ({ scene, part, text }) => sound.note(scene, part, text),
   'sound.revert': async ({ scene, step }) => sound.revert(scene, step),
   'sound.decide': async ({ scene, keep }) => sound.decide(scene, keep),
-  'render.frame': async (i) => {
+  'render.frame': async (given) => {
+    const i = { ...given, ...(await sizeOf(given, 960)) };
     const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }), screen = toScreen(r.rgba, i.depth);
     const out = inside(i.out ?? `out/frames/${i.scene ?? 'open'}-${stamp()}.png`);
     writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }, { depth: i.depth, alpha: i.transparent }));
     return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, i.transparent ? overBoard(i.width, i.height, screen) : screen, i.transparent), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
   },
-  'render.sheet': async (i) => {
+  'render.sheet': async (given) => {
+    const i = { ...given, ...(await sizeOf(given, 480)) };
     type Tile = { label: string; request: Omit<PageRender, 'upload'> };
     const b = { ...base(i), time: i.time };
     const tiles: Tile[] = [
@@ -267,9 +277,9 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     writeFileSync(out, encodePng(sheet.width, sheet.height, sheet.rgba));
     return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, sheet.width, sheet.height, sheet.rgba), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend };
   },
-  'render.video': async (i) => {
-    assertCodec(i.codec, i.transparent);
-    const doc = (await ask('page.document', clean({ scene: i.scene, edits: i.edits }))) as SceneDocument;
+  'render.video': async (given) => {
+    assertCodec(given.codec, given.transparent);
+    const doc = (await ask('page.document', clean({ scene: given.scene, edits: given.edits }))) as SceneDocument, i = { ...given, ...(await sizeOf(given, 1280, doc)) };
     const fps = i.fps ?? doc.fps, first = Math.round(i.from * fps), last = Math.round((i.to ?? doc.duration) * fps);
     if (last <= first) throw fail('video.range', 'the range holds no frames');
     const out = inside(i.out ?? `out/video/${doc.name}-${stamp()}.${EXTENSION[i.codec]}`);
@@ -285,6 +295,13 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
       void produce(job, i, film, first, last, out).catch((e: unknown) => { job.state = 'failed'; job.error = toDiagnostics(e); say('job failed', e); }).finally(() => film.close());
       return report(job);
     } catch (e) { film.close(); throw e; }
+  },
+  'film.reel': async (i) => {
+    const file = `reels/${i.name}.reel.json`, reel = readReel(join(ROOT, file)), clips = i.draft ? reel.clips.filter((c) => existsSync(resolve(ROOT, c.film))) : reel.clips;
+    if (clips.length === 0) throw fail('reel.empty', `none of the films of ${file} is there yet`);
+    const made = await makeReel({ ...reel, clips, ...(i.sound === undefined ? {} : { sound: i.sound }) }, i.codec, inside(i.out ?? `out/reels/${i.name}.${EXTENSION[i.codec]}`), ROOT);
+    const left = reel.clips.filter((c) => !clips.includes(c)).map((c) => `left out, because its film is not there yet: ${c.film}`);
+    return { ...made, out: shown(made.out), cues: shown(made.cues), notes: [...left, ...made.notes] };
   },
   'job.status': async ({ id }) => report(jobOf(id)),
   'job.cancel': async ({ id }) => { jobOf(id).stop = true; return report(jobOf(id)); },
@@ -304,7 +321,7 @@ const LOST_IN_A_ROW = 3;
  * or goes on in a new page, it renders finished ones again. They must come out the same to the last bit, so that a film
  * can never change its look or jump in the middle.
  */
-async function produce(job: Job, i: CommandInput<'render.video'>, film: Film, first: number, last: number, out: string): Promise<void> {
+async function produce(job: Job, i: CommandInput<'render.video'> & Size, film: Film, first: number, last: number, out: string): Promise<void> {
   const { plan } = film, doc = plan.document;
   const draw = async (frame: number): Promise<Buffer> => (await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, scene: undefined, edits: undefined, document: doc, time: frame / plan.fps })).rgba;
   let entry = null as FilmRun | null, before = film.lastRun?.machine, inARow = 0;

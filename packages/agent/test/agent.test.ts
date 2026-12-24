@@ -35,7 +35,8 @@ describe('commands', () => {
   });
   it('fill in defaults and refuse what the GPU could not take', () => {
     const { input } = commands['render.frame'];
-    expect(input.parse({})).toMatchObject({ width: 960, height: 540, samples: 48, mode: 'final', time: 0 });
+    expect(input.parse({})).not.toHaveProperty('width'); // it follows from the shape of the scene
+    expect(input.parse({})).toMatchObject({ samples: 48, mode: 'final', time: 0 });
     for (const bad of [{ width: 100_000 }, { samples: 0 }, { time: -1 }, { width: 100.5 }, { mode: 'webgl' }]) expect(input.safeParse(bad).success).toBe(false);
   });
   it('never save outside the folder for scenes', () => { for (const name of ['../x', 'a/b', 'A', '', 'x.json']) expect(commands['scene.save'].input.safeParse({ name }).success).toBe(false); });

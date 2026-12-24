@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CommandName, RpcResult } from './protocol.ts';
@@ -41,8 +42,13 @@ export async function connect(start = true): Promise<HostState> {
 }
 
 export async function call(state: HostState, method: CommandName, params: unknown): Promise<RpcResult> {
-  const r = await fetch(`http://127.0.0.1:${state.port}/genesis/rpc`, {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${state.token}` }, body: JSON.stringify({ method, params }),
+  // Not fetch, which gives up when an answer takes more than five minutes. A long reel in 4K takes more.
+  const text = await new Promise<string>((resolve, reject) => {
+    const q = request({ host: '127.0.0.1', port: state.port, path: '/genesis/rpc', method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${state.token}` } }, (r) => {
+      const parts: Buffer[] = [];
+      r.on('data', (b: Buffer) => parts.push(b)).on('end', () => resolve(Buffer.concat(parts).toString('utf8'))).on('error', reject);
+    });
+    q.on('error', reject).end(JSON.stringify({ method, params }));
   });
-  return (await r.json()) as RpcResult;
+  return JSON.parse(text) as RpcResult;
 }

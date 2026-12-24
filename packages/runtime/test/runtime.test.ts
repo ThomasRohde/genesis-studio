@@ -4,6 +4,8 @@ import { createLibrary } from '@genesis/library';
 import { applyEdit, checkLoop, Cooker, History, validateDocument } from '../src/index.ts';
 import machine from '../../../scenes/perpetual-machine.scene.ts';
 import vertical from '../../../scenes/perpetual-machine-vertical.scene.ts';
+import emergence from '../../../scenes/emergence.scene.ts';
+import tall from '../../../scenes/emergence-vertical.scene.ts';
 import calibration from '../../../scenes/calibration.scene.ts';
 
 const library = createLibrary();
@@ -21,6 +23,10 @@ describe('scenes in the repository', () => {
     const c = await new Cooker(library).cook(vertical), first = c.pose(vertical.shots[0], 0), last = c.pose(vertical.shots.at(-1)!, vertical.duration);
     for (const k of ['position', 'target', 'up'] as const) first[k]!.forEach((x, i) => expect(last[k]![i]).toBeCloseTo(x, 6));
     expect([last.focalLength, last.fStop, last.focusDistance]).toEqual([first.focalLength, first.fStop, expect.closeTo(first.focusDistance!, 6)]);
+  });
+  it('the vertical Emergence keeps the cuts and the world of the wide one', () => {
+    const world = (d: SceneDocument) => ({ nodes: d.nodes.filter((n) => !n.id.startsWith('cam-')), tracks: d.tracks!.filter((t) => !t.node.startsWith('cam-')), cuts: d.shots.map((s) => [s.id, s.start, s.end]) });
+    expect(world(tall)).toEqual(world(emergence)); expect(validateDocument(tall, library)).toEqual([]);
   });
   it('refuses a shape that is no picture', () => { for (const aspect of [[0, 1], [9, -16], [100, 1]] as const) expect(validateDocument({ ...machine, aspect }, library).map((d) => d.code)).toEqual(['scene.aspect']); });
   it('cooks the same picture twice', async () => {

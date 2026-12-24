@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineScene, GenesisError, ref, type SceneDocument } from '@genesis/sdk';
 import { assertCodec, encodeFilm, Film, firstDifference, reasons, spans, type FilmMachine, type FilmPlan } from '../src/film.ts';
 import { decodePng } from '../../../tools/image.ts';
 
+vi.setConfig({ testTimeout: 30_000 }); // many of these start ffmpeg, which is slow on a busy computer
 const document = (over: Partial<SceneDocument> = {}): SceneDocument => ({ ...defineScene({
   name: 'x', title: 'X', seed: 1, duration: 2, fps: 24, loop: true, nodes: [{ id: 'a', label: 'A', generator: 'x.y@1', params: { p: 1 } }], output: [ref('a', 'scene')], shots: [{ id: 's', start: 0, end: 2, camera: ref('a', 'camera') }],
 }), ...over });
@@ -115,7 +116,7 @@ describe('transparent films', () => {
       alphaOf(file, ...how).forEach((v, i) => expect(Math.abs(v - rgba[i * 4 + 3])).toBeLessThanOrEqual(slack));
     }
     a.close();
-  }, 30_000); // it starts ffmpeg seven times, which is slow on a busy computer
+  });
   it('refuse a format without alpha', () => { expect(() => assertCodec('h264', true)).toThrow(/cannot be transparent/); expect(() => assertCodec('h264', false)).not.toThrow(); });
 });
 

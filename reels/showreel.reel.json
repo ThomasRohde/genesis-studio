@@ -3,13 +3,13 @@
   "width": 1920, "height": 1080, "fps": 24, "fadeIn": 0.4, "fadeOut": 1.2,
   "clips": [
     { "scene": "emergence", "film": "out/film-emergence/film/emergence-master.mkv", "from": 6, "to": 8.5, "why": "Opens on motion: a skin of a million bodies thins, tears and becomes strands." },
-    { "scene": "perpetual-machine", "film": "out/video/final/cradle.mkv", "from": 1.5, "to": 4.5, "why": "From chaos to exact order, and the first strong colour: the ruby in its trough." },
+    { "scene": "perpetual-machine", "film": "out/films/perpetual-machine.mkv", "from": 10.5, "to": 13.5, "why": "From chaos to exact order, and the first strong colour: the ruby in its trough." },
     { "scene": "light-laboratory", "film": "out/films/light-laboratory.mkv", "from": 2, "to": 4, "why": "Red becomes the whole spectrum." },
-    { "scene": "perpetual-machine", "film": "out/video/final/heart.mkv", "from": 5.5, "to": 8.4, "why": "The balance turns its round face to the camera." },
+    { "scene": "perpetual-machine", "film": "out/films/perpetual-machine.mkv", "from": 21, "to": 23.9, "why": "The balance turns its round face to the camera." },
     { "scene": "light-laboratory", "film": "out/films/light-laboratory.mkv", "from": 4, "to": 5.5, "why": "Round answers round: the ring of the balance becomes the ring of the soap film." },
     { "scene": "light-laboratory", "film": "out/films/light-laboratory.mkv", "from": 7.6, "to": 9.4, "why": "One white beam goes in, and all colours come out." },
     { "scene": "emergence", "film": "out/film-emergence/film/emergence-master.mkv", "from": 22, "to": 24.25, "why": "The colours of the film become heat: a glowing front rounds a dark branch." },
     { "scene": "infinite-cathedral", "film": "out/films/infinite-cathedral.mkv", "from": 0, "to": 4.5, "why": "From the smallest scale to the largest. The longest shot, so that the space can be felt." },
-    { "scene": "perpetual-machine", "film": "out/video/final/hero.mkv", "from": 4, "to": 7.5, "why": "Rest: the whole machine, seen for the first time, and it does not stop." }
+    { "scene": "perpetual-machine", "film": "out/films/perpetual-machine.mkv", "from": 4, "to": 7.5, "why": "Rest: the whole machine, seen for the first time, and it does not stop." }
   ]
 }
