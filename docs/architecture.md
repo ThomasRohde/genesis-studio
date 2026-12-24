@@ -42,6 +42,22 @@ scenes/*.scene.ts ──► SceneDocument ──► Cooker ──► SceneValue 
 
 The command ends with exit code 1 unless every frame is in the video.
 
+## Cameras
+A camera is a node like any other: a pure function of time that returns a pose. Two kinds place it, and four change or join what they get, so moves stack.
+
+| Generator | What it does |
+|---|---|
+| `camera.framing@1` | Says what the picture shows: a subject, how much of the frame it fills, where it sits. Keys on `focalLength` alone make a dolly zoom |
+| `camera.path@1` | Flies a smooth curve through up to eight points at an even speed. A closed path loops |
+| `camera.move@1` | Adds dolly, truck, pedestal, arc, crane, pan, tilt, roll or zoom to any camera, within a given time |
+| `camera.focus@1` | Stays sharp on a point while everything moves, and racks to another |
+| `camera.handheld@1` | Adds the restlessness of a person. It differs by seed and closes with the loop |
+| `camera.blend@1` | Travels from one camera to another, so two shots become one take |
+
+- `camera.move` travels in shares of the focus distance, so a move works at every scale. A move in a loop needs `after: return`.
+- `camera.inspect --scene <name>` tells how a camera feels without a render: speed in frame widths per second, jolts, the seam of the loop, and the range that is sharp.
+- The preview has no depth of field and does not draw implicit surfaces. Check a rack focus with a few path-traced samples.
+
 ## Agents
 
 `packages/agent/src/protocol.ts` lists every operation once. The CLI, the MCP server and argument checks derive from it. The host spawns Chrome without a window on the discrete GPU, and the page dials back. Pixels return over HTTP from an offscreen texture, never from a screenshot. The host listens on 127.0.0.1 only, and checks a per-launch token, `Host` and `Origin`.

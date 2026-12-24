@@ -1,5 +1,6 @@
 import { GenesisError, toDiagnostics, type SceneDocument, type SceneEdit } from '@genesis/sdk';
 import { applyEdit, checkLoop, validateDocument, type Engine } from '@genesis/runtime';
+import { inspectCamera } from '@genesis/library';
 import type { CommandInput, PageRender, PageRenderResult, RpcResult } from '@genesis/agent';
 import { findScene, listScenes } from './scenes.ts';
 
@@ -39,6 +40,11 @@ export function createExecutor(engine: Engine, token: string): (method: string, 
         nodes: cooked.nodes, lights: cooked.scene.lights.map((l) => l.name), ...engine.stats(),
         instances: cooked.scene.instances.map((s) => ({ name: s.name, count: s.count, trianglesEach: s.shape.kind === 'mesh' ? s.shape.indices.length / 3 : s.shape.kind === 'sphere' ? 'exact sphere' : s.shape.kind, material: s.material.name, moves: s.dynamic })),
       };
+    }),
+    'camera.inspect': async ({ scene, shot, edits }: CommandInput<'camera.inspect'>) => engine.exclusive(async () => {
+      const cooked = await engine.cook(0, pick(scene, edits)), d = cooked.document, shots = d.shots.filter((s) => !shot || s.id === shot);
+      if (!shots.length) throw new GenesisError({ severity: 'error', code: 'shot.unknown', message: `there is no shot "${shot}"`, hint: `shots: ${d.shots.map((s) => s.id).join(', ')}` });
+      return Object.fromEntries(shots.map((s) => [s.id, inspectCamera((t) => cooked.pose(s, t), s.start, s.end, d.fps, d.metresPerUnit, d.loop && d.shots.length === 1)]));
     }),
     'generators.list': ({ category }: CommandInput<'generators.list'>) => engine.registry.list().filter((g) => !category || g.category === category).map((g) => ({ id: g.id, version: g.version, category: g.category, title: g.title, summary: g.summary, temporal: g.temporal })),
     'generators.describe': ({ id }: CommandInput<'generators.describe'>) => engine.registry.describe(engine.registry.resolve(id)),
