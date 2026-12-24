@@ -43,7 +43,9 @@ NodeBase.prototype.build = function (builder: Builder, output: unknown) {
   if (outer) for (const l of own.lines) outer.lines.add(l);
   if (place && typeof result === 'string') {
     const type = String(this.getNodeType(builder) ?? 'void'), wgsl = own.last ?? result.trim(), key = `${place.line}:${place.column}`;
-    if (wgsl && !(made.get(key)?.stage === 'fragment' && builder.shaderStage !== 'fragment')) made.set(key, { ...place, type, wgsl: wgsl.slice(0, 600), stage: builder.shaderStage === 'vertex' ? 'vertex' : 'fragment' });
+    // Once a node is in a variable, every further use only says its name, which explains nothing.
+    const had = made.get(key), first = !had || (had.stage !== 'fragment' && builder.shaderStage === 'fragment') || (had.stage === builder.shaderStage && !/^\w+$/.test(wgsl));
+    if (wgsl && first) made.set(key, { ...place, type, wgsl: wgsl.slice(0, 600), stage: builder.shaderStage === 'vertex' ? 'vertex' : 'fragment' });
     if (target && builder.shaderStage === 'fragment' && place.line === target.spot.line && place.column === target.spot.column && !target.done.has(this)) {
       const as = widened(result, String(output && output !== 'void' && typeof output === 'string' ? output : type));
       if (as) { target.done.add(this); target.type = type; builder.addLineFlowCode(`${VALUE} = ${as}`, this); }
