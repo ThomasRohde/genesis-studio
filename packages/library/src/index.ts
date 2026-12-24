@@ -12,6 +12,8 @@ import { orbitCamera } from './studio/cameras.ts';
 import { blendCameras, framing, handheld, move, pathCamera, rackFocus } from './camera/index.ts';
 import { spectrumEngine } from './optics/engine.ts';
 import { opticsLight } from './optics/light.ts';
+import { perfectOrder } from './order/ensemble.ts';
+import { daylightStudio } from './order/daylight.ts';
 import { simulationGenerators } from '@genesis/simulation';
 import { worldGenerators } from './world/index.ts';
 
@@ -22,5 +24,8 @@ export * from './camera/index.ts';
 export * from './mechanics/wave-cam.ts';
 export { waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera, spectrumEngine, opticsLight };
 
+export { perfectOrder, daylightStudio };
+
 export const generators: readonly AnyGenerator[] = [waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera, framing, move, rackFocus, handheld, blendCameras, pathCamera, spectrumEngine, opticsLight];
-export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators, ...simulationGenerators, ...worldGenerators);
+const orderGenerators: readonly AnyGenerator[] = [perfectOrder, daylightStudio];
+export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators, ...orderGenerators, ...simulationGenerators, ...worldGenerators);
