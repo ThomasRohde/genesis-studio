@@ -17,6 +17,7 @@
     "@genesis/sdk": "workspace:*",
     "@lezer/highlight": "1.2.5",
     "codemirror": "6.0.2",
+    "dockview": "8.11.1",
     "preact": "11.3.0"
   }
 }

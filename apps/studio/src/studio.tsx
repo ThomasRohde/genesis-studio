@@ -23,6 +23,7 @@ try {
   await session.resume();
   if (token) connectBridge(engine, token, 'studio');
   render(<App session={session} />, root);
+  session.run();
   if (import.meta.env.DEV) Object.assign(window, { genesis: session });
 } catch (e) {
   root.innerHTML = '';
@@ -33,5 +34,5 @@ try {
   root.append(box);
 }
 // New generator code takes the place of the old in the running window. Everything else about the window stays.
-if (import.meta.hot) import.meta.hot.on('vite:error', (p) => { const r = readReason(p.err.message, p.err.loc?.file ?? p.err.id, p.err.loc?.line); session?.tell({ text: `The code does not run. ${r.where ? `${r.where}: ` : ''}${r.message}`, action: { label: 'Open the editor', run: () => session?.set({ dock: 'source' }) } }); });
+if (import.meta.hot) import.meta.hot.on('vite:error', (p) => { const r = readReason(p.err.message, p.err.loc?.file ?? p.err.id, p.err.loc?.line); session?.tell({ text: `The code does not run. ${r.where ? `${r.where}: ` : ''}${r.message}`, action: { label: 'Open the editor', run: () => session?.views.show('code') } }); });
 if (import.meta.hot) import.meta.hot.accept('@genesis/library', (next) => { if (next && session) void session.reloadLibrary((next as unknown as typeof import('@genesis/library')).createLibrary().list()); });

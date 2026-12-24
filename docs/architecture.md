@@ -33,6 +33,12 @@ scenes/*.scene.ts ──► SceneDocument ──► Cooker ──► SceneValue 
 
 `packages/agent/src/protocol.ts` lists every operation once. The CLI, the MCP server and argument checks derive from it. The host spawns Chrome without a window on the discrete GPU, and the page dials back. Pixels return over HTTP from an offscreen texture, never from a screenshot. The host listens on 127.0.0.1 only, and checks a per-launch token, `Host` and `Origin`.
 
+## The studio window
+
+Everything between the bar and the play controls is a view in a dockview layout: it can move, float, open in a window of its own (`popout.html`) or close. `ui/views.ts` lists the views and is all that the rest of the studio knows about them, so a test or an agent can open one with `genesis.views.show('code')`. The View menu brings closed views back. Each starting layout keeps its own arrangement in this browser.
+
+A WebGPU canvas cannot change its document, so the picture gets a new canvas when it moves to another window. Time runs on without a picture.
+
 ## Editing source in the studio
 
 The editor reads and writes files only through the host (`source.*`). Writable are `.ts` files under `scenes`, `packages/library/src` and `packages/simulation/src`, without tests. Dotfiles and `.genesis` can never be read. A file is written only when a person presses Save, and never over a change on disk that they have not seen.

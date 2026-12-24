@@ -40,7 +40,7 @@ function Strip({ session: s }: { session: Session }): JSX.Element {
       const stateful = doc.nodes.some((x) => s.generatorOf(x).temporal === 'stateful');
       for (let i = 0; i < n && live; i++) {
         // One tracer serves both pictures. The large one comes first, and it keeps still while the strip fills.
-        while (live && (s.playing || s.dock !== 'film' || (s.onlyTraced && s.readout.samples < QUICK_SAMPLES))) { s.stripping = false; await new Promise((r) => setTimeout(r, 400)); }
+        while (live && (s.playing || !s.views.shown.has('film') || (s.onlyTraced && s.readout.samples < QUICK_SAMPLES))) { s.stripping = false; await new Promise((r) => setTimeout(r, 400)); }
         s.stripping = live && s.onlyTraced;
         const time = Math.min(doc.duration - 1 / doc.fps, ((i + 0.5) * w * doc.duration) / width);
         if (!live || stateful) return; // stepping a simulation back and forth for a ruler costs too much

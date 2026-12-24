@@ -21,7 +21,7 @@ export function Curves({ session }: { session: Session }): JSX.Element {
   const s = useSession(session), d = s.document, tracks = s.tracks;
   const [wanted, setWanted] = useState<string | null>(null), [part, setPart] = useState(0), [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
   const track = tracks.find((t) => idOf(t) === wanted) ?? tracks.find((t) => t.node === s.selected) ?? tracks[0];
-  if (!track) return <div class="curves empty"><p>Nothing moves on keys yet. Choose a parameter in the inspector and press the diamond beside it to set the first key.</p></div>;
+  if (!track) return <div class="curves empty"><p>Nothing moves on keys yet. Choose a parameter in the settings and press the diamond beside it to set the first key.</p></div>;
   const id = idOf(track);
   // The open curve stays open, whatever else changes.
   if (wanted !== id) setWanted(id);

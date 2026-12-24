@@ -1,0 +1,45 @@
+/** Every panel of the window. The order is the order in the View menu. */
+export const VIEWS = {
+  picture: 'Picture', scene: 'Scene', library: 'Library', variations: 'Variations', history: 'History', settings: 'Settings',
+  film: 'Film', curves: 'Curves', performance: 'Performance',
+  code: 'Code',
+} as const;
+export type ViewName = keyof typeof VIEWS;
+export const VIEW_NAMES = Object.keys(VIEWS) as readonly ViewName[];
+export const LAYOUTS = { picture: 'Picture', code: 'Code' } as const;
+export type LayoutName = keyof typeof LAYOUTS;
+
+/** What the workspace does for the rest of the studio. */
+export interface Dock { show(v: ViewName): void; close(v: ViewName): void; use(l: LayoutName): void; reset(): void }
+
+/** Which panels are there. The session reads it, and the workspace keeps it up to date. */
+export class Views {
+  /** In the layout, perhaps behind another tab. */
+  open: ReadonlySet<ViewName> = new Set();
+  /** On the screen. */
+  shown: ReadonlySet<ViewName> = new Set();
+  layout: LayoutName = 'picture';
+  private dock: Dock | null = null;
+  private waiting: ViewName | null = null;
+  private readonly changed: () => void;
+
+  constructor(changed: () => void) { this.changed = changed; }
+  /** Brings a view to the front, and opens it when it is closed. Before the workspace is there, it waits. */
+  show(v: ViewName): void { if (this.dock) this.dock.show(v); else this.waiting = v; }
+  close(v: ViewName): void { this.dock?.close(v); }
+  use(l: LayoutName): void { this.dock?.use(l); }
+  reset(): void { this.dock?.reset(); }
+
+  attach(dock: Dock): () => void {
+    this.dock = dock;
+    if (this.waiting) dock.show(this.waiting);
+    this.waiting = null;
+    return () => { this.dock = null; };
+  }
+  report(layout: LayoutName, open: ReadonlySet<ViewName>, shown: ReadonlySet<ViewName>): void {
+    const same = (a: ReadonlySet<ViewName>, b: ReadonlySet<ViewName>): boolean => a.size === b.size && [...a].every((x) => b.has(x));
+    if (layout === this.layout && same(open, this.open) && same(shown, this.shown)) return;
+    this.layout = layout; this.open = open; this.shown = shown;
+    this.changed();
+  }
+}

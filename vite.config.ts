@@ -10,5 +10,5 @@ export default defineConfig({
   plugins: [{ name: 'genesis-scenes', configureServer: (s) => { s.watcher.add(resolve(root, 'scenes')); } }],
   resolve: { alias: { '@scenes': resolve(root, 'scenes') } },
   server: { fs: { allow: [root] }, host: '127.0.0.1' },
-  build: { target: 'esnext', outDir: resolve(root, 'dist'), emptyOutDir: true, rollupOptions: { input: ['index.html', 'headless.html'].map((f) => resolve(root, 'apps/studio', f)).filter(existsSync) } },
+  build: { target: 'esnext', outDir: resolve(root, 'dist'), emptyOutDir: true, rollupOptions: { input: ['index.html', 'headless.html', 'popout.html'].map((f) => resolve(root, 'apps/studio', f)).filter(existsSync) } },
 });

@@ -104,6 +104,9 @@ importers:
       codemirror:
         specifier: 6.0.2
         version: 6.0.2
+      dockview:
+        specifier: 8.11.1
+        version: 8.11.1
       preact:
         specifier: 11.3.0
         version: 11.3.0
@@ -549,6 +552,12 @@ packages:
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
+
+  dockview-core@8.11.1:
+    resolution: {integrity: sha512-i/SeMMke/i08MdFO9DvQNR06dZNGBIzP/V3oKw8lhxaZDltjUkv97ch6RKSmMbIb54X4Dr3Edotcc+p+nUwfZw==}
+
+  dockview@8.11.1:
+    resolution: {integrity: sha512-a5taS1AWXiyuqMzrzwouwW3nn6GIxUjnfNGKm2YLhQ+t+3k6Zb0S1lnEngwfWYX2wwctI5z0FT77/YxyuCArGA==}
 
   earcut@3.3.0:
     resolution: {integrity: sha512-hgZvDTH+v/vKMPC83r0x7UiIl/FJeX0+OG16INfInE9Ch7oytO5wrYq3oVwPLZ2+4Cwnjo3DbAdFVYWW3VKBaQ==}
@@ -1125,6 +1134,12 @@ snapshots:
   crelt@1.0.7: {}
 
   detect-libc@2.1.2: {}
+
+  dockview-core@8.11.1: {}
+
+  dockview@8.11.1:
+    dependencies:
+      dockview-core: 8.11.1
 
   earcut@3.3.0: {}
 

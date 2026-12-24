@@ -7,6 +7,7 @@ import { GuideLook, TRACED_LOOKS } from './guides.ts';
 import { Profiler } from './profiler.ts';
 import { capLoops, changedIn, checkShader, withPrograms } from './shader.ts';
 import type { Problem } from './sandbox.ts';
+import { Views } from './views.ts';
 import { fly, freeFrom, orbitParams, poseOf, type FreeCamera } from './view.ts';
 
 export interface Frame { w: number; h: number }
@@ -21,9 +22,8 @@ export const QUICK_SAMPLES = 24;
 const DRAFT_LIMIT_MS = 2500;
 export interface Project { readonly name: string; readonly hash: string }
 /** What survives a reload of the page. */
-interface Kept { document: SceneDocument | null; scene: string; project: Project | null; clean: SceneDocument | null; time: number; selected: string | null; dock: DockName; look: Look; refine: boolean; format: keyof typeof FORMATS }
+interface Kept { document: SceneDocument | null; scene: string; project: Project | null; clean: SceneDocument | null; time: number; selected: string | null; look: Look; refine: boolean; format: keyof typeof FORMATS }
 const KEPT = 'genesis.session', LOST = 'genesis.lost';
-export type DockName = 'film' | 'curves' | 'source' | 'performance';
 
 /** State of one studio window: what is selected, where time stands, and the loop that draws. The scene itself lives in the engine. */
 export class Session {
@@ -37,7 +37,7 @@ export class Session {
   shot: string | null = null;
   selected: string | null = null;
   presenting = false;
-  dock: DockName = 'film';
+  readonly views: Views;
   look: Look = 'picture';
   /** Set while the person looks around on their own. The shots stay as they are. */
   free: FreeCamera | null = null;
@@ -72,6 +72,8 @@ export class Session {
   private readonly tickers = new Set<() => void>();
   private context: GPUCanvasContext | null = null;
   private canvas: HTMLCanvasElement | null = null;
+  /** The document the canvas got its context in. */
+  private place: Document | null = null;
   private blit: GPURenderPipeline | null = null;
   private guideLook: GuideLook | null = null;
   private drawn = '';
@@ -91,6 +93,7 @@ export class Session {
 
   constructor(engine: Engine, token: string) {
     this.engine = engine; this.token = token; this.profiler = new Profiler(engine.gpu.device);
+    this.views = new Views(() => { if (this.views.shown.has('performance')) this.profiler.start(); else this.profiler.stop(); this.changed(); });
     this.lostBefore = sessionStorage.getItem(LOST) !== null; sessionStorage.removeItem(LOST);
     this.selected = this.document.nodes[0]?.id ?? null;
     this.clean = this.document;
@@ -114,9 +117,8 @@ export class Session {
   /** Called for every drawn frame. Keep it to direct DOM writes. */
   onTick(f: () => void): () => void { this.tickers.add(f); return () => { this.tickers.delete(f); }; }
   changed(): void { for (const f of this.listeners) f(); }
-  set(patch: Partial<Pick<Session, 'playing' | 'refine' | 'format' | 'shot' | 'selected' | 'presenting' | 'dock' | 'look' | 'free' | 'guides'>>): void {
+  set(patch: Partial<Pick<Session, 'playing' | 'refine' | 'format' | 'shot' | 'selected' | 'presenting' | 'look' | 'free' | 'guides'>>): void {
     Object.assign(this, patch);
-    if (this.dock === 'performance') this.profiler.start(); else this.profiler.stop();
     if (!this.free) this.held.clear();
     this.touched = performance.now(); this.changed();
   }
@@ -173,7 +175,7 @@ export class Session {
     if (text === this.told) return;
     if (this.notice?.text === this.told) this.notice = null;
     this.told = text;
-    if (text) this.tell({ text, action: { label: 'Open the editor', run: () => this.set({ dock: 'source' }) } });
+    if (text) this.tell({ text, action: { label: 'Open the editor', run: () => this.views.show('code') } });
   }
   /** The file of the open scene changed on disk. An untouched scene follows it, an edited one asks. */
   private sceneFilesChanged(): void {
@@ -193,7 +195,7 @@ export class Session {
 
   // ---------------------------------------------------------------- reload
   private keep(): void {
-    const kept: Kept = { document: this.unsaved ? this.document : null, scene: this.document.name, project: this.project, clean: this.unsaved ? this.clean : null, time: this.time, selected: this.selected, dock: this.dock, look: this.look, refine: this.refine, format: this.format };
+    const kept: Kept = { document: this.unsaved ? this.document : null, scene: this.document.name, project: this.project, clean: this.unsaved ? this.clean : null, time: this.time, selected: this.selected, look: this.look, refine: this.refine, format: this.format };
     sessionStorage.setItem(KEPT, JSON.stringify(kept));
   }
   static lost(): void { sessionStorage.setItem(LOST, '1'); }
@@ -212,7 +214,7 @@ export class Session {
       }
     } else if (this.document.name !== k.scene || k.project) await this.open(k.scene);
     this.time = Math.min(k.time, this.document.duration - 1e-6);
-    this.set({ dock: k.dock, look: k.look, refine: k.refine, format: k.format, selected: this.document.nodes.some((n) => n.id === k.selected) ? k.selected : null });
+    this.set({ look: k.look, refine: k.refine, format: k.format, selected: this.document.nodes.some((n) => n.id === k.selected) ? k.selected : null });
   }
 
   // ---------------------------------------------------------------- drafts of shaders
@@ -229,7 +231,7 @@ export class Session {
       if (changed.size === 0) { this.untouched = true; this.dropDraft(); return []; }
       const wrong = await checkShader(engine.gpu.device, cooked.scene, changed, file);
       if (wrong.length || !show) { if (!show) this.dropDraft(); return wrong; }
-      const limited = new Map([...changed].map(([id, w]) => [id, capLoops(w, id)])), scene = withPrograms(cooked.scene, limited), c = this.canvas!;
+      const limited = new Map([...changed].map(([id, w]) => [id, capLoops(w, id)])), scene = withPrograms(cooked.scene, limited), c = this.canvas?.width ? this.canvas : { width: 960, height: 540 };
       /** Milliseconds for one sample at the size of the window, from the fastest of three at a smaller size. Other programs on the GPU can only make a sample slower. */
       const cost = async (of: SceneValue, part: number): Promise<number> => {
         const w = Math.max(16, Math.round((c.width * part) / 8) * 8), h = Math.max(16, Math.round((c.height * part) / 8) * 8);
@@ -343,21 +345,32 @@ export class Session {
   get looks(): readonly Look[] { return this.tracedOnly ? TRACED_LOOKS : LOOKS; }
 
   // ---------------------------------------------------------------- picture
+  /** The window that shows the picture. */
+  get window(): Window { return this.canvas?.ownerDocument.defaultView ?? window; }
+  /** Gives the picture a place. Time goes on without one, because the other views follow it too. */
   attach(canvas: HTMLCanvasElement): () => void {
-    this.canvas = canvas;
+    this.canvas = canvas; this.place = canvas.ownerDocument; this.drawn = '';
     this.context = canvas.getContext('webgpu')!;
     const device = this.engine.gpu.device, format = navigator.gpu.getPreferredCanvasFormat();
     this.context.configure({ device, format, alphaMode: 'opaque' });
+    this.start(device, format);
+    return () => { if (this.canvas === canvas) { this.canvas = null; this.context = null; } };
+  }
+  private start(device: GPUDevice, format: GPUTextureFormat): void {
+    if (this.blit) return;
     const module = device.createShaderModule({ label: 'present', code: `
 @group(0) @binding(0) var picture: texture_2d<f32>; @group(0) @binding(1) var smp: sampler;
 struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> V { let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return V(vec4f(q * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), q); }
 @fragment fn fs(v: V) -> @location(0) vec4f { return textureSample(picture, smp, v.uv); }` });
     this.blit = device.createRenderPipeline({ label: 'present', layout: 'auto', vertex: { module }, fragment: { module, targets: [{ format }] } });
-    const guideLook = this.guideLook = new GuideLook(device, format);
+    this.guideLook = new GuideLook(device, format);
+  }
+  /** Starts the clock and the drawing. Returns what stops them. */
+  run(): () => void {
     this.alive = true;
     void this.loop();
-    return () => { this.alive = false; this.profiler.stop(); guideLook.dispose(); };
+    return () => { this.alive = false; this.profiler.stop(); };
   }
   private present(texture: GPUTexture): void {
     if (!this.context || !this.blit) return;
@@ -394,7 +407,14 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     if (this.slow > 6 && at > 0) { this.speed = steps[at - 1]; this.slow = 0; } else if (this.slow < -48 && at < steps.length - 1) { this.speed = steps[at + 1]; this.slow = 0; }
   }
   private async draw(dt: number): Promise<void> {
-    const c = this.canvas!;
+    const c = this.canvas;
+    if (!c || c.clientWidth === 0 || c.ownerDocument !== this.place) {
+      // Closed or behind another tab. The scene is still built, because the other views read from it.
+      const cooked = await this.engine.cook(this.playing ? this.time : this.snapped);
+      if (cooked !== this.cooked) { this.cooked = cooked; this.problems = cooked.diagnostics; this.changed(); }
+      this.drawn = '';
+      return;
+    }
     // A multiple of 8 fits the compute workgroups, and 1920 is plenty for a window.
     const scale = Math.min(devicePixelRatio, 1920 / Math.max(1, c.clientWidth)) * (this.playing ? this.speed : 1) * (this.look === 'picture' && this.onlyTraced && (this.playing || performance.now() - this.touched < 300) ? 0.4 : 1), w = Math.max(64, Math.round((c.clientWidth * scale) / 8) * 8), h = Math.max(64, Math.round((c.clientHeight * scale) / 8) * 8);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }

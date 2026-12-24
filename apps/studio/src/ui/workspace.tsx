@@ -1,0 +1,134 @@
+import { render, type ComponentType, type JSX } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { createDockview, type DockviewApi, type IContentRenderer, type SerializedDockview } from 'dockview';
+import 'dockview/dist/styles/dockview.css';
+import { Curves } from './curves.tsx';
+import { Inspector } from './inspector.tsx';
+import { Performance } from './performance.tsx';
+import type { Session } from './session.ts';
+import { Library, Steps, Tree, Variations } from './shelf.tsx';
+import { Stage } from './stage.tsx';
+import { Film } from './timeline.tsx';
+import { LAYOUTS, VIEWS, type LayoutName, type ViewName } from './views.ts';
+
+type Panel = ComponentType<{ session: Session }>;
+
+/** The editor and its languages are large, and many visits never need them. */
+function later(load: () => Promise<Panel>): Panel {
+  return function Later({ session }) {
+    const [Loaded, setLoaded] = useState<Panel | null>(null), [wrong, setWrong] = useState(false);
+    useEffect(() => { load().then((m) => setLoaded(() => m), (e: unknown) => { console.error(e); setWrong(true); }); }, []);
+    return Loaded ? <Loaded session={session} /> : <p class="hint opening">{wrong ? 'This view did not load. Reload the window to try again.' : 'Opening the editor'}</p>;
+  };
+}
+const PANELS: Record<ViewName, Panel> = {
+  picture: Stage, scene: Tree, library: Library, variations: Variations, history: Steps, settings: Inspector, film: Film, curves: Curves, performance: Performance,
+  code: later(async () => (await import('./source.tsx')).Source),
+};
+
+/** Where a closed view comes back when nothing is left of the group it was in. */
+interface Home { with: readonly ViewName[]; side: 'left' | 'right' | 'above' | 'below'; size: number }
+const HOME: Record<ViewName, Home> = {
+  picture: { with: [], side: 'right', size: 640 },
+  scene: { with: ['library', 'variations', 'history'], side: 'left', size: 252 }, library: { with: ['scene', 'variations', 'history'], side: 'left', size: 252 },
+  variations: { with: ['library', 'scene', 'history'], side: 'left', size: 300 }, history: { with: ['scene', 'library', 'variations'], side: 'left', size: 252 },
+  settings: { with: [], side: 'right', size: 304 },
+  film: { with: ['curves', 'performance'], side: 'below', size: 170 }, curves: { with: ['film', 'performance'], side: 'below', size: 300 }, performance: { with: ['film', 'curves'], side: 'below', size: 300 },
+  code: { with: [], side: 'right', size: 760 },
+};
+
+/** A row or column of the starting layouts. The first view of a group is in front. */
+interface Place { views: readonly ViewName[]; at?: ViewName; side?: Home['side']; w?: number; h?: number }
+function starting(name: LayoutName, w: number, h: number): readonly Place[] {
+  // A narrow window has room for one column.
+  if (w < 900) return name === 'picture' ? [{ views: ['picture'] }, { views: ['settings', 'scene', 'film', 'library'], side: 'below', h: Math.round(h * 0.45) }]
+    : [{ views: ['code', 'scene'] }, { views: ['picture', 'settings'], side: 'below', h: Math.round(h * 0.4) }];
+  const side = Math.round(Math.min(560, w * 0.3));
+  if (name === 'picture') return [
+    { views: ['picture'] }, { views: ['film', 'curves', 'performance'], side: 'below', h: 200 },
+    { views: ['scene', 'library', 'variations', 'history'], at: 'picture', side: 'left', w: 272 }, { views: ['settings'], at: 'picture', side: 'right', w: 304 },
+  ];
+  return [
+    { views: ['code'] }, { views: ['film', 'curves'], side: 'below', h: 132 },
+    { views: ['picture'], at: 'code', side: 'right', w: side }, { views: ['settings', 'scene'], at: 'picture', side: 'below', h: Math.round(h * 0.42) },
+  ];
+}
+
+interface Kept { now: LayoutName; saved: Partial<Record<LayoutName, SerializedDockview>>; friends: Partial<Record<ViewName, ViewName[]>> }
+const KEPT = 'genesis.layouts';
+const kept = (): Kept => { try { const k = JSON.parse(localStorage.getItem(KEPT) ?? '') as Kept; return { now: k.now, saved: k.saved, friends: k.friends }; } catch { return { now: 'picture', saved: {}, friends: {} }; } };
+
+/** The panels of the window. A person can move, stack, resize, close and tear them off, and the arrangement stays for the next visit. */
+export function Workspace({ session: s, onWindow }: { session: Session; onWindow: (w: Window) => () => void }): JSX.Element {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const memory = kept(), mounted = new Map<string, HTMLElement>();
+    let api: DockviewApi, busy = true, timer = 0;
+    const content = (id: string): IContentRenderer => {
+      const element = document.createElement('div'), View = PANELS[id as ViewName];
+      element.className = `view view-${id}`;
+      return { element, init: () => { mounted.set(id, element); if (View) render(<View session={s} />, element); }, dispose: () => { render(null, element); mounted.delete(id); } };
+    };
+    api = createDockview(box.current!, {
+      createComponent: ({ name }) => content(name), popoutUrl: '/popout.html', floatingGroupBounds: 'boundedWithinViewport', scrollbars: 'native',
+      theme: { name: 'genesis', className: 'genesis-dock', colorScheme: 'dark', gap: 1, dndTabIndicator: 'line', dndOverlayMounting: 'absolute' },
+      getTabContextMenuItems: () => ['maximize', 'float', 'popout', 'separator', 'close', 'closeOthers'],
+      createWatermarkComponent: () => {
+        const element = document.createElement('div');
+        element.className = 'watermark';
+        return { element, init: () => render(<><p>Every view is closed. The View menu at the top brings each of them back.</p><button onClick={() => reset()}>Restore this layout</button></>, element), dispose: () => render(null, element) };
+      },
+    });
+    const has = (v: ViewName): boolean => api.getPanel(v) !== undefined;
+    const panel = (v: ViewName, where: Parameters<DockviewApi['addPanel']>[0]['position'], size: { w?: number; h?: number } = {}, inactive = false): void => {
+      api.addPanel({ id: v, component: v, title: VIEWS[v], inactive, minimumWidth: 120, minimumHeight: 60, ...(where ? { position: where } : {}), ...(size.w ? { initialWidth: size.w } : {}), ...(size.h ? { initialHeight: size.h } : {}) });
+    };
+    const build = (name: LayoutName): void => {
+      api.clear();
+      for (const g of starting(name, box.current!.clientWidth, box.current!.clientHeight)) {
+        const [first, ...rest] = g.views;
+        panel(first, g.at ? { referencePanel: g.at, direction: g.side! } : g.side ? { direction: g.side } : undefined, g);
+        for (const v of rest) panel(v, { referencePanel: first, direction: 'within' }, {}, true);
+      }
+      api.getPanel(name)?.api.setActive();
+    };
+    const report = (): void => {
+      const open = new Set<ViewName>(), shown = new Set<ViewName>();
+      for (const p of api.panels) { open.add(p.id as ViewName); if (p.api.isVisible) shown.add(p.id as ViewName); }
+      s.views.report(memory.now, open, shown);
+    };
+    const save = (): void => { clearTimeout(timer); timer = 0; memory.saved[memory.now] = api.toJSON(); localStorage.setItem(KEPT, JSON.stringify(memory)); };
+    const changed = (): void => { if (busy) return; report(); clearTimeout(timer); timer = window.setTimeout(save, 400); };
+    const open = (name: LayoutName): void => {
+      busy = true; memory.now = name;
+      const old = memory.saved[name];
+      // A layout from an older version of the studio may name views that are gone.
+      try { if (old && Object.keys(old.panels).every((id) => id in VIEWS)) api.fromJSON(old, { reuseExistingPanels: true }); else build(name); } catch (e) { console.warn('the saved layout does not fit', e); build(name); }
+      busy = false; report(); save();
+    };
+    const reset = (): void => { delete memory.saved[memory.now]; memory.friends = {}; open(memory.now); };
+    const show = (v: ViewName): void => {
+      if (!has(v)) {
+        const home = HOME[v], beside = [...(memory.friends[v] ?? []), ...home.with].find(has);
+        if (beside) panel(v, { referencePanel: beside, direction: 'within' });
+        else panel(v, api.panels.length ? { direction: home.side } : undefined, home.side === 'left' || home.side === 'right' ? { w: home.size } : { h: home.size });
+      }
+      const p = api.getPanel(v)!;
+      if (api.hasMaximizedGroup() && !p.api.isMaximized()) api.exitMaximizedGroup();
+      p.api.setActive(); p.api.getWindow().focus();
+    };
+    const gone = api.onDidRemovePanel(() => changed());
+    // The company of a panel is where it comes back to.
+    const company = api.onWillMutateLayout(() => { for (const g of api.groups) { const names = g.panels.map((p) => p.id as ViewName); for (const n of names) if (names.length > 1) memory.friends[n] = names.filter((x) => x !== n); } });
+    const windows = new Map<object, () => void>();
+    const out = api.onDidAddPopoutGroup((g) => { windows.set(g, onWindow(g.window)); }), back = api.onDidRemovePopoutGroup((g) => { windows.get(g)?.(); windows.delete(g); });
+    const failed = api.onDidOpenPopoutWindowFail(() => s.tell({ text: 'The browser did not open a second window. Allow pop-ups for this page to move a view out.' }));
+    const layout = api.onDidLayoutChange(changed), active = api.onDidActivePanelChange(changed);
+    open(memory.now in LAYOUTS ? memory.now : 'picture');
+    const detach = s.views.attach({ show, close: (v) => { api.getPanel(v)?.api.close(); }, use: (l) => { save(); open(l); }, reset });
+    const leave = (): void => { if (timer) save(); };
+    addEventListener('pagehide', leave);
+    return () => { removeEventListener('pagehide', leave); leave(); detach(); for (const d of [gone, company, out, back, failed, layout, active]) d.dispose(); for (const f of windows.values()) f(); api.dispose(); };
+  }, [s]);
+  return <div class="workspace" ref={box} />;
+}
