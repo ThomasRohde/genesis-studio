@@ -54,13 +54,15 @@ struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, 
 
 // Edge-avoiding à-trous wavelet steered by the measured variance of each pixel (after Schied et al. 2017).
 const atrousWgsl = (air: boolean): string => /* wgsl */ `
-struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32 }
+struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32, focus: f32, lens: f32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> src: array<vec4f>;
 @group(0) @binding(2) var<storage, read> guide: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> dst: array<vec4f>;
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 fn at(q: vec2i) -> u32 { let s = clamp(q, vec2i(0), vec2i(u.size) - 1); return u32(s.y) * u.size.x + u32(s.x); }
+// Radius of the blur disc in pixels. The guide holds the mean of log2(1 + depth).
+fn blur_radius(g: vec4f) -> f32 { return u.lens * abs(1.0 / u.focus - 1.0 / max(exp2(g.a) - 1.0, 1e-3)); }
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
   if (any(g.xy >= u.size)) { return; }
   let q = vec2i(g.xy); let i = at(q); let n = max(1.0, u.samples);
@@ -73,6 +75,9 @@ fn at(q: vec2i) -> u32 { let s = clamp(q, vec2i(0), vec2i(u.size) - 1); return u
   let dz = max(abs(guide[at(q + vec2i(1, 0)) * 2u].a - guide[at(q - vec2i(1, 0)) * 2u].a), abs(guide[at(q + vec2i(0, 1)) * 2u].a - guide[at(q - vec2i(0, 1)) * 2u].a)) / n * 0.5;
   // The averaged normal shortens where the lens or motion blurs the guides. Trust the guides less there.
   let trust = pow(clamp(length(gn), 0.0, 1.0), 12.0);
+  // Where the lens blurs a pixel over a disc, detail much finer than the disc can only be noise. Neighbours well inside the
+  // discs of both pixels therefore count in full, whatever they look like.
+  let disc = select(0.0, blur_radius(ga), u.lens > 0.0);
   var kernel = array<f32, 3>(0.375, 0.25, 0.0625);
   var sum = c.rgb * 0.140625; var ws = 0.140625; var var_sum = c.a * 0.140625 * 0.140625;
   for (var y = -2; y <= 2; y++) { for (var x = -2; x <= 2; x++) {
@@ -85,7 +90,7 @@ fn at(q: vec2i) -> u32 { let s = clamp(q, vec2i(0), vec2i(u.size) - 1); return u
     let wn = pow(clamp(dot(normalize(pn + 1e-6), normalize(gn + 1e-6)), 0.0, 1.0), mix(2.0, 128.0, trust)) * exp(-abs(length(pn) - length(gn)) * mix(2.0, 20.0, trust));
     let wz = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + mix(0.05, 2e-4, trust)));
     let wa = exp(-length(pa.rgb - ga.rgb) * mix(3.0, 24.0, trust));
-    ${air ? 'let wd = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + 0.06)); let w = kernel[abs(x)] * kernel[abs(y)] * wl * wd;   // fog has depth, but neither facets nor texture' : 'let w = kernel[abs(x)] * kernel[abs(y)] * wl * wn * wz * wa;'}
+    ${air ? 'let wd = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + 0.06)); let w = kernel[abs(x)] * kernel[abs(y)] * wl * wd;   // fog has depth, but neither facets nor texture' : 'let soft = select(0.0, 1.0 - smoothstep(0.2, 0.45, length(vec2f(o)) / max(min(disc, blur_radius(pa)), 1e-3)), disc > 2.0); let w = kernel[abs(x)] * kernel[abs(y)] * mix(wl * wn * wz * wa, 1.0, soft);'}
     sum += s.rgb * w; ws += w; var_sum += s.a * w * w;
   } }
   dst[i] = vec4f(sum / ws, var_sum / (ws * ws));
@@ -215,7 +220,7 @@ export class PostChain {
   constructor(gpu: Gpu) {
     this.gpu = gpu;
     this.sampler = gpu.device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
-    for (let i = 0; i < 10; i++) this.uniforms.push(gpu.buffer(`post uniform ${i}`, 32, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
+    for (let i = 0; i < 10; i++) this.uniforms.push(gpu.buffer(`post uniform ${i}`, 48, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
   }
   /** Linear HDR picture before bloom. */
   get hdr(): GPUTexture { if (!this.hdr_) throw new Error('nothing rendered yet'); return this.hdr_; }
@@ -247,8 +252,8 @@ export class PostChain {
     p.end();
   }
 
-  /** Turns path tracer accumulation into the HDR texture. `strength` 0 skips denoising. */
-  async resolve(w: number, h: number, accum: GPUBuffer, raw: GPUBuffer, samples: number, strength: number, transparent = false): Promise<void> {
+  /** Turns path tracer accumulation into the HDR texture. `strength` 0 skips denoising. `lens` is `PathTracer.lens`: with it, blurred areas get smoother. */
+  async resolve(w: number, h: number, accum: GPUBuffer, raw: GPUBuffer, samples: number, strength: number, transparent = false, lens: readonly [number, number] = [1, 0]): Promise<void> {
     this.allocate(w, h);
     const px = w * h, beams = raw.size === px * 80, air = beams || raw.size === px * 48; // 32 bytes of guides per pixel, 16 more for the light of a medium, 32 more for beams
     if (!air && raw.size !== px * 32) throw new Error(`guide buffer of ${raw.size} bytes does not fit ${w}x${h}`);
@@ -258,8 +263,8 @@ export class PostChain {
     let [fa, fb] = this.fog;
     const encoder = g.device.createCommandEncoder({ label: 'resolve' });
     const uniform = (i: number, step: number): GPUBindingResource => {
-      const d = new ArrayBuffer(32);
-      new Uint32Array(d).set([w, h]); new Float32Array(d).set([samples, step, strength, ...this.tune], 2);
+      const d = new ArrayBuffer(48);
+      new Uint32Array(d).set([w, h]); new Float32Array(d).set([samples, step, strength, ...this.tune, ...lens], 2);
       g.device.queue.writeBuffer(this.uniforms[i], 0, d);
       return { buffer: this.uniforms[i] };
     };

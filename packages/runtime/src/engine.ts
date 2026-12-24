@@ -124,7 +124,7 @@ export class Engine {
         this.tracer.reset(o.width, o.height);
         const view = this.view(cooked, o);
         for (let i = 0; i < 24; i++) await this.tracer.sample(view, { seed: 1 });
-        await this.smallPost.resolve(o.width, o.height, this.tracer.accum!, this.tracer.guide!, 24, 2.5);
+        await this.smallPost.resolve(o.width, o.height, this.tracer.accum!, this.tracer.guide!, 24, 2.5, false, this.tracer.lens);
         return this.gpu.readRgba8(await this.smallPost.finish(cooked.document.grade, 1));
       }
       return this.gpu.readRgba8(await this.preview(this.view(cooked, o), 1, this.smallPost));
@@ -155,7 +155,7 @@ export class Engine {
         await this.tracer.sample(view, { seed, hold, ...(options.maxBounces !== undefined ? { maxBounces: options.maxBounces } : {}) });
         options.onProgress?.(i + 1, samples);
       }
-      await this.post.resolve(width, height, this.tracer.accum!, this.tracer.guide!, this.tracer.samples, denoise, transparent);
+      await this.post.resolve(width, height, this.tracer.accum!, this.tracer.guide!, this.tracer.samples, denoise, transparent, this.tracer.lens);
       return { width, height, depth, pixels: await developed(), ms: performance.now() - began, samples: this.tracer.samples };
     });
   }

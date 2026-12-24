@@ -188,6 +188,8 @@ export class PathTracer {
     this.stats_ = { ...this.stats_, triangles: tris, uniqueMeshes: meshes.size, blasMs: performance.now() - began };
   }
 
+  /** Focus distance, and the lens radius over the angle of a pixel. The denoiser derives the blur of each pixel from them. */
+  lens: readonly [number, number] = [1, 0];
   /** Clears the picture. Call it whenever anything visible changes. */
   reset(width: number, height: number): void {
     const g = this.gpu;
@@ -230,6 +232,7 @@ export class PathTracer {
     this.bind ??= device.createBindGroup({ label: 'pathtracer', layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.uniforms, size: FRAME_BYTES } }, ...[s.blas, s.tris, s.tlas, s.insts, s.mats, s.lights, accum, guide].map((buffer, i) => ({ binding: i + 1, resource: { buffer } }))] });
     this.bindTraced();
     const cam = cameraBasis(view.camera(t), this.width, view.metresPerUnit);
+    this.lens = [cam.focus, cam.lensRadius / cam.pixelAngle];
     const rows = Math.max(this.rowsPerTile, Math.ceil(this.height / MAX_TILES / 8) * 8);
     const tiles = Math.ceil(this.height / rows);
     const data = new ArrayBuffer(UNIFORM_STRIDE * tiles), f = new Float32Array(data), u = new Uint32Array(data);

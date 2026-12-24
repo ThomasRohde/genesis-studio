@@ -507,7 +507,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       const { tracer, post } = this.engine;
       await this.engine.check(cooked); tracer.reset(w, h); this.engine.tracerOwner = this;
       await tracer.sample(view, { seed: 1, knob });
-      await post.resolve(w, h, tracer.accum!, tracer.guide!, 1, 2.5); this.present(await post.finish(cooked.document.grade, 1));
+      await post.resolve(w, h, tracer.accum!, tracer.guide!, 1, 2.5, false, tracer.lens); this.present(await post.finish(cooked.document.grade, 1));
       await this.engine.gpu.device.queue.onSubmittedWorkDone();
       const ms = performance.now() - began;
       this.readout = { fps: this.playing ? this.readout.fps * 0.9 + 0.1 / Math.max(dt, 1e-3) : 0, ms, samples: 1, refining: true };
@@ -534,7 +534,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     await tracer.sample(view, { seed: 1, knob });
     const n = tracer.samples;
     // The preview stays up until the traced picture is better than it.
-    if ((onlyTraced ? n > this.shown : n >= 6) && (n < 32 || n % 4 === 0)) { this.shown = n; await post.resolve(w, h, tracer.accum!, tracer.guide!, n, 2.5); this.present(await post.finish(cooked.document.grade, 1)); }
+    if ((onlyTraced ? n > this.shown : n >= 6) && (n < 32 || n % 4 === 0)) { this.shown = n; await post.resolve(w, h, tracer.accum!, tracer.guide!, n, 2.5, false, tracer.lens); this.present(await post.finish(cooked.document.grade, 1)); }
     this.readout = { fps: 0, ms: performance.now() - traced, samples: n, refining: true };
     cost('trace');
   }
