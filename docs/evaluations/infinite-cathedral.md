@@ -2,19 +2,19 @@
 
 Each round had a new critic, a separate agent that saw only pictures, never the code or earlier scores. Scores run from 1 to 10. The critics saw frames at about half of the final sample count.
 
-| Criterion | Weight | Round 1 (eight stills) | Round 2 (eight stills, sheets of a draft film) | Round 3 (eight stills, sheets of a draft film) |
-|---|---|---|---|---|
-| Composition | 15 | 6 | 6.5 | 7 |
-| Lighting and materials | 15 | 6 | 6 | 6.5 |
-| Motion | 15 | 5, very uncertain | 5.5 | 6, uncertain |
-| Geometric richness | 10 | 7 | 7 | 7.5 |
-| Originality | 10 | 6 | 5.5 | 6.5 |
-| Emergent or computational complexity | 10 | 6 | 5.5 | 6.5 |
-| Technical execution | 10 | 5 | 6 | 7 |
-| Performance | 10 | not judged | not judged | not judged |
-| Emotional impact | 5 | 6 | 6 | 6 |
+| Criterion | Weight | Round 1 (eight stills) | Round 2 (eight stills, sheets of a draft film) | Round 3 (eight stills, sheets of a draft film) | Round 4 (eight stills, sheets of a draft film) |
+|---|---|---|---|---|---|
+| Composition | 15 | 6 | 6.5 | 7 | 7.5 |
+| Lighting and materials | 15 | 6 | 6 | 6.5 | 7 |
+| Motion | 15 | 5, very uncertain | 5.5 | 6, uncertain | 6.5, uncertain |
+| Geometric richness | 10 | 7 | 7 | 7.5 | 8 |
+| Originality | 10 | 6 | 5.5 | 6.5 | 7 |
+| Emergent or computational complexity | 10 | 6 | 5.5 | 6.5 | 7 |
+| Technical execution | 10 | 5 | 6 | 7 | 7 |
+| Performance | 10 | not judged | not judged | not judged | not judged |
+| Emotional impact | 5 | 6 | 6 | 6 | 7 |
 
-The average without performance is 5.8 in round 1, 6.0 in round 2 and 6.6 in round 3. The critics differ in strictness, so small steps say little. Round 3 judged the third version with two changes that were not committed yet: no flare at 1 s and an uneven pace.
+The average without performance is 5.8 in round 1, 6.0 in round 2, 6.6 in round 3 and 7.1 in round 4. The critics differ in strictness, so small steps say little. Round 3 judged the third version with two changes that were not committed yet: no flare at 1 s and an uneven pace.
 
 ## Round 1: findings and what was done
 
@@ -51,7 +51,21 @@ The average without performance is 5.8 in round 1, 6.0 in round 2 and 6.6 in rou
 | Small windows look scattered | None. They follow from the lattice of halls at each scale | |
 | Speckle on dark mouldings | None. It is sampling noise, see round 1 | |
 
-No critic has scored the picture after round 3 yet.
+## Round 4: findings and what was done
+
+This was the last round. The critic judged the fourth version (e3f15c2) and understood from 10 s on that the wall is a complete smaller cathedral. That the end is the beginning at a smaller size stayed an inference.
+
+| Finding | Action | Check |
+|---|---|---|
+| The picture hardly changes from 8.5 to 11.5 s | The camera moves at 0.075 to 0.086 halls per second there, before 0.055 to 0.070 | Speed of the camera, second by second |
+| The small nave should draw the eye, not the clipped light pool in the left portal | Shaft under every rose brighter by 40 %. The pool came from the far shaft, which is now 40 % weaker | Lights switched off one at a time, frame at 12.5 s |
+| Window beams look like puffs of smoke | The light starts across the width of the window and spreads 14° instead of 26° | Frames at 7.5 to 15 s |
+| 5 s is flat and brown | A raking light on the pier to the right, its source hidden from the opening | Frames at 0, 2.5 and 5 s |
+| Half a tracery at 17.5 s | The tracery is whole. The edge of a light cone cut it, and the cone is wider now | Render with even light |
+| A crossbeam hides the rose at 17.5 s | None. The camera passes under it | |
+| Speckle on dark mouldings | None. It is sampling noise, see round 1 | |
+
+The fifth version, with these corrections, has not been scored.
 
 ## Does the loop close?
 
