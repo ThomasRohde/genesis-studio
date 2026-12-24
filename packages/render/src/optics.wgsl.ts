@@ -20,7 +20,8 @@ fn optic_bend(m: Mat, film: f32, a: f32, d: vec3f, n: vec3f, gn: vec3f, tangent:
     let c = clamp(dot(-d, n), 0.001, 1.0); var r: vec3f;
     if (film > 0.0) { r = clamp(film_fresnel(c, film, m.film_ior, vec3f(0.0)), vec3f(0.0), vec3f(1.0)); }
     else { let f = dielectric(c, 1.0 / m.ior); r = vec3f(2.0 * f / (1.0 + f)); }   // both faces, all echoes
-    let q = clamp(lum(r), 0.02, 0.98);
+    // A film sends back a few percent, and these make its colours. Paths follow them more often than the light does.
+    let q = clamp(lum(r), select(0.02, 0.4, film > 0.0), 0.98);
     if (u.x < q) { *beta *= r / q; return Bend(reflect(d, n), false); }
     *beta *= (1.0 - r) / (1.0 - q);
     let lines = -1.0 - m.optic; let order = optic_order(u.y);

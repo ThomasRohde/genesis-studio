@@ -26,7 +26,7 @@ export const spectrumEngine = defineGenerator({
     apex: p.float(DEFAULT_LAYOUT.apex, { min: 40, max: 57.5, unit: '°', group: 'Prism', locked: true, description: 'Wider spreads the colours more. Above 57.5° violet no longer leaves the glass.' }),
     mirrors: p.int(DEFAULT_LAYOUT.mirrors, { min: 8, max: 64, group: 'Mirrors' }),
     reach: p.float(DEFAULT_LAYOUT.reach, { min: 380, max: 620, group: 'Mirrors', locked: true, description: 'Way of the light from the prism to the mirrors.' }),
-    swing: p.float(9, { min: 0, max: 30, unit: '°', group: 'Mirrors', description: 'Largest turn of a mirror between pulses.' }),
+    swing: p.float(13, { min: 0, max: 30, unit: '°', group: 'Mirrors', description: 'Largest turn of a mirror between pulses.' }),
     waves: p.float(1.25, { min: 0, max: 6, group: 'Mirrors', description: 'Waves along the row.' }),
     pulses: p.int(4, { min: 1, max: 24, group: 'Light', locked: true, description: 'Pulses per loop.' }),
     spacing: p.float(1200, { min: 200, max: 4000, group: 'Light', locked: true, description: 'Way between two pulses.' }),
@@ -35,6 +35,7 @@ export const spectrumEngine = defineGenerator({
     lead: p.float(316, { min: 0, max: 4000, group: 'Light', description: 'How far the first pulse is on its way when the loop starts.' }),
     power: p.float(110000, { min: 0, max: 1e6, group: 'Light' }),
     width: p.float(9, { min: 1, max: 14, group: 'Light' }), height: p.float(6, { min: 0.5, max: 12, group: 'Light' }),
+    spread: p.float(0.1, { min: 0, max: 2, unit: '°', group: 'Light', description: 'Half angle of the beam. A little of it melts the pictures of the single mirrors into one arc.' }),
     turns: p.int(2, { min: -20, max: 20, group: 'Crystal', locked: true, description: 'Turns per loop, in steps from one facet to the next.' }),
     radius: p.float(21, { min: 8, max: 26, group: 'Crystal' }), sink: p.float(10, { min: -20, max: 20, group: 'Crystal', description: 'How far the middle of the stone lies below the beam. Light above the middle is bent down, onto the white plate.' }), sides: p.int(11, { min: 5, max: 15, step: 2, group: 'Crystal', description: 'Odd, so that no two facets are parallel.' }),
     film: p.bool(true, { group: 'Second arm', description: 'Sends the other half of the light through a soap film and a grating onto a screen.' }),
@@ -120,12 +121,12 @@ export const spectrumEngine = defineGenerator({
         fixed('film hoop', film.body, lab.black, [hoop]), fixed('film hoop ring', film.ring, lab.thread, [hoop]), fixed('soap film', sheet(circle(R - 0.2, 160)), soap, [hoop]),
         fixed('grating frame', small.body, lab.black, [gy]), fixed('grating ring', small.ring, lab.brass, [gy]),
         fixed('grating', sheet(circle(18.2, 96)), { name: 'grating, 300 lines per millimetre', baseColor: [1, 1, 1], metallic: 0, roughness: 0, transmission: 1, thin: true, ior: 1.5, grating: 300 }, [gy]),
-        fixed('screen', card, { name: 'white ceramic', baseColor: [0.4, 0.4, 0.39], metallic: 0, roughness: 0.55, ior: 1.5 }, [wall]),
+        fixed('screen', card, { name: 'white ceramic', baseColor: [0.14, 0.14, 0.137], metallic: 0, roughness: 0.55, ior: 1.5 }, [wall]),
       );
     }
     instances.push(...stands(posts), ...table([-21, 18], [-15, 11]));
     const E = q.power, colour: Vec3 = [E, E * 0.985, E * 0.95];
-    const beam: BeamLight = { name: 'lamp', shape: 'rect', position: [lampX, BEAM, rail], target: [0, BEAM, rail], size: [q.width, q.height], irradiance: colour, falloff: 0.8, pulses: { speed, spacing: q.spacing, length: q.length, rest: q.rest, lead: q.lead } };
+    const beam: BeamLight = { name: 'lamp', shape: 'rect', position: [lampX, BEAM, rail], target: [0, BEAM, rail], size: [q.width, q.height], irradiance: colour, falloff: 0.8, spread: q.spread, pulses: { speed, spacing: q.spacing, length: q.length, rest: q.rest, lead: q.lead } };
     const scene: SceneValue = { kind: 'scene', instances, lights: [], beams: [beam], beamRegion: { min: [-470, 0, -345], max: [440, 90, 290] } };
     return { outputs: { scene } };
   },

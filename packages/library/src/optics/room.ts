@@ -15,7 +15,7 @@ export const instrumentRacks = defineGenerator({
   tags: ['room', 'background', 'laboratory'], temporal: 'static', cost: { cookMs: 5, triangles: 9000, instances: 500 },
   params: {
     distance: p.float(1050, { min: 600, max: 3000, group: 'Room', description: 'From the middle of the table to the walls.' }),
-    glow: p.float(3.2, { min: 0, max: 100, group: 'Lamps' }), share: p.float(0.2, { min: 0, max: 1, group: 'Lamps', description: 'Share of the places that hold a lamp that burns.' }),
+    glow: p.float(3.2, { min: 0, max: 100, group: 'Lamps' }), share: p.float(0.2, { min: 0, max: 1, group: 'Lamps', description: 'Share of the instruments that are switched on.' }),
   },
   inputs: {}, outputs: { scene: { type: 'scene' } },
   cook({ params: q, context }) {
@@ -27,11 +27,11 @@ export const instrumentRacks = defineGenerator({
       for (let i = -5; i <= 5; i++) for (let j = -4; j <= 5; j++) {
         const x = i * 246 + (wall ? -60 : 90), y = j * 96;
         cases.push(at(x, y, 0));
-        for (let k = 0; k < 6; k++) {
-          if (random() > q.share * (j % 3 ? 1 : 0.35)) continue;
-          const kind = random();
-          lamps[LAMPS.findIndex((l) => kind <= l.share)].push(at(x - 92 + k * 14 + (random() > 0.6 ? 90 : 0), y + (random() > 0.5 ? 18 : -14), 4.5));
-        }
+        if (random() > q.share) continue;
+        // An instrument that is switched on has one row of lamps, of one kind and at even steps.
+        const kind = random(), some = 1 + Math.floor(random() * 5), left = -96 + random() * 90, high = random() > 0.5 ? 20 : -16, small = 0.45 + random() * 0.5;
+        const of = lamps[LAMPS.findIndex((l) => kind <= l.share)];
+        for (let k = 0; k < some; k++) of.push(at(x + left + k * 17, y + high, 4.5).scale(small));
       }
     });
     const front = extrude({ outer: [[-115, -44], [115, -44], [115, 44], [-115, 44]] }, { y0: -40, y1: 4, bevel: 1.5 }), lamp = lathe([[0, -1], [2.6, -1], [2.6, 0.4], [2, 1.2], [0, 1.6]], 16, 0.6);
