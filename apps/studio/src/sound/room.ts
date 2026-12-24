@@ -125,7 +125,7 @@ export class Room {
   private replan(): void {
     const { track, stage } = this;
     if (!track) return;
-    this.network = networkOf(track, (n) => stage?.stream(n) as EventStream | undefined);
+    this.network = networkOf(track, (n) => stage?.stream(n) as EventStream | undefined, (n) => stage?.value?.(n));
     if (stage) try { this.plans.now = planOf(track, stage); this.problem = null; } catch (e) { this.problem = said(e); }
     const boxes = this.network.boxes;
     if (!this.sound || !track.sounds.some((x) => x.id === this.sound)) this.sound = track.sounds[0]?.id ?? null;

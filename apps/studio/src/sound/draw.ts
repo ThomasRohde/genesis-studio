@@ -1,5 +1,5 @@
 import type { Contact, EventStream } from '@genesis/sdk';
-import { contactTime, modesOf, type AnyPart, type Column, type Measured, type Network, type NetworkBox } from '@genesis/sound';
+import { contactTime, modesOf, type AnyPart, type Column, type Measured, type Network, type NetworkBox, type Swell } from '@genesis/sound';
 
 /** Shapes of the sound panels as SVG paths. The small graphs show what a number does, from the same formulas that make the sound. */
 export const GRAPH = { w: 160, h: 34 } as const;
@@ -27,6 +27,7 @@ export function graphOfPart(p: AnyPart, values: Readonly<Record<string, number>>
   }
 }
 /** How many contacts there are over the length of the film, or how fast the parts move. */
+export const graphOfSwell = (s: Swell, duration: number): string => line((u) => 0.9 * s.at(u * duration), 96);
 export function graphOfStream(s: EventStream, duration: number): string {
   if (s.kind === 'sliding') {
     const at = Array.from({ length: 49 }, (_, i) => { let v = 0; for (let p = 0; p < s.parts; p++) v += s.sample(Math.min(duration - 1e-6, (i / 48) * duration), p).speed; return v / Math.max(1, s.parts); }), top = Math.max(...at, 1e-9);

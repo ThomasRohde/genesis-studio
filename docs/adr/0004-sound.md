@@ -9,6 +9,7 @@ Date: 2026-12-24. Status: accepted. The architecture owner agreed to the contrac
 | 3 | The camera of the cut is the ear | Near is loud, and a cut in the picture is a cut in the sound | Every film with other cameras needs a sound file of its own (`sound.render --film`) |
 | 4 | The host runs sound code only in a separate Node process under `--permission`: it reads `packages`, `scenes` and `node_modules`, and has no files to write, no network, no programs, no GPU, 60 seconds and 1 GB | The host never runs code of a scene. The token of the host stays out of reach | A measurement takes about 4 seconds |
 | 5 | Values are plain numbers in the code. The host finds them by parsing and changes only that number | One source of truth for the editor, the network, a person and an agent | A value that is computed in the code cannot be dragged |
+| 6 | A sound may swell `with` an animated value of the scene, such as `light.key`. Its amplitude is the root of the value, as a light is energy | The music grows when the light arrives, and it still does when somebody moves the light in time | Only numbers with keys in the scene can be followed. Anything else counts as constant |
 
 ## Rules of the work
 

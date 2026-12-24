@@ -5,7 +5,7 @@ import { RATE, type AnyPart, type NetworkBox, type NetworkValue } from '@genesis
 import { useSession } from '../ui/parts.tsx';
 import type { Session } from '../ui/session.ts';
 import { Strip } from '../ui/timeline.tsx';
-import { area, graphOfPart, graphOfStream, GRAPH, layout, onPath, since, wave, type Layout } from './draw.ts';
+import { area, graphOfPart, graphOfStream, graphOfSwell, GRAPH, layout, onPath, since, wave, type Layout } from './draw.ts';
 import { roomOf, type Room } from './room.ts';
 import { amount, difference, digits, dragged, goalText, minutes, named, outcome, QUIET_MS, stepped, timeOf, title } from './words.ts';
 import './sound.css';
@@ -56,7 +56,7 @@ const valuesOf = (b: NetworkBox, of: (v: NetworkValue) => number): Record<string
 export function Network({ session }: Props): JSX.Element {
   const r = useRoom(session), s = r.s, box = useRef<HTMLDivElement>(null), { w, h } = useSize(box), net = r.network, v = r.view;
   const plan = useMemo<Layout | null>(() => (net && w ? layout(net, w, h) : null), [net, w, h]);
-  const streams = useMemo(() => new Map((net?.boxes ?? []).filter((b) => b.column === 'event').map((b) => { const st = r.stage?.stream(b.id); return [b.id, st ? { d: graphOfStream(st, r.stage!.duration), events: st.kind === 'contacts' ? st.events() : null } : null]; })), [net, r.stage]);
+  const streams = useMemo(() => new Map((net?.boxes ?? []).filter((b) => b.column === 'event').map((b) => { const st = r.stage?.stream(b.id), sw = st ? undefined : r.stage?.value?.(b.id); return [b.id, sw ? { d: graphOfSwell(sw, r.stage!.duration), events: null } : st ? { d: graphOfStream(st, r.stage!.duration), events: st.kind === 'contacts' ? st.events() : null } : null]; })), [net, r.stage]);
   const lamps = useRef(new Map<string, HTMLElement>()), meter = useRef<HTMLElement>(null);
   useEffect(() => s.onTick(() => {
     for (const [id, el] of lamps.current) { const e = streams.get(id)?.events, ago = s.playing && e ? since(e, s.time, s.document.duration) : Infinity; el.style.opacity = String(Math.max(0, 1 - ago / 0.12)); }

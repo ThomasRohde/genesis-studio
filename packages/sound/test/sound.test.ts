@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contacts, crossings, type CameraPose, type EventStream } from '@genesis/sdk';
-import { defineBody, defineMelody, defineMix, defineRoll, defineRoom, defineSoundtrack, defineStrike, encodeWav, measure, networkOf, pitchOf, planOf, RATE, renderPlan, type Soundtrack, type Stage, type Stereo } from '../src/index.ts';
+import { defineBody, defineMelody, defineMix, defineRoll, defineRoom, defineSoundtrack, defineStrike, encodeWav, measure, networkOf, pitchOf, planOf, RATE, renderPlan, stageOf, type Soundtrack, type Stage, type Stereo } from '../src/index.ts';
 
 const pose: CameraPose = { position: [0, 0, 100], target: [0, 0, 0], up: [0, 1, 0], focalLength: 50, fStop: 8, focusDistance: 100 };
 const beats = (times: readonly number[], x = 0): EventStream => contacts('Beat', '', () => times.map((t, i) => ({ t, at: [x, 0, 0], speed: 20, part: i })));
@@ -28,6 +28,15 @@ describe('synthesis', () => {
   it('starts a sound at the moment of its event', () => {
     const out = renderPlan(planOf(track([strike()]), stage({ 'a.beat': beats([0.5]) })));
     expect(firstLoud(out)).toBeGreaterThanOrEqual(0.5); expect(firstLoud(out)).toBeLessThan(0.501);
+  });
+  it('swells with a value of the scene, and says when there is none', () => {
+    const document = { duration: 2, loop: false, seed: 7, metresPerUnit: 0.001, nodes: [{ id: 'light', label: 'Light', generator: 'x' }], tracks: [{ node: 'light', param: 'key', keys: [{ t: 0, value: 1 }, { t: 1, value: 1, ease: 'linear' as const }, { t: 1.5, value: 4 }] }] };
+    const s = { ...stageOf({ document, shotAt: () => 0, pose: () => pose, outputOf: () => undefined }), stream: () => beats([0.5, 1.6]) }, one = (name: string): Soundtrack => track([{ ...strike(), with: name } as Soundtrack['sounds'][number]]);
+    const [[, , dark], [, , bright]] = planOf(one('light.key'), s).voices[0].banks[0].touches;
+    expect(dark / bright).toBeCloseTo(0.5, 5);
+    const [[, , a], [, , b]] = planOf(one('light.fill'), s).voices[0].banks[0].touches; expect(a).toBe(b);
+    expect(() => planOf(one('lamp.key'), s)).toThrow(/lamp\.key/);
+    expect(networkOf(one('light.key'), s.stream, s.value)).toMatchObject({ boxes: expect.arrayContaining([expect.objectContaining({ id: 'light.key', title: 'Light, key' })]), lines: expect.arrayContaining([['light.key', 'tick']]) });
   });
   it('rings at the pitch of its bar', () => {
     const b = bar({ ring: 1 }), m = measure(renderPlan(planOf(track([strike({ hardness: 0.3 }, b)]), stage({ 'a.beat': beats([0.1]) }))));

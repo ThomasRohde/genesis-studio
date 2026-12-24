@@ -1,4 +1,4 @@
-import { clamp, createRandom, cross, dot, GenesisError, length, normalize, sub, type CameraPose, type EventsValue, type EventStream, type Vec3 } from '@genesis/sdk';
+import { clamp, createRandom, cross, dot, GenesisError, length, normalize, sampleTrack, sub, type CameraPose, type EventsValue, type EventStream, type ParamTrack, type Vec3 } from '@genesis/sdk';
 import { MATERIALS, type Body, type Heard, type Hit, type Sound, type Soundtrack } from './define.ts';
 import type { ValuesOf } from './values.ts';
 
@@ -22,7 +22,11 @@ export interface Stage {
   /** A stream by the name that sounds use, such as `train.ring`. */
   readonly stream: (name: string) => EventStream | undefined;
   readonly names: readonly string[];
+  /** A value of the scene by its name, such as `light.key`. */
+  readonly value?: (name: string) => Swell | undefined;
 }
+/** An animated value as a strength from 0 to 1, where 1 is its highest moment in the film. */
+export interface Swell { readonly title: string; readonly at: (t: number) => number }
 
 /** Ratios of a bar that is free at both ends, and how much of each partial a strike off the middle wakes. */
 const PARTIALS = [1, 2.756, 5.404, 8.933, 13.345], WAKES = [1, 0.72, 0.5, 0.34, 0.22].map((x, _, a) => x / a.reduce((s, y) => s + y, 0));
@@ -42,12 +46,18 @@ export function planOf(track: Soundtrack, stage: Stage): Plan {
     if (found.kind !== want) throw new GenesisError({ severity: 'error', code: 'sound.stream', message: `${s.title} needs ${want}, but "${name}" gives ${found.kind}`, path: s.id });
     return found;
   });
-  const usual = usualDistance(stage), ears = (at: Vec3, t: number): { left: number; right: number } => hear(stage.pose(t), at, usual, track.mix.values.distance);
+  const swell = (s: Sound): ((t: number) => number) => {
+    if (s.with === undefined) return () => 1;
+    const found = stage.value?.(s.with);
+    if (!found) throw new GenesisError({ severity: 'error', code: 'sound.with', message: `${s.title} swells with "${s.with}", which is not a number in the scene`, path: s.id, hint: 'name a node and one of its parameters, such as light.key' });
+    return found.at;
+  };
+  const usual = usualDistance(stage), listen = (at: Vec3, t: number, by: number): { left: number; right: number } => { const e = hear(stage.pose(t), at, usual, track.mix.values.distance); return { left: e.left * by, right: e.right * by }; };
   const force = (speed: number): number => clamp((speed * stage.metresPerUnit) / USUAL, 0, 4);
   return {
     version: 1, scene: track.scene, duration: stage.duration, loop: stage.loop, level: track.mix.values.level, room: { ...track.room.values },
     voices: track.sounds.map((s): Voice => {
-      const random = createRandom(`${stage.seed}/sound/${s.id}`), found = streams(s);
+      const random = createRandom(`${stage.seed}/sound/${s.id}`), found = streams(s), swells = swell(s), ears = (at: Vec3, t: number): { left: number; right: number } => listen(at, t, swells(t));
       if (s.family === 'roll') return { id: s.id, title: s.title, level: s.values.level, banks: [{ modes: modesOf(s.body), touches: [] }], tracks: found.flatMap((st, i) => (st.kind === 'sliding' ? Array.from({ length: st.parts }, (_, part): Track => {
         const n = Math.round(stage.duration / STEP), at = Array.from({ length: n + 1 }, (_, k) => st.sample((k * stage.duration) / n, part));
         let way = 0;
@@ -90,18 +100,33 @@ export function hear(p: CameraPose, at: Vec3, usual: number, share: number): { l
 
 /** What a cooked scene offers. The shape is small, so that this package needs nothing of the runtime. */
 export interface CookedLike<S> {
-  readonly document: { readonly duration: number; readonly loop: boolean; readonly seed: number; readonly metresPerUnit: number; readonly nodes: readonly { readonly id: string; readonly generator: string }[] };
+  readonly document: { readonly duration: number; readonly loop: boolean; readonly seed: number; readonly metresPerUnit: number; readonly nodes: readonly { readonly id: string; readonly generator: string; readonly label?: string; readonly params?: object }[]; readonly tracks?: readonly ParamTrack[] };
   shotAt(t: number): S;
   pose(shot: S, t: number): CameraPose;
   outputOf(r: { readonly node: string; readonly output: string }): unknown;
 }
-/** Collects the events of every node that has some, and the camera of the cut. */
-export function stageOf<S>(cooked: CookedLike<S>): Stage {
+/**
+ * Strength of an animated value. A light is energy, and energy is the square of an amplitude, so the root makes a sound
+ * exactly as strong as the light. A value that nobody animates is always at its highest.
+ */
+function swellOf(d: CookedLike<unknown>['document'], name: string): Swell | undefined {
+  const dot = name.indexOf('.'), id = name.slice(0, dot), param = name.slice(dot + 1), node = d.nodes.find((n) => n.id === id), track = d.tracks?.find((t) => t.node === id && t.param === param);
+  if (!node || dot < 1) return undefined;
+  const title = `${node.label ?? id}, ${param}`;
+  if (!track) return { title, at: () => 1 };
+  const at = (t: number): number => { const v = sampleTrack(track, t); return typeof v === 'number' ? Math.max(0, v) : NaN; }, top = Math.max(...Array.from({ length: 481 }, (_, i) => at((i / 480) * d.duration)), ...track.keys.map((k) => at(k.t)));
+  return Number.isFinite(top) ? { title, at: (t) => (top > 0 ? Math.sqrt(Math.min(1, at(t) / top)) : 0) } : undefined;
+}
+/**
+ * Collects the events of every node that has some, the camera of the cut and the animated values. Name the whole document
+ * when only a part of it is cooked, so that sounds can swell with parts that make no sound.
+ */
+export function stageOf<S>(cooked: CookedLike<S>, whole: CookedLike<S>['document'] = cooked.document): Stage {
   const d = cooked.document, streams = new Map<string, EventStream>();
   for (const n of d.nodes) {
     let events: EventsValue | undefined;
     try { events = cooked.outputOf({ node: n.id, output: 'events' }) as EventsValue | undefined; } catch { /* A node that is not part of the picture is not cooked. */ }
     if (events?.kind === 'events') for (const [name, s] of Object.entries(events.streams)) streams.set(`${n.id}.${name}`, s);
   }
-  return { duration: d.duration, loop: d.loop, seed: d.seed, metresPerUnit: d.metresPerUnit, pose: (t) => cooked.pose(cooked.shotAt(t), t), stream: (n) => streams.get(n), names: [...streams.keys()] };
+  return { duration: d.duration, loop: d.loop, seed: d.seed, metresPerUnit: d.metresPerUnit, pose: (t) => cooked.pose(cooked.shotAt(t), t), stream: (n) => streams.get(n), names: [...streams.keys()], value: (n) => swellOf(whole, n) };
 }
