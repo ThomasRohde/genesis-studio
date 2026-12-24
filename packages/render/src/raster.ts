@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, Scene, SphereGeometry, StorageBufferAttribute, Vector2, WebGPURenderer, type Node } from 'three/webgpu';
-import { cameraPosition, frontFacing, instanceIndex, normalGeometry, positionGeometry, storage, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
+import { cameraPosition, context, frontFacing, instanceIndex, normalGeometry, positionGeometry, storage, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
 import { SURFACE_WGSL, type AreaLight, type InstanceSet, type SceneValue, type Shape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
 import { LOOKS, type FrameView } from './frame.ts';
@@ -134,6 +134,8 @@ interface Stage {
 const fits = (s: Stage, scene: SceneValue): boolean => s.value === scene || (environmentOf(s.value) === environmentOf(scene) && scene.lights.length * 16 <= s.lights.array.length
   && s.value.instances.length === scene.instances.length && scene.instances.every((set, i) => set === s.value.instances[i]));
 const environmentOf = (scene: SceneValue): string => (scene.environment ?? DEFAULT_ENVIRONMENT).wgsl;
+/** Both passes must land on exactly the same depth. */
+const SAME_POSITION = context({ invariant: true }) as never;
 const KEPT_STAGES = 3, KEPT_SIZES = 3;
 interface NativeTexture { texture: GPUTexture }
 
@@ -221,7 +223,13 @@ export class RasterPreview {
       ) as never;
       const mesh = new Mesh(geometry, material);
       mesh.count = set.count; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
-      stage.scene.add(mesh);
+      // Depth first, so that the long shader above runs once for a pixel and not once for every part behind it.
+      const depth = new NodeMaterial();
+      depth.side = material.side; depth.positionNode = material.positionNode; depth.fragmentNode = vec4(0, 0, 0, 1) as never; depth.colorWrite = false;
+      material.contextNode = depth.contextNode = SAME_POSITION;
+      const first = new Mesh(geometry, depth);
+      first.count = set.count; first.frustumCulled = false; first.matrixAutoUpdate = false; first.renderOrder = -1;
+      stage.scene.add(mesh, first);
       stage.sets.push({ attribute, set });
     }
     this.stages.push(stage);
