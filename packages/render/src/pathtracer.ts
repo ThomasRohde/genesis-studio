@@ -1,4 +1,4 @@
-import { GenesisError, invertAffine, type AreaLight, type ImplicitShape, type InstanceSet, type Material, type SceneValue, type SurfaceProgram, type TracedShape, type Vec3 } from '@genesis/sdk';
+import { GenesisError, invertAffine, type AreaLight, type ImplicitShape, type InstanceSet, type Material, type Medium, type SceneValue, type SurfaceProgram, type TracedShape, type Vec3 } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
 import { buildBlas, BvhBuilder, LEAF, NODE_FLOATS, type Blas } from './bvh.ts';
 import { cameraBasis, type FrameView } from './frame.ts';
@@ -107,7 +107,7 @@ export class PathTracer {
       tracedLayout = this.gpu.device.createBindGroupLayout({ label: 'traced shapes', entries: Array.from({ length: external }, (_, binding) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' as const } })) });
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [this.layout, tracedLayout] });
     }
-    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, scene.environment ?? DEFAULT_ENVIRONMENT, implicits, traced), layout);
+    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, scene.environment ?? DEFAULT_ENVIRONMENT, implicits, traced, scene.medium), layout);
     this.tracedLayout = tracedLayout; this.traced = traced; this.tracedBind = null;
     const began = performance.now();
 
@@ -156,7 +156,7 @@ export class PathTracer {
     this.releaseScene();
     this.static_ = {
       blas: g.storage('pt blas', nodeData), tris: g.storage('pt triangles', triData),
-      mats: g.storage('pt materials', packMaterials(materials, slots, shapes, implicits, traced)), lights: g.storage('pt lights', packLights(scene.lights)),
+      mats: g.storage('pt materials', packMaterials(materials, slots, shapes, implicits, traced, scene.medium)), lights: g.storage('pt lights', packLights(scene.lights)),
       tlas: g.storage('pt tlas', Math.max(1, this.count) * NODE_FLOATS * 4), insts: g.storage('pt instances', Math.max(1, this.count) * 64),
     };
     this.scene = scene;
@@ -286,8 +286,8 @@ export class PathTracer {
   }
 }
 
-function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string, number>, shapes: readonly (ImplicitShape | TracedShape)[], implicits: readonly SurfaceProgram[], traced: readonly TracedShape[]): Float32Array<ArrayBuffer> {
-  const f = new Float32Array(Math.max(1, materials.length + shapes.length) * 28), u = new Uint32Array(f.buffer);
+function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string, number>, shapes: readonly (ImplicitShape | TracedShape)[], implicits: readonly SurfaceProgram[], traced: readonly TracedShape[], medium: Medium | undefined): Float32Array<ArrayBuffer> {
+  const f = new Float32Array(Math.max(1, materials.length + shapes.length + (medium ? 1 : 0)) * 28), u = new Uint32Array(f.buffer);
   materials.forEach((m, i) => {
     const o = i * 28;
     f.set(m.baseColor, o); f[o + 3] = m.metallic;
@@ -305,6 +305,11 @@ function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string
     u[o + 18] = s.kind === 'implicit' ? implicits.findIndex((q) => q.id === s.program.id) : traced.indexOf(s);
     f.set(s.a ?? [0, 0, 0, 0], o + 20); f.set(s.b ?? [0, 0, 0, 0], o + 24);
   });
+  if (medium) {   // layout documented next to mediumWgsl
+    const o = f.length - 28;
+    f.set(medium.albedo, o); f[o + 3] = medium.anisotropy ?? 0; f[o + 16] = medium.maxDistance ?? 1e9;
+    f.set(medium.a ?? [0, 0, 0, 0], o + 20); f.set(medium.b ?? [0, 0, 0, 0], o + 24);
+  }
   return f;
 }
 

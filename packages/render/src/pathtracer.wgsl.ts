@@ -1,4 +1,4 @@
-import { SURFACE_WGSL, type Environment, type SurfaceProgram, type TracedShape } from '@genesis/sdk';
+import { SURFACE_WGSL, type Environment, type Medium, type SurfaceProgram, type TracedShape } from '@genesis/sdk';
 import { FILM_WGSL } from './film.wgsl.ts';
 
 export const DEFAULT_ENVIRONMENT: Environment = {
@@ -77,7 +77,69 @@ ${shapes.map((s, i) => `    case ${i}u: { return ${s.program.id}_at(prim, p, fra
   }
 }`;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = []): string => /* wgsl */ `
+const MEDIUM_STEPS = 12;
+const MEDIUM_SHADOW_STEPS = 5;
+/**
+ * Participating medium. Its parameters are the last row of the material table: base = albedo, metallic = g, film =
+ * reach. Optical depth is marched in a few jittered steps, so transmittance carries a small bias where the density
+ * changes quickly. Each segment scatters light once, from one light, with one shadow ray.
+ */
+const mediumWgsl = (medium: Medium): string => /* wgsl */ `
+${medium.program.wgsl}
+struct Segment { through: f32, light: vec3f }
+fn medium_row() -> Mat { return mats[arrayLength(&mats) - 1u]; }
+fn medium_depth(o: vec3f, d: vec3f, t: f32) -> f32 {
+  let m = medium_row(); let step = min(t, m.film) / ${MEDIUM_SHADOW_STEPS}.0; let j = rand1(); var tau = 0.0;
+  for (var i = 0; i < ${MEDIUM_SHADOW_STEPS}; i++) { tau += ${medium.program.id}(o + d * (f32(i) + j) * step, m.a, m.b); }
+  return tau * step;
+}
+fn medium_segment(o: vec3f, d: vec3f, t_hit: f32, scatter: bool) -> Segment {
+  let m = medium_row(); let t1 = min(t_hit, m.film); let step = t1 / ${MEDIUM_STEPS}.0; let j = rand1();
+  var sigma: array<f32, ${MEDIUM_STEPS}>; var total = 0.0;
+  for (var i = 0; i < ${MEDIUM_STEPS}; i++) { sigma[i] = max(${medium.program.id}(o + d * (f32(i) + j) * step, m.a, m.b), 0.0); total += sigma[i] * step; }
+  let through = exp(-total); var out = Segment(through, vec3f(0.0));
+  if (!scatter || total < 1e-5) { return out; }
+
+  // Pick a light by what it could send to the segment at most: power times the integral of 1 / distance².
+  var chosen = 0xffffffffu; var chosen_w = 0.0; var sum = 0.0;
+  for (var i = 0u; i < frame.light_count; i++) {
+    let l = lights[i]; let pick = rand1(); let to = l.pos - o; let c = dot(to, d);
+    let h = max(length(to - d * c), 0.5 * (l.half_u + l.half_v));
+    let w = lum(l.radiance) * light_area(l) * (atan((t1 - c) / h) - atan(-c / h)) / h;
+    if (max(dot(l.n, o - l.pos), dot(l.n, o + d * t1 - l.pos)) <= 0.0 || w <= 0.0) { continue; }
+    sum += w; if (pick * sum < w) { chosen = i; chosen_w = w; }
+  }
+  if (chosen == 0xffffffffu) { return out; }
+  let l = lights[chosen]; let u = rand2(); let c = dot(l.pos - o, d);
+  let h = max(length(l.pos - o - d * c), 0.25 * (l.half_u + l.half_v)); let a0 = atan(-c / h); let a1 = atan((t1 - c) / h);
+
+  // Half the points follow the light (equiangular), half follow the transmittance. The balance heuristic joins them.
+  var t = 0.0;
+  if (u.x < 0.5) { t = clamp(c + h * tan(mix(a0, a1, u.y)), 0.0, t1); }
+  else {
+    let goal = -log(1.0 - u.y * (1.0 - through)); var tau = 0.0; t = t1;
+    for (var i = 0; i < ${MEDIUM_STEPS}; i++) { let more = sigma[i] * step; if (tau + more >= goal && more > 0.0) { t = (f32(i) + (goal - tau) / more) * step; break; } tau += more; }
+  }
+  let k = min(u32(t / step), ${MEDIUM_STEPS - 1}u); var tau = 0.0;
+  for (var i = 0u; i < k; i++) { tau += sigma[i] * step; }
+  tau += sigma[k] * (t - f32(k) * step);
+  let tr = exp(-tau); let s = sigma[k];
+  let pdf = 0.5 * h / ((a1 - a0) * (h * h + (t - c) * (t - c))) + 0.5 * s * tr / (1.0 - through);
+
+  let v = rand2(); var q = v * 2.0 - 1.0;
+  if (l.disc > 0.5) { let r = sqrt(v.x); q = vec2f(r * cos(2.0 * PI * v.y), r * sin(2.0 * PI * v.y)); }
+  let p = o + d * t; let to = l.pos + l.u * q.x * l.half_u + l.v * q.y * l.half_v - p;
+  let d2 = dot(to, to); let dist = sqrt(d2); let wi = to / dist; let cl = -dot(wi, l.n);
+  if (cl <= 1e-5 || pdf <= 0.0) { return out; }
+  let g = m.metallic; let f = 1.0 + g * g - 2.0 * g * dot(d, wi);
+  let phase = (1.0 - g * g) / (4.0 * PI * f * sqrt(f));
+  let e = light_radiance(l, q.x, q.y) * (cl * light_area(l) / d2) * exp(-medium_depth(p, wi, dist));
+  let value = m.base * (s * tr * phase / pdf * (sum / chosen_w)) * e;
+  if (max(value.x, max(value.y, value.z)) > 1e-6) { out.light = value * visibility(p, wi, dist * 0.9999); }
+  return out;
+}`;
+
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium): string => /* wgsl */ `
 const PI = 3.14159265359;
 const INF = 1e30;
 const LEAF = 0x80000000u;
@@ -372,7 +434,7 @@ fn hit_lights(o: vec3f, d: vec3f, tmax: f32, camera: bool) -> LightHit {
   }
   return best;
 }
-
+${medium ? mediumWgsl(medium) : ''}
 fn basis(n: vec3f, t: vec3f) -> mat3x3f {
   var x = t - n * dot(n, t);
   if (dot(x, x) < 1e-8) { x = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9); x -= n * dot(n, x); }
@@ -417,6 +479,12 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   for (var bounce = 0u; bounce <= frame.max_bounces; bounce++) {
     let hit = trace(o, d, INF);
     let lh = hit_lights(o, d, hit.t, bounce == 0u);
+${medium ? `    var haze = 1.0;
+    if (all(medium == vec3f(0.0))) {
+      let seg = medium_segment(o, d, min(min(hit.t, lh.t), 1e6), bounce <= 2u); haze = seg.through;
+      let c = beta * seg.light; radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce == 0u);
+      beta *= haze;
+    }` : ''}
     if (any(medium > vec3f(0.0))) { beta *= exp(-medium * min(min(hit.t, lh.t), 1e4)); }
     if (lh.index != 0xffffffffu) {
       let w = select(pdf_prev * pdf_prev / (pdf_prev * pdf_prev + lh.pdf * lh.pdf), 1.0, specular);
@@ -455,7 +523,9 @@ ${traced.length ? '    else if ((it.flags & 8u) != 0u) { let q = traced_point(it
     if (dot(n, gn) < 0.0) { n = -n; }
 
     if (!guided && (bounce == 0u || specular)) {
-      g_albedo = mix(s.base, vec3f(1.0), m.transmission); g_normal = n; g_depth = log2(1.0 + travelled); guided = m.transmission < 0.5;
+      g_albedo = mix(s.base, vec3f(1.0), m.transmission);
+${medium ? '      g_albedo = mix(medium_row().base, g_albedo, haze);   // the fog in front is not textured by the surface behind' : ''}
+      g_normal = n; g_depth = log2(1.0 + travelled); guided = m.transmission < 0.5;
     }
     if (any(s.emission > vec3f(0.0)) && entering) {
       let c = beta * s.emission;
@@ -527,7 +597,7 @@ ${traced.length ? '    else if ((it.flags & 8u) != 0u) { let q = traced_point(it
       if (total > 0.0) {
         let c = beta * chosen_c * total;
         if (max(c.x, max(c.y, c.z)) > 1e-5) {
-          let v = c * visibility(start, chosen_wi, chosen_t * 0.9999);
+          let v = c * visibility(start, chosen_wi, chosen_t * 0.9999)${medium ? ' * exp(-medium_depth(start, chosen_wi, chosen_t))' : ''};
           radiance += select(clamp_lum(v, frame.clamp_indirect), v, bounce == 0u);
         }
       }

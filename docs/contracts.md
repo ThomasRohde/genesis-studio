@@ -1,6 +1,6 @@
 # Shared contracts
 
-Status: **stable at 0.2 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
+Status: **stable at 0.3 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
 
 The types are the contract. This page says what the types cannot.
 
@@ -45,6 +45,17 @@ The types are the contract. This page says what the types cannot.
 A traced shape owns its buffers through `context.scope.own`. The path tracer reads them and never destroys them. It binds 8 storage buffers itself and leaves the rest of `maxStorageBuffersPerShaderStage` (16 on the reference GPU) to traced shapes. More than that is refused with `gpu.limit`.
 
 A finish may write `Surface.emission`. Paths that hit such a surface see its light, but it is not sampled as a light. Use it for many small or dim emitters, and an `AreaLight` for anything that has to light the scene.
+
+## Air
+
+`SceneValue.medium` fills the scene with fog, dust or haze. Its WGSL function returns the extinction per scene unit at a world-space point. In `mergeScenes` the last medium wins.
+
+- It dims everything seen through it: surfaces, area lights, the environment, emission and shadow rays.
+- Each of the first three path segments scatters light once, from one area light, with one shadow ray. Points are drawn half towards the light (equiangular) and half by transmittance.
+- Not modelled: scattering more than once, and scattering of the environment or of emissive surfaces. Thick fog therefore comes out too dark.
+- Optical depth is marched in 12 jittered steps per segment and 5 per shadow ray. Density that changes within a step makes the transmittance slightly too high. `maxDistance` shortens the march when segments are long.
+- The denoiser sees fog as the albedo of the medium, weighted by its opacity. Scenes with visible shafts need `denoise` near 3 or 4, or more samples.
+- A scene without a medium compiles the same kernel as before.
 
 ## Adding a generator
 

@@ -124,11 +124,28 @@ export interface Environment {
   readonly wgsl: string;
 }
 
+/**
+ * Fog, dust or haze that fills the scene. The WGSL must define `fn <id>(p: vec3f, a: vec4f, b: vec4f) -> f32`, the
+ * extinction per scene unit at a world-space point. It must not be negative. Light scatters once per path segment.
+ */
+export interface Medium {
+  readonly program: SurfaceProgram;
+  readonly a?: readonly [number, number, number, number];
+  readonly b?: readonly [number, number, number, number];
+  /** Share of the extinguished light that scatters on, per channel. */
+  readonly albedo: Vec3;
+  /** Henyey-Greenstein g. 0 scatters evenly, towards 1 mostly forwards. */
+  readonly anisotropy?: number;
+  /** Scene units. Beyond this distance along a segment the medium is taken as empty. */
+  readonly maxDistance?: number;
+}
+
 export interface SceneValue {
   readonly kind: 'scene';
   readonly instances: readonly InstanceSet[];
   readonly lights: readonly AreaLight[];
   readonly environment?: Environment;
+  readonly medium?: Medium;
 }
 
 export interface CameraPose {
@@ -193,11 +210,13 @@ export const emptyScene = (): SceneValue => ({ kind: 'scene', instances: [], lig
 
 export function mergeScenes(...parts: readonly SceneValue[]): SceneValue {
   const environment = parts.findLast((s) => s.environment)?.environment;
+  const medium = parts.findLast((s) => s.medium)?.medium;
   return {
     kind: 'scene',
     instances: parts.flatMap((s) => s.instances),
     lights: parts.flatMap((s) => s.lights),
     ...(environment ? { environment } : {}),
+    ...(medium ? { medium } : {}),
   };
 }
 
