@@ -12,9 +12,9 @@ const cut = (id: string, label: string, start: number, end: number, lens: { foca
 });
 const cuts = [
   cut('rest', 'Rest', 0, 5, { focalLength: 85, fStop: 8 }, { azimuth: -96, elevation: 6, distance: 480, focusOffset: -55 }, { azimuth: -88, elevation: 9, distance: 420, focusOffset: -55 }),
-  cut('stir', 'Unrest', 5, 11, { focalLength: 60, fStop: 8 }, { azimuth: -70, elevation: 16, distance: 440, focusOffset: -50 }, { azimuth: -100, elevation: 6, distance: 420, focusOffset: -50 }),
-  cut('knot', 'Knot', 11, 18, { focalLength: 60, fStop: 8 }, { azimuth: -115, elevation: 32, distance: 440, focusOffset: -30 }, { azimuth: -75, elevation: 20, distance: 400, focusOffset: -30 }),
-  cut('dance', 'Dance', 18, 24, { focalLength: 60, fStop: 8 }, { azimuth: -60, elevation: 10, distance: 420, focusOffset: -40 }, { azimuth: -95, elevation: 18, distance: 450, focusOffset: -40 }),
+  cut('stir', 'Unrest', 5, 11, { focalLength: 60, fStop: 8 }, { azimuth: -70, elevation: 16, distance: 600, focusOffset: -50 }, { azimuth: -100, elevation: 6, distance: 560, focusOffset: -50 }),
+  cut('knot', 'Knot', 11, 18, { focalLength: 60, fStop: 8 }, { azimuth: -112, elevation: 14, distance: 660, focusOffset: -20 }, { azimuth: -72, elevation: 4, distance: 590, focusOffset: -20 }),
+  cut('dance', 'Dance', 18, 24, { focalLength: 60, fStop: 8 }, { azimuth: -60, elevation: 10, distance: 580, focusOffset: -40 }, { azimuth: -95, elevation: 18, distance: 560, focusOffset: -40 }),
   cut('one', 'One', 24, 30, { focalLength: 85, fStop: 8 }, { azimuth: -84, elevation: 4, distance: 460, focusOffset: -55 }, { azimuth: -92, elevation: 9, distance: 520, focusOffset: -55 }),
 ];
 
@@ -25,7 +25,7 @@ export default defineScene({
   description: 'A drop of liquid metal sleeps inside a clear one. It wakes, tears itself into sheets and threads, ties itself into a knot, dances as three, and becomes one again. The two liquids are simulated together and never mix.',
   seed: 3, duration: 30, fps: 24, loop: false, metresPerUnit: 0.001, shutter: 0.5,
   nodes: [
-    { id: 'liquid', label: 'Liquids', generator: 'simulation.liquid@1', params: { metal: 0.5 } },
+    { id: 'liquid', label: 'Liquids', generator: 'simulation.liquid@1', params: { metal: 0.5, knotRadius: 92, knotTilt: 66, film: 330, filmBands: 0.5, orbitRadius: 56 } },
     { id: 'light', label: 'Light', generator: 'lighting.mirror-room@1' },
     ...cuts.map((c) => c.node),
   ],
@@ -33,9 +33,9 @@ export default defineScene({
   shots: cuts.map((c) => c.shot),
   tracks: [
     track('liquid', 'pulse', [[0, 0], [1, 0], [3, 260], [5, 0], [30, 0]]),
-    track('liquid', 'stir', [[0, 0], [3.5, 0], [6, 420], [9.5, 420], [12, 60], [18, 60], [20, 160], [24, 0], [30, 0]]),
-    track('liquid', 'gather', [[0, 3], [4, 3], [6, 2.5], [11, 2.5], [13, 1], [23.5, 1], [25, 6], [30, 6]]),
-    track('liquid', 'knot', [[0, 0], [10, 0], [12.5, 70], [16.5, 70], [18.5, 0], [30, 0]]),
+    track('liquid', 'stir', [[0, 0], [3.5, 0], [6, 170], [9.5, 230], [11.5, 20], [18, 20], [20, 60], [24, 0], [30, 0]]),
+    track('liquid', 'gather', [[0, 3], [4, 3], [6, 5], [10, 5], [12, 0], [18, 0], [20, 1], [23.5, 1], [25, 6], [30, 6]]),
+    track('liquid', 'knot', [[0, 0], [10, 0], [12, 110], [17, 110], [18.5, 0], [30, 0]]),
     track('liquid', 'knotTurn', [[0, 0], [10, 0], [19, 150], [30, 150]], 'linear'),
     track('liquid', 'orbit', [[0, 0], [17.5, 0], [19.5, 40], [23, 40], [24.5, 0], [30, 0]]),
     track('liquid', 'orbitAngle', [[0, 0], [17, 0], [25, 560], [30, 900]], 'linear'),

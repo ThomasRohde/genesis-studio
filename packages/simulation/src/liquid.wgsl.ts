@@ -2,8 +2,8 @@ import { BODY_WGSL } from './cloud.ts';
 
 /** Per-step uniform of the liquid. The TypeScript side writes the fields in this order. */
 export const LIQUID_FIELDS = [
-  'h', 'time', 'cell', 'radius', 'rest', 'stiffness', 'viscosity_a', 'viscosity_b', 'tension_a', 'tension_b', 'gather', 'stir', 'stir_scale', 'swirl', 'drag', 'metal',
-  'knot', 'knot_radius', 'knot_turn', 'orbit', 'orbit_radius', 'orbit_angle', 'pulse', 'limit', 'sparks', 'spark_size', 'spark_speed',
+  'h', 'time', 'cell', 'radius', 'rest', 'stiffness', 'viscosity_a', 'viscosity_b', 'tension_a', 'tension_b', 'gather', 'weight', 'stir', 'stir_scale', 'swirl', 'drag', 'metal',
+  'knot', 'knot_radius', 'knot_turn', 'knot_tilt', 'orbit', 'orbit_radius', 'orbit_angle', 'pulse', 'limit', 'sparks', 'spark_size', 'spark_speed',
 ] as const;
 
 const HEAD = /* wgsl */ `
@@ -89,11 +89,12 @@ fn curl(p: vec3f) -> vec3f {
   let dx = wave(p + x) - wave(p - x); let dy = wave(p + y) - wave(p - y); let dz = wave(p + z) - wave(p - z);
   return vec3f(dy.z - dz.y, dz.x - dx.z, dx.y - dy.x) / (2.0 * e);
 }
-/** Trefoil on a torus, turned about the vertical axis. */
+/** Trefoil on a torus, turned about its own axis, which then leans towards +z. */
 fn knot(a: f32) -> vec3f {
   let r = 1.0 + 0.42 * cos(3.0 * a); let q = vec3f(r * cos(2.0 * a), 0.55 * sin(3.0 * a), r * sin(2.0 * a)) * u.knot_radius / 1.42;
   let c = cos(u.knot_turn); let s = sin(u.knot_turn);
-  return vec3f(c * q.x + s * q.z, q.y, c * q.z - s * q.x);
+  let e = vec3f(c * q.x + s * q.z, q.y, c * q.z - s * q.x); let k = cos(u.knot_tilt); let l = sin(u.knot_tilt);
+  return vec3f(e.x, k * e.y - l * e.z, k * e.z + l * e.y);
 }
 /**
  * Capillary force of one liquid, divided by its tension: curvature times the gradient of the amount. The curvature comes
@@ -116,12 +117,12 @@ fn capillary(c: vec3f, which: vec4f) -> vec3f {
   let p = (vec3f(g) + 0.5 - 0.5 * n) * u.cell; let far = length(p);
   let c = (vec3f(g) + 0.5) / n;
   var push = (capillary(c, vec4f(1.0, 0.0, 0.0, 0.0)) * u.tension_a + capillary(c, vec4f(0.0, 1.0, 0.0, 0.0)) * u.tension_b) / max(m, 0.4);     // cells per second squared
-  var a = -p * u.gather + curl(p * u.stir_scale) * u.stir + cross(vec3f(0.12, 1.0, 0.05), p) * u.swirl;
+  var a = -p * u.gather * (1.0 + u.weight * (1.0 - b)) + curl(p * u.stir_scale) * u.stir + cross(vec3f(0.12, 1.0, 0.05), p) * u.swirl;
   a += p / max(far, 1e-3) * u.pulse * sin(far / u.radius * 9.0 - u.time * 7.0);
-  if (u.knot > 0.0) { // only the first liquid feels the knot
+  if (u.knot > 0.0) { // the second liquid feels it less, so it becomes the sleeve
     var nearest = vec3f(0.0); var least = 1e9;
     for (var j = 0; j < 54; j++) { let q = knot(f32(j) * 6.28318530718 / 54.0) - p; let l = dot(q, q); if (l < least) { least = l; nearest = q; } }
-    a += nearest * u.knot * (1.0 - b);
+    a += nearest * u.knot * (1.0 - 0.5 * b);
   }
   if (u.orbit > 0.0) {
     for (var j = 0; j < 3; j++) {

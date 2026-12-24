@@ -34,7 +34,7 @@ export const liquid = defineGenerator({
   id: 'simulation.liquid', version: '1.0.0', category: 'simulation',
   title: 'Two living liquids',
   summary: 'Two liquids that do not mix, with surface tension, turbulence and forces that sculpt them. The first is a metal, the second is clear and refracts the first.',
-  notes: 'A material point solver. Lengths are in scene units. The knot pulls only the first liquid. Choose stepsPerSecond as a multiple of the frame rate, because the surface stands still while the shutter is open.',
+  notes: 'A material point solver. Lengths are in scene units. Choose stepsPerSecond as a multiple of the frame rate, because the surface stands still while the shutter is open.',
   tags: ['fluid', 'liquid', 'metal', 'surface tension', 'mpm', 'gpu'], temporal: 'stateful', requires: { gpu: true, features: ['float32-filterable'] },
   cost: { cookMs: 500, instances: 2, gpuBytes: 700 << 20 },
   params: {
@@ -51,14 +51,14 @@ export const liquid = defineGenerator({
     viscosity: p.float(0.15, { min: 0, max: 20, group: first, live: true }),
     tension2: p.float(0.3, { min: 0, max: 20, unit: '1/s²', group: second, live: true, description: 'Tension of the outer surface, whichever liquid is there.' }),
     viscosity2: p.float(0.4, { min: 0, max: 20, group: second, live: true }),
-    gather: p.float(3, { min: -40, max: 80, unit: '1/s²', group: act, live: true }),
+    gather: p.float(3, { min: -40, max: 80, unit: '1/s²', group: act, live: true, description: 'Pull towards the centre.' }), weight: p.float(1, { min: 0, max: 10, group: act, live: true, description: 'How much more the first liquid feels that pull. It sinks to the core, so the second one can cover it.' }),
     stir: p.float(120, { min: 0, max: 4000, unit: 'units/s²', group: act, live: true }),
     stirScale: p.float(0.045, { min: 0.001, max: 2, group: act, live: true }),
     swirl: p.float(0, { min: -40, max: 40, group: act, live: true }),
     drag: p.float(0.4, { min: 0, max: 20, unit: '1/s', group: act, live: true }),
     pulse: p.float(0, { min: 0, max: 4000, unit: 'units/s²', group: act, live: true, description: 'Rings that travel outwards from the centre.' }),
-    knot: p.float(0, { min: 0, max: 400, unit: '1/s²', group: sculpt, live: true, description: 'Pull of the first liquid onto a trefoil knot.' }),
-    knotRadius: p.float(70, { min: 0.1, max: 1000, group: sculpt, live: true }), knotTurn: p.float(0, { min: -36000, max: 36000, unit: '°', group: sculpt, live: true }),
+    knot: p.float(0, { min: 0, max: 400, unit: '1/s²', group: sculpt, live: true, description: 'Pull onto a trefoil knot. The second liquid feels half of it.' }),
+    knotRadius: p.float(70, { min: 0.1, max: 1000, group: sculpt, live: true }), knotTurn: p.float(0, { min: -36000, max: 36000, unit: '°', group: sculpt, live: true }), knotTilt: p.float(0, { min: -180, max: 180, unit: '°', group: sculpt, live: true, description: 'Lean of its axis from upright towards +z.' }),
     orbit: p.float(0, { min: 0, max: 400, unit: '1/s²', group: sculpt, live: true, description: 'Pull towards three bodies that circle the centre.' }),
     orbitRadius: p.float(70, { min: 0, max: 1000, group: sculpt, live: true }), orbitAngle: p.float(0, { min: -36000, max: 36000, unit: '°', group: sculpt, live: true }),
     level: p.float(0.42, { min: 0.05, max: 0.95, group: 'Surface', description: 'Filling at which the surface is drawn.' }),
@@ -94,7 +94,7 @@ export const liquid = defineGenerator({
       const t = index * dt, deg = Math.PI / 180;
       const v: Record<(typeof LIQUID_FIELDS)[number], number> = {
         h, time: t, cell, radius: q.radius, rest, stiffness: (s.stiffness(t) / h) ** 2, viscosity_a: s.viscosity(t) * cells, viscosity_b: s.viscosity2(t) * cells, tension_a: s.tension(t) * cells ** 3, tension_b: s.tension2(t) * cells ** 3,
-        gather: s.gather(t), stir: s.stir(t), stir_scale: s.stirScale(t), swirl: s.swirl(t), drag: s.drag(t), metal: q.metal, knot: s.knot(t), knot_radius: s.knotRadius(t), knot_turn: s.knotTurn(t) * deg,
+        gather: s.gather(t), weight: s.weight(t), stir: s.stir(t), stir_scale: s.stirScale(t), swirl: s.swirl(t), drag: s.drag(t), metal: q.metal, knot: s.knot(t), knot_radius: s.knotRadius(t), knot_turn: s.knotTurn(t) * deg, knot_tilt: s.knotTilt(t) * deg,
         orbit: s.orbit(t), orbit_radius: s.orbitRadius(t), orbit_angle: s.orbitAngle(t) * deg, pulse: s.pulse(t), limit: 0.6 / h, sparks: cloud ? count : 0, spark_size: q.sparkSize, spark_speed: s.sparkSpeed(t),
       };
       const data = new ArrayBuffer(16 + LIQUID_FIELDS.length * 4);
