@@ -15,6 +15,17 @@ ${programs.map((q, i) => `    case ${i + 1}u: { ${q.id}(s, a, b); }`).join('\n')
   }
 }`;
 
+/**
+ * The cone of a light with a spread, packed by packSpread: size 1 without a cone, otherwise 2 + the cosine of its half
+ * angle. The sign is free for another flag. The path tracer and the raster preview share these functions.
+ */
+export const CONE_WGSL = /* wgsl */ `fn cone_limits(packed: f32) -> bool { return abs(packed) > 1.5; }
+fn cone_edge(packed: f32) -> f32 { return abs(packed) - 2.0; }
+fn cone_share(packed: f32, c: f32) -> f32 {
+  if (!cone_limits(packed)) { return 1.0; }
+  let e = cone_edge(packed); return smoothstep(e, mix(e, 1.0, 0.25), c);
+}`;
+
 /** Ray marching for implicit shapes. Scenes without any compile a stub, which keeps their kernel small. */
 const implicitWgsl = (shapes: readonly SurfaceProgram[]): string => shapes.length === 0 ? `
 fn march(root: u32, o: vec3f, d: vec3f, tmax: f32) -> f32 { return INF; }
@@ -186,16 +197,13 @@ struct Mat {
   a: vec4f, b: vec4f,
 }
 struct Light { pos: vec3f, half_u: f32, u: vec3f, half_v: f32, v: vec3f, disc: f32, n: vec3f, grid: f32, radiance: vec3f, falloff: f32 }
-// Light.grid holds two things. Its sign says whether camera rays see the light. Its size is 1 without a grid, otherwise
-// 2 + the cosine of the half angle of the cone. Read it only through these functions.
+// Light.grid holds two things. Its sign says whether camera rays see the light. Its size is the packed cone.
+${CONE_WGSL}
 fn light_seen(l: Light) -> bool { return l.grid > 0.0; }
-fn light_has_grid(l: Light) -> bool { return abs(l.grid) > 1.5; }
-fn light_edge(l: Light) -> f32 { return abs(l.grid) - 2.0; }
+fn light_has_grid(l: Light) -> bool { return cone_limits(l.grid); }
+fn light_edge(l: Light) -> f32 { return cone_edge(l.grid); }
 // Share of the radiance that leaves at an angle with cosine c to the axis.
-fn light_grid(l: Light, c: f32) -> f32 {
-  if (!light_has_grid(l)) { return 1.0; }
-  let e = light_edge(l); return smoothstep(e, mix(e, 1.0, 0.25), c);
-}
+fn light_grid(l: Light, c: f32) -> f32 { return cone_share(l.grid, c); }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<storage, read> blas: array<Node>;

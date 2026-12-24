@@ -5,7 +5,7 @@ import type { Gpu } from '@genesis/gpu';
 import { LOOKS, type FrameView } from './frame.ts';
 import { FILM_WGSL } from './film.wgsl.ts';
 import { lightFrame, packSpread } from './pathtracer.ts';
-import { DEFAULT_ENVIRONMENT } from './pathtracer.wgsl.ts';
+import { CONE_WGSL, DEFAULT_ENVIRONMENT } from './pathtracer.wgsl.ts';
 
 /**
  * Real-time preview with Three.js, TSL and WGSL on the device that the path tracer uses.
@@ -42,7 +42,8 @@ fn data_look(look: i32, p: vec3f, n: vec3f, wo: vec3f, base: vec3f, roughness: f
     default: { return (0.35 + 0.65 * saturate(dot(n, wo))) * (0.55 + 0.4 * cos(6.2831853 * (part + vec3f(0.0, 0.33, 0.67)))); }
   }
 }
-// Light seen along a cone. Its edges are as soft as the cone is wide.
+${CONE_WGSL}
+// Light seen along a cone. c.w packs the spread, and its sign says disc or rectangle. The edges are as soft as the cone is wide.
 fn lights_along(lights: ptr<storage, array<vec4f>, read>, count: i32, p: vec3f, d: vec3f, cone: f32) -> vec3f {
   var sum = vec3f(0.0);
   for (var i = 0; i < count; i++) {
@@ -53,14 +54,13 @@ fn lights_along(lights: ptr<storage, array<vec4f>, read>, count: i32, p: vec3f, 
     let t = dot(p - c.xyz, n) / facing;
     if (t <= 0.0) { continue; }
     let q = p + d * t - c.xyz;
-    let edge = abs(c.w) - 2.0; let grid = select(1.0, smoothstep(edge, mix(edge, 1.0, 0.25), facing), abs(c.w) > 1.5);   // |c.w| packs the spread, its sign the shape
     let a = vec2f(dot(q, u.xyz) / u.w, dot(q, v.xyz) / v.w);
     let soft = vec2f(cone * t) / vec2f(u.w, v.w) + 0.01;
     var k = 0.0;
     if (c.w > 0.5) { k = 1.0 - smoothstep(1.0 - soft.x, 1.0 + soft.x, length(a)); }
     else { let m = 1.0 - smoothstep(max(vec2f(0.0), 1.0 - soft), 1.0 + soft, abs(a)); k = m.x * m.y * min(1.0, 1.0 / soft.x) * min(1.0, 1.0 / soft.y); }
     let r = select(max(abs(a.x), abs(a.y)), length(a), c.w > 0.5);
-    sum += e.rgb * k * grid * mix(1.0, 0.12 + 0.88 * (1.0 - smoothstep(0.15, 1.0, r)), e.w);
+    sum += e.rgb * k * cone_share(c.w, facing) * mix(1.0, 0.12 + 0.88 * (1.0 - smoothstep(0.15, 1.0, r)), e.w);
   }
   return sum;
 }
