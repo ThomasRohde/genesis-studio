@@ -29,9 +29,21 @@ await once(http, 'listening');
 const port = (http.address() as AddressInfo).port;
 const origin = `http://127.0.0.1:${port}`;
 const web = { root: join(ROOT, 'apps/studio'), configFile: join(ROOT, 'vite.config.ts') };
-/** Vite remembers a removed scene file. When its name comes back nothing imports that old entry, and Vite would reload every page for it. */
-const returningScenes: Plugin = { name: 'genesis:returning-scenes', hotUpdate: { order: 'post', handler: ({ file, modules }) => (/\/scenes\/.*\.scene\.(json|ts)$/.test(file) && modules.some((m) => m.importers.size > 0) ? modules.filter((m) => m.importers.size > 0) : undefined) } };
-const servePage = FROZEN ? await snapshot() : (await createVite({ ...web, plugins: [returningScenes], appType: 'mpa', server: { middlewareMode: true, hmr: { server: http, overlay: false } } })).middlewares;
+/** Closes three gaps in Vite's hot reload that matter when files are half written or come back. */
+const sourceChanges: Plugin = { name: 'genesis:source-changes', hotUpdate: { order: 'post', handler({ file, modules, timestamp }) {
+  if (this.environment.name !== 'client') return undefined;
+  // A page that could not start knows none of its modules. It only needs to hear that something changed.
+  this.environment.hot.send('genesis:source', {});
+  if (!/\/scenes\/.*\.scene\.(json|ts)$/.test(file)) return undefined;
+  const next = new Set<(typeof modules)[number]>(), graph = this.environment.moduleGraph;
+  for (const m of modules) {
+    // Vite skips a file that it could never read, also once it is repaired. The list of scenes imports it, so the list updates.
+    if (m.isSelfAccepting === undefined && m.importers.size > 0) { graph.invalidateModule(m, new Set(), timestamp, true); for (const i of m.importers) next.add(i); } else if (m.importers.size > 0) next.add(m);
+  }
+  // Vite remembers a removed file. When its name comes back nothing imports that old entry, and Vite would reload every page for it.
+  return next.size > 0 ? [...next] : undefined;
+} } };
+const servePage = FROZEN ? await snapshot() : (await createVite({ ...web, plugins: [sourceChanges], appType: 'mpa', server: { middlewareMode: true, hmr: { server: http, overlay: false } } })).middlewares;
 
 /** Builds the pages once and serves the files from memory. */
 async function snapshot(): Promise<(q: IncomingMessage, r: ServerResponse) => void> {
@@ -49,7 +61,14 @@ async function snapshot(): Promise<(q: IncomingMessage, r: ServerResponse) => vo
 let page: WebSocket | null = null;
 /** An open studio window owns the open scene. Agents then edit what the person sees, while renders stay in the headless page. */
 let studio: WebSocket | null = null;
-let waiting: ((ws: WebSocket) => void)[] = [];
+let waiting: { yes: (ws: WebSocket) => void; no: (e: GenesisError) => void }[] = [];
+/** Set while the render page sits there without having started. It belongs to the socket of that page and goes with it. */
+let broken: { ws: WebSocket; error: GenesisError } | null = null;
+const pageBroken = (given: unknown): GenesisError => {
+  const f = (typeof given === 'object' && given !== null ? given : {}) as { message?: unknown; where?: unknown }, text = (x: unknown, n: number): string => (typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, n) : '');
+  const where = text(f.where, 200);
+  return fail('page.broken', `the render page cannot start: ${where ? `${where}: ` : ''}${text(f.message, 600) || 'no reason given'}`, FROZEN ? 'a frozen host keeps the source it started with. Repair the file, stop this host and start it again' : 'repair the file and save it. The page then starts again on its own');
+};
 let gpuInfo: unknown = null;
 const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
 const uploads = new Map<string, (b: Buffer) => void>();
@@ -61,12 +80,18 @@ http.on('upgrade', (q, socket, head) => {
   if (q.headers.host !== `127.0.0.1:${port}` || q.headers.origin !== origin || !sameToken(url.searchParams.get('token'))) { socket.destroy(); return; }
   wss.handleUpgrade(q, socket, head, (ws) => {
     ws.on('message', (raw) => {
-      const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; id?: string; reply?: RpcResult };
+      const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; failed?: unknown; id?: string; reply?: RpcResult };
       if (m.log) say('[page]', m.log);
       if (m.ready && url.searchParams.get('role') === 'studio') { studio = ws; say('studio connected'); } else if (m.ready) {
-        gpuInfo = m.ready; page = ws;
+        gpuInfo = m.ready; page = ws; broken = null;
         say('page ready', JSON.stringify(m.ready).slice(0, 200));
-        waiting.forEach((f) => f(ws)); waiting = [];
+        waiting.forEach((f) => f.yes(ws)); waiting = [];
+      }
+      if (m.failed && !page) {
+        broken = { ws, error: pageBroken(m.failed) };
+        say('page broken', broken.error.message);
+        for (const f of waiting) f.no(broken.error);
+        waiting = [];
       }
       if (m.id && m.reply) {
         const p = pending.get(m.id);
@@ -76,6 +101,7 @@ http.on('upgrade', (q, socket, head) => {
     });
     ws.on('close', () => {
       if (studio === ws) { studio = null; say('studio closed'); }
+      if (broken?.ws === ws) broken = null;
       if (page !== ws) return;
       page = null;
       for (const p of pending.values()) p.reject(fail('page.closed', 'the render page went away during the call', 'source changed or the GPU was lost. Try again'));
@@ -86,8 +112,9 @@ http.on('upgrade', (q, socket, head) => {
 async function ask(method: string, params: unknown): Promise<unknown> {
   const wantsOpenScene = (method.startsWith('scene.') || method === 'page.document') && (method === 'scene.open' || !(params as { scene?: string }).scene);
   if (!(studio && wantsOpenScene)) ensureChrome();
+  if (broken && !(wantsOpenScene && studio)) throw broken.error;
   const ws = (wantsOpenScene ? studio : null) ?? page ?? (await Promise.race([
-    new Promise<WebSocket>((r) => waiting.push(r)),
+    new Promise<WebSocket>((yes, no) => waiting.push({ yes, no })),
     new Promise<never>((_, no) => setTimeout(() => no(fail('page.timeout', 'the render page did not start within 60 s', `see ${join(STATE_DIR, 'host.log')}`)), 60_000)),
   ]));
   const id = randomBytes(8).toString('hex');
@@ -117,7 +144,7 @@ function ensureChrome(): void {
     '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     `${origin}/headless.html#${token}`,
   ], { stdio: 'ignore', windowsHide: true });
-  chrome.on('exit', (code) => { say('chrome exited', code); page = null; });
+  chrome.on('exit', (code) => { say('chrome exited', code); page = null; broken = null; });
 }
 
 // ---------------------------------------------------------------- commands

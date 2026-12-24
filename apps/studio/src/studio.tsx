@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { createLibrary } from '@genesis/library';
 import { Engine } from '@genesis/runtime';
+import { readReason } from './reason.ts';
 import { connectBridge } from './bridge.ts';
 import { findScene, listScenes } from './scenes.ts';
 import { Session } from './ui/session.ts';
@@ -32,5 +33,5 @@ try {
   root.append(box);
 }
 // New generator code takes the place of the old in the running window. Everything else about the window stays.
-if (import.meta.hot) import.meta.hot.on('vite:error', (p) => session?.tell({ text: `The code does not run: ${p.err.message.split('\n')[0]}`, action: { label: 'Open the editor', run: () => session?.set({ dock: 'source' }) } }));
+if (import.meta.hot) import.meta.hot.on('vite:error', (p) => { const r = readReason(p.err.message, p.err.loc?.file ?? p.err.id, p.err.loc?.line); session?.tell({ text: `The code does not run. ${r.where ? `${r.where}: ` : ''}${r.message}`, action: { label: 'Open the editor', run: () => session?.set({ dock: 'source' }) } }); });
 if (import.meta.hot) import.meta.hot.accept('@genesis/library', (next) => { if (next && session) void session.reloadLibrary((next as unknown as typeof import('@genesis/library')).createLibrary().list()); });

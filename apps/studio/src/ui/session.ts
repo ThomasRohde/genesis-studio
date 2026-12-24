@@ -2,7 +2,7 @@ import { defineScene, GenesisError, ref, resolveParams, toDiagnostics, sampleTra
 import type { CookedScene, Engine } from '@genesis/runtime';
 import type { RpcResult } from '@genesis/agent';
 import { LOOKS, type FrameView, type Look } from '@genesis/render';
-import { findScene, isSaved, listScenes, onScenes } from '../scenes.ts';
+import { brokenScenes, findScene, isSaved, listScenes, onScenes } from '../scenes.ts';
 import { GuideLook, TRACED_LOOKS } from './guides.ts';
 import { Profiler } from './profiler.ts';
 import { capLoops, changedIn, checkShader, withPrograms } from './shader.ts';
@@ -95,6 +95,7 @@ export class Session {
     this.selected = this.document.nodes[0]?.id ?? null;
     this.clean = this.document;
     onScenes(() => this.sceneFilesChanged());
+    this.tellBroken();
     addEventListener('pagehide', () => this.keep());
     addEventListener('pointerdown', () => { this.gesture = ++this.presses; this.pressed = true; }, true);
     for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { this.pressed = false; }, true);
@@ -166,8 +167,17 @@ export class Session {
     this.notice = notice; this.changed();
     if (notice && !notice.action) setTimeout(() => { if (this.notice === notice) this.tell(null); }, 5000);
   }
+  private told = '';
+  private tellBroken(): void {
+    const b = brokenScenes()[0], text = b ? `${b.path} cannot be read, so its scene is missing from the list. The others are not affected.` : '';
+    if (text === this.told) return;
+    if (this.notice?.text === this.told) this.notice = null;
+    this.told = text;
+    if (text) this.tell({ text, action: { label: 'Open the editor', run: () => this.set({ dock: 'source' }) } });
+  }
   /** The file of the open scene changed on disk. An untouched scene follows it, an edited one asks. */
   private sceneFilesChanged(): void {
+    this.tellBroken();
     if (this.project || this.document.name === 'untitled') { this.changed(); return; }
     let next: SceneDocument;
     try { next = findScene(this.document.name); } catch { this.changed(); return; }

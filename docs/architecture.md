@@ -44,6 +44,8 @@ A draft passes three stages while it is typed, and each one names the line that 
 
 After Save, new generators replace the old ones between two pictures. Undo steps, the camera and the time stay. The render page reloads instead, so a running job fails rather than mix two versions. Projects (`project.*`) live in `scenes/saved`. Each save keeps the version before it, and a removed project moves to `scenes/saved/.removed`.
 
+Broken source does not need a restart. Each scene file loads on its own, so a half-written one is only left out (`scene.broken`). When the library does not load, `start.ts` reports the file, the line and the reason (`page.broken`), and the page starts again at the next source change. A frozen host keeps its source, so there the fault is final.
+
 ## Trust
 
 A saved scene or generator runs as trusted code in the page. The sandboxed frame protects only the trial of a draft, so read a module from a stranger before you save it.
