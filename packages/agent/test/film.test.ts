@@ -115,7 +115,7 @@ describe('transparent films', () => {
       alphaOf(file, ...how).forEach((v, i) => expect(Math.abs(v - rgba[i * 4 + 3])).toBeLessThanOrEqual(slack));
     }
     a.close();
-  });
+  }, 30_000); // it starts ffmpeg seven times, which is slow on a busy computer
   it('refuse a format without alpha', () => { expect(() => assertCodec('h264', true)).toThrow(/cannot be transparent/); expect(() => assertCodec('h264', false)).not.toThrow(); });
 });
 
