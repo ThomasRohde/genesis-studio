@@ -1,7 +1,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ParamTrack } from '@genesis/sdk';
-import { QUICK_SAMPLES, FORMATS, labelOf, type Session } from './session.ts';
+import { QUICK_SAMPLES, labelOf, type Session } from './session.ts';
 import { useSession } from './parts.tsx';
 
 export const clock = (t: number, fps: number): string => { const f = Math.round(t * fps), s = Math.floor(f / fps); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}:${String(f % fps).padStart(2, '0')}`; };
@@ -31,7 +31,7 @@ export function Film({ session }: { session: Session }): JSX.Element {
 /** The scene itself is the ruler: real frames of the cut, redrawn when the scene rests. */
 function Strip({ session: s }: { session: Session }): JSX.Element {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), [width, setWidth] = useState(0);
-  const h = 54, w = Math.round(h * FORMATS[s.format]), n = Math.max(1, Math.ceil(width / w)), doc = s.document;
+  const h = 54, w = Math.round(h * s.ratio), n = Math.max(1, Math.ceil(width / w)), doc = s.document;
   useEffect(() => { const o = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) setWidth(Math.round(e.contentRect.width)); }); o.observe(box.current!); return () => o.disconnect(); }, []);
   useEffect(() => {
     if (!width) return;

@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { Look } from '@genesis/render';
 import { listScenes } from '../scenes.ts';
 import { Control, Dialog, useSession } from './parts.tsx';
-import { FORMATS, type Session } from './session.ts';
+import { formatsFor } from './format.ts';
+import type { Session } from './session.ts';
 import { ProjectDialogs, saveOr, type Ask } from './projects.tsx';
 import { Transport } from './transport.tsx';
 import { LAYOUTS, VIEW_NAMES, VIEWS, type LayoutName } from './views.ts';
@@ -98,7 +99,7 @@ function Bar({ session: s, onExport, ask }: Props & { onExport: () => void; ask:
     <button aria-pressed={s.guides} onClick={() => s.set({ guides: !s.guides })}>Guides</button>
     <select aria-label="Look" value={s.look} onChange={(e) => s.set({ look: e.currentTarget.value as Look })}>{s.looks.map((x) => <option key={x} value={x}>{LOOK_NAMES[x]}</option>)}</select>
     <label class="inline"><input type="checkbox" class="switch" checked={s.refine} onChange={(e) => s.set({ refine: e.currentTarget.checked })} />Path trace when still</label>
-    <select aria-label="Picture format" value={s.format} onChange={(e) => s.set({ format: e.currentTarget.value as keyof typeof FORMATS })}>{Object.keys(FORMATS).map((f) => <option key={f}>{f}</option>)}</select>
+    <select aria-label="Picture format" value={s.format} onChange={(e) => s.set({ format: e.currentTarget.value })}>{formatsFor(s.document).map((f) => <option key={f}>{f}</option>)}</select>
     <button onClick={() => void present(s, true)} title="F">Present</button>
     <button class="main" onClick={onExport}>Render</button>
   </header>;
@@ -110,7 +111,7 @@ const SIZES = { '720': 720, '1080': 1080, '1440': 1440, '2160 (4K)': 2160 } as c
 function Export({ session: s, onClose }: Props & { onClose: () => void }): JSX.Element {
   const [what, setWhat] = useState<'still' | 'video'>('still'), [size, setSize] = useState<keyof typeof SIZES>('1080'), [samples, setSamples] = useState(256), [codec, setCodec] = useState('h264');
   const [state, setState] = useState<{ busy?: boolean; text?: string; bad?: boolean }>({}), [job, setJob] = useState<JobView | null>(null);
-  const ratio = FORMATS[s.format], short = SIZES[size], even = (x: number): number => Math.round(x / 2) * 2;
+  const ratio = s.ratio, short = SIZES[size], even = (x: number): number => Math.round(x / 2) * 2;
   const width = ratio >= 1 ? even(short * ratio) : short, height = ratio >= 1 ? short : even(short / ratio);
   useEffect(() => {
     if (!job || job.state !== 'running') return;

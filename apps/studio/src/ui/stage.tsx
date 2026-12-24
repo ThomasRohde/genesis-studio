@@ -1,7 +1,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useSession } from './parts.tsx';
-import { FORMATS, type Session } from './session.ts';
+import type { Session } from './session.ts';
 import { tidy } from '../code/graph.ts';
 import { dolly, fly, look, orbit } from './view.ts';
 
@@ -27,7 +27,7 @@ export function Stage({ session }: { session: Session }): JSX.Element {
   const s = useSession(session);
   const area = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), read = useRef<HTMLSpanElement>(null);
   const [box, setBox] = useState({ w: 16, h: 9 });
-  const ratio = FORMATS[s.format], valued = s.valueShown !== null;
+  const ratio = s.ratio, valued = s.valueShown !== null;
   // A canvas loses its GPU context when its panel moves to another window, so each window gets a new one.
   const [move, setMove] = useState(0);
   useEffect(() => s.attach(canvas.current!), [s, move]);

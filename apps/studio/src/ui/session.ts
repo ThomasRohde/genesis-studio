@@ -4,6 +4,7 @@ import type { CookedScene, Engine } from '@genesis/runtime';
 import type { RpcResult } from '@genesis/agent';
 import { LOOKS, type FrameView, type Look } from '@genesis/render';
 import { brokenScenes, findScene, isSaved, listScenes, onScenes } from '../scenes.ts';
+import { formatOf, nextFormat, ratioOf } from './format.ts';
 import { GuideLook, TRACED_LOOKS } from './guides.ts';
 import { Profiler } from './profiler.ts';
 import { capLoops } from '../code/loops.ts';
@@ -16,7 +17,6 @@ import { fly, freeFrom, orbitParams, poseOf, type FreeCamera } from './view.ts';
 
 export interface Frame { w: number; h: number }
 export interface Readout { fps: number; ms: number; samples: number; refining: boolean }
-export const FORMATS = { '16:9': 16 / 9, '2.39:1': 2.39, '1:1': 1, '4:5': 0.8, '9:16': 9 / 16 } as const;
 const MAX_SAMPLES = 1024;
 /** Enough for smooth edges in the looks that come from the path tracer. */
 const GUIDE_SAMPLES = 12;
@@ -28,7 +28,7 @@ const DRAFT_LIMIT_MS = 2500;
 interface Overlay { /** Programs that read `frame.knob`. */ readonly programs: ReadonlyMap<string, string> | null; readonly shown: ReadonlyMap<string, string> | null; /** Numbers per point of the shown value. */ readonly parts: number; readonly revision: number }
 export interface Project { readonly name: string; readonly hash: string }
 /** What survives a reload of the page. */
-interface Kept { document: SceneDocument | null; scene: string; project: Project | null; clean: SceneDocument | null; time: number; selected: string | null; look: Look; refine: boolean; format: keyof typeof FORMATS }
+interface Kept { document: SceneDocument | null; scene: string; project: Project | null; clean: SceneDocument | null; time: number; selected: string | null; look: Look; refine: boolean; format: string }
 const KEPT = 'genesis.session', LOST = 'genesis.lost';
 
 /** State of one studio window: what is selected, where time stands, and the loop that draws. The scene itself lives in the engine. */
@@ -38,7 +38,9 @@ export class Session {
   time = 0;
   playing = false;
   refine = true;
-  format: keyof typeof FORMATS = '16:9';
+  /** Shape of the picture, such as 16:9. */
+  format: string;
+  get ratio(): number { return ratioOf(this.format); }
   /** Null follows the edit: the shot that covers the time. */
   shot: string | null = null;
   selected: string | null = null;
@@ -127,7 +129,7 @@ export class Session {
     this.views = new Views(() => { if (this.views.shown.has('performance')) this.profiler.start(); else this.profiler.stop(); this.changed(); });
     this.lostBefore = sessionStorage.getItem(LOST) !== null; sessionStorage.removeItem(LOST);
     this.selected = this.document.nodes[0]?.id ?? null;
-    this.clean = this.document;
+    this.clean = this.document; this.format = formatOf(this.document);
     onScenes(() => this.sceneFilesChanged());
     this.tellBroken();
     addEventListener('pagehide', () => this.keep());
@@ -175,8 +177,9 @@ export class Session {
   }
   /** Shows a document from its start. */
   private show(d: SceneDocument, project: Project | null): void {
+    const format = nextFormat(this.format, this.document, d);
     this.engine.open(d); this.waiting = true; this.drawn = ''; this.clean = d; this.project = project; this.notice = null; this.problems = [];
-    this.set({ selected: d.nodes[0]?.id ?? null, shot: null, playing: false, free: null }); this.seek(0);
+    this.set({ selected: d.nodes[0]?.id ?? null, shot: null, playing: false, free: null, format }); this.seek(0);
   }
   get unsaved(): boolean { return this.document !== this.clean; }
   /** An empty stage: a light and a camera, ready for generators from the library. */

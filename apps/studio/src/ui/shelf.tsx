@@ -2,7 +2,7 @@ import type { JSX } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { defineScene, ref, type AnyGenerator, type SceneDocument, type SceneNode } from '@genesis/sdk';
 import { Control, Picture, useSession } from './parts.tsx';
-import { FORMATS, type Session } from './session.ts';
+import type { Session } from './session.ts';
 
 type Props = { session: Session };
 
@@ -73,7 +73,7 @@ export function Variations({ session }: Props): JSX.Element {
   const base = useRef<SceneDocument>(s.document);
   if (round === 0) base.current = s.document;
   const nodes = only && s.selected ? [s.selected] : undefined, name = s.document.nodes.find((n) => n.id === s.selected)?.label ?? s.selected;
-  const width = 136, height = Math.round(width / FORMATS[s.format]), shot = s.activeShot.id, time = s.snapped;
+  const width = 136, height = Math.round(width / s.ratio), shot = s.activeShot.id, time = s.snapped;
   const [frozen, setFrozen] = useState<{ seeds: number[]; amount: number; nodes: string[] | undefined; time: number; shot: string } | null>(null);
   return <div class="variations">
     <label class="row"><span>How far</span><Control def={{ type: 'float', default: 0.12, min: 0.01, max: 0.6 }} value={amount} label="How far" onChange={(v) => setAmount(v as number)} /></label>
