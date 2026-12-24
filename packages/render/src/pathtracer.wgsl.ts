@@ -476,7 +476,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
   var radiance = vec3f(0.0); var beta = vec3f(1.0);
   var pdf_prev = 0.0; var specular = true; var medium = vec3f(0.0); var cone = 0.0; var travelled = 0.0;
-  var g_albedo = vec3f(0.0); var g_normal = vec3f(0.0); var g_depth = 0.0; var guided = false;
+  var g_albedo = vec3f(0.0); var g_normal = vec3f(0.0); var g_depth = 0.0; var guided = false;${medium ? ' var air = vec3f(0.0);' : ''}
 
   for (var bounce = 0u; bounce <= frame.max_bounces; bounce++) {
     let hit = trace(o, d, INF);
@@ -485,6 +485,7 @@ ${medium ? `    var haze = 1.0;
     if (all(medium == vec3f(0.0))) {
       let seg = medium_segment(o, d, min(min(hit.t, lh.t), 1e6), bounce <= 2u); haze = seg.through;
       let c = beta * seg.light; radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce == 0u);
+      if (bounce == 0u) { air = c; }
       beta *= haze;
     }` : ''}
     if (any(medium > vec3f(0.0))) { beta *= exp(-medium * min(min(hit.t, lh.t), 1e4)); }
@@ -628,6 +629,7 @@ ${medium ? '      g_albedo = mix(medium_row().base, g_albedo, haze);   // the fo
     accum[index] += vec4f(radiance, y * y);
     guide[index * 2u] += vec4f(g_albedo, g_depth);
     guide[index * 2u + 1u] += vec4f(g_normal, 1.0);
+${medium ? '    let ya = lum(air); guide[frame.size.x * frame.size.y * 2u + index] += vec4f(air, ya * ya);   // kept apart for the denoiser' : ''}
   }
 }
 

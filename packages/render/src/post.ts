@@ -1,21 +1,27 @@
 import type { Grade } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
 
-const RESOLVE = /* wgsl */ `
+// Light scattered by a medium knows nothing of the surface behind it. It is accumulated behind the guides and filtered on its own.
+const resolveWgsl = (air: boolean): string => /* wgsl */ `
 struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> accum: array<vec4f>;
 @group(0) @binding(2) var<storage, read> guide: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> dst: array<vec4f>;
+${air ? `@group(0) @binding(4) var<storage, read> raw: array<vec4f>;
+@group(0) @binding(5) var<storage, read_write> fog: array<vec4f>;` : ''}
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
   if (any(g.xy >= u.size)) { return; }
   let i = g.y * u.size.x + g.x;
   let n = max(1.0, u.samples);
-  let c = accum[i] / n; let y = lum(c.rgb);
+  ${air ? 'var' : 'let'} c = accum[i] / n; let y = lum(c.rgb);
   let albedo = max(guide[i * 2u].rgb / n, vec3f(0.03));
-  let variance = max(0.0, c.a - y * y) / n;               // variance of the mean
-  dst[i] = vec4f(c.rgb / albedo, variance / pow(lum(albedo), 2.0));
+  ${air ? 'var' : 'let'} variance = max(0.0, c.a - y * y) / n;               // variance of the mean
+${air ? `  let a = raw[u.size.x * u.size.y * 2u + i] / n; let ya = lum(a.rgb); let va = max(0.0, a.a - ya * ya) / n;
+  fog[i] = vec4f(a.rgb, va);
+  c = vec4f(max(c.rgb - a.rgb, vec3f(0.0)), c.a); variance = max(variance - va, variance * 0.1);
+` : ''}  dst[i] = vec4f(c.rgb / albedo, variance / pow(lum(albedo), 2.0));
 }`;
 
 // Lens blur and motion make the guides themselves noisy, and dividing by a noisy albedo puts that noise into the picture for good.
@@ -47,7 +53,7 @@ struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, 
 }`;
 
 // Edge-avoiding à-trous wavelet steered by the measured variance of each pixel (after Schied et al. 2017).
-const ATROUS = /* wgsl */ `
+const atrousWgsl = (air: boolean): string => /* wgsl */ `
 struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> src: array<vec4f>;
@@ -79,23 +85,24 @@ fn at(q: vec2i) -> u32 { let s = clamp(q, vec2i(0), vec2i(u.size) - 1); return u
     let wn = pow(clamp(dot(normalize(pn + 1e-6), normalize(gn + 1e-6)), 0.0, 1.0), mix(2.0, 128.0, trust)) * exp(-abs(length(pn) - length(gn)) * mix(2.0, 20.0, trust));
     let wz = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + mix(0.05, 2e-4, trust)));
     let wa = exp(-length(pa.rgb - ga.rgb) * mix(3.0, 24.0, trust));
-    let w = kernel[abs(x)] * kernel[abs(y)] * wl * wn * wz * wa;
+    ${air ? 'let wd = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + 0.06)); let w = kernel[abs(x)] * kernel[abs(y)] * wl * wd;   // fog has depth, but neither facets nor texture' : 'let w = kernel[abs(x)] * kernel[abs(y)] * wl * wn * wz * wa;'}
     sum += s.rgb * w; ws += w; var_sum += s.a * w * w;
   } }
   dst[i] = vec4f(sum / ws, var_sum / (ws * ws));
 }`;
 
-const TO_TEXTURE = /* wgsl */ `
+const toTextureWgsl = (air: boolean): string => /* wgsl */ `
 struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> src: array<vec4f>;
 @group(0) @binding(2) var<storage, read> guide: array<vec4f>;
 @group(0) @binding(3) var dst: texture_storage_2d<rgba16float, write>;
+${air ? '@group(0) @binding(4) var<storage, read> fog: array<vec4f>;' : ''}
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
   if (any(g.xy >= u.size)) { return; }
   let i = g.y * u.size.x + g.x;
   let albedo = max(guide[i * 2u].rgb / max(1.0, u.samples), vec3f(0.03));
-  textureStore(dst, g.xy, vec4f(min(src[i].rgb * albedo, vec3f(60000.0)), 1.0));
+  textureStore(dst, g.xy, vec4f(min(src[i].rgb * albedo${air ? ' + fog[i].rgb' : ''}, vec3f(60000.0)), 1.0));
 }`;
 
 const DOWN = /* wgsl */ `
@@ -172,6 +179,7 @@ export class PostChain {
   private ping: GPUBuffer | null = null;
   private pong: GPUBuffer | null = null;
   private guides: GPUBuffer | null = null;
+  private fog: GPUBuffer[] = [];
   /** Guide smoothing, tolerated guide noise and radius of the variance estimate. Measured with experiments/denoise.mjs. */
   tune: readonly [number, number, number] = [1, 4, 3];
   private hdr_: GPUTexture | null = null;
@@ -218,7 +226,12 @@ export class PostChain {
   /** Turns path tracer accumulation into the HDR texture. `strength` 0 skips denoising. */
   async resolve(w: number, h: number, accum: GPUBuffer, raw: GPUBuffer, samples: number, strength: number): Promise<void> {
     this.allocate(w, h);
-    const g = this.gpu, [guides, resolve, atrous, copy] = await Promise.all([g.compute('guides', GUIDES), g.compute('resolve', RESOLVE), g.compute('atrous', ATROUS), g.compute('to-texture', TO_TEXTURE)]);
+    const px = w * h, air = raw.size === px * 48;             // 32 bytes of guides per pixel, and 16 more for the light of a medium
+    if (!air && raw.size !== px * 32) throw new Error(`guide buffer of ${raw.size} bytes does not fit ${w}x${h}`);
+    const g = this.gpu, tag = air ? ' with air' : '';
+    const [guides, resolve, atrous, airAtrous, copy] = await Promise.all([g.compute('guides', GUIDES), g.compute(`resolve${tag}`, resolveWgsl(air)), g.compute('atrous', atrousWgsl(false)), air ? g.compute('atrous air', atrousWgsl(true)) : null, g.compute(`to-texture${tag}`, toTextureWgsl(air))]);
+    if (air && !this.fog.length) this.fog = [g.storage('post fog ping', w * h * 16), g.storage('post fog pong', w * h * 16)];
+    let [fa, fb] = this.fog;
     const encoder = g.device.createCommandEncoder({ label: 'resolve' });
     const uniform = (i: number, step: number): GPUBindingResource => {
       const d = new ArrayBuffer(32);
@@ -229,9 +242,10 @@ export class PostChain {
     let a = this.ping!, b = this.pong!;
     const guide = strength > 0 ? this.guides! : raw;
     if (strength > 0) this.pass(encoder, guides, [uniform(8, 0), { buffer: raw }, { buffer: guide }], w, h);
-    this.pass(encoder, resolve, [uniform(0, 0), { buffer: accum }, { buffer: guide }, { buffer: a }], w, h);
+    this.pass(encoder, resolve, [uniform(0, 0), { buffer: accum }, { buffer: guide }, { buffer: a }, ...(air ? [{ buffer: raw }, { buffer: fa }] : [])], w, h);
     if (strength > 0) for (let i = 0; i < 5; i++) { this.pass(encoder, atrous, [uniform(i + 1, 1 << i), { buffer: a }, { buffer: guide }, { buffer: b }], w, h); [a, b] = [b, a]; }
-    this.pass(encoder, copy, [uniform(6, 0), { buffer: a }, { buffer: guide }, this.hdr_!.createView()], w, h);
+    if (strength > 0 && airAtrous) for (let i = 0; i < 5; i++) { this.pass(encoder, airAtrous, [uniform(i + 1, 1 << i), { buffer: fa }, { buffer: guide }, { buffer: fb }], w, h); [fa, fb] = [fb, fa]; }
+    this.pass(encoder, copy, [uniform(6, 0), { buffer: a }, { buffer: guide }, this.hdr_!.createView(), ...(air ? [{ buffer: fa }] : [])], w, h);
     g.device.queue.submit([encoder.finish()]);
   }
 
@@ -253,8 +267,8 @@ export class PostChain {
   }
 
   private release(): void {
-    this.gpu.free(this.ping, this.pong, this.guides, this.hdr_, this.ldr_, ...this.down, ...this.up);
-    this.down = []; this.up = []; this.ping = this.pong = this.guides = this.hdr_ = this.ldr_ = null; this.size = '';
+    this.gpu.free(this.ping, this.pong, this.guides, ...this.fog, this.hdr_, this.ldr_, ...this.down, ...this.up);
+    this.fog = []; this.down = []; this.up = []; this.ping = this.pong = this.guides = this.hdr_ = this.ldr_ = null; this.size = '';
   }
   dispose(): void { this.release(); this.gpu.free(...this.uniforms); }
 }

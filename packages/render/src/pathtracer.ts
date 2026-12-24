@@ -170,10 +170,11 @@ export class PathTracer {
   reset(width: number, height: number): void {
     const g = this.gpu;
     this.posedAt = NaN;
-    if (width !== this.width || height !== this.height || !this.accum || !this.guide) {
+    const guideBytes = width * height * (this.scene?.medium ? 48 : 32);   // a medium adds one plane for the light it scatters
+    if (width !== this.width || height !== this.height || !this.accum || this.guide?.size !== guideBytes) {
       g.free(this.accum, this.guide);
       this.accum = g.storage('pt accumulation', width * height * 16, GPUBufferUsage.COPY_SRC);
-      this.guide = g.storage('pt guides', width * height * 32, GPUBufferUsage.COPY_SRC);
+      this.guide = g.storage('pt guides', guideBytes, GPUBufferUsage.COPY_SRC);
       this.width = width; this.height = height;
       this.bind = null;
       this.rowsPerTile = Math.min(height, Math.max(8, Math.floor(65536 / width / 8) * 8)); // small probe, tuned from timing
