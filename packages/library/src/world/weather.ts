@@ -49,7 +49,7 @@ export const weather = defineGenerator({
     /** The sea boils where a stream of lava enters it, while the stream runs. */
     const entries = l.entries.slice(0, 4).map((e) => ({ x: e.x, z: e.z, from: ERUPTION + e.at / LAVA_SPEED }));
     const write = (slot: number, time: number): GPUBufferBinding => {
-      const t = wrapDay(time), dir = sunDirection(t), sun = sunColour(t), e = eruption(t), dry = smooth(16.8, 19, t);
+      const t = wrapDay(time), dir = sunDirection(t), sun = sunColour(t), e = eruption(t), dry = smooth(16.6, 18.6, t);
       const data = new Float32Array(SLOT / 4), strikes = STRIKES.map((s) => ({ s, f: flash(s, t) })).filter((x) => x.f > 0.003).slice(0, 4);
       data.set([t, dt, l.options.peak, l.options.crater, e * q.jet, e * q.heat, e * q.ash, q.lift,
         q.layers, q.swirl, q.damp * smooth(10.6, 13, t) * (1 - smooth(15.5, 18.5, t)), q.rain * raining(t), q.fall, 0.04 + 0.25 * smooth(16.5, 18.6, t) + 3.4 * dry, q.density, q.carve,

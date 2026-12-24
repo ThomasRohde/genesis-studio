@@ -1,20 +1,46 @@
 # World Engine: evaluations
 
-Rounds 1 to 5 were my own, on stills, and gave no scores. Round 6 had a critic, a separate agent that saw only pictures, never the code. Scores run from 1 to 10.
+Rounds 1 to 5 were my own, on stills, and gave no scores. Rounds 6 and 7 each had a new critic, a separate agent that saw only pictures, never the code. The second one did not know the first report. Scores run from 1 to 10.
 
-| Criterion | Weight | Round 6 (test stills) |
-|---|---|---|
-| Composition | 15 | 6.5 |
-| Lighting and materials | 15 | 6 |
-| Motion | 15 | 5.5, low certainty: only 4.6 to 9.4 s was seen in sequence |
-| Geometric richness | 10 | 7.5 |
-| Originality | 10 | 7 |
-| Emergent or computational complexity | 10 | 6.5 |
-| Technical execution | 10 | 5 |
-| Performance | 10 | measured below |
-| Emotional impact | 5 | 6.5 |
+| Criterion | Weight | Round 6 (test stills) | Round 7 (test stills and the whole day) |
+|---|---|---|---|
+| Composition | 15 | 6.5 | 6.5 |
+| Lighting and materials | 15 | 6 | 6.5 |
+| Motion | 15 | 5.5, low certainty: only 4.6 to 9.4 s was seen in sequence | 5.5, low to medium certainty |
+| Geometric richness | 10 | 7.5 | 7 |
+| Originality | 10 | 7 | 6 |
+| Emergent or computational complexity | 10 | 6.5 | 6 |
+| Technical execution | 10 | 5 | 5 |
+| Performance | 10 | measured below | measured below |
+| Emotional impact | 5 | 6.5 | 6.5 |
 
-The average without performance is 6.25.
+The average without performance is 6.25 in round 6 and 6.1 in round 7. The corrections after round 6 did not raise the score. Two critics can differ by more than this gap, so it shows no progress and no clear loss.
+
+## Round 7: test stills and the whole day
+
+The critic saw 14 stills at 960 × 540 (12 with 32 samples, two with 256) and four sheets with four frames per second of the whole day. The pictures were made from 6547444. The critic would not show the film at a festival yet, because the rainbow at the end looks cut off.
+
+Strongest: the magma that rises in the cut (3.8 s), and the night storm with lava, steam and lightning (13.6 s).
+
+The changes below were seen only in small processor pictures (320 × 180, coarse weather) so far, some of them not at all, as noted.
+
+| Finding, most important first | State |
+|---|---|
+| The rainbow stops at both ends, and the rain is a curtain with straight sides | The camera stands closer, so the bow spans the island and comes down to the sea. The rain has gaps and fades at its sides |
+| The left lava flow breaks into pieces | A wider stream without gaps, and no trees that hide it |
+| The storm is a flat slab, a lid on the island | It gathers around the column of ash and spreads from there, with an uneven foot and top |
+| Thin brown scraps of cloud at dawn, on a dull purple sky | The storm clears earlier, and the dawn sky is warmer |
+| The night cloud dissolves and another one brings the rain | One cloud lifts from the height of the storm, withdraws and rains |
+| The magma is a flat patch, and the conduit has stripes | The chamber is darker at its rim, the conduit has no stripes |
+| Five seconds of nearly the same storm frame, too dark | The shot is 0.6 s shorter, its camera comes closer and turns further, and the night is brighter |
+| Bolts begin in clear air and look drawn | Unchanged. The lower foot of the storm may cover their tops |
+| The early plume is a smooth ball on a tube | Noise pushes the whole shape about while the jet is young |
+| Straight dark bands under the cap of ash (9.2 s) | The sun now casts soft shadows in the cloud. Not seen yet |
+| Embers like confetti | 700 rocks instead of 260, mostly small, thrown in nine jets |
+| The gap of the cut shows empty background, and a rod hangs below the ring | The rods are gone. The gap is unchanged |
+| Speckled patches in the water | Mirror images of the ring, unchanged |
+| Rainbow colours lie on the cloud | The bow no longer crosses most of the cloud. The faint outer bow still does |
+| An empty background | Twice as many stars. No glow at the horizon |
 
 ## Round 6: test stills
 
@@ -47,3 +73,6 @@ RTX 4060 Laptop, shared with other work and held back by heat, so these are not 
 | Still, 960 × 540, 32 samples, full weather | 5 to 16 s, and 19 to 35 s for the first one with setup |
 | Still, 960 × 540, 256 samples | 39 s |
 | 60 frames, 480 × 270, 12 samples | 4 min 7 s |
+| 288 frames, 480 × 270, 12 samples, after the renderer began to keep its sorted trees (6547444) | 2.4 min |
+
+The soft shadows in the cloud, added after round 7, cost more light rays per step. Their cost on the card is not measured yet.

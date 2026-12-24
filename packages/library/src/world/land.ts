@@ -189,7 +189,7 @@ function spread(h: Float32Array, n: number, cell: number, extent: number, o: Lan
     const axis: { x: number; z: number; s: number; w: number }[] = [];
     const slope = (px: number, pz: number): [number, number] => { const e = cell * 3; const g = (u: number, v: number): number => h[at(u, v)]; return [(g(px + e, pz) - g(px - e, pz)) / (2 * e), (g(px, pz + e) - g(px, pz - e)) / (2 * e)]; };
     let under = 0, met = false;
-    for (let s = 0; s < 4000 && under < 5; s++) {
+    for (let s = 0; s < 4000 && under < 3; s++) {
       if (Math.hypot(x, z) > o.radius * 0.93) break;
       const y = h[at(x, z)];
       if (y < 0 && !met) { met = true; entries.push({ x, z, at: way }); }
@@ -197,7 +197,7 @@ function spread(h: Float32Array, n: number, cell: number, extent: number, o: Lan
       // Momentum and a pull outwards carry it through small hollows.
       vx = vx * 0.86 - gx * 0.22 + (x / out) * 0.028; vz = vz * 0.86 - gz * 0.22 + (z / out) * 0.028;
       const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l;
-      axis.push({ x, z, s: way, w: (1.05 + 0.014 * way + 1.3 * Math.exp(-((y - 1) ** 2) / 14)) * (1 + 0.35 * rough(way / 7, f * 9.1)) });
+      axis.push({ x, z, s: way, w: (1.5 + 0.014 * way + 1.3 * Math.exp(-((y - 1) ** 2) / 14)) * (1 + 0.22 * rough(way / 7, f * 9.1)) });
       x += vx * step; z += vz * step; way += step / (0.45 + 1.6 * Math.min(1.2, g));
       if (y < -0.4) under += step;
     }
@@ -205,7 +205,7 @@ function spread(h: Float32Array, n: number, cell: number, extent: number, o: Lan
       const m = Math.ceil((q.w * 1.5) / cell), cx = Math.round((q.x + extent) / cell), cz = Math.round((q.z + extent) / cell);
       for (let v = -m; v <= m; v++) for (let u = -m; u <= m; u++) {
         const i = (cz + v) * n + cx + u, px = (cx + u) * cell - extent, pz = (cz + v) * cell - extent, d = Math.hypot(px - q.x, pz - q.z);
-        const w = q.w * (1 + 0.45 * rough(px / 2.6, pz / 2.6));
+        const w = q.w * (1 + 0.28 * rough(px / 2.6, pz / 2.6));
         if (d > w || i < 0 || i >= arrival.length) continue;
         arrival[i] = Math.min(arrival[i], q.s + (d / w) ** 2 * 2.2 + d * 0.5);
       }

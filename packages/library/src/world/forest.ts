@@ -77,7 +77,7 @@ export const forest = defineGenerator({
       const e = 0.35, gx = (l.heightAt(x + e, z) - l.heightAt(x - e, z)) / (2 * e), gz = (l.heightAt(x, z + e) - l.heightAt(x, z - e)) / (2 * e), steep = Math.hypot(gx, gz);
       const river = l.sample(l.river, x, z), n = patch(x / 13, z / 13), top = o.peak * q.treeLine * (1 + 0.25 * n);
       if (steep > 1.5 || river > -0.3 || h > top) continue;
-      let hot = false; for (const [u, v] of [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]]) if (l.sample(l.lava, x + u, z + v) > 0 && l.sample(l.lava, x + u, z + v) < NEVER) hot = true;
+      let hot = false; for (const [u, v] of [[0, 0], [1.7, 0], [-1.7, 0], [0, 1.7], [0, -1.7], [1.2, 1.2], [-1.2, 1.2], [1.2, -1.2], [-1.2, -1.2]]) if (l.sample(l.lava, x + u, z + v) > 0 && l.sample(l.lava, x + u, z + v) < NEVER) hot = true;
       if (hot) continue;
       const coast = l.sample(l.coast, x, z), beach = h < 1.1 && coast < 5;
       const damp = 0.45 + 0.9 * n + 0.45 * smoothstep(-1, -0.35, river), chance = beach ? 0.16 : smoothstep(-0.05, 0.6, damp) * smoothstep(1.5, 0.95, steep) * smoothstep(top, top * 0.72, h);

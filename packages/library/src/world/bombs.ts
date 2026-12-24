@@ -8,10 +8,11 @@ interface Bomb { readonly at: number; readonly vx: number; readonly vy: number; 
 /** Lumps of melt that the vent throws out. Each flies on a parabola until it meets the land or the sea. */
 export function throwBombs(l: Land, count: number, speed: number, gravity: number, seed: string): Bomb[] {
   const r = createRandom(seed), out: Bomb[] = [], y0 = l.options.peak * 0.92;
+  const jets = Array.from({ length: 9 }, () => ({ turn: r.next() * Math.PI * 2, lean: 0.08 + 0.5 * r.next(), v: r.range(0.75, 1.1) }));
   for (let i = 0; i < count; i++) {
     // Nearly half of them leave with the blast, the others with the later pulses.
     let at = ERUPTION + 0.03 + 0.4 * r.next() ** 1.5; if (i > count * 0.45) for (let k = 0; k < 20; k++) { at = ERUPTION + 0.4 + 6 * r.next(); if (r.next() < eruption(at) ** 3) break; }
-    const turn = r.next() * Math.PI * 2, lean = 0.12 + 0.42 * Math.sqrt(r.next()), v = speed * r.range(0.62, 1.12), vx = Math.cos(turn) * Math.sin(lean) * v, vz = Math.sin(turn) * Math.sin(lean) * v, vy = Math.cos(lean) * v, size = 0.13 + 0.34 * r.next() ** 3;
+    const jet = jets[r.int(0, jets.length - 1)], turn = jet.turn + r.gaussian(0, 0.28), lean = Math.abs(jet.lean + r.gaussian(0, 0.09)), v = speed * jet.v * (0.35 + 0.8 * Math.sqrt(r.next())), vx = Math.cos(turn) * Math.sin(lean) * v, vz = Math.sin(turn) * Math.sin(lean) * v, vy = Math.cos(lean) * v, size = 0.05 + 0.26 * r.next() ** 5;
     let s = 0.15; for (; s < 8; s += 0.02) { const x = vx * s, z = vz * s, y = y0 + vy * s - 0.5 * gravity * s * s; if (y < (Math.hypot(x, z) > l.options.radius || l.fromCut(x, z) < 0 ? -45 : Math.max(0, l.heightAt(x, z)))) break; }
     out.push({ at, vx, vy, vz, size, until: s });
   }
@@ -25,7 +26,7 @@ export const bombs = defineGenerator({
   title: 'Glowing rocks from the crater', summary: 'Lumps of melt that a blast throws out of the vent. They fly on parabolas, cool from yellow to dark red and end where they meet land or sea.',
   tags: ['volcano', 'eruption', 'ballistic'], temporal: 'closed-form', cost: { cookMs: 30, instances: 1000 },
   params: {
-    count: p.int(260, { min: 0, max: 2000, group: 'Rocks' }), speed: p.float(66, { min: 5, max: 200, unit: 'units/s', group: 'Rocks' }), gravity: p.float(46, { min: 1, max: 200, group: 'Rocks' }),
+    count: p.int(700, { min: 0, max: 2000, group: 'Rocks' }), speed: p.float(66, { min: 5, max: 200, unit: 'units/s', group: 'Rocks' }), gravity: p.float(46, { min: 1, max: 200, group: 'Rocks' }),
     size: p.float(1, { min: 0.1, max: 5, group: 'Rocks' }), glow: p.float(14, { min: 0, max: 200, group: 'Look' }),
   },
   inputs: { land: { type: 'land', required: true } }, outputs: { scene: { type: 'scene' } },
