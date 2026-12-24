@@ -18,7 +18,8 @@ ${programs.map((q, i) => `    case ${i + 1}u: { ${q.id}(s, a, b); }`).join('\n')
 /** Ray marching for implicit shapes. Scenes without any compile a stub, which keeps their kernel small. */
 const implicitWgsl = (shapes: readonly SurfaceProgram[]): string => shapes.length === 0 ? `
 fn march(root: u32, o: vec3f, d: vec3f, tmax: f32) -> f32 { return INF; }
-fn implicit_normal(root: u32, p: vec3f, h: f32) -> vec3f { return vec3f(0.0, 1.0, 0.0); }` : /* wgsl */ `
+fn implicit_normal(root: u32, p: vec3f, h: f32) -> vec3f { return vec3f(0.0, 1.0, 0.0); }
+fn implicit_size(m: Mat, p: vec3f) -> f32 { return 1.0; }` : /* wgsl */ `
 ${shapes.map((q) => q.wgsl).join('\n')}
 fn implicit_distance(slot: u32, p: vec3f, a: vec4f, b: vec4f) -> f32 {
   switch slot {
@@ -27,7 +28,11 @@ ${shapes.map((q, i) => `    case ${i}u: { return ${q.id}(p, a, b); }`).join('\n'
   }
 }
 // Parameters of an implicit shape live in one row of the material table:
-// base = box minimum, absorption = box maximum, finish = program slot, film = maximum steps, roughness = relaxation.
+// base = box minimum, absorption = box maximum, finish = program slot, film = maximum steps, roughness = relaxation,
+// anisotropy = thinnest wall, or 0 to derive it from the box. All tolerances are fractions of the size that this returns.
+fn implicit_size(m: Mat, p: vec3f) -> f32 {
+  return select(length(m.absorption - m.base), max(m.anisotropy / 3e-5, 0.2 * max(abs(p.x), max(abs(p.y), abs(p.z)))), m.anisotropy > 0.0);
+}
 fn march(root: u32, o: vec3f, d: vec3f, tmax: f32) -> f32 {
   let m = mats[root]; let inv = safe_inv(d);
   let q0 = (m.base - o) * inv; let q1 = (m.absorption - o) * inv;
@@ -35,7 +40,7 @@ fn march(root: u32, o: vec3f, d: vec3f, tmax: f32) -> f32 {
   let t1 = min(min(hi.x, hi.y), min(hi.z, tmax));
   var t = max(max(lo.x, lo.y), max(lo.z, 0.0));
   if (t >= t1) { return INF; }
-  let speed = length(d); let size = length(m.absorption - m.base);
+  let speed = length(d); let size = implicit_size(m, o);
   let floor_eps = size * 2e-6;
   // A ray that starts on the surface first leaves its own neighbourhood.
   if (t == 0.0) { t = 4.0 * max(floor_eps, 3e-5 * size) / speed; }
@@ -93,6 +98,18 @@ fn medium_depth(o: vec3f, d: vec3f, t: f32) -> f32 {
   for (var i = 0; i < ${MEDIUM_SHADOW_STEPS}; i++) { tau += ${medium.program.id}(o + d * (f32(i) + j) * step, m.a, m.b); }
   return tau * step;
 }
+// The part of a segment that the cone of a grid can light. Empty when y <= x. A disc or rectangle of radius r lights
+// what a point lights that sits r / tan(half angle) behind it.
+fn light_span(l: Light, o: vec3f, d: vec3f, t1: f32) -> vec2f {
+  if (!light_has_grid(l)) { return vec2f(0.0, t1); }
+  let cs = light_edge(l); let r = length(vec2f(l.half_u, l.half_v)); let apex = l.pos - l.n * (r * cs / sqrt(1.0 - cs * cs));
+  let e = o - apex; let a = dot(d, l.n); let b = dot(e, l.n); let c2 = cs * cs;
+  let k2 = a * a - c2; let k1 = a * b - c2 * dot(e, d); let k0 = b * b - c2 * dot(e, e); let disc = k1 * k1 - k2 * k0;
+  if (disc <= 0.0 || abs(k2) < 1e-7) { return select(vec2f(0.0), vec2f(0.0, t1), k2 >= -1e-7); }
+  let s = sqrt(disc) / abs(k2); let mid = -k1 / k2;
+  if (k2 < 0.0) { return select(vec2f(0.0), vec2f(max(mid - s, 0.0), min(mid + s, t1)), b + a * mid > 0.0); }
+  return select(vec2f(0.0, min(mid - s, t1)), vec2f(max(mid + s, 0.0), t1), a > 0.0);
+}
 fn medium_segment(o: vec3f, d: vec3f, t_hit: f32, scatter: bool) -> Segment {
   let m = medium_row(); let t1 = min(t_hit, m.film); let step = t1 / ${MEDIUM_STEPS}.0; let j = rand1();
   var sigma: array<f32, ${MEDIUM_STEPS}>; var total = 0.0;
@@ -105,17 +122,20 @@ fn medium_segment(o: vec3f, d: vec3f, t_hit: f32, scatter: bool) -> Segment {
   for (var i = 0u; i < frame.light_count; i++) {
     let l = lights[i]; let pick = rand1(); let to = l.pos - o; let c = dot(to, d);
     let h = max(length(to - d * c), 0.5 * (l.half_u + l.half_v));
-    let w = lum(l.radiance) * light_area(l) * (atan((t1 - c) / h) - atan(-c / h)) / h;
+    let span = light_span(l, o, d, t1);
+    let w = lum(l.radiance) * light_area(l) * (atan((span.y - c) / h) - atan((span.x - c) / h)) / h;
     if (max(dot(l.n, o - l.pos), dot(l.n, o + d * t1 - l.pos)) <= 0.0 || w <= 0.0) { continue; }
     sum += w; if (pick * sum < w) { chosen = i; chosen_w = w; }
   }
   if (chosen == 0xffffffffu) { return out; }
   let l = lights[chosen]; let u = rand2(); let c = dot(l.pos - o, d);
-  let h = max(length(l.pos - o - d * c), 0.25 * (l.half_u + l.half_v)); let a0 = atan(-c / h); let a1 = atan((t1 - c) / h);
+  let h = max(length(l.pos - o - d * c), 0.25 * (l.half_u + l.half_v));
+  let span = light_span(l, o, d, t1); let a0 = atan((span.x - c) / h); let a1 = atan((span.y - c) / h); let grid = light_has_grid(l);
 
   // Half the points follow the light (equiangular), half follow the transmittance. The balance heuristic joins them.
+  // Inside the cone of a grid the first kind is enough.
   var t = 0.0;
-  if (u.x < 0.5) { t = clamp(c + h * tan(mix(a0, a1, u.y)), 0.0, t1); }
+  if (grid || u.x < 0.5) { t = clamp(c + h * tan(mix(a0, a1, u.y)), span.x, span.y); }
   else {
     let goal = -log(1.0 - u.y * (1.0 - through)); var tau = 0.0; t = t1;
     for (var i = 0; i < ${MEDIUM_STEPS}; i++) { let more = sigma[i] * step; if (tau + more >= goal && more > 0.0) { t = (f32(i) + (goal - tau) / more) * step; break; } tau += more; }
@@ -124,7 +144,8 @@ fn medium_segment(o: vec3f, d: vec3f, t_hit: f32, scatter: bool) -> Segment {
   for (var i = 0u; i < k; i++) { tau += sigma[i] * step; }
   tau += sigma[k] * (t - f32(k) * step);
   let tr = exp(-tau); let s = sigma[k];
-  let pdf = 0.5 * h / ((a1 - a0) * (h * h + (t - c) * (t - c))) + 0.5 * s * tr / (1.0 - through);
+  let equiangular = h / ((a1 - a0) * (h * h + (t - c) * (t - c)));
+  let pdf = select(0.5 * equiangular + 0.5 * s * tr / (1.0 - through), equiangular, grid);
 
   let v = rand2(); var q = v * 2.0 - 1.0;
   if (l.disc > 0.5) { let r = sqrt(v.x); q = vec2f(r * cos(2.0 * PI * v.y), r * sin(2.0 * PI * v.y)); }
@@ -133,7 +154,7 @@ fn medium_segment(o: vec3f, d: vec3f, t_hit: f32, scatter: bool) -> Segment {
   if (cl <= 1e-5 || pdf <= 0.0) { return out; }
   let g = m.metallic; let f = 1.0 + g * g - 2.0 * g * dot(d, wi);
   let phase = (1.0 - g * g) / (4.0 * PI * f * sqrt(f));
-  let e = light_radiance(l, q.x, q.y) * (cl * light_area(l) / d2) * exp(-medium_depth(p, wi, dist));
+  let e = light_radiance(l, q.x, q.y) * light_grid(l, cl) * (cl * light_area(l) / d2) * exp(-medium_depth(p, wi, dist));
   let value = m.base * (s * tr * phase / pdf * (sum / chosen_w)) * e;
   if (max(value.x, max(value.y, value.z)) > 1e-6) { out.light = value * visibility(p, wi, dist * 0.9999); }
   return out;
@@ -164,7 +185,17 @@ struct Mat {
   film: f32, film_ior: f32, finish: u32, pad: u32,
   a: vec4f, b: vec4f,
 }
-struct Light { pos: vec3f, half_u: f32, u: vec3f, half_v: f32, v: vec3f, disc: f32, n: vec3f, visible: f32, radiance: vec3f, falloff: f32 }
+struct Light { pos: vec3f, half_u: f32, u: vec3f, half_v: f32, v: vec3f, disc: f32, n: vec3f, grid: f32, radiance: vec3f, falloff: f32 }
+// Light.grid holds two things. Its sign says whether camera rays see the light. Its size is 1 without a grid, otherwise
+// 2 + the cosine of the half angle of the cone. Read it only through these functions.
+fn light_seen(l: Light) -> bool { return l.grid > 0.0; }
+fn light_has_grid(l: Light) -> bool { return abs(l.grid) > 1.5; }
+fn light_edge(l: Light) -> f32 { return abs(l.grid) - 2.0; }
+// Share of the radiance that leaves at an angle with cosine c to the axis.
+fn light_grid(l: Light, c: f32) -> f32 {
+  if (!light_has_grid(l)) { return 1.0; }
+  let e = light_edge(l); return smoothstep(e, mix(e, 1.0, 0.25), c);
+}
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<storage, read> blas: array<Node>;
@@ -426,13 +457,15 @@ fn hit_lights(o: vec3f, d: vec3f, tmax: f32, camera: bool) -> LightHit {
   for (var i = 0u; i < frame.light_count; i++) {
     let l = lights[i];
     let c = -dot(d, l.n);
-    if (c <= 1e-5 || (camera && l.visible < 0.5)) { continue; }
+    if (c <= 1e-5 || (camera && !light_seen(l))) { continue; }
     let t = dot(o - l.pos, l.n) / c;
     if (t <= 1e-4 || t >= best.t) { continue; }
     let q = o + d * t - l.pos;
     let a = dot(q, l.u) / l.half_u; let b = dot(q, l.v) / l.half_v;
     if (select(abs(a) > 1.0 || abs(b) > 1.0, a * a + b * b > 1.0, l.disc > 0.5)) { continue; }
-    best = LightHit(t, i, light_radiance(l, a, b), t * t / (c * light_area(l)));
+    let grid = light_grid(l, c);
+    if (grid <= 0.0) { continue; }
+    best = LightHit(t, i, light_radiance(l, a, b) * grid, t * t / (c * light_area(l)));
   }
   return best;
 }
@@ -506,7 +539,7 @@ ${medium ? `    var haze = 1.0;
     var ng: vec3f; var ns: vec3f; var data = vec4f(0.0);
     if ((it.flags & 1u) != 0u) { ng = normalize(p_obj); ns = ng; }
     else if ((it.flags & 4u) != 0u) {
-      let size = length(mats[it.root].absorption - mats[it.root].base);
+      let size = implicit_size(mats[it.root], p_obj);
       ng = implicit_normal(it.root, p_obj, max(size * 1e-5, travelled * frame.pixel_angle * length(it.r0.xyz) * 0.5)); ns = ng;
     }
 ${traced.length ? '    else if ((it.flags & 8u) != 0u) { let q = traced_point(it.root, hit.tri, p_obj); ng = q.n; ns = ng; data = q.data; }' : ''}
@@ -591,7 +624,7 @@ ${medium ? '      g_albedo = mix(medium_row().base, g_albedo, haze);   // the fo
         var pb = 0.0;
         let f = eval_bsdf(l, wo, transpose(fr) * wi, &pb);
         let pl = d2 / (cl * light_area(lt));
-        let c = f * light_radiance(lt, q.x, q.y) * (pl / (pl * pl + pb * pb));
+        let c = f * light_radiance(lt, q.x, q.y) * light_grid(lt, cl) * (pl / (pl * pl + pb * pb));
         let w = lum(c);
         if (w <= 0.0) { continue; }
         total += w;

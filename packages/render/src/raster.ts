@@ -4,7 +4,7 @@ import { SURFACE_WGSL, type AreaLight, type InstanceSet, type SceneValue, type S
 import type { Gpu } from '@genesis/gpu';
 import { LOOKS, type FrameView } from './frame.ts';
 import { FILM_WGSL } from './film.wgsl.ts';
-import { lightFrame } from './pathtracer.ts';
+import { lightFrame, packSpread } from './pathtracer.ts';
 import { DEFAULT_ENVIRONMENT } from './pathtracer.wgsl.ts';
 
 /**
@@ -53,13 +53,14 @@ fn lights_along(lights: ptr<storage, array<vec4f>, read>, count: i32, p: vec3f, 
     let t = dot(p - c.xyz, n) / facing;
     if (t <= 0.0) { continue; }
     let q = p + d * t - c.xyz;
+    let edge = abs(c.w) - 2.0; let grid = select(1.0, smoothstep(edge, mix(edge, 1.0, 0.25), facing), abs(c.w) > 1.5);   // |c.w| packs the spread, its sign the shape
     let a = vec2f(dot(q, u.xyz) / u.w, dot(q, v.xyz) / v.w);
     let soft = vec2f(cone * t) / vec2f(u.w, v.w) + 0.01;
     var k = 0.0;
     if (c.w > 0.5) { k = 1.0 - smoothstep(1.0 - soft.x, 1.0 + soft.x, length(a)); }
     else { let m = 1.0 - smoothstep(max(vec2f(0.0), 1.0 - soft), 1.0 + soft, abs(a)); k = m.x * m.y * min(1.0, 1.0 / soft.x) * min(1.0, 1.0 / soft.y); }
     let r = select(max(abs(a.x), abs(a.y)), length(a), c.w > 0.5);
-    sum += e.rgb * k * mix(1.0, 0.12 + 0.88 * (1.0 - smoothstep(0.15, 1.0, r)), e.w);
+    sum += e.rgb * k * grid * mix(1.0, 0.12 + 0.88 * (1.0 - smoothstep(0.15, 1.0, r)), e.w);
   }
   return sum;
 }
@@ -255,7 +256,7 @@ function packLights(lights: readonly AreaLight[]): Float32Array {
   const out = new Float32Array(Math.max(16, lights.length * 16));
   lights.forEach((l, i) => {
     const { u, v } = lightFrame(l);
-    out.set([...l.position, l.shape === 'disc' ? 1 : 0, ...u, l.size[0] / 2, ...v, l.size[1] / 2, ...l.radiance, l.falloff ?? 0], i * 16);
+    out.set([...l.position, packSpread(l) * (l.shape === 'disc' ? 1 : -1), ...u, l.size[0] / 2, ...v, l.size[1] / 2, ...l.radiance, l.falloff ?? 0], i * 16);
   });
   return out;
 }

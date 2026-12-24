@@ -1,6 +1,6 @@
 # Shared contracts
 
-Status: **stable at 0.4 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
+Status: **stable at 0.5 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. 0.5 adds `AreaLight.spread` and `ImplicitShape.detail`. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
 
 The types are the contract. This page says what the types cannot.
 
@@ -44,6 +44,10 @@ The types are the contract. This page says what the types cannot.
 
 A traced shape owns its buffers through `context.scope.own`. The path tracer reads them and never destroys them. It binds 8 storage buffers itself and leaves the rest of `maxStorageBuffersPerShaderStage` (16 on the reference GPU) to traced shapes. More than that is refused with `gpu.limit`.
 
+`ImplicitShape.detail` names the thinnest wall that a march must respect. Hit tolerance, normals and the distance that a ray skips when it leaves a surface all follow it. Set it when a large box holds fine detail: otherwise shadow rays pass through thin parts, and the same object leaks more light when it is small in its box.
+
+`AreaLight.spread` limits a light to a cone. Direct sampling, chance hits, reflections, fog and the raster preview apply the same factor. From outside the cone the emitter is not seen. Fog is sampled only inside the cone, so a narrow shaft costs few samples. A lamp hidden in a tube gives the same light with far more noise.
+
 A finish may write `Surface.emission`. Paths that hit such a surface see its light, but it is not sampled as a light. Use it for many small or dim emitters, and an `AreaLight` for anything that has to light the scene.
 
 ## Air
@@ -51,7 +55,7 @@ A finish may write `Surface.emission`. Paths that hit such a surface see its lig
 `SceneValue.medium` fills the scene with fog, dust or haze. Its WGSL function returns the extinction per scene unit at a world-space point. In `mergeScenes` the last medium wins.
 
 - It dims everything seen through it: surfaces, area lights, the environment, emission and shadow rays.
-- Each of the first three path segments scatters light once, from one area light, with one shadow ray. Points are drawn half towards the light (equiangular) and half by transmittance.
+- Each of the first three path segments scatters light once, from one area light, with one shadow ray. Points are drawn half towards the light (equiangular) and half by transmittance. For a light with a `spread` they are all equiangular, inside its cone.
 - Not modelled: scattering more than once, and scattering of the environment or of emissive surfaces. Thick fog therefore comes out too dark.
 - Optical depth is marched in 12 jittered steps per segment and 5 per shadow ray. Density that changes within a step makes the transmittance slightly too high. `maxDistance` shortens the march when segments are long.
 - The denoiser sees fog as the albedo of the medium, weighted by its opacity. Scenes with visible shafts need `denoise` near 3 or 4, or more samples.

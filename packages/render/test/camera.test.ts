@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dot, length, type AreaLight, type CameraPose, type Vec3 } from '@genesis/sdk';
 import { cameraBasis } from '../src/frame.ts';
-import { lightFrame } from '../src/pathtracer.ts';
+import { lightFrame, packSpread } from '../src/pathtracer.ts';
 
 const pose: CameraPose = { position: [3, 4, 10], target: [-1, 2, 0], focalLength: 50, fStop: 2 };
 
@@ -29,5 +29,11 @@ describe('lights', () => {
     for (const [a, b] of [[n, u], [n, v], [u, v]]) expect(dot(a, b)).toBeCloseTo(0, 9);
     for (const a of [n, u, v]) expect(length(a)).toBeCloseTo(1, 9);
     expect(dot(n, [target[0] - position[0], target[1] - position[1], target[2] - position[2]])).toBeGreaterThan(0);
+  });
+  it('pack their spread, and refuse one that is no cone', () => {
+    const light: AreaLight = { name: 'l', shape: 'disc', position: [0, 3, 0], target: [0, 0, 0], size: [1, 1], radiance: [1, 1, 1] };
+    expect(packSpread(light)).toBe(1); expect(packSpread({ ...light, spread: 90 })).toBe(1);
+    expect(packSpread({ ...light, spread: 60 })).toBeCloseTo(2.5, 12);
+    for (const spread of [0, 0.5, 91, -20, NaN]) expect(() => packSpread({ ...light, spread })).toThrow(/spread/);
   });
 });

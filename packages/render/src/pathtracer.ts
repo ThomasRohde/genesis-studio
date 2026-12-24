@@ -311,7 +311,7 @@ function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string
   shapes.forEach((s, i) => { // layout documented next to march() in the kernel
     const o = (materials.length + i) * 28;
     f.set(s.min, o); f.set(s.max, o + 8);
-    if (s.kind === 'implicit') { f[o + 4] = s.relaxation ?? 1; f[o + 16] = s.maxSteps ?? 192; }
+    if (s.kind === 'implicit') { f[o + 4] = s.relaxation ?? 1; f[o + 5] = s.detail ?? 0; f[o + 16] = s.maxSteps ?? 192; }
     u[o + 18] = s.kind === 'implicit' ? implicits.findIndex((q) => q.id === s.program.id) : traced.indexOf(s);
     f.set(s.a ?? [0, 0, 0, 0], o + 20); f.set(s.b ?? [0, 0, 0, 0], o + 24);
   });
@@ -333,6 +333,13 @@ export function lightFrame(l: AreaLight): { n: Vec3; u: Vec3; v: Vec3 } {
   return { n, u: [0, 1, 2].map((k) => x[k] * c + y[k] * s) as unknown as Vec3, v: [0, 1, 2].map((k) => y[k] * c - x[k] * s) as unknown as Vec3 };
 }
 
+/** 1 without a grid, otherwise 2 + the cosine of its half angle. The sign is free for one more flag. */
+export function packSpread(l: AreaLight): number {
+  const s = l.spread ?? 90;
+  if (!(s >= 1 && s <= 90)) throw new GenesisError({ severity: 'error', code: 'light.spread', message: `light "${l.name}" has a spread of ${s}°`, hint: 'use a half angle from 1 to 90; 90 means no grid' });
+  return s === 90 ? 1 : 2 + Math.cos((s * Math.PI) / 180);
+}
+
 function packLights(lights: readonly AreaLight[]): Float32Array<ArrayBuffer> {
   const f = new Float32Array(Math.max(1, lights.length) * 20);
   lights.forEach((l, i) => {
@@ -340,7 +347,7 @@ function packLights(lights: readonly AreaLight[]): Float32Array<ArrayBuffer> {
     f.set(l.position, o); f[o + 3] = l.size[0] / 2;
     f.set(u, o + 4); f[o + 7] = l.size[1] / 2;
     f.set(v, o + 8); f[o + 11] = l.shape === 'disc' ? 1 : 0;
-    f.set(n, o + 12); f[o + 15] = l.visible ? 1 : 0;
+    f.set(n, o + 12); f[o + 15] = packSpread(l) * (l.visible ? 1 : -1);
     f.set(l.radiance, o + 16); f[o + 19] = l.falloff ?? 0;
   });
   return f;

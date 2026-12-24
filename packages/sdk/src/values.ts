@@ -31,6 +31,12 @@ export interface ImplicitShape {
   /** Fraction of the estimated distance to advance. Lower it when the estimate overshoots. */
   readonly relaxation?: number;
   readonly maxSteps?: number;
+  /**
+   * Thinnest wall that matters, in object units. A ray that leaves a surface skips four times this distance, so thinner
+   * walls leak light. Default: 0.00003 of the diagonal of the box, which is coarse for a large box with fine detail.
+   * Smaller values cost more steps. Below 0.000006 of the distance to the origin 32-bit floats give out, and that bound is used.
+   */
+  readonly detail?: number;
 }
 /**
  * Geometry that lives in GPU buffers and brings its own ray intersection: particle clouds, density grids, strands.
@@ -115,6 +121,11 @@ export interface AreaLight {
   readonly visible?: boolean;
   /** 0 = uniform emitter … 1 = strong falloff to the edges, like a real softbox. */
   readonly falloff?: number;
+  /**
+   * Half angle in degrees, from 1 to 90, of the cone that the light leaves in, with a soft edge, like a honeycomb grid on
+   * a studio lamp. `radiance` holds on the axis, so a narrower cone emits less in total. Default 90: no grid.
+   */
+  readonly spread?: number;
   /** Roll about the facing axis. */
   readonly roll?: number;
 }
