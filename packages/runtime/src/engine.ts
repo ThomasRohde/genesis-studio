@@ -68,10 +68,10 @@ export class Engine {
   open(doc: SceneDocument): void { this.assertValid(doc); this.history = new History(doc); this.emit(); }
 
   /** All or nothing. An edit that would break the document is refused and leaves no trace. */
-  edit(edits: readonly SceneEdit[], author = 'agent', label = describeEdits(edits)): SceneDocument {
+  edit(edits: readonly SceneEdit[], author = 'agent', label = describeEdits(edits), gesture?: number): SceneDocument {
     const next = edits.reduce(applyEdit, this.document);
     this.assertValid(next);
-    this.history!.push(next, label, author);
+    this.history!.push(next, label, author, gesture);
     this.emit();
     return next;
   }

@@ -22,7 +22,9 @@ export function Dock({ session }: { session: Session }): JSX.Element {
   const s = useSession(session), time = useRef<HTMLTimeElement>(null), [height, setHeight] = useState(saved);
   useEffect(() => s.onTick(() => { if (time.current) time.current.textContent = clock(s.playing ? s.time : s.snapped, s.document.fps); }), [s]);
   const resize = (e: PointerEvent): void => {
-    const el = e.currentTarget as HTMLElement, y0 = e.clientY, h0 = height; let h = h0;
+    const el = e.currentTarget as HTMLElement, y0 = e.clientY, body = el.parentElement!.querySelector('.dock-body:not(.away)');
+    // The film is only as high as its tracks, so the drag starts from what is on the screen.
+    const h0 = Math.min(height, body?.clientHeight || height); let h = h0;
     el.setPointerCapture(e.pointerId);
     const move = (m: PointerEvent): void => { h = Math.round(Math.min(innerHeight * 0.7, Math.max(150, h0 + y0 - m.clientY))); setHeight(h); }, up = (): void => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); localStorage.setItem('genesis.dock', String(h)); };
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);

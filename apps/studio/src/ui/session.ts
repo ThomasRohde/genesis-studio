@@ -61,6 +61,10 @@ export class Session {
   /** The last draft changed no shader that the open scene uses. */
   untouched = false;
   private dressed: { from: SceneValue; draft: object; scene: SceneValue } | null = null;
+  /** Number of the press of the pointer that edits belong to. Keys and the wheel have none. It starts at random, because the history can outlive a page. */
+  private gesture: number | undefined;
+  private presses = Math.floor(Math.random() * 2 ** 48);
+  private pressed = false;
   problems: readonly Diagnostic[] = [];
   readout: Readout = { fps: 0, ms: 0, samples: 0, refining: false };
   cooked: CookedScene | null = null;
@@ -92,6 +96,10 @@ export class Session {
     this.clean = this.document;
     onScenes(() => this.sceneFilesChanged());
     addEventListener('pagehide', () => this.keep());
+    addEventListener('pointerdown', () => { this.gesture = ++this.presses; this.pressed = true; }, true);
+    for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { this.pressed = false; }, true);
+    // Shift in the middle of a drag belongs to the drag.
+    for (const other of ['keydown', 'wheel']) addEventListener(other, () => { if (!this.pressed) this.gesture = undefined; }, { capture: true, passive: true });
     engine.subscribe(() => {
       this.touched = performance.now();
       this.time = Math.min(this.time, this.document.duration - 1e-6);
@@ -114,7 +122,7 @@ export class Session {
 
   // ---------------------------------------------------------------- document
   edit(edits: SceneEdit[], label?: string): boolean {
-    try { this.engine.edit(edits, 'you', label); this.problems = []; return true; } catch (e) { this.problems = toDiagnostics(e); this.changed(); return false; }
+    try { this.engine.edit(edits, 'you', label, this.gesture); this.problems = []; return true; } catch (e) { this.problems = toDiagnostics(e); this.changed(); return false; }
   }
   /** Opens a scene from source or a saved project. The caller has asked about unsaved changes. */
   async open(name: string, version?: string): Promise<boolean> {

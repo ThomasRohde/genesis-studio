@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createRandom, defineGenerator, GeneratorRegistry, p, resolveParams, toJsonSchema, varyParams, xform, type SceneDocument, defineScene, ref } from '@genesis/sdk';
 import { createLibrary } from '@genesis/library';
 import { applyEdit, checkLoop, Cooker, History, validateDocument } from '../src/index.ts';
@@ -66,6 +66,19 @@ describe('validation names the problem and the place', () => {
 });
 
 describe('history', () => {
+  describe('gestures in the history', () => {
+    const seeds = (h: History): number[] => h.list.entries.map((e) => e.document.seed);
+    const start = (): { h: History; edit: (seed: number, gesture?: number) => void } => { const h = new History({ ...machine, seed: 0 }); return { h, edit: (seed, gesture) => h.push({ ...h.current, seed }, 'drag', 'you', gesture) }; };
+    it('makes one drag one step, however long it pauses', () => {
+      vi.useFakeTimers();
+      try { const { h, edit } = start(); edit(1, 7); vi.advanceTimersByTime(5000); edit(2, 7); expect(seeds(h)).toEqual([0, 2]); } finally { vi.useRealTimers(); }
+    });
+    it('keeps two quick drags apart, and edits without a gesture apart from both', () => { const { h, edit } = start(); edit(1, 7); edit(2, 8); edit(3); edit(4); edit(5, 9); expect(seeds(h)).toEqual([0, 1, 2, 4, 5]); });
+    it('never merges into an entry that the person stepped back to', () => {
+      const { h, edit } = start(); edit(1, 7); edit(2, 8); h.undo(); edit(3, 7); expect(seeds(h)).toEqual([0, 1, 3]);
+      h.undo(); h.redo(); edit(4, 7); expect(seeds(h)).toEqual([0, 1, 3, 4]);
+    });
+  });
   it('undoes, redoes and forgets the abandoned branch', () => {
     const h = new History(machine), step = (seed: number): void => h.push({ ...h.current, seed }, `seed ${seed}`, 'test');
     step(1); step(2);

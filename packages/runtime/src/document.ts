@@ -128,27 +128,30 @@ export function applyEdit(doc: SceneDocument, edit: SceneEdit): SceneDocument {
   }
 }
 
-export interface HistoryEntry { readonly label: string; readonly author: string; readonly at: number; readonly document: SceneDocument }
+export interface HistoryEntry { readonly label: string; readonly author: string; readonly at: number; readonly document: SceneDocument; /** One press of the pointer. Its edits are one step. */ readonly gesture?: number }
 
 /** Linear history with undo and redo. Every entry says who changed what. */
 export class History {
   private entries: HistoryEntry[];
   private cursor = 0;
+  /** False after a step through the history. An edit then never replaces the entry that the person stepped to. */
+  private open = false;
   private readonly limit: number;
   constructor(document: SceneDocument, limit = 200) {
     this.limit = limit;
     this.entries = [{ label: 'Open', author: 'system', at: Date.now(), document }]; }
   get current(): SceneDocument { return this.entries[this.cursor].document; }
   get list(): { entries: readonly HistoryEntry[]; cursor: number } { return { entries: this.entries, cursor: this.cursor }; }
-  /** Entries with the same `merge` key made within a second collapse, so that dragging a slider is one step. */
-  push(document: SceneDocument, label: string, author: string): void {
+  /** Edits of one gesture are one step, however long it takes. Without a gesture, edits with the same label collapse when they follow within a second. */
+  push(document: SceneDocument, label: string, author: string, gesture?: number): void {
     const last = this.entries[this.cursor];
-    const merge = this.cursor > 0 && last.label === label && last.author === author && Date.now() - last.at < 1000;
-    this.entries = [...this.entries.slice(0, merge ? this.cursor : this.cursor + 1), { label, author, at: Date.now(), document }].slice(-this.limit);
+    const merge = this.open && this.cursor > 0 && last.label === label && last.author === author && last.gesture === gesture && (gesture !== undefined || Date.now() - last.at < 1000);
+    this.entries = [...this.entries.slice(0, merge ? this.cursor : this.cursor + 1), { label, author, at: Date.now(), document, ...(gesture === undefined ? {} : { gesture }) }].slice(-this.limit);
     this.cursor = this.entries.length - 1;
+    this.open = true;
   }
-  undo(): boolean { if (this.cursor === 0) return false; this.cursor--; return true; }
-  redo(): boolean { if (this.cursor >= this.entries.length - 1) return false; this.cursor++; return true; }
+  undo(): boolean { this.open = false; if (this.cursor === 0) return false; this.cursor--; return true; }
+  redo(): boolean { this.open = false; if (this.cursor >= this.entries.length - 1) return false; this.cursor++; return true; }
 }
 
 export function describeEdits(edits: readonly SceneEdit[]): string {
