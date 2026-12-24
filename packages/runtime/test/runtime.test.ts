@@ -3,17 +3,26 @@ import { createRandom, defineGenerator, GeneratorRegistry, p, resolveParams, toJ
 import { createLibrary } from '@genesis/library';
 import { applyEdit, checkLoop, Cooker, History, validateDocument } from '../src/index.ts';
 import machine from '../../../scenes/perpetual-machine.scene.ts';
+import vertical from '../../../scenes/perpetual-machine-vertical.scene.ts';
 import calibration from '../../../scenes/calibration.scene.ts';
 
 const library = createLibrary();
 
 describe('scenes in the repository', () => {
-  it.each([machine, calibration].map((d) => [d.name, d] as const))('%s is valid, cooks and closes its loop', async (_n, doc) => {
+  it.each([machine, vertical, calibration].map((d) => [d.name, d] as const))('%s is valid, cooks and closes its loop', async (_n, doc) => {
     expect(validateDocument(doc, library)).toEqual([]);
     const cooked = await new Cooker(library).cook(doc);
     expect(cooked.diagnostics).toEqual([]);
     expect(checkLoop(cooked)).toEqual([]);
   });
+  it('the vertical film differs from the wide one in its cameras only, and closes without a cut', async () => {
+    const parts = (d: SceneDocument) => ({ nodes: d.nodes.filter((n) => !n.id.startsWith('cam-')), tracks: d.tracks!.filter((t) => !t.node.startsWith('cam-')), cuts: d.shots.map((s) => [s.id, s.start, s.end]), output: d.output, grade: d.grade, seed: d.seed });
+    expect(parts(vertical)).toEqual(parts(machine)); expect(vertical.aspect).toEqual([9, 16]);
+    const c = await new Cooker(library).cook(vertical), first = c.pose(vertical.shots[0], 0), last = c.pose(vertical.shots.at(-1)!, vertical.duration);
+    for (const k of ['position', 'target', 'up'] as const) first[k]!.forEach((x, i) => expect(last[k]![i]).toBeCloseTo(x, 6));
+    expect([last.focalLength, last.fStop, last.focusDistance]).toEqual([first.focalLength, first.fStop, expect.closeTo(first.focusDistance!, 6)]);
+  });
+  it('refuses a shape that is no picture', () => { for (const aspect of [[0, 1], [9, -16], [100, 1]] as const) expect(validateDocument({ ...machine, aspect }, library).map((d) => d.code)).toEqual(['scene.aspect']); });
   it('cooks the same picture twice', async () => {
     const shot = async (): Promise<number[]> => { const c = await new Cooker(library).cook(machine); return c.scene.instances.flatMap((s) => { const a = new Float32Array(s.count * 12); s.sample(3.7, a, 0); return [...a.slice(0, 24)]; }); };
     expect(await shot()).toEqual(await shot());

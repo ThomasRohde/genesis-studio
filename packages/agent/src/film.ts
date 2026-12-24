@@ -29,6 +29,15 @@ const fail = (code: string, message: string, hint?: string): GenesisError => new
 const nameOf = (frame: number): string => `f${String(frame).padStart(6, '0')}.png`;
 const gigabytes = (n: number): string => (n < 2 ** 30 ? `${Math.ceil(n / 2 ** 20)} MB` : `${(n / 2 ** 30).toFixed(1)} GB`);
 
+/** Even sides, because video halves the resolution of colour. */
+export function fitSize(aspect: readonly [number, number] = [16, 9], long: number, width?: number, height?: number): { width: number; height: number } {
+  const [a, b] = aspect, even = (x: number): number => Math.max(16, 2 * Math.round(x / 2));
+  if (width !== undefined && height !== undefined) return { width, height };
+  if (width !== undefined) return { width, height: even((width * b) / a) };
+  if (height !== undefined) return { width: even((height * a) / b), height };
+  return a >= b ? { width: long, height: even((long * b) / a) } : { width: even((long * a) / b), height: long };
+}
+
 export const layoutOf = (p: FilmPlan): Layout => ({ depth: p.depth ?? 8, alpha: p.transparent ?? false });
 
 /** Text that a person may change without changing the picture. */
@@ -187,7 +196,7 @@ export function reasons(before: FilmMachine | undefined, now: FilmMachine, simul
   return simulated ? 'code, browser and driver are the same, so the simulation does not replay exactly' : 'code, browser and driver are the same, so the scene or the renderer depends on something that is not in the document';
 }
 
-const run = (exe: string, args: readonly string[]): Promise<Buffer> => new Promise((ok, no) => {
+export const run = (exe: string, args: readonly string[]): Promise<Buffer> => new Promise((ok, no) => {
   const p = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }), parts: Buffer[] = [];
   let errors = '';
   p.stdout.on('data', (d: Buffer) => parts.push(d)); p.stderr.on('data', (d: Buffer) => { errors += String(d); });
@@ -201,22 +210,26 @@ export function assertCodec(codec: Codec, transparent: boolean): void {
   if (transparent && (codec === 'h264' || codec === 'h265')) throw fail('video.alpha', `${codec} files cannot be transparent`, 'use prores for editing, vp9 for the web, or ffv1 for the exact frames');
 }
 
+/** How a codec is asked for: the last filter, or null to leave the frames as they are, and the options. */
+export function encoder(codec: Codec, depth: 8 | 16, alpha: boolean): { readonly filter: string | null; readonly options: readonly string[] } {
+  assertCodec(codec, alpha);
+  const tag = 'range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709';
+  const to = (format: string): string => `scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+lanczos,format=${format},setparams=${tag}`;
+  switch (codec) {
+    case 'h264': return { filter: to('yuv420p'), options: ['-c:v', 'libx264', '-preset', 'slow', '-crf', '15', '-movflags', '+faststart'] };
+    case 'h265': return { filter: to('yuv420p10le'), options: ['-c:v', 'libx265', '-preset', 'medium', '-crf', '16', '-tag:v', 'hvc1', '-movflags', '+faststart'] };
+    case 'prores': return { filter: to(alpha ? 'yuva444p10le' : 'yuv422p10le'), options: ['-c:v', 'prores_ks', '-profile:v', alpha ? '4444' : '3', '-vendor', 'apl0', ...(alpha ? ['-alpha_bits', '16'] : [])] };
+    case 'ffv1': return { filter: null, options: ['-c:v', 'ffv1', '-level', '3', '-pix_fmt', depth === 16 ? (alpha ? 'gbrap16le' : 'gbrp16le') : alpha ? 'bgra' : 'bgr0'] };
+    case 'vp9': return { filter: to(alpha ? 'yuva420p' : depth === 16 ? 'yuv420p10le' : 'yuv420p'), options: ['-c:v', 'libvpx-vp9', '-crf', '18', '-b:v', '0', '-row-mt', '1', '-cpu-used', '2'] };
+  }
+}
+
 /** Encodes frames first … first + count − 1. The file appears under its name only when it is complete. */
 export async function encodeFilm(film: Film, first: number, count: number, codec: Codec, out: string): Promise<void> {
-  const tag = 'range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709';
-  const filter = (format: string): string[] => ['-vf', `scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+lanczos,format=${format},setparams=${tag}`];
-  const { depth, alpha } = layoutOf(film.plan);
-  assertCodec(codec, alpha);
-  const how: Record<Codec, string[]> = {
-    h264: [...filter('yuv420p'), '-c:v', 'libx264', '-preset', 'slow', '-crf', '15', '-movflags', '+faststart'],
-    h265: [...filter('yuv420p10le'), '-c:v', 'libx265', '-preset', 'medium', '-crf', '16', '-tag:v', 'hvc1', '-movflags', '+faststart'],
-    prores: [...filter(alpha ? 'yuva444p10le' : 'yuv422p10le'), '-c:v', 'prores_ks', '-profile:v', alpha ? '4444' : '3', '-vendor', 'apl0', ...(alpha ? ['-alpha_bits', '16'] : [])],
-    ffv1: ['-c:v', 'ffv1', '-level', '3', '-pix_fmt', depth === 16 ? (alpha ? 'gbrap16le' : 'gbrp16le') : alpha ? 'bgra' : 'bgr0'],
-    vp9: [...filter(alpha ? 'yuva420p' : depth === 16 ? 'yuv420p10le' : 'yuv420p'), '-c:v', 'libvpx-vp9', '-crf', '18', '-b:v', '0', '-row-mt', '1', '-cpu-used', '2'],
-  };
+  const { depth, alpha } = layoutOf(film.plan), { filter, options } = encoder(codec, depth, alpha);
   const ext = extname(out), part = `${out.slice(0, out.length - ext.length)}.part${ext}`;
   try {
-    await run('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(film.plan.fps), '-start_number', String(first), '-i', join(film.dir, 'f%06d.png'), '-frames:v', String(count), ...how[codec], part]);
+    await run('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(film.plan.fps), '-start_number', String(first), '-i', join(film.dir, 'f%06d.png'), '-frames:v', String(count), ...(filter ? ['-vf', filter] : []), ...options, part]);
     renameSync(part, out);
   } finally { rmSync(part, { force: true }); }
 }

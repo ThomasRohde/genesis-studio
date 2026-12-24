@@ -9,6 +9,7 @@ const problem = (code: string, message: string, path?: string, hint?: string): D
 export function validateDocument(doc: SceneDocument, registry: GeneratorRegistry): Diagnostic[] {
   const out: Diagnostic[] = [];
   if (doc.genesis !== 1) out.push(problem('scene.version', `unsupported document version ${String(doc.genesis)}`));
+  if (doc.aspect !== undefined && !(doc.aspect.length === 2 && doc.aspect.every((x) => Number.isFinite(x) && x > 0) && doc.aspect[0] / doc.aspect[1] < 8 && doc.aspect[1] / doc.aspect[0] < 8)) out.push(problem('scene.aspect', 'the aspect is two positive numbers, such as [9, 16]', 'aspect'));
   for (const [k, lo, hi] of [['duration', 1 / 240, 3600], ['fps', 1, 240], ['shutter', 0, 1], ['metresPerUnit', 1e-9, 1e9]] as const) {
     if (!(doc[k] >= lo && doc[k] <= hi)) out.push(problem('scene.range', `${doc[k]} is outside [${lo}, ${hi}]`, k));
   }
