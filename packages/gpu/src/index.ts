@@ -74,6 +74,16 @@ export class Gpu {
     return { bytes, objects: this.live.size };
   }
 
+  /** Live allocations made through this class, summed by label. Largest first. */
+  get allocations(): readonly { readonly label: string; readonly bytes: number; readonly count: number }[] {
+    const sums = new Map<string, { label: string; bytes: number; count: number }>();
+    for (const [item, bytes] of this.live) {
+      const label = item.label || 'unnamed', s = sums.get(label) ?? { label, bytes: 0, count: 0 };
+      s.bytes += bytes; s.count++; sums.set(label, s);
+    }
+    return [...sums.values()].sort((a, b) => b.bytes - a.bytes);
+  }
+
   buffer(label: string, size: number, usage: GPUBufferUsageFlags): GPUBuffer {
     const buffer = this.device.createBuffer({ label, size: Math.max(16, Math.ceil(size / 4) * 4), usage });
     this.live.set(buffer, buffer.size);
