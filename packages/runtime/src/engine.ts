@@ -140,8 +140,9 @@ export class Engine {
       }
       await this.check(cooked);
       this.tracer.reset(width, height);
+      const hold = Math.min(8, Math.max(1, Math.floor(samples / 16))); // at least 16 moments of the shutter
       for (let i = 0; i < samples && !options.cancelled?.(); i++) {
-        await this.tracer.sample(view, { seed, ...(options.maxBounces !== undefined ? { maxBounces: options.maxBounces } : {}) });
+        await this.tracer.sample(view, { seed, hold, ...(options.maxBounces !== undefined ? { maxBounces: options.maxBounces } : {}) });
         options.onProgress?.(i + 1, samples);
       }
       await this.post.resolve(width, height, this.tracer.accum!, this.tracer.guide!, this.tracer.samples, denoise);

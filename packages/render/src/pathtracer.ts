@@ -8,7 +8,9 @@ export interface PathTracerStats {
   readonly triangles: number; readonly uniqueMeshes: number; readonly instances: number; readonly lights: number;
   readonly samples: number; readonly topLevelMs: number; readonly msPerSample: number; readonly blasMs: number;
 }
-export interface TraceOptions { readonly maxBounces?: number; readonly clampIndirect?: number; readonly seed?: number }
+export interface TraceOptions { readonly maxBounces?: number; readonly clampIndirect?: number; readonly seed?: number;
+  /** Samples that share one moment of the shutter. More is faster, and fewer moments blur motion less smoothly. */
+  readonly hold?: number }
 
 const UNIFORM_STRIDE = 256;
 const MAX_TILES = 64;
@@ -167,6 +169,7 @@ export class PathTracer {
   /** Clears the picture. Call it whenever anything visible changes. */
   reset(width: number, height: number): void {
     const g = this.gpu;
+    this.posedAt = NaN;
     if (width !== this.width || height !== this.height || !this.accum || !this.guide) {
       g.free(this.accum, this.guide);
       this.accum = g.storage('pt accumulation', width * height * 16, GPUBufferUsage.COPY_SRC);
@@ -183,15 +186,21 @@ export class PathTracer {
   }
 
   /** Adds one sample per pixel. Work is cut into submissions short enough to stay clear of the Windows GPU timeout. */
+  private posedAt = NaN;
   async sample(view: FrameView, options: TraceOptions = {}): Promise<void> {
     const { static_: s, pipeline, accum, guide, scene } = this;
     if (!s || !pipeline || !accum || !guide || !scene) throw new Error('prepare() and reset() must run before sample()');
     const device = this.gpu.device;
     // Golden-ratio-free stratification: any prefix of samples covers the shutter evenly.
-    const t = view.time + view.shutter * radicalInverse(this.samples + 1);
-    const began = performance.now();
-    this.pose(t);
-    this.stats_.topLevelMs = performance.now() - began;
+    const t = view.time + view.shutter * radicalInverse(Math.floor(this.samples / Math.max(1, options.hold ?? 1)) + 1);
+    // Placing thousands of parts costs as much as a small picture, so it happens only when they moved.
+    const at = this.sets.some((x) => x.set.dynamic) ? t : 0;
+    if (at !== this.posedAt) {
+      const began = performance.now();
+      this.pose(t);
+      this.posedAt = at;
+      this.stats_.topLevelMs = performance.now() - began;
+    }
 
     this.bind ??= device.createBindGroup({ label: 'pathtracer', layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.uniforms, size: FRAME_BYTES } }, ...[s.blas, s.tris, s.tlas, s.insts, s.mats, s.lights, accum, guide].map((buffer, i) => ({ binding: i + 1, resource: { buffer } }))] });
     this.bindTraced();
