@@ -2,19 +2,19 @@
 
 Each round has a new critic, a separate agent that sees only pictures, never the code or earlier scores. Scores run from 1 to 10. The critics saw frames at a quarter to 40 % of the final sample count.
 
-| Criterion | Weight | Round 1 (eight stills, a sheet of 40 moments) | Round 2 (nine stills, a sheet of 40 moments) | Round 3 (nine stills, a sheet of 40 moments) |
-|---|---|---|---|---|
-| Composition | 15 | 6 | 6 | 6 |
-| Lighting and materials | 15 | 6 | 7 | 7 |
-| Motion | 15 | 5, uncertain | 6, uncertain | 5, uncertain |
-| Geometric richness | 10 | 6 | 6 | 5 |
-| Originality | 10 | 6 | 6 | 6 |
-| Emergent or computational complexity | 10 | 6 | 7 | 5 |
-| Technical execution | 10 | 6 | 6 | 7 |
-| Performance | 10 | not judged | not judged | not judged |
-| Emotional impact | 5 | 5 | 6 | 5 |
+| Criterion | Weight | Round 1 (eight stills, a sheet of 40 moments) | Round 2 (nine stills, a sheet of 40 moments) | Round 3 (nine stills, a sheet of 40 moments) | Round 4 (nine stills, a sheet, two strips of 24 moments) |
+|---|---|---|---|---|---|
+| Composition | 15 | 6 | 6 | 6 | 6 |
+| Lighting and materials | 15 | 6 | 7 | 7 | 7 |
+| Motion | 15 | 5, uncertain | 6, uncertain | 5, uncertain | 5, moderate to low certainty |
+| Geometric richness | 10 | 6 | 6 | 5 | 5 |
+| Originality | 10 | 6 | 6 | 6 | 6 |
+| Emergent or computational complexity | 10 | 6 | 7 | 5 | 6 |
+| Technical execution | 10 | 6 | 6 | 7 | 7 |
+| Performance | 10 | not judged | not judged | not judged | not judged |
+| Emotional impact | 5 | 5 | 6 | 5 | 5 |
 
-The weighted average without performance is 5.8 in round 1, 6.3 in round 2 and 5.8 in round 3. The fourth version, made after round 3, has not been judged. The critics differ in strictness, so small steps say little.
+The weighted average without performance is 5.8 in round 1, 6.3 in round 2, 5.8 in round 3 and 5.9 in round 4. The fifth version, made after round 4, has not been judged by an independent critic. The critics differ in strictness, so small steps say little.
 
 ## Round 1: findings and what was done
 
@@ -79,3 +79,22 @@ All 480 frames of the fourth version were rendered at 640 × 360 with 16 samples
 
 - The camera almost stopped from 17.5 to 19.2 s. The orbit of the last shot is now even until 20 s. This change came after the draft, and was checked with nine stills, then four more after a small jolt at 19.4 s was removed, and with `camera.inspect`, which reports no jolts.
 - Two pans follow the light and are fast: 1.59 frame widths per second at 1.7 s, and 1.34 at 5.9 s. `camera.inspect` warns that this can judder at 24 frames per second. It was left as it is, and must be watched in the final film.
+
+## Round 4: findings and what was done
+
+The critic judged the fourth version (293d4d0). The one change that was asked for: make the last shot a single act of convergence. This was the last critique.
+
+| Finding | Action |
+|---|---|
+| The climax is shown early and then only gets brighter | At the start of the last shot every mirror points somewhere else. From 13.9 to 17.5 s they find the crystal one after another, from violet to red, and the pattern of light builds up colour by colour. The last pulse follows at 19.3 s. New parameters of the engine: `scatterFrom`, `lockFrom`, `lockTo`, `settle` |
+| The middle of the last shot is murky, the mirrors are cut off | Mirrors and crystal share the frame until about 15 s. After that the camera moves to the crystal, and the mirrors leave the frame |
+| The crystal lacks brilliance | Nine small lamps that shine only on it. They come up as the colours arrive |
+| The establishing view is weak | Replaced by the scattered rays |
+| The pink beam ends in mid-air | It is what the soap film reflects. A second beam trap takes it |
+| The opening is hard to read | Partly. The prism is clearer, the second beam on the left is unchanged |
+| White streaks inside the spectrum | A ghost: light that went once round the inside of the prism and left it undivided. A strip of black paint on the base stops it |
+| A hard edge in the soap film | The eddies faded too steeply near the frame. They now fade slowly |
+| Comb in the arcs, clipped highlights | The comb is the image of the single mirrors and stays. The last pulse is 13 % weaker |
+| The mirrors are shown twice from the same angle, the air is too smooth | The second view starts straight above them. The wisps in the haze are stronger |
+
+The view into the crystal from the fourth version is gone, so the crystal is new when the last shot begins. A ring of 24 small stones on the edge of the disc was added.
