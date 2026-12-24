@@ -106,4 +106,4 @@ Broken source does not need a restart. Each scene file loads on its own, so a ha
 
 A saved scene or generator runs as trusted code in the page. The sandboxed frame protects only the trial of a draft, so read a module from a stranger before you save it.
 
-A TSL sketch runs on a second origin, `http://localhost:<port>`, that has two files and may connect to nothing. It cannot read the studio, its token or a source file. ADR 0003 has the reasons and the limits.
+A TSL sketch runs on an origin of its own, such as `http://s4k2x.localhost:<port>`, that has two files and may connect to nothing. It cannot read the studio, its token or a source file. ADR 0003 has the reasons and the limits.

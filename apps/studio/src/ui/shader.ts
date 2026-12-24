@@ -30,7 +30,7 @@ const NOTHING = [0, 0, 0, 0] as const;
 export function withValue(scene: SceneValue, shown: ReadonlyMap<string, string>): SceneValue {
   const made = new Map<string, SurfaceProgram>(), finishOf = (id: string, kind: 'finish' | 'implicit'): SurfaceProgram => { let p = made.get(`${kind} ${id}`); if (!p) made.set(`${kind} ${id}`, (p = probeFinish(id, shown.get(id)!, kind))); return p; };
   const plain = (name: string): Material => ({ name, baseColor: [NOWHERE, NOWHERE, NOWHERE], metallic: 0, roughness: 1 }), none = plain('no value'), materials = new Map<object, Material>();
-  const { medium: _, ...rest } = scene;
+  const { medium: _, beams: _b, beamRegion: _r, ...rest } = scene;
   return {
     // Without light, because the tracer drops paths whose light is not a sound number, and values can be anything.
     ...rest, lights: [],
@@ -40,7 +40,7 @@ export function withValue(scene: SceneValue, shown: ReadonlyMap<string, string>)
       if (!takes) return (material.transmission ?? 0) > 0.5 ? [] : [{ ...set, material: none }];
       const key = own ? material : shape;
       let m = materials.get(key);
-      if (!m) materials.set(key, (m = own ? { ...material, transmission: 0, finish: own } : { ...plain('value'), finish: takes }));
+      if (!m) materials.set(key, (m = own ? { ...material, transmission: 0, thin: false, finish: own } : { ...plain('value'), finish: takes }));
       return [{ ...set, material: m }];
     }),
   };

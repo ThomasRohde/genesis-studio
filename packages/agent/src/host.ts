@@ -12,7 +12,7 @@ import { FROZEN, ROOT, STATE_DIR, STATE_FILE } from './client.ts';
 import { encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun } from './film.ts';
 import { composeSheet, encodePng, LOOK, shrink } from './png.ts';
 import { Projects } from './project.ts';
-import { serveSketch } from './sketch.ts';
+import { isSketch, serveSketch } from './sketch.ts';
 import { bundleTrial, checkSource, listSource, readSource, stopChecker, writeSource } from './source.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 
@@ -341,13 +341,13 @@ const read = async (q: IncomingMessage, limit: number): Promise<Buffer> => {
 async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
   const send = (status: number, body: unknown): void => { r.writeHead(status, { 'content-type': 'application/json' }); r.end(JSON.stringify(body)); };
   try {
-    // The origin of sketches comes first and never falls through to anything below. A frozen host has no editor, so it has no sketches.
-    if (q.headers.host === `localhost:${port}` && !FROZEN) { await serveSketch(q, r, origin); return; }
+    // The origins of sketches come first and never fall through to anything below. A frozen host has no editor, so it has no sketches.
+    if (isSketch(q.headers.host, port) && !FROZEN) { await serveSketch(q, r, origin); return; }
     if (q.headers.host !== `127.0.0.1:${port}` || (q.headers.origin !== undefined && q.headers.origin !== origin)) { send(403, { error: 'wrong host or origin' }); return; }
     const url = new URL(q.url ?? '/', origin);
     if (!url.pathname.startsWith('/genesis/')) {
       // A sketch must not send its frame to another site, and the address of the studio holds the token.
-      r.setHeader('content-security-policy', `frame-src http://localhost:${port}`); r.setHeader('referrer-policy', 'no-referrer');
+      r.setHeader('content-security-policy', `frame-src http://*.localhost:${port}`); r.setHeader('referrer-policy', 'no-referrer');
       servePage(q, r); return;
     }
     if (!sameToken(q.headers.authorization?.replace(/^Bearer /, ''))) { send(401, { error: 'missing or wrong token' }); return; }

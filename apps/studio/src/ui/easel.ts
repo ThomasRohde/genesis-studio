@@ -47,7 +47,8 @@ export class Easel implements Turner {
     setInterval(() => { if (this.sent && performance.now() - this.sent.at > PATIENCE && document.visibilityState === 'visible') this.stop('The sketch gave no answer and was stopped. Look for a loop without an end, then run it again.', true); else if (this.state === 'starting' && performance.now() - this.began > 25_000) this.stop('The page for sketches did not answer. The studio\'s host is probably older than this editor. Stop it with "host.stop", then open the studio again.'); }, 1000);
     connectTsl((m) => (m === this.model ? { teach: this.teach, made: this.fresh, names: this.names, methods: this.methods, findings: this.notes } : null));
   }
-  private get origin(): string { return `http://localhost:${location.port}`; }
+  /** Another one for each frame. Chrome puts equal names into one process, where a sketch that hangs would block the next. */
+  private origin = '';
   /** The switch of the Code view counts here too. */
   get teach(): boolean { return localStorage.getItem('genesis.explanations') !== 'off'; }
   setTeach(on: boolean): void { localStorage.setItem('genesis.explanations', on ? 'on' : 'off'); this.mark(); this.redraw(); }
@@ -106,7 +107,7 @@ export class Easel implements Turner {
   private drop(): void { this.frame?.remove(); this.frame = null; this.sent = null; this.again = false; this.busy = false; this.showing = null; }
   start(): void {
     if (!this.box) { this.s.views.show('sketch-picture'); return; }
-    this.drop();
+    this.drop(); this.origin = `http://s${Math.random().toString(36).slice(2, 9)}.localhost:${location.port}`;
     const f = this.box.ownerDocument.createElement('iframe');
     // The origin is another one than that of the studio, so `allow-same-origin` gives the sketch nothing of ours. It needs it for WebGPU.
     f.setAttribute('sandbox', 'allow-scripts allow-same-origin'); f.referrerPolicy = 'no-referrer'; f.title = 'Picture of the sketch'; f.src = `${this.origin}/sketch`;

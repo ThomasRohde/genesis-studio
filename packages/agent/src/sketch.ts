@@ -5,9 +5,10 @@ import { build } from 'vite';
 import { ROOT } from './client.ts';
 
 /**
- * The second origin of the host, `http://localhost:<port>`. It exists for one thing: a frame in which a TSL sketch runs.
+ * Origins of the form `http://s4k2x.localhost:<port>`. They exist for one thing: a frame in which a TSL sketch runs.
  * A sketch is code that somebody is still writing, or found somewhere. It needs WebGPU, which a frame without an origin
  * does not get. So it gets an origin of its own that knows nothing: two files, no token, no source, no connections.
+ * Every frame gets another name, because Chrome would put it into the process of an older one, which may still hang.
  * docs/adr/0003-sketch-origin.md has the reasons.
  */
 const HOME = join(ROOT, 'apps/studio/src'), ENTRY = join(HOME, 'sketch/frame.ts');
@@ -28,7 +29,10 @@ function script(): Promise<string> {
   return code;
 }
 
-/** Answers a request for the sketch origin. Whatever is not one of its two files does not exist there. */
+/** Whether a request is for a sketch. Browsers send names below `localhost` to this computer without asking anybody. */
+export const isSketch = (host: string | undefined, port: number): boolean => new RegExp(`^s[a-z0-9]{1,12}\\.localhost:${port}$`).test(host ?? '');
+
+/** Answers a request for a sketch origin. Whatever is not one of its two files does not exist there. */
 export async function serveSketch(q: IncomingMessage, r: ServerResponse, studio: string): Promise<void> {
   const path = (q.url ?? '').split('?')[0], found = q.method === 'GET' && (path === '/sketch' || path === '/sketch.js');
   r.setHeader('referrer-policy', 'no-referrer'); r.setHeader('x-content-type-options', 'nosniff'); r.setHeader('cache-control', 'no-store'); r.setHeader('cross-origin-resource-policy', 'same-origin');
