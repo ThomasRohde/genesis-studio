@@ -70,6 +70,31 @@ After the third round the first pictures of the fourth version showed a floor wa
 
 The pale ground that every round complained about came from the sheen of the floor and not from its colour. At a refractive index of 1.5 it reflects 4 % of a strong sun, however dark it is painted. Four times less colour took one spot of the floor at 21.15 s from 123 to 113 of 255. An index of 1.2 took it to 57.
 
-After the first round the total stays near 6. The faults that come back in every round, the unruly look of the sorting and the bare stage, belong to the idea of the scene and not to its settings. The corrections after round 4 have not been judged by an independent critic.
+After the first round the total stays near 6. The faults that come back in every round, the unruly look of the sorting and the bare stage, belong to the idea of the scene and not to its settings. The corrections after round 4 were first judged in the comparison below.
 
-Not checked: the finished film in motion, and flicker of the gold rims at full sampling.
+## Blind comparison: a disorder with a rule
+
+The complaint that sorting looks unruly is answered by another disorder. Until now a coin decided for every pair whether it trades places. With the parameter `disorder` set to `weave`, whole rows move and the number of a row decides in which stages, so half of all rows rest in every stage. The network, its collisions and its times are the same.
+
+A new critic saw 24 stills of both versions at the same moments, 640 by 360 with 48 samples, named A and B in an order decided by chance, and was not told how they differ.
+
+| | Coins | Weave |
+|---|---|---|
+| Composition | 6 | 7 |
+| Clarity of the choreography | 4.5 | 7 |
+| Precision and satisfaction | 5 | 7 |
+| Colour and light | 7 | 7 |
+| Originality | 6 | 6.5 |
+| Overall | 5.5 | 7 |
+
+The critic calls the weave clearly better, because rows peel off and travel as units, and the last rows close like a zip at 8.1 s. It is what the scene uses now. The coins did two things better: a start in real disorder makes the finished gradient a larger reward, and their colours blend more finely.
+
+| Fault that remains, worst first | What was done |
+|---|---|
+| The colours form a patchwork at 5.3 to 6.8 s and 24.9 to 25.5 s | Not changed |
+| Too many layers move at once at 4.3 and 26.5 s | Not changed |
+| The folding fan leaves the upper edge at 22.8 s, in both versions | The camera stands further back and rises with the fan. Checked in a sketch, not in a rendered frame |
+
+One critic compared one set of stills, so the scores are no measure of the film. Three clips of the weave, 960 by 540 with 24 samples, show even camera steps at about 1.5, 23.1 and 27.3 s, seen in single frames next to each other and before the camera at 22 to 23 s was changed.
+
+Not checked: the whole film in motion, and flicker of the gold rims at full sampling.
