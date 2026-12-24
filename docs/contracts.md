@@ -1,0 +1,52 @@
+# Shared contracts
+
+Status: **stable at 0.1 (2026-12-24)**. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
+
+The types are the contract. This page says what the types cannot.
+
+| Contract | File |
+|---|---|
+| Generator, ports, cook context, simulation | [generator.ts](../packages/sdk/src/generator.ts) |
+| Parameters: one definition gives type, validation, JSON Schema, controls and variation | [params.ts](../packages/sdk/src/params.ts) |
+| Values on edges: scene, instances, shapes, materials, lights, camera, motion, fields | [values.ts](../packages/sdk/src/values.ts) |
+| Scene document and edits | [document.ts](../packages/sdk/src/document.ts) |
+| Diagnostics | [diagnostics.ts](../packages/sdk/src/diagnostics.ts) |
+| Operations for the CLI, MCP and the studio | [protocol.ts](../packages/agent/src/protocol.ts) |
+
+## Rules
+
+1. **Cook once, sample any time.** `cook` runs when parameters change. Whatever moves is a pure function `sample(t)`. The path tracer calls it at a new instant for every sample of the shutter, in no particular order. Never keep state between calls.
+2. **Loops close.** When `context.loop` is true, everything returns to its start after `context.duration`. Express speeds as whole turns per loop. `scene.validate` checks this.
+3. **Simulations are the exception, and they say so.** `temporal: 'stateful'` returns a `Simulation` with a fixed timestep. The runtime steps it to the opening of the shutter and replays from zero to seek backwards. `sample(t)` may then extrapolate with velocities, but it must not step.
+4. **Randomness comes from `context.random`**, through named streams. Never use `Math.random` or the clock.
+5. **Ids are permanent.** The same document must give the same picture. If it would not, raise the major version. Scenes pin majors, as in `mechanics.gear@1`.
+6. **Refuse, do not repair.** Impossible parameters throw a `GenesisError` with a code, a path and a hint. Never clamp silently. Use `context.report` for warnings.
+7. **WGSL is the shared shading language.** A `SurfaceProgram` or an implicit shape is a WGSL function with a globally unique id. Its helpers carry that id as a prefix. Backends compose the functions into their own kernels.
+8. **Nothing is imported.** No meshes, textures, HDRIs, trained weights or pictures.
+9. **Own what you allocate.** GPU memory goes through `context.scope.own(...)`.
+
+## Conventions
+
+- Right-handed, Y up. Angles in radians inside code, and in degrees in parameters with `unit: '°'`.
+- Transforms are three rows of four floats, object → world. Instances need uniform scale for correct tangents; mild non-uniform scale is fine for shading normals.
+- 2D outlines map u → +X and v → −Z, so counter-clockwise on paper is counter-clockwise from above.
+- Colour is linear Rec.709. Light is radiance. `metresPerUnit` ties scene units to the lens.
+- Meshes are closed, wound outwards and bevelled. `inspectMesh` checks the first two.
+
+## Shapes a backend must support
+
+| Shape | Use | Raster preview |
+|---|---|---|
+| `mesh` | Everything with parts and edges. Up to 16.7 million unique triangles per scene | yes |
+| `sphere` | Exact spheres, never tessellated in the path tracer | tessellated |
+| `implicit` | Signed distance functions in WGSL, marched in object space inside a box | not yet |
+
+A grid shape for density fields and liquids is planned. It is not in the contract, because nothing implements it yet.
+
+## Adding a generator
+
+1. Write it in `packages/library/src/<area>/<name>.ts` with `defineGenerator`.
+2. Add it to `packages/library/src/index.ts`.
+3. Use it in a scene under `scenes/`.
+4. Run `pnpm check`, then `pnpm genesis scene.validate --scene <name>`.
+5. Render it and **look at the picture**. Compiled is not finished.

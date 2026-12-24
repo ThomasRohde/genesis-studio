@@ -57,8 +57,21 @@ export type Temporal = 'static' | 'closed-form' | 'stateful';
 
 export interface CookResult<O extends Outputs> {
   readonly outputs: OutputValues<O>;
-  /** Required when `temporal` is `stateful`. `reset` must restore the exact initial state. */
-  readonly simulation?: { readonly timestep: number; reset(): void; step(index: number, encoder: GPUCommandEncoder | null): void };
+  /** Required when `temporal` is `stateful`. */
+  readonly simulation?: Simulation;
+}
+
+/**
+ * Fixed-step simulation. The runtime calls `reset`, then `step(0)`, `step(1)` … up to the last step that starts at or
+ * before the shutter opens, and submits the encoder. Seeking backwards replays from zero. Outputs read the current
+ * state; inside the shutter they may extrapolate with their own velocities, but they must not step.
+ */
+export interface Simulation {
+  /** Seconds. */
+  readonly timestep: number;
+  /** Must restore the exact initial state. */
+  reset(): void;
+  step(index: number, encoder: GPUCommandEncoder): void;
 }
 
 export interface GeneratorDefinition<S extends ParamSchema = ParamSchema, I extends Inputs = Inputs, O extends Outputs = Outputs> {

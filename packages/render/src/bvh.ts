@@ -15,6 +15,14 @@ export interface Bvh {
   readonly depth: number;
 }
 
+const area = (o: Float32Array, i: number): number => {
+  const x = o[i + 3] - o[i], y = o[i + 4] - o[i + 1], z = o[i + 5] - o[i + 2];
+  return x < 0 ? 0 : x * y + y * z + z * x;
+};
+const grow = (run: Float32Array, box: Float32Array, i: number): void => {
+  for (let c = 0; c < 3; c++) { if (box[i + c] < run[c]) run[c] = box[i + c]; if (box[i + 3 + c] > run[c + 3]) run[c + 3] = box[i + 3 + c]; }
+};
+
 /** Reusable scratch memory, because the top level is rebuilt for every sample of the shutter. */
 export class BvhBuilder {
   private order = new Uint32Array(0);
@@ -25,6 +33,8 @@ export class BvhBuilder {
   private readonly binBox = new Float32Array(12 * 6);
   private readonly binCount = new Uint32Array(12);
   private readonly right = new Float32Array(12);
+  private readonly run = new Float32Array(6);
+  private boxStack = new Float32Array(6 * 128);
   private next = 0;
   private deepest = 0;
 
@@ -46,7 +56,7 @@ export class BvhBuilder {
       this.nodes.fill(0, 0, 16);
       this.emptySide(0, 0); this.emptySide(0, 1);
     } else {
-      const box = new Float32Array(6);
+      const box = this.boxStack.subarray(0, 6);
       this.bound(boxes, 0, count, box);
       const mid = count > 1 ? this.split(boxes, 0, count, box, count <= leafSize) : 0;
       if (mid > 0) this.children(0, boxes, 0, mid, count, leafSize, 1);
@@ -57,9 +67,10 @@ export class BvhBuilder {
 
   private children(node: number, boxes: Float32Array, start: number, mid: number, end: number, leafSize: number, depth: number): void {
     this.deepest = Math.max(this.deepest, depth);
+    if (depth >= 128) throw new Error('BVH is too deep');
+    const box = this.boxStack.subarray(depth * 6, depth * 6 + 6);
     for (const s of [0, 1] as const) {
       const a = s === 0 ? start : mid, b = s === 0 ? mid : end;
-      const box = new Float32Array(6);
       this.bound(boxes, a, b, box);
       const n = b - a;
       const cut = n > 1 ? this.split(boxes, a, b, box, n <= leafSize) : 0;
@@ -94,11 +105,7 @@ export class BvhBuilder {
 
   /** Binned surface-area split. Returns the partition point, or 0 to make a leaf. */
   private split(boxes: Float32Array, a: number, b: number, box: Float32Array, mayStop: boolean): number {
-    const { order, centres, bins, binBox, binCount, right } = this;
-    const area = (o: Float32Array, i: number): number => {
-      const x = o[i + 3] - o[i], y = o[i + 4] - o[i + 1], z = o[i + 5] - o[i + 2];
-      return x < 0 ? 0 : x * y + y * z + z * x;
-    };
+    const { order, centres, bins, binBox, binCount, right, run } = this;
     let best = Infinity, bestAxis = -1, bestBin = 0, bestLo = 0, bestScale = 0;
     for (let axis = 0; axis < 3; axis++) {
       let lo = Infinity, hi = -Infinity;
@@ -115,14 +122,13 @@ export class BvhBuilder {
           if (boxes[q * 6 + 3 + c] > binBox[j * 6 + 3 + c]) binBox[j * 6 + 3 + c] = boxes[q * 6 + 3 + c];
         }
       }
-      const run = new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
-      const grow = (j: number): void => { for (let c = 0; c < 3; c++) { run[c] = Math.min(run[c], binBox[j * 6 + c]); run[c + 3] = Math.max(run[c + 3], binBox[j * 6 + 3 + c]); } };
+      run.fill(Infinity, 0, 3); run.fill(-Infinity, 3, 6);
       let n = 0;
-      for (let j = bins - 1; j > 0; j--) { grow(j); n += binCount[j]; right[j] = n ? area(run, 0) * n : 0; }
+      for (let j = bins - 1; j > 0; j--) { grow(run, binBox, j * 6); n += binCount[j]; right[j] = n ? area(run, 0) * n : 0; }
       run.fill(Infinity, 0, 3); run.fill(-Infinity, 3, 6);
       n = 0;
       for (let j = 1; j < bins; j++) {
-        grow(j - 1); n += binCount[j - 1];
+        grow(run, binBox, (j - 1) * 6); n += binCount[j - 1];
         if (n === 0 || n === b - a) continue;
         const cost = area(run, 0) * n + right[j];
         if (cost < best) { best = cost; bestAxis = axis; bestBin = j; bestLo = lo; bestScale = k; }

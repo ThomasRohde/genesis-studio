@@ -1,0 +1,32 @@
+# Roadmap
+
+Progress is measured in working capability and looked-at pictures, not in files.
+
+## Milestone 1: first vertical slice (this thread)
+- [x] SDK, geometry kernel, runtime, path tracer, host and CLI
+- [x] First frames of Perpetual Machine on the RTX 4060
+- [ ] Two rounds of independent critique
+- [ ] Raster preview with Three.js and TSL
+- [ ] Studio: viewport, hierarchy, inspector, timeline, variations, history
+- [ ] MCP server
+- [ ] Rendered loop
+
+## Milestone 2: independent workstreams
+| Stream | Owns | First result |
+|---|---|---|
+| Implicit architecture | `packages/library/src/implicit`, its scenes | Infinite Cathedral |
+| Simulation | `packages/simulation` (new), its scenes | Emergence, then Liquid Alchemy |
+| Quality and performance | `packages/*/test`, `tools/` | Visual regression on `calibration`, performance budgets |
+
+## Milestone 3: after the slice, because they touch its files
+- Optics: dispersion, caustics, spectral film, volumetrics (`packages/render`). The Light Laboratory.
+- Grid shape for liquids and smoke, with the simulation stream.
+- Studio depth: curve editor, source editor with hot reload, presentation mode.
+- Cinematic production: 4K, 10-bit, transparent output, camera language.
+- Perfect Order and World Engine.
+
+## Known limits
+- The GPU is a laptop RTX 4060 with 8 GB that other programs also use. Two render-heavy streams at once is a sensible ceiling.
+- The denoiser works on single frames, so low sample counts can shimmer in motion.
+- Refractive objects tint shadows. They do not focus light yet.
+- A lost device reloads the page. A running job then fails with a clear message.

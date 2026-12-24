@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import type { CommandName, RpcResult } from './protocol.ts';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-export const STATE_DIR = join(ROOT, '.genesis');
+/** Threads that work side by side set GENESIS_HOST, so that each one has its own browser and render queue. */
+export const STATE_DIR = join(ROOT, '.genesis', process.env['GENESIS_HOST'] ?? 'dev');
 export const STATE_FILE = join(STATE_DIR, 'host.json');
 export interface HostState { readonly port: number; readonly token: string; readonly pid: number }
 

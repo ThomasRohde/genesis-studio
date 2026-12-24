@@ -67,44 +67,45 @@ export const transformPoint = (m: Affine, p: Vec3): Vec3 => [
   m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11],
 ];
 
-/** Chainable affine builder. Each call post-multiplies, so it reads outermost → innermost. */
+/**
+ * Chainable affine builder. Each call post-multiplies, so it reads outermost → innermost. Works in place, because
+ * thousands of these run for every sample of the shutter.
+ */
 export class Xform {
-  readonly m: number[] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
-  private apply(b: number[]): this {
-    const r = new Array<number>(12);
-    multiplyAffine(this.m, b, r);
-    for (let i = 0; i < 12; i++) this.m[i] = r[i];
+  readonly m = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
+  /** Rotates two basis columns: a' = a·c + b·s, b' = b·c − a·s. */
+  private turn(a: number, b: number, angle: number): this {
+    const c = Math.cos(angle), s = Math.sin(angle), m = this.m;
+    for (let r = 0; r < 12; r += 4) { const x = m[r + a], y = m[r + b]; m[r + a] = x * c + y * s; m[r + b] = y * c - x * s; }
     return this;
   }
   translate(x: number, y: number, z: number): this {
-    return this.apply([1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z]);
+    const m = this.m;
+    for (let r = 0; r < 12; r += 4) m[r + 3] += m[r] * x + m[r + 1] * y + m[r + 2] * z;
+    return this;
   }
   scale(x: number, y = x, z = x): this {
-    return this.apply([x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0]);
+    const m = this.m;
+    for (let r = 0; r < 12; r += 4) { m[r] *= x; m[r + 1] *= y; m[r + 2] *= z; }
+    return this;
   }
-  rotateX(a: number): this {
-    const c = Math.cos(a), s = Math.sin(a);
-    return this.apply([1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0]);
-  }
-  rotateY(a: number): this {
-    const c = Math.cos(a), s = Math.sin(a);
-    return this.apply([c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0]);
-  }
-  rotateZ(a: number): this {
-    const c = Math.cos(a), s = Math.sin(a);
-    return this.apply([c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0]);
-  }
+  rotateX(a: number): this { return this.turn(1, 2, a); }
+  rotateY(a: number): this { return this.turn(2, 0, a); }
+  rotateZ(a: number): this { return this.turn(0, 1, a); }
   rotateAxis(axis: Vec3, a: number): this {
     const [x, y, z] = normalize(axis);
     const c = Math.cos(a), s = Math.sin(a), t = 1 - c;
-    return this.apply([
+    return this.matrix([
       t * x * x + c, t * x * y - s * z, t * x * z + s * y, 0,
       t * x * y + s * z, t * y * y + c, t * y * z - s * x, 0,
       t * x * z - s * y, t * y * z + s * x, t * z * z + c, 0,
     ]);
   }
   matrix(b: Affine): this {
-    return this.apply(Array.from(b));
+    const r = new Array<number>(12);
+    multiplyAffine(Array.from(this.m), b, r);
+    this.m.set(r);
+    return this;
   }
   write(out: Affine, o = 0): void {
     for (let i = 0; i < 12; i++) out[o + i] = this.m[i];

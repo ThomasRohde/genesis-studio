@@ -1,6 +1,6 @@
 import { defineGenerator, GenesisError, p, xform, TAU, type InstanceSet, type MeshData, type Vec3 } from '@genesis/sdk';
 import { MeshBuilder, extrude, circle, lathe } from '@genesis/geometry';
-import { fixed, moving, UNIT_SPHERE } from '../instances.ts';
+import { moving, UNIT_SPHERE } from '../instances.ts';
 import { F0, metals } from '../surface/metals.ts';
 
 /**
@@ -148,8 +148,8 @@ export const waveCam = defineGenerator({
       moving('tappets', blade, { ...metals.satinSteel, roughness: 0.2 }, N, (t, i) => { const a = (i / N) * TAU; return xform().rotateY(a).translate(R, height(a - turn(t)), 0); }),
       moving('tappet stems', stem, metals.polishedSteel, N, hang),
       moving('tappet forks', fork, metals.gold, N, hang),
-      moving('rollers', roller, metals.ruby, N, (t, i) => hang(t, i).translate(0, -reach, 0).rotateX((turn(t) * tracks[i % 2]) / rollerR).rotateZ(Math.PI / 2)),
-      moving('roller axles', axle, metals.polishedSteel, N, (t, i) => hang(t, i).translate(0, -reach, 0).rotateZ(Math.PI / 2)),
+      moving('rollers', roller, metals.polishedSteel, N, (t, i) => hang(t, i).translate(0, -reach, 0).rotateX((turn(t) * tracks[i % 2]) / rollerR).rotateZ(Math.PI / 2)),
+      moving('roller axles', axle, metals.gold, N, (t, i) => hang(t, i).translate(0, -reach, 0).rotateZ(Math.PI / 2)),
     ];
 
     // Cam surface: the path of the roller centre, offset by the roller radius along its normal.
@@ -183,8 +183,10 @@ export const waveCam = defineGenerator({
     if (q.rubyBalls) instances.push(moving('ruby balls', UNIT_SPHERE, metals.rubyBall, Math.min(lobes, q.rubyBalls), (t, i) => ball(i)(t)));
 
     if (rows > 0) {
-      const pin = lathe([[0, -26], [1.1, -26], [1.1, -0.45], [0.95, -0.2], [0.65, -0.05], [0, 0]], 18, 0.9);
-      const collar = lathe([[1.15, 0], [1.9, 0], [1.9, 0.5], [1.7, 0.7], [1.3, 0.7], [1.15, 0.55], [1.15, 0]], 24);
+      // Dark shafts under bright domes: each pin becomes one point of light, and the wave reads as a field of them.
+      const shaft = lathe([[0, -26], [0.8, -26], [0.8, -1], [0, -1]], 14);
+      const dome = Array.from({ length: 9 }, (_, i) => { const a = (i / 8) * (Math.PI / 2); return [i === 8 ? 0 : 1.35 * Math.cos(a), -1.1 + 1.1 * Math.sin(a)] as const; });
+      const head = lathe([[0, -2.6], [1.1, -2.6], [1.35, -2.3], ...dome], 22, 0.9);
       const per = lobes * q.crownPerLobe, half = ((q.window / 2) * Math.PI) / 180, centre = (q.windowAzimuth * Math.PI) / 180;
       const pins: { a: number; k: number }[] = [];
       for (let k = 0; k < rows; k++) for (let i = 0; i < per; i++) {
@@ -193,11 +195,11 @@ export const waveCam = defineGenerator({
         if (off > half + 0.012) pins.push({ a, k });
       }
       const g = Array.from({ length: rows }, (_, k) => gain(k));
-      instances.push(moving('crown pins', pin, metals.polishedSteel, pins.length, (t, i) => {
+      const stand = (t: number, i: number): ReturnType<typeof xform> => {
         const { a, k } = pins[i];
         return xform().rotateY(a).translate(rowR(k), q.trough - (k + 1) + 1 + g[k] * lift(R * (a - turn(t)) - (k + 1) * q.crownLag * wavelength), 0);
-      }));
-      instances.push(fixed('crown collars', collar, metals.gold, pins.map(({ a, k }) => xform().rotateY(a).translate(rowR(k), q.trough - 6, 0))));
+      };
+      instances.push(moving('crown shafts', shaft, metals.darkSteel, pins.length, stand), moving('crown heads', head, metals.polishedSteel, pins.length, stand));
     }
     return { outputs: { scene: { kind: 'scene', instances, lights: [] }, drive: { kind: 'motion', dynamic: true, sample: (t, out) => xform().rotateY(turn(t)).write(out) } } };
   },

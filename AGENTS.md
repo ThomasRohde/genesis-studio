@@ -1,0 +1,28 @@
+# Working on Genesis Studio
+
+Read [docs/contracts.md](docs/contracts.md) first, then [docs/architecture.md](docs/architecture.md).
+
+## The loop
+Generate → compile → render → **look** → critique → refine. Never report a visual result that you have not opened as a picture.
+
+```
+pnpm check                                             # types and tests
+pnpm genesis generators.list
+pnpm genesis generators.describe --id mechanics.wave-cam
+pnpm genesis scene.validate --scene perpetual-machine
+pnpm genesis render.frame --scene perpetual-machine --shot cradle --samples 32 --out out/look.png
+pnpm genesis render.sheet --scene perpetual-machine --sweep '{"node":"light","param":"key","values":[6,14,24]}'
+```
+The first command starts a render host that stops by itself after 30 idle minutes. `pnpm genesis host.stop` stops it now. Editing source reloads its page, so a running render fails; run it again.
+
+## Working side by side
+- Set `GENESIS_HOST=<your-stream>` so that you get your own browser and queue.
+- Stay inside the folders your stream owns (docs/roadmap.md). Shared contracts change only by agreement.
+- Commit only your own paths. Do not switch branches in a shared folder.
+- Never stop GPU programs that you did not start.
+
+## Rules that are easy to break
+- No imported assets of any kind, trained weights included.
+- No WebGL fallback and no placeholder features.
+- WGSL ids must be globally unique, and helpers need the same prefix.
+- `three` is pinned to an exact version.

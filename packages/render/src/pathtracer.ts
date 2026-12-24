@@ -1,4 +1,4 @@
-import { invertAffine, type AreaLight, type InstanceSet, type Material, type SceneValue, type SurfaceProgram, type Vec3 } from '@genesis/sdk';
+import { invertAffine, type AreaLight, type ImplicitShape, type InstanceSet, type Material, type SceneValue, type SurfaceProgram, type Vec3 } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
 import { buildBlas, BvhBuilder, LEAF, NODE_FLOATS, type Blas } from './bvh.ts';
 import { cameraBasis, type FrameView } from './frame.ts';
@@ -23,6 +23,18 @@ export function programsOf(scene: SceneValue): SurfaceProgram[] {
     const before = found.get(q.id);
     if (before && before.wgsl !== q.wgsl) throw new Error(`two different surface programs share the id "${q.id}"`);
     found.set(q.id, q);
+  }
+  return [...found.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+/** Distinct implicit shapes of a scene, in a stable order. */
+export function implicitsOf(scene: SceneValue): SurfaceProgram[] {
+  const found = new Map<string, SurfaceProgram>();
+  for (const { shape } of scene.instances) {
+    if (shape.kind !== 'implicit') continue;
+    const before = found.get(shape.program.id);
+    if (before && before.wgsl !== shape.program.wgsl) throw new Error(`two different implicit shapes share the id "${shape.program.id}"`);
+    found.set(shape.program.id, shape.program);
   }
   return [...found.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
@@ -68,8 +80,8 @@ export class PathTracer {
   /** Compiles shaders and uploads everything that does not move. Unchanged scenes return at once. */
   async prepare(scene: SceneValue): Promise<void> {
     if (scene === this.scene && this.static_) return;
-    const programs = programsOf(scene);
-    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, scene.environment ?? DEFAULT_ENVIRONMENT), this.pipelineLayout);
+    const programs = programsOf(scene), implicits = implicitsOf(scene);
+    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, scene.environment ?? DEFAULT_ENVIRONMENT, implicits), this.pipelineLayout);
     const began = performance.now();
 
     const meshes = new Map<string, { blas: Blas; root: number; triBase: number }>();
@@ -97,12 +109,13 @@ export class PathTracer {
     const materials: Material[] = [];
     this.sets = [];
     this.count = 0;
+    for (const { material } of scene.instances) if (!materials.includes(material)) materials.push(material);
+    const shapes = scene.instances.map((s) => s.shape).filter((s, i, all): s is ImplicitShape => s.kind === 'implicit' && all.indexOf(s) === i);
     for (const set of scene.instances) {
       if (set.count === 0) continue;
-      let material = materials.indexOf(set.material);
-      if (material < 0) material = materials.push(set.material) - 1;
+      const material = materials.indexOf(set.material), { shape } = set;
       const mesh = set.shape.kind === 'mesh' ? meshes.get(set.shape.key) : undefined;
-      this.sets.push({ set, first: this.count, root: mesh?.root ?? 0, box: mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1]), material, flags: (mesh ? 0 : 1) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) });
+      this.sets.push({ set, first: this.count, root: shape.kind === 'implicit' ? materials.length + shapes.indexOf(shape) : (mesh?.root ?? 0), box: shape.kind === 'implicit' ? new Float32Array([...shape.min, ...shape.max]) : (mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1])), material, flags: (shape.kind === 'sphere' ? 1 : shape.kind === 'implicit' ? 4 : 0) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) });
       this.count += set.count;
     }
     this.world = new Float32Array(this.count * 12);
@@ -115,7 +128,7 @@ export class PathTracer {
     this.releaseScene();
     this.static_ = {
       blas: g.storage('pt blas', nodeData), tris: g.storage('pt triangles', triData),
-      mats: g.storage('pt materials', packMaterials(materials, slots)), lights: g.storage('pt lights', packLights(scene.lights)),
+      mats: g.storage('pt materials', packMaterials(materials, slots, shapes, implicits)), lights: g.storage('pt lights', packLights(scene.lights)),
       tlas: g.storage('pt tlas', Math.max(1, this.count) * NODE_FLOATS * 4), insts: g.storage('pt instances', Math.max(1, this.count) * 64),
     };
     this.scene = scene;
@@ -164,7 +177,7 @@ export class PathTracer {
       f.set(cam.up, o + 8); u[o + 11] = options.maxBounces ?? 7;
       f.set(cam.forward, o + 12); u[o + 15] = options.seed ?? 1;
       u.set([this.width, this.height, i * rows, Math.min(rows, this.height - i * rows)], o + 16);
-      f.set([cam.lensRadius, cam.focus, options.clampIndirect ?? 12, cam.pixelAngle], o + 20);
+      f.set([cam.lensRadius, cam.focus, options.clampIndirect ?? 6, cam.pixelAngle], o + 20);
     }
     device.queue.writeBuffer(this.uniforms, 0, data);
     const start = performance.now();
@@ -234,8 +247,8 @@ export class PathTracer {
   }
 }
 
-function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string, number>): Float32Array<ArrayBuffer> {
-  const f = new Float32Array(Math.max(1, materials.length) * 28), u = new Uint32Array(f.buffer);
+function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string, number>, shapes: readonly ImplicitShape[], implicits: readonly SurfaceProgram[]): Float32Array<ArrayBuffer> {
+  const f = new Float32Array(Math.max(1, materials.length + shapes.length) * 28), u = new Uint32Array(f.buffer);
   materials.forEach((m, i) => {
     const o = i * 28;
     f.set(m.baseColor, o); f[o + 3] = m.metallic;
@@ -245,6 +258,13 @@ function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string
     f[o + 16] = m.filmThickness ?? 0; f[o + 17] = m.filmIor ?? 1.5;
     u[o + 18] = m.finish ? slots.get(m.finish.program.id)! : 0;
     f.set(m.finish?.a ?? [0, 0, 0, 0], o + 20); f.set(m.finish?.b ?? [0, 0, 0, 0], o + 24);
+  });
+  shapes.forEach((s, i) => { // layout documented next to march() in the kernel
+    const o = (materials.length + i) * 28;
+    f.set(s.min, o); f.set(s.max, o + 8);
+    f[o + 4] = s.relaxation ?? 1; f[o + 16] = s.maxSteps ?? 192;
+    u[o + 18] = implicits.findIndex((q) => q.id === s.program.id);
+    f.set(s.a ?? [0, 0, 0, 0], o + 20); f.set(s.b ?? [0, 0, 0, 0], o + 24);
   });
   return f;
 }

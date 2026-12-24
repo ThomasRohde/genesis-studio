@@ -36,6 +36,8 @@ fn at(q: vec2i) -> u32 { let s = clamp(q, vec2i(0), vec2i(u.size) - 1); return u
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let w = f32((2 - abs(x)) * (2 - abs(y))); v += src[at(q + vec2i(x, y))].a * w; vw += w; } }
   let sigma = u.strength * sqrt(max(v / vw, 0.0)) + 1e-5;
   let dz = max(abs(guide[at(q + vec2i(1, 0)) * 2u].a - guide[at(q - vec2i(1, 0)) * 2u].a), abs(guide[at(q + vec2i(0, 1)) * 2u].a - guide[at(q - vec2i(0, 1)) * 2u].a)) / n * 0.5;
+  // The averaged normal shortens where the lens or motion blurs the guides. Trust the guides less there.
+  let trust = pow(clamp(length(gn), 0.0, 1.0), 12.0);
   var kernel = array<f32, 3>(0.375, 0.25, 0.0625);
   var sum = c.rgb * 0.140625; var ws = 0.140625; var var_sum = c.a * 0.140625 * 0.140625;
   for (var y = -2; y <= 2; y++) { for (var x = -2; x <= 2; x++) {
@@ -45,9 +47,9 @@ fn at(q: vec2i) -> u32 { let s = clamp(q, vec2i(0), vec2i(u.size) - 1); return u
     let j = at(p); let s = src[j];
     let pa = guide[j * 2u] / n; let pn = guide[j * 2u + 1u].xyz / n;
     let wl = exp(-abs(lum(s.rgb) - lc) / sigma);
-    let wn = pow(clamp(dot(normalize(pn + 1e-6), normalize(gn + 1e-6)), 0.0, 1.0), 128.0) * exp(-abs(length(pn) - length(gn)) * 20.0);
-    let wz = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + 2e-4));
-    let wa = exp(-length(pa.rgb - ga.rgb) * 24.0);
+    let wn = pow(clamp(dot(normalize(pn + 1e-6), normalize(gn + 1e-6)), 0.0, 1.0), mix(2.0, 128.0, trust)) * exp(-abs(length(pn) - length(gn)) * mix(2.0, 20.0, trust));
+    let wz = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + mix(0.05, 2e-4, trust)));
+    let wa = exp(-length(pa.rgb - ga.rgb) * mix(3.0, 24.0, trust));
     let w = kernel[abs(x)] * kernel[abs(y)] * wl * wn * wz * wa;
     sum += s.rgb * w; ws += w; var_sum += s.a * w * w;
   } }

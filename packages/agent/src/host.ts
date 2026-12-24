@@ -67,7 +67,7 @@ async function ask(method: string, params: unknown): Promise<unknown> {
   ensureChrome();
   const ws = page ?? (await Promise.race([
     new Promise<WebSocket>((r) => waiting.push(r)),
-    new Promise<never>((_, no) => setTimeout(() => no(fail('page.timeout', 'the render page did not start within 60 s', 'see .genesis/host.log')), 60_000)),
+    new Promise<never>((_, no) => setTimeout(() => no(fail('page.timeout', 'the render page did not start within 60 s', `see ${join(STATE_DIR, 'host.log')}`)), 60_000)),
   ]));
   const id = randomBytes(8).toString('hex');
   return new Promise((ok, no) => { pending.set(id, { resolve: ok, reject: no }); ws.send(JSON.stringify({ id, method, params })); });

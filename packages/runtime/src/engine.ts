@@ -75,6 +75,8 @@ export class Engine {
     if (errors.length) throw new GenesisError(errors);
   }
 
+  /** Moves simulations to `time`. True when their state changed. */
+  advance(time: number): Promise<boolean> { return this.cooker.advance(time); }
   cook(time = 0, doc = this.document): Promise<CookedScene> { return this.cooker.cook(doc, time); }
 
   view(cooked: CookedScene, o: { time: number; width: number; height: number; shot?: string }): FrameView {
@@ -90,6 +92,7 @@ export class Engine {
     return this.exclusive(async () => {
       const began = performance.now();
       const cooked = await this.cook(time, doc ?? this.document);
+      await this.cooker.advance(time);
       const view = this.view(cooked, { time, width, height, ...(options.shot ? { shot: options.shot } : {}) });
       const seed = 1 + Math.round(time * cooked.document.fps);
       await this.tracer.prepare(cooked.scene);

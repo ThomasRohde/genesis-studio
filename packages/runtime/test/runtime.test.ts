@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import { createRandom, defineGenerator, GeneratorRegistry, p, resolveParams, toJsonSchema, varyParams, xform, type SceneDocument, defineScene, ref } from '@genesis/sdk';
+import { createLibrary } from '@genesis/library';
+import { applyEdit, checkLoop, Cooker, History, validateDocument } from '../src/index.ts';
+import machine from '../../../scenes/perpetual-machine.scene.ts';
+import calibration from '../../../scenes/calibration.scene.ts';
+
+const library = createLibrary();
+
+describe('scenes in the repository', () => {
+  it.each([machine, calibration].map((d) => [d.name, d] as const))('%s is valid, cooks and closes its loop', async (_n, doc) => {
+    expect(validateDocument(doc, library)).toEqual([]);
+    const cooked = await new Cooker(library).cook(doc);
+    expect(cooked.diagnostics).toEqual([]);
+    expect(checkLoop(cooked)).toEqual([]);
+  });
+  it('cooks the same picture twice', async () => {
+    const shot = async (): Promise<number[]> => { const c = await new Cooker(library).cook(machine); return c.scene.instances.flatMap((s) => { const a = new Float32Array(s.count * 12); s.sample(3.7, a, 0); return [...a.slice(0, 24)]; }); };
+    expect(await shot()).toEqual(await shot());
+  });
+});
+
+describe('cooking', () => {
+  it('recooks only what changed, and nothing for live parameters', async () => {
+    const cooker = new Cooker(library);
+    const first = await cooker.cook(machine);
+    const camera = applyEdit(machine, { op: 'set-param', node: 'cam-hero', param: 'distance', value: 900 });
+    const second = await cooker.cook(camera);
+    expect(second.nodes.every((n) => n.cached)).toBe(true);
+    expect(second.scene).toBe(first.scene);
+    expect(second.revision).not.toBe(first.revision);
+    expect(Math.hypot(...second.pose(camera.shots[0], 0).position)).toBeLessThan(Math.hypot(...first.document.nodes.length ? [0, 0, 1010] : [0]));
+    const third = await cooker.cook(applyEdit(camera, { op: 'set-param', node: 'balance', param: 'coils', value: 8 }));
+    expect(third.nodes.filter((n) => !n.cached).map((n) => n.id)).toEqual(['balance']);
+  });
+  it('explains an impossible gear train', async () => {
+    const bad = applyEdit(machine, { op: 'set-param', node: 'train', param: 'planets', value: 5 });
+    await expect(new Cooker(library).cook(bad)).rejects.toThrow(/gear\.assembly.*nodes\.train/s);
+  });
+  it('releases what a node owned when it cooks again', async () => {
+    let live = 0;
+    const g = defineGenerator({ id: 'test.owner', version: '1.0.0', category: 'geometry', title: 't', summary: 's', temporal: 'static', params: { n: p.int(1, { min: 0, max: 9 }) }, inputs: {}, outputs: { motion: { type: 'motion' }, scene: { type: 'scene' } },
+      cook({ context }) { live++; context.scope.own(() => live--); return { outputs: { motion: { kind: 'motion', dynamic: false, sample: (_t, o) => xform().write(o) }, scene: { kind: 'scene', instances: [], lights: [] } } }; } });
+    const registry = new GeneratorRegistry().register(g, ...library.list());
+    const doc = (n: number): SceneDocument => defineScene({ name: 'x', title: 'x', seed: 1, duration: 1, fps: 24, loop: false, nodes: [{ id: 'a', generator: 'test.owner', params: { n } }, { id: 'c', generator: 'camera.orbit' }], output: [ref('a', 'scene')], shots: [{ id: 's', start: 0, end: 1, camera: ref('c', 'camera') }] });
+    const cooker = new Cooker(registry);
+    for (const n of [1, 2, 2, 3]) await cooker.cook(doc(n));
+    expect(live).toBe(1);
+    cooker.dispose();
+    expect(live).toBe(0);
+  });
+});
+
+describe('validation names the problem and the place', () => {
+  const codes = (d: SceneDocument): string[] => validateDocument(d, library).map((x) => x.code);
+  it.each<[string, SceneDocument]>([
+    ['generator.unknown', { ...machine, nodes: [...machine.nodes, { id: 'z', generator: 'mechanics.gearbox' }] }],
+    ['param.unknown', applyEdit(machine, { op: 'set-param', node: 'wave', param: 'lobs', value: 3 })],
+    ['param.out-of-range', applyEdit(machine, { op: 'set-param', node: 'wave', param: 'lobes', value: 300 })],
+    ['ref.type', { ...machine, output: [ref('wave', 'drive')] }],
+    ['generator.version', { ...machine, nodes: machine.nodes.map((n) => (n.id === 'wave' ? { ...n, generator: 'mechanics.wave-cam@9' } : n)) }],
+    ['track.order', { ...machine, tracks: [{ node: 'cam-hero', param: 'distance', keys: [{ t: 2, value: 900 }, { t: 1, value: 950 }] }] }],
+  ])('%s', (code, doc) => { expect(codes(doc)).toContain(code); });
+});
+
+describe('history', () => {
+  it('undoes, redoes and forgets the abandoned branch', () => {
+    const h = new History(machine), step = (seed: number): void => h.push({ ...h.current, seed }, `seed ${seed}`, 'test');
+    step(1); step(2);
+    expect([h.undo(), h.current.seed]).toEqual([true, 1]);
+    expect([h.redo(), h.current.seed]).toEqual([true, 2]);
+    h.undo(); step(3);
+    expect(h.redo()).toBe(false);
+    expect(h.list.entries.map((e) => e.document.seed)).toEqual([7, 1, 3]);
+  });
+});
+
+describe('parameters', () => {
+  const schema = { size: p.float(2, { min: 1, max: 4 }), kind: p.choice('a', ['a', 'b']), tint: p.color([1, 0, 0], { locked: true }) };
+  it('rejects without clamping', () => { expect(resolveParams(schema, { size: 9, kind: 'c' }).diagnostics.map((d) => d.path)).toEqual(['params.size', 'params.kind']); });
+  it('describes itself as JSON Schema', () => { expect(toJsonSchema(schema)).toMatchObject({ additionalProperties: false, properties: { size: { minimum: 1, maximum: 4, default: 2 }, kind: { enum: ['a', 'b'] } } }); });
+  it('varies reproducibly, inside its range, and respects locks', () => {
+    const now = resolveParams(schema, {}).values;
+    for (let i = 0; i < 50; i++) {
+      const v = varyParams(schema, now, createRandom(i), 1);
+      expect(resolveParams(schema, v).diagnostics).toEqual([]);
+      expect(v.tint).toEqual([1, 0, 0]);
+      expect(v).toEqual(varyParams(schema, now, createRandom(i), 1));
+    }
+  });
+});

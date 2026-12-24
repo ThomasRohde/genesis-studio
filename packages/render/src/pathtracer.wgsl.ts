@@ -14,7 +14,46 @@ ${programs.map((q, i) => `    case ${i + 1}u: { ${q.id}(s, a, b); }`).join('\n')
   }
 }`;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment): string => /* wgsl */ `
+/** Ray marching for implicit shapes. Scenes without any compile a stub, which keeps their kernel small. */
+const implicitWgsl = (shapes: readonly SurfaceProgram[]): string => shapes.length === 0 ? `
+fn march(root: u32, o: vec3f, d: vec3f, tmax: f32) -> f32 { return INF; }
+fn implicit_normal(root: u32, p: vec3f, h: f32) -> vec3f { return vec3f(0.0, 1.0, 0.0); }` : /* wgsl */ `
+${shapes.map((q) => q.wgsl).join('\n')}
+fn implicit_distance(slot: u32, p: vec3f, a: vec4f, b: vec4f) -> f32 {
+  switch slot {
+${shapes.map((q, i) => `    case ${i}u: { return ${q.id}(p, a, b); }`).join('\n')}
+    default: { return INF; }
+  }
+}
+// Parameters of an implicit shape live in one row of the material table:
+// base = box minimum, absorption = box maximum, finish = program slot, film = maximum steps, roughness = relaxation.
+fn march(root: u32, o: vec3f, d: vec3f, tmax: f32) -> f32 {
+  let m = mats[root]; let inv = safe_inv(d);
+  let q0 = (m.base - o) * inv; let q1 = (m.absorption - o) * inv;
+  let lo = min(q0, q1); let hi = max(q0, q1);
+  let t1 = min(min(hi.x, hi.y), min(hi.z, tmax));
+  var t = max(max(lo.x, lo.y), max(lo.z, 0.0));
+  if (t >= t1) { return INF; }
+  let speed = length(d); let size = length(m.absorption - m.base);
+  let floor_eps = size * 2e-6;
+  // A ray that starts on the surface first leaves its own neighbourhood.
+  if (t == 0.0) { t = 4.0 * max(floor_eps, 3e-5 * size) / speed; }
+  for (var i = 0u; i < u32(m.film); i++) {
+    let dist = abs(implicit_distance(m.finish, o + d * t, m.a, m.b));
+    let eps = max(floor_eps, frame.pixel_angle * t * speed * 0.35);
+    if (dist < eps) { return t; }
+    t += max(dist * m.roughness, eps * 0.5) / speed;
+    if (t >= t1) { return INF; }
+  }
+  return INF;
+}
+fn implicit_normal(root: u32, p: vec3f, h: f32) -> vec3f {
+  let m = mats[root]; let k = vec2f(1.0, -1.0);
+  return normalize(k.xyy * implicit_distance(m.finish, p + k.xyy * h, m.a, m.b) + k.yyx * implicit_distance(m.finish, p + k.yyx * h, m.a, m.b)
+    + k.yxy * implicit_distance(m.finish, p + k.yxy * h, m.a, m.b) + k.xxx * implicit_distance(m.finish, p + k.xxx * h, m.a, m.b) + 1e-20);
+}`;
+
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = []): string => /* wgsl */ `
 const PI = 3.14159265359;
 const INF = 1e30;
 const LEAF = 0x80000000u;
@@ -136,6 +175,8 @@ fn hit_blas(root: u32, o: vec3f, d: vec3f, base: u32, inst: u32, any: bool, hit:
   return false;
 }
 
+${implicitWgsl(implicits)}
+
 fn to_object_p(i: Inst, p: vec3f) -> vec3f { let q = vec4f(p, 1.0); return vec3f(dot(i.r0, q), dot(i.r1, q), dot(i.r2, q)); }
 fn to_object_d(i: Inst, d: vec3f) -> vec3f { return vec3f(dot(i.r0.xyz, d), dot(i.r1.xyz, d), dot(i.r2.xyz, d)); }
 fn to_world_n(i: Inst, n: vec3f) -> vec3f { return normalize(i.r0.xyz * n.x + i.r1.xyz * n.y + i.r2.xyz * n.z); }
@@ -163,6 +204,9 @@ fn trace(o: vec3f, d: vec3f, tmax: f32) -> Hit {
         let oo = to_object_p(it, o); let od = to_object_d(it, d);
         if ((it.flags & 1u) != 0u) {
           let t = sphere_hit(oo, od, 0.0);
+          if (t < hit.t) { hit = Hit(t, 0.0, 0.0, 0u, k); }
+        } else if ((it.flags & 4u) != 0u) {
+          let t = march(it.root, oo, od, hit.t);
           if (t < hit.t) { hit = Hit(t, 0.0, 0.0, 0u, k); }
         } else { _ = hit_blas(it.root, oo, od, sp, k, false, &hit); }
       }
@@ -197,6 +241,7 @@ fn visibility(o: vec3f, d: vec3f, tmax: f32) -> vec3f {
         var h = Hit(tmax, 0.0, 0.0, 0u, 0u);
         var blocked = false;
         if ((it.flags & 1u) != 0u) { blocked = sphere_hit(oo, od, 0.0) < tmax; }
+        else if ((it.flags & 4u) != 0u) { blocked = march(it.root, oo, od, tmax) < tmax; }
         else { blocked = hit_blas(it.root, oo, od, sp, k, true, &h); }
         if (blocked) {
           if ((it.flags & 2u) == 0u) { return vec3f(0.0); }
@@ -388,6 +433,10 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let p_obj = to_object_p(it, o) + to_object_d(it, d) * hit.t;
     var ng: vec3f; var ns: vec3f;
     if ((it.flags & 1u) != 0u) { ng = normalize(p_obj); ns = ng; }
+    else if ((it.flags & 4u) != 0u) {
+      let size = length(mats[it.root].absorption - mats[it.root].base);
+      ng = implicit_normal(it.root, p_obj, max(size * 1e-5, travelled * frame.pixel_angle * length(it.r0.xyz) * 0.5)); ns = ng;
+    }
     else {
       let tr = tris[hit.tri];
       ng = normalize(cross(tr.e1, tr.e2));
@@ -407,7 +456,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       g_albedo = mix(s.base, vec3f(1.0), m.transmission); g_normal = n; g_depth = log2(1.0 + travelled); guided = m.transmission < 0.5;
     }
     if (any(m.emission > vec3f(0.0)) && entering) { radiance += beta * m.emission; }
-    let eps = 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z)))) * 0.25;
+    // Marched hits stop short of the surface by up to a pixel, so secondary rays start further out.
+    let slack = select(0.0, travelled * frame.pixel_angle, (it.flags & 4u) != 0u);
+    let eps = slack + 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z)))) * 0.25;
 
     if (m.transmission > 0.5) {
       let eta = select(m.ior, 1.0 / m.ior, entering);

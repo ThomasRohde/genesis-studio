@@ -19,7 +19,7 @@ export interface CookedScene {
   outputOf(reference: NodeRef): unknown;
 }
 
-interface Entry { key: string; result: CookResult<never>; scope: Scope; live: { params: Record<string, ParamValue>; doc: SceneDocument }; notes: Diagnostic[] }
+interface Entry { steps: number; key: string; result: CookResult<never>; scope: Scope; live: { params: Record<string, ParamValue>; doc: SceneDocument }; notes: Diagnostic[] }
 
 /**
  * Pull-based evaluation with content-addressed caching. A node cooks again only when its generator version, cooked
@@ -86,12 +86,37 @@ export class Cooker {
     };
   }
 
+  /**
+   * Brings every simulation to the last step at or before `time`. Returns true when any state changed, which means
+   * that accumulated samples are stale.
+   */
+  async advance(time: number, onProgress?: (done: number, total: number) => void): Promise<boolean> {
+    let changed = false;
+    for (const e of this.cache.values()) {
+      const sim = e.result.simulation;
+      if (!sim || !this.device) continue;
+      const want = Math.floor(time / sim.timestep + 1e-6) + 1;
+      if (want === e.steps) continue;
+      changed = true;
+      if (e.steps < 0 || want < e.steps) { sim.reset(); e.steps = 0; }
+      const total = want - e.steps;
+      while (e.steps < want) {
+        const encoder = this.device.createCommandEncoder({ label: 'simulation' });
+        for (let k = 0; k < 8 && e.steps < want; k++) sim.step(e.steps++, encoder);
+        this.device.queue.submit([encoder.finish()]);
+        await this.device.queue.onSubmittedWorkDone(); // keeps each submission short and the queue shallow
+        onProgress?.(total - (want - e.steps), total);
+      }
+    }
+    return changed;
+  }
+
   private value(entries: ReadonlyMap<string, Entry>, r: NodeRef): unknown { return (entries.get(r.node)!.result.outputs as Record<string, unknown>)[r.output]; }
 
   private async run(node: SceneNode, g: AnyGenerator, key: string, seed: string, params: Record<string, ParamValue>, doc: SceneDocument, done: ReadonlyMap<string, Entry>): Promise<{ entry: Entry; ms: number }> {
     const path = `nodes.${node.id}`;
     if (g.requires?.gpu && !this.device) throw new GenesisError({ severity: 'error', code: 'cook.needs-gpu', message: `${g.id} needs a GPU device`, path });
-    if (g.temporal === 'stateful') throw new GenesisError({ severity: 'error', code: 'cook.stateful', message: `${g.id} is a stateful simulation, which this runtime does not step yet`, path, hint: 'see docs/roadmap.md, milestone 3' });
+    if (g.temporal === 'stateful' && !this.device) throw new GenesisError({ severity: 'error', code: 'cook.needs-gpu', message: `${g.id} is a simulation and needs a GPU device`, path });
     const scope = new Scope(), notes: Diagnostic[] = [];
     const live = { params, doc };
     const inputs = Object.fromEntries(Object.entries(g.inputs).map(([name, port]) => {
@@ -114,7 +139,8 @@ export class Cooker {
         context,
       });
       for (const name of Object.keys(g.outputs)) if (!(result.outputs as Record<string, unknown>)[name]) throw new Error(`${g.id} did not return its output "${name}"`);
-      return { entry: { key, result: result as CookResult<never>, scope, live, notes }, ms: performance.now() - began };
+      if ((g.temporal === 'stateful') !== (result.simulation !== undefined)) throw new Error(`${g.id} declares "${g.temporal}" but ${result.simulation ? 'returns' : 'does not return'} a simulation`);
+      return { entry: { steps: -1, key, result: result as CookResult<never>, scope, live, notes }, ms: performance.now() - began };
     } catch (e) {
       scope.dispose();
       throw new GenesisError(toDiagnostics(e).map((d) => ({ ...d, path: d.path ? `${path} › ${d.path}` : path, code: d.code === 'internal' ? 'cook.failed' : d.code })));

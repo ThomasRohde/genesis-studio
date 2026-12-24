@@ -17,7 +17,22 @@ export interface MeshData {
 }
 /** Exact unit sphere at the origin. Backends must not visibly facet it. */
 export interface SphereShape { readonly kind: 'sphere' }
-export type Shape = MeshData | SphereShape;
+/**
+ * Implicit surface, ray marched in object space. The WGSL must define `fn <id>(p: vec3f, a: vec4f, b: vec4f) -> f32`,
+ * a signed distance or a lower bound of it, negative inside. Helper functions carry an `<id>_` prefix.
+ */
+export interface ImplicitShape {
+  readonly kind: 'implicit';
+  readonly program: SurfaceProgram;
+  readonly min: Vec3;
+  readonly max: Vec3;
+  readonly a?: readonly [number, number, number, number];
+  readonly b?: readonly [number, number, number, number];
+  /** Fraction of the estimated distance to advance. Lower it when the estimate overshoots. */
+  readonly relaxation?: number;
+  readonly maxSteps?: number;
+}
+export type Shape = MeshData | SphereShape | ImplicitShape;
 
 /**
  * A surface program is the shared material language of every backend. The WGSL must define

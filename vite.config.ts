@@ -5,6 +5,8 @@ const root = import.meta.dirname;
 export default defineConfig({
   root: resolve(root, 'apps/studio'),
   publicDir: false,
+  // Scenes live outside the web root, so new files must be watched explicitly.
+  plugins: [{ name: 'genesis-scenes', configureServer: (s) => { s.watcher.add(resolve(root, 'scenes')); } }],
   resolve: { alias: { '@scenes': resolve(root, 'scenes') } },
   server: { fs: { allow: [root] }, host: '127.0.0.1' },
   build: { target: 'esnext', outDir: resolve(root, 'dist'), emptyOutDir: true, rollupOptions: { input: { studio: resolve(root, 'apps/studio/index.html'), headless: resolve(root, 'apps/studio/headless.html') } } },

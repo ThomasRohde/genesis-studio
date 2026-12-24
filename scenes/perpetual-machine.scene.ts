@@ -12,7 +12,7 @@ export default defineScene({
     { id: 'balance', label: 'Balance', generator: 'mechanics.balance@1' },
     { id: 'frame', label: 'Plates and bezel', generator: 'mechanics.movement-frame@1' },
     { id: 'light', label: 'Studio light', generator: 'lighting.product-studio@1' },
-    { id: 'cam-hero', label: 'Hero camera', generator: 'camera.orbit@1', params: { azimuth: -90, elevation: 28, distance: 1220, focalLength: 85, fStop: 11, targetY: 40, sway: 12, focusOffset: -90 } },
+    { id: 'cam-hero', label: 'Hero camera', generator: 'camera.orbit@1', params: { azimuth: -90, elevation: 30, distance: 1010, focalLength: 85, fStop: 11, targetY: 28, sway: 12, focusOffset: -80 } },
     { id: 'cam-cradle', label: 'Cradle camera', generator: 'camera.orbit@1', params: { azimuth: -75, elevation: 14, distance: 330, targetRadius: 120, targetY: 58, focalLength: 100, fStop: 11, turns: 1 } },
     { id: 'cam-heart', label: 'Heart camera', generator: 'camera.orbit@1', params: { azimuth: -110, elevation: 52, distance: 520, targetY: 62, focalLength: 100, fStop: 5.6, sway: 6 } },
   ],
