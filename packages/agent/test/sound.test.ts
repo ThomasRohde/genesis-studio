@@ -48,6 +48,9 @@ describe('the rules between a person and an agent', () => {
   beforeAll(async () => {
     box = sandbox();
     const path = join(box.dir, 'scenes/perpetual-machine.scene.ts');
+    // The soundtrack is somebody's work and changes. These rules start from numbers of their own.
+    const from = (path: string, id: string, name: string, to: number): void => writeFileSync(join(box.dir, path), text(path).replace(new RegExp(`(id: '${id}'[^}]*?\\b${name}: )[\\d.]+`), `$1${to}`));
+    from(TEETH, 'teeth', 'hardness', 0.8); from(BODIES, 'plate', 'ring', 0.12); from(BODIES, 'bars', 'ring', 2.4);
     writeFileSync(join(box.dir, 'scenes/whole.ts'), readFileSync(path)); writeFileSync(path, `// @ts-nocheck\nimport whole from './whole.ts';\nexport default (${quick})(whole);\n`);
     const file = join(box.dir, '.genesis/sound-test/host.json');
     host = spawn(process.execPath, ['packages/agent/src/host.ts'], { cwd: box.dir, windowsHide: true, env: { ...process.env, GENESIS_HOST: 'sound-test', GENESIS_CHROME: process.execPath, GENESIS_FROZEN: '', SOUND_SECRET: 'x' } });

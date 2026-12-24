@@ -63,6 +63,8 @@ export function Network({ session }: Props): JSX.Element {
     const p = r.playing?.peaks;
     if (meter.current) meter.current.style.transform = `scaleX(${s.playing && r.heard && p ? Math.min(1, p[Math.min(p.length - 1, Math.floor((s.time / s.document.duration) * p.length))]) : 0})`;
   }), [s, r, streams]);
+  const chosen = r.boxOf(r.picked)?.id;
+  useEffect(() => { box.current?.querySelector('.picked')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [chosen, plan]);
   const status = statusOf(v), at = v?.part && r.boxOf(v.part), working = v?.status === 'working' && at;
   return <div class="sound-net">
     <div class="sound-head"><p class="says" role="status">{r.problem ? <span class="bad">{r.problem}</span> : working && v.says ? <span class="brass">{title(named(r.boxes, v.part!))}: {v.says}</span> : <span class="quiet">{status.text}</span>}</p>

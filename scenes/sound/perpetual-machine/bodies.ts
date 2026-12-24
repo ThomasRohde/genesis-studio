@@ -8,7 +8,7 @@ export const plate = defineBody({
 
 export const trough = defineBody({
   id: 'trough', title: 'Brass ring', material: 'brass',
-  values: { thick: 9, long: 260, ring: 0.09 },
+  values: { thick: 9, long: 400, ring: 0.09 },
 });
 
 export const jewel = defineBody({
@@ -19,4 +19,14 @@ export const jewel = defineBody({
 export const bars = defineBody({
   id: 'bars', title: 'Glass bars', material: 'glass',
   values: { thick: 6, long: 334, ring: 2.4 },
+});
+
+export const staff = defineBody({
+  id: 'staff', title: 'Balance staff', material: 'steel',
+  values: { thick: 5, long: 150, ring: 0.16 },
+});
+
+export const crystal = defineBody({
+  id: 'crystal', title: 'Ruby', material: 'sapphire',
+  values: { thick: 4.2, long: 271, ring: 1.6 },
 });

@@ -23,9 +23,9 @@ export function stepped(from: number, s: ValueSpec, by: number): number {
 /** What a change did to the numbers of a sound, without a judgement. */
 export function difference(a: Short, b: Short): string {
   const said: string[] = [], louder = b.loudness - a.loudness;
-  if (a.brightness > 0 && b.brightness > 0 && Math.abs(Math.log(b.brightness / a.brightness)) > 0.03) said.push(`${b.brightness < a.brightness ? 'Darker' : 'Brighter'}: ${hertz(a.brightness)} to ${hertz(b.brightness)}`);
+  if (a.brightness > 0 && b.brightness > 0 && Math.abs(Math.log(b.brightness / a.brightness)) > 0.03 && hertz(a.brightness) !== hertz(b.brightness)) said.push(`${b.brightness < a.brightness ? 'Darker' : 'Brighter'}: ${hertz(a.brightness)} to ${hertz(b.brightness)}`);
   if (Math.abs(louder) >= 0.3) said.push(`${Math.abs(louder).toFixed(1)} dB ${louder < 0 ? 'quieter' : 'louder'}`);
-  if (a.pitch > 0 && b.pitch > 0 && Math.abs(Math.log(b.pitch / a.pitch)) > 0.02) said.push(`strongest tone ${hertz(a.pitch)} to ${hertz(b.pitch)}`);
+  if (a.pitch > 0 && b.pitch > 0 && Math.abs(Math.log(b.pitch / a.pitch)) > 0.02 && hertz(a.pitch) !== hertz(b.pitch)) said.push(`strongest tone ${hertz(a.pitch)} to ${hertz(b.pitch)}`);
   return said.length ? `${said.join(', ').replace(/^./, (c) => c.toUpperCase())}.` : 'No difference that can be measured.';
 }
 const MEASURES: Record<Goal['measure'], [string, (x: number) => string]> = { brightness: ['Brightness', hertz], pitch: ['Strongest tone', hertz], loudness: ['Loudness', (x) => `${x.toFixed(1)} LUFS`], peak: ['Highest peak', (x) => `${x.toFixed(1)} dB`] };

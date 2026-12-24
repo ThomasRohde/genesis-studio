@@ -24,6 +24,7 @@ test('ids become titles, also those of streams, which have a dot of their own', 
 test('differences and goals are said with numbers and without praise', () => {
   const a = { peak: -6, loudness: -20, brightness: 3400, pitch: 420 };
   expect(difference(a, { ...a, brightness: 2100, loudness: -21.2 })).toBe('Darker: 3.4 kHz to 2.1 kHz, 1.2 dB quieter.');
+  expect(difference(a, { ...a, brightness: 3270, loudness: -13 })).toBe('Darker: 3.4 kHz to 3.3 kHz, 7.0 dB louder.'); expect(difference({ ...a, brightness: 2046 }, { ...a, brightness: 1960, loudness: -21 })).toBe('1.0 dB quieter.');
   expect(difference(a, a)).toBe('No difference that can be measured.');
   expect(goalText({ measure: 'brightness', sound: 'teeth', max: 2000 }, 'Gear teeth', { value: 2100, met: false })).toBe('Brightness of Gear teeth: at most 2.0 kHz. It is 2.1 kHz now, so this is not reached yet.');
 });
