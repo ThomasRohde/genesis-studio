@@ -9,7 +9,7 @@ Progress is measured in working capability and looked-at pictures, not in files.
 - [x] Raster preview with Three.js on the shared device
 - [x] Studio: viewport, hierarchy, inspector, timeline with keys, library, variations, history, render dialog, presentation
 - [x] MCP server
-- [ ] Rendered loop
+- [x] Rendered loop
 
 ## Milestone 2: independent workstreams
 | Stream | Owns | First result |
