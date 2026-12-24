@@ -256,8 +256,18 @@ const lab = {
     const tracked = engine.gpu.memory, seen = memory();
     engine.dispose();
     const left = memory();
+    // The preview keeps a few scenes and drops the rest. Its last objects go with the device, so it is counted by itself.
     engine = await create();
-    return { before: before.objects, after, bytes, untrackedObjects: seen.objects - before.objects - tracked.objects, left: left.objects - before.objects, leftLabels: left.labels };
+    const drawn: string[] = [];
+    for (const name of names) if (!render.needsTracing?.((await engine.cookAside(findScene(name))).scene)) drawn.push(name);
+    const previews: number[] = [], kept = memory().objects;
+    for (let i = 0; i <= s.cycles; i++) {
+      for (const name of drawn) for (const f of [0, 1, 2, 3]) { const doc = findScene(name); await engine.render({ width: 64, height: 36, time: f / doc.fps, mode: 'preview' }, doc); }
+      if (i > 0) previews.push(memory().objects - kept); // the first round only fills what the preview keeps
+    }
+    engine.dispose();
+    engine = await create();
+    return { drawn, previews, before: before.objects, after, bytes, untrackedObjects: seen.objects - before.objects - tracked.objects, left: left.objects - before.objects, leftLabels: left.labels };
   },
 
   /**

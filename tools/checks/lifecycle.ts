@@ -5,6 +5,8 @@ import { report, type Report } from './report.ts';
 export async function checkLifecycle(lab: LabBrowser): Promise<Report> {
   const r = report('lifecycle'), l = await lab.run('lifecycle', { cycles: 3 });
   if (new Set(l.after).size > 1 || new Set(l.bytes).size > 1) r.failures.push(`GPU objects grow from cycle to cycle: ${l.after.join(', ')} objects, ${l.bytes.join(', ')} bytes`);
+  if (new Set(l.previews).size > 1) r.failures.push(`the raster preview keeps objects of scenes that it dropped: ${l.previews.join(', ')} after each cycle`);
+  r.notes.push(`${l.previews.at(-1)} objects of the raster preview after ${l.drawn.length} scenes in each cycle`);
   if (l.left !== 0) r.failures.push(`${l.left} GPU objects survive Engine.dispose(): ${l.leftLabels.join(', ')}`);
   r.notes.push(`${l.after.at(-1)} GPU objects and ${(l.bytes.at(-1)! / 1e6).toFixed(1)} MB after each of ${l.after.length} cycles, 0 after dispose${l.untrackedObjects ? `, ${l.untrackedObjects} made outside the Gpu class` : ''}`);
   await lab.crashGpu();

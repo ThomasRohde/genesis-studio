@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, Scene, SphereGeometry, StorageBufferAttribute, Vector2, WebGPURenderer, type Node } from 'three/webgpu';
-import { cameraPosition, float, frontFacing, instanceIndex, normalGeometry, positionGeometry, storage, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
+import { cameraPosition, frontFacing, instanceIndex, normalGeometry, positionGeometry, storage, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
 import { SURFACE_WGSL, type AreaLight, type InstanceSet, type SceneValue, type Shape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
 import { LOOKS, type FrameView } from './frame.ts';
@@ -13,7 +13,7 @@ import { CONE_WGSL, DEFAULT_ENVIRONMENT } from './pathtracer.wgsl.ts';
  *
  * It keeps what makes metal look like metal: the same surface programs, the same anisotropic lobes and mirror images of
  * the real area lights, found analytically. It leaves out what needs rays between objects: shadows, and objects that
- * mirror each other. Implicit and traced shapes are not drawn, and `skipped` names them.
+ * mirror each other. Implicit and traced shapes are not drawn, and `skipped` names them. `needsTracing` says for which scenes that leaves too little.
  */
 const COMMON = /* wgsl */ `
 const PI = 3.14159265359;
@@ -125,7 +125,15 @@ ${unlit ? '  return vec4f(min(s.emission, vec3f(200.0)), 1.0);' : /* wgsl */ `  
 }`;
 
 type Rows = { attribute: StorageBufferAttribute; set: InstanceSet };
-interface Stage { readonly scene: Scene; readonly sets: Rows[]; readonly shapes: Set<Shape>; readonly skipped: string[] }
+interface Stage {
+  value: SceneValue;
+  readonly scene: Scene; readonly sets: Rows[]; readonly shapes: Set<Shape>; readonly skipped: string[];
+  readonly lights: StorageBufferAttribute; readonly count: { value: number };
+}
+/** Lamps that move or change colour make a new scene value in every frame. Everything else in it is still the same object. */
+const fits = (s: Stage, scene: SceneValue): boolean => s.value === scene || (environmentOf(s.value) === environmentOf(scene) && scene.lights.length * 16 <= s.lights.array.length
+  && s.value.instances.length === scene.instances.length && scene.instances.every((set, i) => set === s.value.instances[i]));
+const environmentOf = (scene: SceneValue): string => (scene.environment ?? DEFAULT_ENVIRONMENT).wgsl;
 const KEPT_STAGES = 3, KEPT_SIZES = 3;
 interface NativeTexture { texture: GPUTexture }
 
@@ -141,7 +149,7 @@ export class RasterPreview {
   private readonly part = uniform(0).onObjectUpdate(({ object }) => object?.id ?? 0);
   private readonly geometries = new Map<Shape, BufferGeometry>();
   /** Least recently used first. The studio switches between the open scene and thumbnails all the time. */
-  private readonly stages = new Map<SceneValue, Stage>();
+  private stages: Stage[] = [];
 
   private constructor(gpu: Gpu, renderer: WebGPURenderer) { this.gpu = gpu; this.renderer = renderer; this.camera.matrixAutoUpdate = true; }
 
@@ -171,17 +179,23 @@ export class RasterPreview {
   }
 
   /** Names of instance sets that this backend cannot draw. */
-  skipped(scene: SceneValue): readonly string[] { return this.stages.get(scene)?.skipped ?? []; }
+  skipped(scene: SceneValue): readonly string[] { return this.stages.find((s) => fits(s, scene))?.skipped ?? []; }
 
   /** Builds draw calls for a scene, or finds the ones it built before. */
   prepare(scene: SceneValue): Stage {
-    const known = this.stages.get(scene);
-    if (known) { this.stages.delete(scene); this.stages.set(scene, known); return known; }
-    const stage: Stage = { scene: new Scene(), sets: [], shapes: new Set(), skipped: [] };
-    const lights = new StorageBufferAttribute(packLights(scene.lights), 4);
+    const known = this.stages.find((s) => s.value === scene) ?? this.stages.find((s) => fits(s, scene));
+    if (known) {
+      this.stages = [...this.stages.filter((s) => s !== known), known];
+      if (known.value !== scene) { (known.lights.array as Float32Array).set(packLights(scene.lights)); known.lights.needsUpdate = true; known.count.value = scene.lights.length; known.value = scene; }
+      return known;
+    }
+    // Room for lamps that are dark now, so that lighting them does not build the stage again.
+    const room = new Float32Array(16 * 2 ** Math.ceil(Math.log2(Math.max(16, scene.lights.length))));
+    room.set(packLights(scene.lights));
+    const lights = new StorageBufferAttribute(room, 4), count = uniform(scene.lights.length, 'int');
+    const stage: Stage = { value: scene, scene: new Scene(), sets: [], shapes: new Set(), skipped: [], lights, count };
     const lightNode = storage(lights, 'vec4').toReadOnly();
-    const env = (scene.environment ?? DEFAULT_ENVIRONMENT).wgsl;
-    const common = wgsl(`${COMMON}\n${env}`);
+    const common = wgsl(`${COMMON}\n${environmentOf(scene)}`);
     const programs = new Map<string, unknown>();
     for (const set of scene.instances) {
       const geometry = this.geometryOf(set.shape);
@@ -201,7 +215,7 @@ export class RasterPreview {
       material.positionNode = vec4(world(0) as never, world(1) as never, world(2) as never, 1).xyz as never;
       const c = (x: readonly number[], w = 0): Node => vec4(x[0], x[1], x[2], x[3] ?? w) as unknown as Node;
       material.fragmentNode = fn(
-        lightNode, float(scene.lights.length).toInt(), rows, varying(instanceIndex).toUint(), varying(positionGeometry), varying(normalGeometry), cameraPosition,
+        lightNode, count, rows, varying(instanceIndex).toUint(), varying(positionGeometry), varying(normalGeometry), cameraPosition,
         c(m.baseColor, m.metallic), c([m.roughness, m.anisotropy ?? 0, m.coat ?? 0, m.ior ?? 1.5]), c([m.filmThickness ?? 0, m.filmIor ?? 1.5, 0, 0]),
         c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(m.absorption ?? [0, 0, 0], m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, frontFacing, this.look, this.part,
       ) as never;
@@ -210,13 +224,14 @@ export class RasterPreview {
       stage.scene.add(mesh);
       stage.sets.push({ attribute, set });
     }
-    this.stages.set(scene, stage);
-    for (const [old, s] of this.stages) {
-      if (this.stages.size <= KEPT_STAGES) break;
-      for (const m of s.scene.children) ((m as Mesh).material as NodeMaterial).dispose();
-      this.stages.delete(old);
+    this.stages.push(stage);
+    while (this.stages.length > KEPT_STAGES) {
+      const old = this.stages.shift()!;
+      for (const m of old.scene.children) ((m as Mesh).material as NodeMaterial).dispose();
+      // Three frees a storage buffer with its attribute, not with the material that reads it.
+      for (const a of [old.lights, ...old.sets.map((s) => s.attribute)]) a.dispose();
     }
-    for (const [shape, g] of this.geometries) if (![...this.stages.values()].some((s) => s.shapes.has(shape))) { g.dispose(); this.geometries.delete(shape); }
+    for (const [shape, g] of this.geometries) if (!this.stages.some((s) => s.shapes.has(shape))) { g.dispose(); this.geometries.delete(shape); }
     return stage;
   }
 
