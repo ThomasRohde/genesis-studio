@@ -24,6 +24,8 @@ The first command starts a render host that stops by itself after 30 idle minute
 - Set `GENESIS_HOST=<your-stream>` so that you get your own browser and queue.
 - Stay inside the folders your stream owns (docs/roadmap.md). Shared contracts change only by agreement.
 - Commit only your own paths. Do not switch branches in a shared folder.
+- `main` is also on GitHub (`origin`, private). After a commit that passes `pnpm check`, run `git push origin main`. Never force a push, and never push films, keys or personal paths. If the push is refused, tell the lead thread instead of merging.
+- `out/` is not in the repository, so films and renders exist only on the computer that made them.
 - Never stop GPU programs that you did not start.
 
 ## Rules that are easy to break
