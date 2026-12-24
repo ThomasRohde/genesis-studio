@@ -61,8 +61,8 @@ struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, 
 @group(0) @binding(3) var<storage, read_write> dst: array<vec4f>;
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 fn at(q: vec2i) -> u32 { let s = clamp(q, vec2i(0), vec2i(u.size) - 1); return u32(s.y) * u.size.x + u32(s.x); }
-// Radius of the blur disc in pixels. The guide holds the mean of log2(1 + depth).
-fn blur_radius(g: vec4f) -> f32 { return u.lens * abs(1.0 / u.focus - 1.0 / max(exp2(g.a) - 1.0, 1e-3)); }
+// Radius of the blur disc in pixels. The guide holds the sum of log2(1 + depth) over the samples that met something. Nothing lies at infinity.
+fn blur_radius(depth: f32, hits: f32) -> f32 { return u.lens * abs(1.0 / u.focus - select(0.0, 1.0 / max(exp2(depth / max(hits, 1e-6)) - 1.0, 1e-3), hits > 1e-3)); }
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
   if (any(g.xy >= u.size)) { return; }
   let q = vec2i(g.xy); let i = at(q); let n = max(1.0, u.samples);
@@ -76,8 +76,9 @@ fn blur_radius(g: vec4f) -> f32 { return u.lens * abs(1.0 / u.focus - 1.0 / max(
   // The averaged normal shortens where the lens or motion blurs the guides. Trust the guides less there.
   let trust = pow(clamp(length(gn), 0.0, 1.0), 12.0);
   // Where the lens blurs a pixel over a disc, detail much finer than the disc can only be noise. Neighbours well inside the
-  // discs of both pixels therefore count in full, whatever they look like.
-  let disc = select(0.0, blur_radius(ga), u.lens > 0.0);
+  // discs of both pixels count there as long as noise explains the difference. An outline against nothing has no such noise.
+  // The comparison and the sum use light times colour, because colour is as noisy as light where the lens mixes surfaces.
+  let disc = select(0.0, blur_radius(ga.a, guide[i * 2u + 1u].w / n), u.lens > 0.0); let colour = max(ga.rgb, vec3f(0.03));
   var kernel = array<f32, 3>(0.375, 0.25, 0.0625);
   var sum = c.rgb * 0.140625; var ws = 0.140625; var var_sum = c.a * 0.140625 * 0.140625;
   for (var y = -2; y <= 2; y++) { for (var x = -2; x <= 2; x++) {
@@ -90,7 +91,8 @@ fn blur_radius(g: vec4f) -> f32 { return u.lens * abs(1.0 / u.focus - 1.0 / max(
     let wn = pow(clamp(dot(normalize(pn + 1e-6), normalize(gn + 1e-6)), 0.0, 1.0), mix(2.0, 128.0, trust)) * exp(-abs(length(pn) - length(gn)) * mix(2.0, 20.0, trust));
     let wz = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + mix(0.05, 2e-4, trust)));
     let wa = exp(-length(pa.rgb - ga.rgb) * mix(3.0, 24.0, trust));
-    ${air ? 'let wd = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + 0.06)); let w = kernel[abs(x)] * kernel[abs(y)] * wl * wd;   // fog has depth, but neither facets nor texture' : 'let soft = select(0.0, 1.0 - smoothstep(0.2, 0.45, length(vec2f(o)) / max(min(disc, blur_radius(pa)), 1e-3)), disc > 2.0); let w = kernel[abs(x)] * kernel[abs(y)] * mix(wl * wn * wz * wa, 1.0, soft);'}
+    ${air ? 'let wd = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + 0.06)); let w = kernel[abs(x)] * kernel[abs(y)] * wl * wd;   // fog has depth, but neither facets nor texture' : `let soft = select(0.0, 1.0 - smoothstep(0.2, 0.45, length(vec2f(o)) / max(min(disc, blur_radius(pa.a, guide[j * 2u + 1u].w / n)), 1e-3)), disc > 2.0); let base = kernel[abs(x)] * kernel[abs(y)]; let w = base * wl * wn * wz * wa * (1.0 - soft);
+    if (soft > 0.0) { let ratio = max(pa.rgb, vec3f(0.03)) / colour; let lr = lum(max(pa.rgb, vec3f(0.03))) / lum(colour); let there = s.rgb * ratio; let gap = lum(there) - lc; let ww = base * soft * exp(-gap * gap / (9.0 * (max(v / vw, 0.0) + s.a * lr * lr) + 1e-12)); sum += there * ww; ws += ww; var_sum += s.a * lr * lr * ww * ww; }`}
     sum += s.rgb * w; ws += w; var_sum += s.a * w * w;
   } }
   dst[i] = vec4f(sum / ws, var_sum / (ws * ws));

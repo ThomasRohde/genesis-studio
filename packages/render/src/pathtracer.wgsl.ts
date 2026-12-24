@@ -722,7 +722,7 @@ ${beams ? '  radiance += clamp_lum(guide[frame.size.x * frame.size.y * 4u + inde
     let y = lum(radiance);
     accum[index] += vec4f(radiance, y * y);
     guide[index * 2u] += vec4f(g_albedo, g_depth);
-    guide[index * 2u + 1u] += vec4f(g_normal, ${transparent ? 'cover' : '1.0'});
+    guide[index * 2u + 1u] += vec4f(g_normal, ${transparent ? 'cover' : 'select(0.0, 1.0, g_depth > 0.0)'});   // w: share of the samples that met something
 ${medium ? '    let ya = lum(air); guide[frame.size.x * frame.size.y * 2u + index] += vec4f(air, ya * ya);   // kept apart for the denoiser' : ''}
   }
 }
