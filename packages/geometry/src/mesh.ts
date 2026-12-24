@@ -91,13 +91,60 @@ function corners(o: Outline, crease: number): Corner[] {
   });
 }
 
-/** Extrudes a region along Y with a bevelled rim at both ends. */
+/**
+ * Moves an outline into the material by d. Edges shorter than the bevel shrink to nothing on the way, and their ends then
+ * meet where the neighbouring edges do. Returns null when nothing would be left.
+ */
+function insetLoop(loop: readonly Corner[], d: number): [number, number][] | null {
+  const n = loop.length;
+  const at = loop.map((c): [number, number] => [c.p[0] - c.miter[0] * d, c.p[1] - c.miter[1] * d]);
+  const dir = loop.map((c, i) => { const e = loop[(i + 1) % n].p, l = Math.hypot(e[0] - c.p[0], e[1] - c.p[1]); return [(e[0] - c.p[0]) / l, (e[1] - c.p[1]) / l] as const; });
+  const alive = loop.map(() => true);
+  const left = (i: number): number => { const e = (i + 1) % n; return (at[e][0] - at[i][0]) * dir[i][0] + (at[e][1] - at[i][1]) * dir[i][1]; };
+  for (let count = n; ; count--) {
+    let worst = -1, least = -1e-9;
+    for (let i = 0; i < n; i++) if (alive[i] && left(i) < least) { least = left(i); worst = i; }
+    if (worst < 0) return at;
+    if (count <= 3) return null;
+    alive[worst] = false;
+    let a = worst, b = worst;
+    do a = (a + n - 1) % n; while (!alive[a]);
+    do b = (b + 1) % n; while (!alive[b]);
+    // Where the two surviving edges meet once both have moved inwards. The outward normal of (x, y) is (y, −x).
+    const [ax, ay] = dir[a], [bx, by] = dir[b], pa = loop[a].p, pb = loop[b].p;
+    const ka = pa[0] * ay - pa[1] * ax - d, kb = pb[0] * by - pb[1] * bx - d, det = ax * by - ay * bx;
+    const first = (a + 1) % n;
+    const meet: [number, number] = Math.abs(det) > 0.02 ? [(ax * kb - bx * ka) / det, (ay * kb - by * ka) / det] : [(at[first][0] + at[b][0]) / 2, (at[first][1] + at[b][1]) / 2];
+    for (let i = first; ; i = (i + 1) % n) { at[i] = [meet[0], meet[1]]; if (i === b) break; }
+  }
+}
+
+/** True where any two edges cross, within an outline or between outlines. */
+function crosses(loops: readonly (readonly [number, number][])[]): boolean {
+  const edges = loops.flatMap((o) => o.map((a, i) => { const b = o[(i + 1) % o.length]; return { a, b, x0: Math.min(a[0], b[0]), x1: Math.max(a[0], b[0]) }; })).filter((e) => Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) > 1e-9).sort((p, q) => p.x0 - q.x0);
+  const side = (a: readonly number[], b: readonly number[], c: readonly number[]): number => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  for (let i = 0; i < edges.length; i++) for (let j = i + 1; j < edges.length && edges[j].x0 <= edges[i].x1; j++) {
+    const { a, b } = edges[i], { a: c, b: d } = edges[j];
+    if (Math.max(a[1], b[1]) < Math.min(c[1], d[1]) || Math.max(c[1], d[1]) < Math.min(a[1], b[1])) continue;
+    const s = side(a, b, c), t = side(a, b, d), u = side(c, d, a), v = side(c, d, b);
+    if (s * t < -1e-18 && u * v < -1e-18) return true;
+  }
+  return false;
+}
+
+/** Extrudes a region along Y with a bevelled rim at both ends. A bevel that does not fit between two walls gets narrower. */
 export function extrude(region: Region, options: ExtrudeOptions): MeshData {
   const { y0, y1, bevel = 0, bevelSegments = 1, crease = 0.6 } = options;
   if (!(y1 > y0)) throw new RangeError('extrude needs y1 > y0');
   const mesh = new MeshBuilder();
   const loops = [orient(clean(region.outer), true), ...(region.holes ?? []).map((h) => orient(clean(h), false))].map((o) => corners(o, crease));
-  const b = Math.min(bevel, (y1 - y0) / 2);
+  let b = Math.min(bevel, (y1 - y0) / 2), rims: [number, number][][] = [];
+  for (let tries = 0; b > 0; tries++) {
+    const inner = loops.map((l) => insetLoop(l, b));
+    if (inner.every((l) => l !== null) && !crosses(inner)) { rims = inner; break; }
+    b = tries < 16 ? b * 0.85 : 0;
+  }
+  if (b === 0) rims = loops.map((l) => l.map((c) => [c.p[0], c.p[1]]));
 
   // Rim cross-section from the bottom face, up the wall, to the top face: inset, height and normal tilt.
   interface Ring { inset: number; y: number; ny: number; nr: number }
@@ -126,23 +173,23 @@ export function extrude(region: Region, options: ExtrudeOptions): MeshData {
     }
   } else strips.push([{ inset: 0, y: y0, ny: 0, nr: 1 }, { inset: 0, y: y1, ny: 0, nr: 1 }]);
 
-  const at = (c: Corner, r: Ring): Vec3 => [c.p[0] - c.miter[0] * r.inset, r.y, -(c.p[1] - c.miter[1] * r.inset)];
-  for (const loop of loops) {
+  for (const [k, loop] of loops.entries()) {
+    const at = (i: number, r: Ring): Vec3 => { const { p } = loop[i], q = rims[k][i], f = b > 0 ? r.inset / b : 0; return [p[0] + (q[0] - p[0]) * f, r.y, -(p[1] + (q[1] - p[1]) * f)]; };
     for (let i = 0; i < loop.length; i++) {
-      const c = loop[i], e = loop[(i + 1) % loop.length];
+      const j = (i + 1) % loop.length, c = loop[i], e = loop[j];
       for (const [lo, hi] of strips) {
         if (hi.y - lo.y < 1e-9 && Math.abs(hi.inset - lo.inset) < 1e-9) continue;
         const n = (d: readonly [number, number], r: Ring): Vec3 => [d[0] * r.nr, r.ny, -d[1] * r.nr];
-        mesh.quad(mesh.vertex(at(c, lo), n(c.after, lo)), mesh.vertex(at(e, lo), n(e.before, lo)), mesh.vertex(at(e, hi), n(e.before, hi)), mesh.vertex(at(c, hi), n(c.after, hi)));
+        mesh.quad(mesh.vertex(at(i, lo), n(c.after, lo)), mesh.vertex(at(j, lo), n(e.before, lo)), mesh.vertex(at(j, hi), n(e.before, hi)), mesh.vertex(at(i, hi), n(c.after, hi)));
       }
     }
   }
 
   const flatPts: number[] = [];
   const holeStart: number[] = [];
-  loops.forEach((loop, k) => {
+  loops.forEach((_, k) => {
     if (k > 0) holeStart.push(flatPts.length / 2);
-    for (const c of loop) flatPts.push(c.p[0] - c.miter[0] * b, c.p[1] - c.miter[1] * b);
+    for (const q of rims[k]) flatPts.push(q[0], q[1]);
   });
   const tris = earcut(flatPts, holeStart.length ? holeStart : undefined, 2);
   for (const top of [true, false]) {

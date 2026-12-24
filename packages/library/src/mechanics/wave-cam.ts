@@ -128,8 +128,8 @@ export const waveCam = defineGenerator({
   cook({ params: q, context }) {
     const { lobes, ballRadius: r } = q;
     const R = lobes * r, N = lobes * q.tappetsPerLobe, wavelength = (TAU * R) / lobes, rho = r * 0.6;
-    const pitch = (TAU * R) / N;
-    if (pitch / 2 > rho * 0.95) throw new GenesisError({ severity: 'error', code: 'mechanics.pitch', message: `blades ${pitch.toFixed(1)} mm wide are too coarse for balls of radius ${r}`, path: 'params.tappetsPerLobe', hint: 'raise tappetsPerLobe' });
+    const pitch = (TAU * R) / N, widest = (TAU * (R + q.width / 2)) / N; // the wedges are widest at the rim
+    if (widest / 2 > rho * 0.95) throw new GenesisError({ severity: 'error', code: 'mechanics.pitch', message: `blades ${widest.toFixed(1)} mm wide are too coarse for balls of radius ${r.toFixed(1)}`, path: 'params.tappetsPerLobe', hint: 'raise tappetsPerLobe, or lower width' });
     const lift = waveLift(r + rho, 1.02 * pitch, wavelength / 2, q.lift);
     const slope = Math.max(...Array.from({ length: 200 }, (_, i) => { const u = (i / 200) * (wavelength / 2); return Math.abs(lift(u + 1e-3) - lift(u)) / 1e-3; }));
     if (slope > Math.tan((35 * Math.PI) / 180)) context.report('warning', 'mechanics.pressure-angle', `the cam reaches ${((Math.atan(slope) * 180) / Math.PI).toFixed(0)}°, steeper than followers like`);
@@ -137,7 +137,7 @@ export const waveCam = defineGenerator({
     const height = (angle: number): number => q.trough + lift(R * angle);
 
     const rollerR = 4, reach = 30, w2 = q.width / 2;
-    const blade = tappetMesh({ inner: R - w2, outer: R + w2, ring: R, pitchAngle: TAU / N, gap: q.gap, rho, rhoX: r * 1.4, depth: 13, edge: 0.22 });
+    const blade = tappetMesh({ inner: R - w2, outer: R + w2, ring: R, pitchAngle: TAU / N, gap: q.gap, rho, rhoX: Math.max(r * 1.4, w2 * 1.15), depth: 13, edge: 0.22 });
     const stem = lathe([[0, -reach + 1], [1.5, -reach + 1], [1.5, -12], [0, -12]], 20);
     const fork = extrude({ outer: [[-2.6, -1.4], [2.6, -1.4], [2.6, 1.4], [-2.6, 1.4]] }, { y0: -reach + rollerR - 0.6, y1: -reach + rollerR + 2.4, bevel: 0.3 });
     const roller = extrude({ outer: circle(rollerR, 40), holes: [circle(1.1, 20)] }, { y0: -2.3, y1: 2.3, bevel: 0.45, bevelSegments: 3 });

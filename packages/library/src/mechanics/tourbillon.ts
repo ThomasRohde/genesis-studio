@@ -10,7 +10,7 @@ const M = 1; // module of the crown wheel and the cage wheel
 /** Lyre in the plane of the two axes. u is horizontal, v is height above the seat. */
 function lyre(reach: number, axis: number): Outline {
   const right: [number, number][] = [];
-  const outer = reach + 5.4, inner = reach, r1 = 17, r0 = 5, n = 14;
+  const outer = reach + 5.4, inner = reach, r1 = 11, r0 = 5, n = 14; // with these radii the corner is as thick as the foot
   // Outer edge: out along the foot, round the corner and up to the boss.
   right.push([0, 0]);
   for (let i = 0; i <= n; i++) { const a = -Math.PI / 2 + (Math.PI / 2) * (i / n); right.push([outer - r1 + Math.cos(a) * r1, r1 + Math.sin(a) * r1]); }
@@ -33,8 +33,8 @@ export const tourbillon = defineGenerator({
   params: {
     turns: p.int(3, { min: -12, max: 12, group: 'Motion', locked: true, description: 'Turns of the lyre per loop. Match the shaft below it.' }),
     phase: p.float(0, { min: -180, max: 180, unit: '°', group: 'Motion', description: 'Where the lyre points when the loop starts. It decides when the gold wheel passes the camera.' }),
-    crownTeeth: p.int(80, { min: 40, max: 160, group: 'Teeth' }),
-    wheelTeeth: p.int(60, { min: 30, max: 90, group: 'Teeth' }),
+    crownTeeth: p.int(80, { min: 40, max: 160, group: 'Teeth', locked: true }),
+    wheelTeeth: p.int(60, { min: 30, max: 90, group: 'Teeth', locked: true }),
     beats: p.int(36, { min: 2, max: 120, group: 'Motion', description: 'Swings per loop.' }),
     amplitude: p.float(270, { min: 60, max: 320, unit: '°', group: 'Motion' }),
     coils: p.int(10, { min: 5, max: 16, group: 'Balance' }),

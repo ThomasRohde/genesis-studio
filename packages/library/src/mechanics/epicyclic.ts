@@ -10,9 +10,9 @@ export const epicyclicTrain = defineGenerator({
   notes: 'The carrier turns once per scene duration. With the ring fixed, the sun turns 1 + ring/sun times. The loop closes exactly when that ratio is a whole number.',
   tags: ['gear', 'planetary', 'horology', 'loop'], temporal: 'closed-form', cost: { cookMs: 120, triangles: 60000, instances: 60 },
   params: {
-    sunTeeth: p.int(48, { min: 12, max: 120, group: 'Teeth' }),
-    planetTeeth: p.int(24, { min: 10, max: 60, group: 'Teeth' }),
-    planets: p.int(6, { min: 2, max: 12, group: 'Teeth' }),
+    sunTeeth: p.int(48, { min: 12, max: 120, group: 'Teeth', locked: true }),
+    planetTeeth: p.int(24, { min: 10, max: 60, group: 'Teeth', locked: true }),
+    planets: p.int(6, { min: 2, max: 12, group: 'Teeth', locked: true }),
     module: p.float(1.5, { min: 0.4, max: 4, unit: 'mm', group: 'Teeth', locked: true }),
     height: p.float(48, { min: 0, max: 100, unit: 'mm', group: 'Placement', locked: true }),
     thickness: p.float(4.4, { min: 1, max: 12, unit: 'mm', group: 'Placement' }),

@@ -38,8 +38,6 @@ function holes(m: MeshData): number {
 }
 /** Bores that were left out because another part fills them. Anything else that is open is a mistake. */
 const FILLED = new Set(['balance staff', 'crown boss']);
-/** The bevel is wider than half the wall in a corner, so the inset outline crosses itself and the cap misses its rim. To repair: delete a name when its shape is right. */
-const CROSSED = new Set(['balance weights', 'cage screws', 'bezel screws', 'planet screws', 'ring screws', 'ring gear', 'cock screw', 'lyre']);
 const seen = new Set<string>();
 /** Each different mesh once, because most sets share a few. */
 const checkMesh = (m: MeshData, name: string, where = name): void => {
@@ -48,7 +46,7 @@ const checkMesh = (m: MeshData, name: string, where = name): void => {
   const { badNormals, triangles } = inspectMesh(m);
   expect(badNormals, `${where}: normals that are not unit vectors`).toBe(0);
   expect(triangles).toBeGreaterThan(0);
-  if (!FILLED.has(name) && !CROSSED.has(name)) expect(holes(m), `${where}: area of its holes`).toBeLessThan(1e-3);
+  if (!FILLED.has(name)) expect(holes(m), `${where}: area of its holes`).toBeLessThan(1e-3);
 };
 const cases = alone.flatMap((g) => [[g.id, 'defaults', g, {}] as const, ...Object.entries(g.examples ?? {}).map(([n, v]) => [g.id, n, g, v as Record<string, ParamValue>] as const)]);
 
@@ -92,8 +90,11 @@ describe('cooked alone', () => {
     const now = resolveParams(g.params, {}).values as Record<string, ParamValue>;
     for (let seed = 0; seed < 12; seed++) await finite(g, varyParams(g.params, now, createRandom(seed), 0.25) as Record<string, ParamValue>).catch((e: unknown) => { if (!(e instanceof GenesisError)) throw e; });
   }, 60_000);
-  // Every value is inside its range, yet the tappets are full of NaN and nobody is told. Turn this into a normal test when it is repaired.
-  it.fails('mechanics.wave-cam makes finite tappets for small balls with a high lift', () => finite(registry.resolve('mechanics.wave-cam'), { lobes: 6, ballRadius: 4.7, lift: 10, tappetsPerLobe: 6, width: 20, gap: 0.1 }));
+  it('mechanics.wave-cam makes finite tappets for small balls, or says that the blades are too coarse', async () => {
+    const g = registry.resolve('mechanics.wave-cam'), small = { lobes: 6, ballRadius: 4.7, lift: 10, width: 20, gap: 0.1 };
+    await expect(finite(g, { ...small, tappetsPerLobe: 6 })).rejects.toThrow(/mechanics\.pitch/);
+    await finite(g, { ...small, tappetsPerLobe: 16 });
+  });
 });
 
 describe('surface programs', () => {

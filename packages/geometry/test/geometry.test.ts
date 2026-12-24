@@ -47,3 +47,15 @@ describe('gears mesh without interference through a whole tooth cycle', () => {
     }
   });
 });
+
+describe('a bevel wider than the shape allows', () => {
+  it('lets edges shorter than itself shrink away', () => {
+    const nick: Outline = [[0, 0], [10, 0], [10, 5], [9.9, 5.1], [9.8, 5.2], [9.7, 10], [0, 10]];
+    closed(extrude({ outer: nick }, { y0: 0, y1: 4, bevel: 0.8, bevelSegments: 3 }));
+  });
+  it('gets narrower between two walls that are close', () => {
+    const m = extrude({ outer: [[0, 0], [20, 0], [20, 1], [0, 1]] }, { y0: 0, y1: 4, bevel: 0.8 });
+    closed(m);
+    expect(m.positions.filter((_, i) => i % 3 === 1).some((y) => y > 0 && y < 0.8)).toBe(true);
+  });
+});
