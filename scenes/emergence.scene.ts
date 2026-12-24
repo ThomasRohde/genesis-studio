@@ -16,18 +16,18 @@ const cuts = [
   cut('veins', 'Veins', 9.5, 14, { focalLength: 100, fStop: 8 }, { azimuth: -110, elevation: -4, distance: 600, focusOffset: -60 }, { azimuth: -86, elevation: 6, distance: 480, focusOffset: -60 }),
   cut('claim', 'Growth', 14, 19.5, { focalLength: 85, fStop: 11 }, { azimuth: -70, elevation: 20, distance: 840, focusOffset: -60 }, { azimuth: -100, elevation: 10, distance: 900, focusOffset: -65 }),
   cut('light', 'Light', 19.5, 24.5, { focalLength: 100, fStop: 7 }, { azimuth: -52, elevation: 4, distance: 420, focusOffset: -80, targetY: 14 }, { azimuth: -78, elevation: 10, distance: 340, focusOffset: -80, targetY: 6 }),
-  cut('whole', 'Whole', 24.5, 32, { focalLength: 85, fStop: 14 }, { azimuth: -78, elevation: 8, distance: 780, focusOffset: -70 }, { azimuth: -112, elevation: 15, distance: 1040, focusOffset: -70 }),
+  cut('whole', 'Whole', 24.5, 32, { focalLength: 85, fStop: 4 }, { azimuth: -78, elevation: 8, distance: 760, focusOffset: -78 }, { azimuth: -112, elevation: 15, distance: 980, focusOffset: -78 }),
 ];
 
 /** Units are millimetres. The rules never change, only how much each of them counts. */
 export default defineScene({
   name: 'emergence',
   title: 'Emergence',
-  description: 'One million blind bodies follow a handful of local rules. Dust becomes a murmuration, the murmuration lays down veins, the veins grow a chemical coral around a dark heart, and light runs through all of it.',
+  description: '1.4 million blind bodies follow a handful of local rules. Dust becomes a murmuration, the murmuration lays down veins, the veins grow a chemical coral around a dark heart, and light runs through all of it.',
   seed: 11, duration: 32, fps: 24, loop: false, metresPerUnit: 0.001, shutter: 0.5,
   nodes: [
-    { id: 'colony', label: 'Colony', generator: 'simulation.colony@1', params: { shells: 1, shellWidth: 11.5, coarseness: 1.45, kill: 0.0653, level: 0.3, hold: 5, iridescence: 420, glow: 7 } },
-    { id: 'light', label: 'Light', generator: 'lighting.void@1', params: { size: 95, key: 34, keyAzimuth: 172, keyElevation: 40, rim: 75, rimAzimuth: 25, fill: 0.25, ambient: 0.008 } },
+    { id: 'colony', label: 'Colony', generator: 'simulation.colony@1', params: { bodies: 1_400_000, body: 0.33, shells: 1, shellWidth: 11.5, coarseness: 1.45, kill: 0.0653, level: 0.3, hold: 5, iridescence: 420, glow: 7 } },
+    { id: 'light', label: 'Light', generator: 'lighting.void@1', params: { size: 95, key: 26, keyAzimuth: 172, keyElevation: 40, rim: 75, rimAzimuth: 25, fill: 0.25, ambient: 0.008 } },
     ...cuts.map((c) => c.node),
   ],
   output: [ref('colony', 'scene'), ref('light', 'scene')],
@@ -40,6 +40,9 @@ export default defineScene({
     track('colony', 'inoculate', [[0, 0], [9.5, 0], [10.5, 0.02], [13, 0.02], [14, 0], [32, 0]]),
     track('colony', 'chemistry', [[0, 0], [13, 0], [17, 4], [32, 4]]),
     track('colony', 'shine', [[0, 0], [7, 0], [10, 0.7], [18, 0.7], [23, 1], [32, 1]]),
+    track('colony', 'pressure', [[0, 1.2], [15, 1.2], [19, 1.6], [32, 1.6]]),
+    track('colony', 'packing', [[0, 8], [15, 8], [19, 4.5], [32, 4.5]]),
+    track('light', 'key', [[0, 26], [23.5, 26], [29, 4], [32, 3]]),
     ...cuts.flatMap((c) => c.tracks),
   ],
   grade: { exposure: 0, contrast: 1.15, saturation: 1.1, bloom: 0.07, vignette: 0.35, grain: 0.01 },
