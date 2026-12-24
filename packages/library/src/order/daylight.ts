@@ -4,7 +4,7 @@ import { fixed } from '../instances.ts';
 import { kelvin } from '../studio/lighting.ts';
 
 /**
- * Dark plaster with the ground plan of the choreography inlaid in brass: the square of the sheet, the circles of the torus
+ * Dark plaster with the ground plan of the choreography inlaid in brass: the circles of the torus
  * and the rays and rim of the sun. a = [spacing, pieces per side, line width, strength].
  */
 export const GROUND_PLAN: SurfaceProgram = {
@@ -23,12 +23,11 @@ fn fin_ground_plan(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   (*s).base *= 1.0 + (v - 0.47) * 0.05;
   if (abs((*s).n.y) < 0.99) { return; }
   var k = 0.0;
-  let m = max(abs(q.x), abs(q.y)); k = max(k, fin_ground_plan_line(m - side * 0.5, a.z * 1.6, f));
   for (var i = 0; i < 3; i++) { k = max(k, fin_ground_plan_line(r - ring * f32(i + 1), a.z, f)); }
   k = max(k, fin_ground_plan_line(r - ring - side, a.z * 1.6, f));
   if (r > ring && r < ring + side) {
     let t = atan2(q.y, q.x) / 6.2831853 * a.y; let d = (fract(t) - 0.5) * 6.2831853 * r / a.y;
-    k = max(k, 0.7 * fin_ground_plan_line(d, a.z * 0.7, f));
+    k = max(k, 0.5 * fin_ground_plan_line(d, a.z * 0.7, f));
   }
   (*s).base = mix((*s).base, vec3f(0.62, 0.40, 0.17), k * a.w); (*s).roughness = mix((*s).roughness, 0.4, k * a.w);
 }`,
@@ -37,7 +36,7 @@ fn fin_ground_plan(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
 export const daylightStudio = defineGenerator({
   id: 'lighting.daylight-studio', version: '1.0.0', category: 'lighting',
   title: 'Daylight studio',
-  summary: 'A seamless petrol-blue room under an even sky. One small warm sun draws crisp shadows, a wide cool window stands behind as a rim, and a ground plan is inlaid in the floor in brass.',
+  summary: 'A seamless petrol-blue room under an even sky. One small warm sun draws crisp shadows, a wide cool window stands behind as a rim, a long strip light draws a line of reflections, and a ground plan is inlaid in the floor in brass.',
   notes: 'Built for thousands of small matt and glazed parts: even light means little noise. sunAzimuth −90° shines from +Z, as for cameras.',
   tags: ['light', 'daylight', 'high key'], temporal: 'static', cost: { cookMs: 5, triangles: 8000, instances: 1 },
   params: {
@@ -45,6 +44,8 @@ export const daylightStudio = defineGenerator({
     sunAzimuth: p.float(-168, { min: -720, max: 720, unit: '°', group: 'Sun' }), sunElevation: p.float(35, { min: 5, max: 89, unit: '°', group: 'Sun' }),
     sunSize: p.float(200, { min: 5, max: 1500, group: 'Sun', description: 'Diameter. A larger sun has softer shadows.' }),
     window: p.float(4, { min: 0, max: 60, group: 'Window' }), windowTemperature: p.float(7200, { min: 1800, max: 12000, unit: 'K', group: 'Window' }), windowAzimuth: p.float(80, { min: -720, max: 720, unit: '°', group: 'Window' }),
+    strip: p.float(12, { min: 0, max: 200, group: 'Strip', description: 'A long narrow light. Polished parts show it as a line that travels when its height changes.' }), stripTemperature: p.float(6000, { min: 1800, max: 12000, unit: 'K', group: 'Strip' }),
+    stripAzimuth: p.float(90, { min: -720, max: 720, unit: '°', group: 'Strip' }), stripElevation: p.float(35, { min: 5, max: 89, unit: '°', group: 'Strip' }),
     sky: p.float(0.2, { min: 0, max: 10, group: 'Sky' }),
     floor: p.color([0.016, 0.037, 0.05], { group: 'Room' }), plan: p.float(0.55, { min: 0, max: 1, group: 'Room', description: 'Strength of the lines on the floor.' }),
     spacing: p.float(10, { min: 1, max: 100, group: 'Room', locked: true }), side: p.int(64, { min: 8, max: 64, group: 'Room', locked: true }),
@@ -56,6 +57,7 @@ export const daylightStudio = defineGenerator({
     const lights: AreaLight[] = ([
       { name: 'sun', shape: 'disc', position: from(q.sunAzimuth, q.sunElevation, 2300), target: [0, 100, 0], size: [q.sunSize, q.sunSize], radiance: colour(q.sunTemperature, q.sun), falloff: 0, visible: false },
       { name: 'window', shape: 'rect', position: from(q.windowAzimuth, 34, 2300), target: [0, 120, 0], size: [1500, 900], radiance: colour(q.windowTemperature, q.window), falloff: 0.6, visible: false },
+      { name: 'strip', shape: 'rect', position: from(q.stripAzimuth, q.stripElevation, 1900), target: [0, 120, 0], size: [2600, 130], radiance: colour(q.stripTemperature, q.strip), falloff: 0, visible: false },
     ] satisfies AreaLight[]).filter((l) => l.radiance[1] > 0);
     // A floor that rises into a wall without an edge.
     const flat = 2500, bend = 1100, top = 2000, inner = Array.from({ length: 25 }, (_, i): [number, number] => { const a = (i / 24) * (Math.PI / 2); return [flat + bend * Math.sin(a), bend * (1 - Math.cos(a))]; });

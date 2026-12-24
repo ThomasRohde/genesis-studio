@@ -28,20 +28,19 @@ const SOLO = { x: (21 - 31.5) * 10, y: 212, z: (59 - 31.5) * 10 };
  */
 const PULL: Ease = [0.55, 0.02, 0.75, 1], PUSH: Ease = [0.25, 0, 0.45, 0.98], LATE: Ease = [0.65, 0, 0.75, 1], EARLY: Ease = [0.25, 0, 0.35, 1];
 const cuts = [
-  cut('storm', 'Storm', 0, 3.75, { azimuth: [[0, -112, 'linear'], [3.75, -124]], elevation: [[0, 27], [3.75, 22]], distance: [[0, 105, PULL], [3.75, 780]], targetX: [[0, SOLO.x, LATE], [3.75, 0]], targetY: [[0, SOLO.y], [3.75, 215]], targetZ: [[0, SOLO.z, LATE], [3.75, 60]], focalLength: 32, fStop: 13 }),
+  cut('storm', 'Storm', 0, 3.75, { azimuth: [[0, -112, 'linear'], [3.75, -124]], elevation: [[0, 27], [3.75, 22]], distance: [[0, 125, PULL], [3.75, 690]], targetX: [[0, SOLO.x, LATE], [3.75, 0]], targetY: [[0, SOLO.y], [3.75, 215]], targetZ: [[0, SOLO.z, LATE], [3.75, 60]], focalLength: 32, fStop: 13 }),
   cut('breakers', 'Breakers', 3.75, 6, { azimuth: [[3.75, -97, 'linear'], [6, -86]], elevation: [[3.75, 15, 'linear'], [6, 18]], distance: [[3.75, 470, 'linear'], [6, 430]], targetY: 212, focalLength: 30, fStop: 13 }),
   cut('settle', 'Settling', 6, 8, { azimuth: [[6, -64, 'linear'], [8, -70]], elevation: [[6, 50, 'linear'], [8, 44]], distance: [[6, 760, 'linear'], [8, 600]], targetY: 205, focalLength: 40, fStop: 16 }),
-  cut('perfect', 'Perfect', 8, 9.5, { azimuth: [[8, -91, 'linear'], [9.5, -90]], elevation: 88, distance: [[8, 1640, 'linear'], [9.5, 1560]], targetY: 205, focalLength: 45, fStop: 16 }),
-  cut('swell', 'Swell', 9.5, 10.75, { azimuth: [[9.5, -114, 'linear'], [10.75, -107]], elevation: [[9.5, 23, 'linear'], [10.75, 20]], distance: [[9.5, 270, 'linear'], [10.75, 330]], targetX: 20, targetZ: 40, targetY: 208, focalLength: 45, fStop: 13 }),
-  cut('close', 'Closing', 10.75, 14, { azimuth: [[10.75, -40, 'linear'], [14, -72]], elevation: [[10.75, 17], [14, 26]], distance: [[10.75, 1240], [14, 1230]], targetY: [[10.75, 190], [14, 165]], focalLength: 45, fStop: 16 }),
+  cut('glide', 'Glide', 8, 10.5, { azimuth: [[8, -128, 'linear'], [10.5, -106]], elevation: [[8, 17, 'linear'], [10.5, 22]], distance: [[8, 215, 'linear'], [10.5, 330]], targetX: [[8, -20, 'linear'], [10.5, 30]], targetZ: 40, targetY: 208, focalLength: 45, fStop: 13 }),
+  cut('close', 'Closing', 10.5, 14, { azimuth: [[10.5, -40, 'linear'], [14, -72]], elevation: [[10.5, 17], [14, 26]], distance: [[10.5, 1240], [14, 1230]], targetY: [[10.5, 190], [14, 165]], focalLength: 45, fStop: 16 }),
   cut('ring', 'Ring', 14, 18, { azimuth: [[14, -100, 'linear'], [18, -70]], elevation: [[14, 22], [17.5, 36], [18, 36]], distance: [[14, 1220], [17.5, 1130], [18, 1130]], targetY: 158, focalLength: 45, fStop: 16 }),
-  cut('bloom', 'Bloom', 18, 23.5, { azimuth: [[18, -96, 'linear'], [23.5, -86]], elevation: [[18, 27], [18.5, 27], [21, 80], [22, 80], [23.5, 52]], distance: [[18, 1350], [20.5, 1950], [22.5, 1900], [23.5, 1250]], targetY: [[18, 165], [20.75, 95], [22, 95], [23.5, 200]], focalLength: 45, fStop: 22 }),
-  cut('unrest', 'Unrest', 23.5, DURATION, { azimuth: [[23.5, -84, 'linear'], [30, -112]], elevation: [[23.5, 52], [25.5, 52], [29.25, 27]], distance: [[23.5, 900], [25.5, 1080, PUSH], [29.25, 105]], targetX: [[25.5, 0, EARLY], [29.25, SOLO.x]], targetY: [[23.5, 200], [25.5, 205], [29.25, SOLO.y]], targetZ: [[25.5, 40, EARLY], [29.25, SOLO.z]], focalLength: 32, fStop: 13 }),
+  cut('bloom', 'Bloom', 18, 23.5, { azimuth: [[18, -100, 'linear'], [23.5, -82]], elevation: [[18, 26], [22, 38], [23.5, 52]], distance: [[18, 1350], [20.75, 2400], [22, 2400], [23.5, 1400]], targetY: [[18, 165], [20.75, 50], [22, 50], [23.5, 200]], focalLength: 45, fStop: 22 }),
+  cut('unrest', 'Unrest', 23.5, DURATION, { azimuth: [[23.5, -84, 'linear'], [30, -112]], elevation: [[23.5, 52], [24.75, 52], [29.25, 27]], distance: [[23.5, 960], [24.75, 1040, PUSH], [29.25, 125]], targetX: [[24.75, 0, EARLY], [29.25, SOLO.x]], targetY: [[23.5, 200], [24.75, 205], [29.25, SOLO.y]], targetZ: [[24.75, 40, EARLY], [29.25, SOLO.z]], focalLength: 32, fStop: 13 }),
 ];
 
 /**
  * Units are millimetres. 4096 pieces, and every one of them has a place. The first act sorts them, the second closes the sheet
- * twice, the third lets the rings run apart and meet again, turns all of them to gold and opens them into a sun, in which the colours come back. Then the
+ * twice, the third lets the rings run apart and meet again, turns all of them to gold and opens them into a sun, in which the colours come back and one swell runs outwards. Then the
  * disorder grows again from the smallest exchange to the largest, until a single piece moves in a still field and wakes the others.
  */
 export default defineScene({
@@ -64,12 +63,21 @@ export default defineScene({
     track('pieces', 'wave', [[14, 0, [0.3, 0, 0.7, 1]], [15.75, 0.15, [0.3, 0, 0.7, 1]], [17.5, 0]]),
     // All gold is the held breath. The colour comes back while the sun opens.
     track('pieces', 'flip', [[15.75, 0], [17.5, 1], [18, 1], [20.5, 2]], 'linear'),
+    // The answer to the opening: one swell runs out through all rays at once.
+    track('pieces', 'pulse', [[20.6, 0], [22, 1]], 'linear'),
     // Everything rests. One piece turns over and lands, a breath passes, and with its row the first exchange begins.
     track('pieces', 'solo', [[28.4, 0], [29.65, 1]], 'linear'),
-    // The sun wanders and grows warm until the rings open, and is back where it was at the end.
-    track('light', 'sun', [[0, 1300], [9.5, 1300], [16.5, 800], [18, 800], [20.5, 2100], [22, 2100], [24.5, 1300], [30, 1300]]),
+    // Every act has its light: low and raking for the sorting, a dark stage with a hard rim for the ring, and a warm swell for
+    // the opening. All of it is back where it was at the end.
+    track('light', 'sun', [[0, 1700], [10, 1700], [12, 750], [18, 600], [20.6, 2800], [22, 2600], [24.5, 1700], [30, 1700]]),
+    track('light', 'sunElevation', [[0, 27], [10, 27], [18, 30], [20.6, 46], [22, 46], [24.5, 27], [30, 27]]),
     track('light', 'sunAzimuth', [[0, -168], [9, -142], [18, -196], [23.5, -150], [30, -168]]),
     track('light', 'sunTemperature', [[0, 4700], [9.5, 5000], [17.5, 3700], [20.5, 3500], [24.5, 4700], [30, 4700]]),
+    track('light', 'window', [[0, 4], [10, 4], [12, 15], [18, 17], [20.6, 5], [24.5, 4], [30, 4]]),
+    track('light', 'sky', [[0, 0.17], [10, 0.17], [12, 0.06], [18, 0.05], [20.6, 0.22], [22, 0.22], [24.5, 0.17], [30, 0.17]]),
+    // The line of reflections travels over the sheet, round the ring and out through the sun.
+    track('light', 'stripElevation', [[0, 40], [8, 22], [10.5, 48], [14, 20], [18, 62], [20.6, 30], [22, 58], [30, 40]]),
+    track('light', 'plan', [[0, 0.5], [12, 0.5], [18, 0.4], [20, 0.15], [22, 0.15], [24, 0.5], [30, 0.5]]),
     ...cuts.flatMap((c) => c.tracks),
   ],
   grade: { exposure: 0, contrast: 1.12, saturation: 1.05, bloom: 0.03, vignette: 0.22, grain: 0.008 },

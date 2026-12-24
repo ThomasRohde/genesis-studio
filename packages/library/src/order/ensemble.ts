@@ -19,7 +19,7 @@ export const perfectOrder = defineGenerator({
     'Everything that happens is one of a few live numbers, so the whole choreography is in the tracks of the scene and its rhythm can be read and changed there.',
     'order: 0 is disorder, and each whole number is one finished stage of exchanges. In the middle of the range everything is in place, and at the end the same disorder is back. Key it linearly: the pieces ease by themselves.',
     'form: 0 sheet, 1 cylinder, 2 torus, 3 sun, 4 sheet. Let it rest on whole numbers.',
-    'turn and wave move closed rings. Both must be whole, and wave 0, when form leaves 2. ripple 0 and 1 are flat. flip 0 shows glaze, 1 gold, 2 glaze again.',
+    'turn and wave move closed rings. Both must be whole, and wave 0, when form leaves 2. ripple and pulse are flat at 0 and 1. flip 0 shows glaze, 1 gold, 2 glaze again.',
     'While pieces change places on the flat sheet the least distance between two centres is exactly one spacing. packages/library/test/order.test.ts proves it for all pieces.',
   ].join(' '),
   tags: ['choreography', 'sorting', 'loop', 'kinetic'], temporal: 'closed-form', cost: { cookMs: 60, triangles: 3000, instances: 8192 },
@@ -36,6 +36,8 @@ export const perfectOrder = defineGenerator({
     drift: p.float(0, { min: -8, max: 8, group: 'Score', live: true, description: 'Moves the places of the rings that run ahead, in whole folds.' }),
     flip: p.float(0, { min: 0, max: 2, group: 'Score', live: true }),
     ripple: p.float(0, { min: 0, max: 1, group: 'Score', live: true, description: 'Way of one ring-shaped swell from the middle to beyond the corners.' }),
+    pulse: p.float(0, { min: 0, max: 1, group: 'Score', live: true, description: 'Way of one swell along all rows at once, from their first piece to beyond their last. In the sun that is outwards.' }),
+    pulseHeight: p.float(3.2, { min: 0, max: 6, group: 'Score', description: 'In spacings.' }),
     solo: p.float(0, { min: 0, max: 1, group: 'Score', live: true, description: 'One piece jumps and turns over once, alone. Move it only while order rests.' }),
     soloColumn: p.int(21, { min: 0, max: 63, group: 'Score' }), soloRow: p.int(59, { min: 0, max: 63, group: 'Score', description: 'Row of the piece that jumps alone. The first exchange starts at the last row.' }),
     rippleHeight: p.float(2.2, { min: 0, max: 6, group: 'Score', description: 'In spacings.' }),
@@ -68,7 +70,7 @@ export const perfectOrder = defineGenerator({
     let placedFor = '';
     /** Places all pieces for one instant. Every set reads the same result, so it is kept until one of the numbers behind it changes. */
     const place = (t: number): void => {
-      const order = s.order(t) % last, form = s.form(t), turn = s.turn(t) * TAU, wave = s.wave(t) * TAU, drift = s.drift(t) * TAU, flip = s.flip(t), ripple = s.ripple(t), solo = s.solo(t), key = `${order},${form},${turn},${wave},${drift},${flip},${ripple},${solo}`;
+      const order = s.order(t) % last, form = s.form(t), turn = s.turn(t) * TAU, wave = s.wave(t) * TAU, drift = s.drift(t) * TAU, flip = s.flip(t), ripple = s.ripple(t), solo = s.solo(t), pulse = s.pulse(t), key = `${order},${form},${turn},${wave},${drift},${flip},${ripple},${solo},${pulse}`;
       if (key === placedFor) return;
       placedFor = key;
       const k = Math.min(last - 1, Math.floor(order)), u = order - k, stage = net.stages[k], from = net.cells[k], to = net.cells[k + 1], start = begins(k), turns = k < last / 2 ? q.somersaults : q.returnSomersaults;
@@ -85,6 +87,7 @@ export const perfectOrder = defineGenerator({
           const dx = i - c, dz = j - c, d = Math.hypot(dx, dz) || 1, e = (d - front) / 3.4, bell = q.rippleHeight * Math.exp(-e * e), slope = (bell * -2 * e) / 3.4;
           lift += bell * S; si = (slope * dx) / d; sj = (slope * dz) / d;
         }
+        if (pulse > 0 && pulse < 1) { const e = (i + 17 - pulse * (n + 34)) / 5, bell = q.pulseHeight * Math.exp(-e * e); lift += bell * S; si += (bell * -2 * e) / 5; }
         let turnover = 0;
         if (solo > 0 && solo < 1 && a === soloCell) { lift += 3 * S * Math.sin(Math.PI * smoother(solo)) ** 2; turnover = TAU * smoother(Math.min(1, solo * 1.5)); /* gold on the way up, glaze from the top on */ }
         placeOn(form, bend, i, j, lift, turn + wave * Math.sin((TAU * q.folds * (j - c)) / n + drift), at);
@@ -117,7 +120,7 @@ export const perfectOrder = defineGenerator({
       ...tones.map((pieces, k) => set(`glazed caps ${k + 1}`, cap, glaze(k, tide(k / (n - 1), q.chroma), S), pieces)).filter((x) => x.count > 0),
       set('gilt cups', cup, metals.turned('gilt', GILT, 0.28), Array.from({ length: count }, (_, i) => i)),
     ] };
-    const events = moments({ net, bend, duration: context.duration, order: s.order, form: s.form, flip: s.flip, ripple: s.ripple, solo: s.solo, soloAt: [soloCell % n, Math.floor(soloCell / n)], turn: s.turn, wave: s.wave, lag: q.lag, start: (k, x) => begins(k)(x), petal: (j) => petal(bend, j) });
+    const events = moments({ net, bend, duration: context.duration, order: s.order, form: s.form, flip: s.flip, ripple: s.ripple, pulse: s.pulse, solo: s.solo, soloAt: [soloCell % n, Math.floor(soloCell / n)], turn: s.turn, wave: s.wave, lag: q.lag, start: (k, x) => begins(k)(x), petal: (j) => petal(bend, j) });
     return { outputs: { events, scene } };
   },
 });

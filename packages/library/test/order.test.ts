@@ -111,7 +111,7 @@ describe('the events', () => {
   it('follow the score', () => {
     const near = (name: string, ...spans: [number, number?][]): void => { const all = of(name); expect(all).toHaveLength(spans.length); spans.forEach(([t, until], i) => { expect(all[i].t).toBeCloseTo(t, 1); if (until) expect(all[i].until).toBeCloseTo(until, 1); }); };
     expect(of('exchange').map((e) => e.part)).toEqual(Array.from({ length: 24 }, (_, i) => i));
-    near('ripple', [9.5, 11]); near('join', [12, 14]); near('turn', [14, 17.5]); near('flip', [15.75, 17.5], [18, 20.5]); near('fold', [22, 23.5]); near('solo', [28.4, 29.65]);
+    near('ripple', [9.5, 11]); near('join', [12, 14]); near('turn', [14, 17.5]); near('flip', [15.75, 17.5], [18, 20.5]); near('fold', [22, 23.5]); near('solo', [28.4, 29.65]); near('pulse', [20.6, 22]);
     expect(of('close')).toHaveLength(SIDE); expect(of('open')).toHaveLength(SIDE);
     expect(of('open')[0].t).toBeGreaterThan(19); expect(of('open')[SIDE - 1].t).toBeCloseTo(20.75, 1);
     const landings = of('landing');

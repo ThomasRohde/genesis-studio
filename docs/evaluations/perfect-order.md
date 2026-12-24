@@ -2,17 +2,17 @@
 
 Each round has a new critic, a separate agent that sees only pictures, never the code or earlier scores. Scores run from 0 to 10. The critics saw sheets and stills, not playback, so rhythm and flicker are inferred. Performance was not judged, and the total is scaled over the other 90 points.
 
-| Criterion | Weight | Round 1 | Round 2 |
-|---|---|---|---|
-| Composition | 15 | 5.5 | 6.5 |
-| Lighting and materials | 15 | 5 | 6.5 |
-| Motion | 15 | 6 | 6.5, provisional |
-| Geometric richness | 10 | 6 | 6 |
-| Originality | 10 | 5 | 5.5 |
-| Computational complexity | 10 | 6.5 | 6.5 |
-| Technical execution | 10 | 5.5 | 6.5 |
-| Emotional impact | 5 | 4.5 | 5.5 |
-| **Total** | 90 | **5.6** | **6.3** |
+| Criterion | Weight | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|---|
+| Composition | 15 | 5.5 | 6.5 | 6.5 |
+| Lighting and materials | 15 | 5 | 6.5 | 6 |
+| Motion | 15 | 6 | 6.5, provisional | 6, provisional |
+| Geometric richness | 10 | 6 | 6 | 6.5 |
+| Originality | 10 | 5 | 5.5 | 5.5 |
+| Computational complexity | 10 | 6.5 | 6.5 | 7 |
+| Technical execution | 10 | 5.5 | 6.5 | 6 |
+| Emotional impact | 5 | 4.5 | 5.5 | 5 |
+| **Total** | 90 | **5.6** | **6.3** | **6.1** |
 
 ## Round 1
 
@@ -42,4 +42,17 @@ A new critic judged the second version from 24 frames of 640 × 360 with 48 samp
 | Weakest shot: the view from above at 3.75 s | A low camera in front of the breaking rows |
 | The single piece shows only gold | It turns its glaze up at the top of its jump, and the field rests for a moment before the loop starts again |
 
-The changes are the work of the author. Whether they cure the faults of round 2 is for the next critic to say.
+## Round 3
+
+A new critic judged the third version from 24 frames of the same size. The total is 0.2 lower than in round 2. The critics differ in strictness, so a step this small says little. Strongest moments: the ring that peels open at 19.2 to 19.6 s, the single piece above its empty place, and the first frame.
+
+| Fault, worst first | Change in the fourth version |
+|---|---|
+| An empty set, and light that barely develops | A light for every act: low and raking for the sorting, a dark stage with a hard rim for the ring, a warm swell for the opening |
+| Enamel and gold are lost in wide shots | A long strip light whose reflection travels over the pieces. The wide shots themselves remain |
+| The climax goes flat in the view from above | One low camera through the whole opening, the whole sun in frame, and one swell that runs out through all rays at once |
+| Several groups move at once while sorting | Not changed. The network exchanges in parallel, and that is its nature |
+| The brass lines compete with the rays | The square is gone, the spokes are weaker, and the drawing fades while the rings open |
+| Weakest shot: the finished pattern from above at 8 s | A low glide over the surface while the last rows land, which runs on into the swell |
+
+The changes are the work of the author, and no independent critic has judged the fourth version.
