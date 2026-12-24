@@ -1,0 +1,46 @@
+import { defineScene, ref, type Ease, type ParamTrack, type SceneNode, type Shot } from '@genesis/sdk';
+
+type Keys = readonly (readonly [seconds: number, value: number])[];
+const track = (node: string, param: string, keys: Keys, ease: Ease = 'smooth'): ParamTrack => ({ node, param, keys: keys.map(([t, value]) => ({ t, value, ease })) });
+
+/** One shot: a camera that drifts evenly from its first pose to its last. */
+interface Pose { azimuth: number; elevation: number; distance: number; focusOffset: number; targetX?: number; targetY?: number; targetZ?: number }
+const cut = (id: string, label: string, start: number, end: number, lens: { focalLength: number; fStop: number }, from: Pose, to: Pose): { node: SceneNode; shot: Shot; tracks: ParamTrack[] } => ({
+  node: { id: `cam-${id}`, label: `${label} camera`, generator: 'camera.orbit@1', params: { targetY: 0, ...from, ...lens } },
+  shot: { id, label, start, end, camera: ref(`cam-${id}`, 'camera') },
+  tracks: (Object.keys(from) as (keyof Pose)[]).filter((k) => from[k] !== to[k]).map((k) => track(`cam-${id}`, k, [[start, from[k]!], [end, to[k]!]], 'linear')),
+});
+const cuts = [
+  cut('dust', 'Dust', 0, 5, { focalLength: 85, fStop: 5.6 }, { azimuth: -118, elevation: 16, distance: 300, focusOffset: -92 }, { azimuth: -96, elevation: 10, distance: 620, focusOffset: -84 }),
+  cut('flock', 'Murmuration', 5, 9.5, { focalLength: 85, fStop: 11 }, { azimuth: -84, elevation: 6, distance: 860, focusOffset: -60 }, { azimuth: -62, elevation: 12, distance: 800, focusOffset: -60 }),
+  cut('veins', 'Veins', 9.5, 14, { focalLength: 100, fStop: 8 }, { azimuth: -110, elevation: -4, distance: 600, focusOffset: -60 }, { azimuth: -86, elevation: 6, distance: 480, focusOffset: -60 }),
+  cut('claim', 'Growth', 14, 19.5, { focalLength: 85, fStop: 11 }, { azimuth: -70, elevation: 20, distance: 840, focusOffset: -60 }, { azimuth: -100, elevation: 10, distance: 900, focusOffset: -65 }),
+  cut('light', 'Light', 19.5, 24.5, { focalLength: 100, fStop: 7 }, { azimuth: -52, elevation: 4, distance: 420, focusOffset: -80, targetY: 14 }, { azimuth: -78, elevation: 10, distance: 340, focusOffset: -80, targetY: 6 }),
+  cut('whole', 'Whole', 24.5, 32, { focalLength: 85, fStop: 14 }, { azimuth: -78, elevation: 8, distance: 780, focusOffset: -70 }, { azimuth: -112, elevation: 15, distance: 1040, focusOffset: -70 }),
+];
+
+/** Units are millimetres. The rules never change, only how much each of them counts. */
+export default defineScene({
+  name: 'emergence',
+  title: 'Emergence',
+  description: 'One million blind bodies follow a handful of local rules. Dust becomes a murmuration, the murmuration lays down veins, the veins grow a chemical coral around a dark heart, and light runs through all of it.',
+  seed: 11, duration: 32, fps: 24, loop: false, metresPerUnit: 0.001, shutter: 0.5,
+  nodes: [
+    { id: 'colony', label: 'Colony', generator: 'simulation.colony@1', params: { shells: 1, shellWidth: 11.5, coarseness: 1.45, kill: 0.0653, level: 0.3, hold: 5, iridescence: 420, glow: 7 } },
+    { id: 'light', label: 'Light', generator: 'lighting.void@1', params: { size: 95, key: 34, keyAzimuth: 172, keyElevation: 40, rim: 75, rimAzimuth: 25, fill: 0.25, ambient: 0.008 } },
+    ...cuts.map((c) => c.node),
+  ],
+  output: [ref('colony', 'scene'), ref('light', 'scene')],
+  shots: cuts.map((c) => c.shot),
+  tracks: [
+    track('colony', 'align', [[0, 0.2], [2, 2.4], [6, 2.4], [9, 0.25], [32, 0.25]]),
+    track('colony', 'trail', [[0, 0], [4.5, 0], [7.5, 2.2], [14, 2.2], [17, 0.3], [32, 0.3]]),
+    track('colony', 'wander', [[0, 0.5], [6, 0.7], [9, 0.08], [32, 0.08]]),
+    track('colony', 'speed', [[0, 14], [3, 34], [7, 30], [10, 18], [13.5, 18], [17, 28], [24, 16], [32, 14]]),
+    track('colony', 'inoculate', [[0, 0], [9.5, 0], [10.5, 0.02], [13, 0.02], [14, 0], [32, 0]]),
+    track('colony', 'chemistry', [[0, 0], [13, 0], [17, 4], [32, 4]]),
+    track('colony', 'shine', [[0, 0], [7, 0], [10, 0.7], [18, 0.7], [23, 1], [32, 1]]),
+    ...cuts.flatMap((c) => c.tracks),
+  ],
+  grade: { exposure: 0, contrast: 1.15, saturation: 1.1, bloom: 0.07, vignette: 0.35, grain: 0.01 },
+});

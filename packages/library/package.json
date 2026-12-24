@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@genesis/sdk": "workspace:*", "@genesis/geometry": "workspace:*" }
+  "dependencies": { "@genesis/sdk": "workspace:*", "@genesis/geometry": "workspace:*", "@genesis/simulation": "workspace:*" }
 }
