@@ -23,7 +23,7 @@ export const SPARK_SKIN: SurfaceProgram = {
   wgsl: /* wgsl */ `
 fn sim_spark(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   let d = (*s).data;                                         // light from speed, random
-  (*s).emission = mix(b.xyz, vec3f(1.0, 0.9, 0.75), d.x * a.y) * a.x * (0.08 + d.x * d.x) * (0.5 + d.y);
+  (*s).emission = mix(b.xyz, vec3f(1.0, 0.9, 0.75), d.x * a.y) * a.x * (0.012 + d.x * d.x) * (0.5 + d.y);
 }`,
 };
 
@@ -113,7 +113,7 @@ export const liquid = defineGenerator({
     const instances: InstanceSet[] = [];
     if (q.metal > 0) instances.push({ name: 'metal', shape: shape(`${id}a`, 'x'), ...place, material: { name: 'liquid metal', baseColor: q.color, metallic: 1, roughness: q.roughness, filmIor: 1.7, finish: { program: LIQUID_SKIN, a: [q.film, q.filmBands, q.bandScale, 0], b: [...q.hollow, q.hollowTint] } } });
     if (q.metal < 1 && q.showSecond) instances.push({ name: 'clear liquid', shape: shape(`${id}b`, 'y'), ...place, material: { name: 'clear liquid', baseColor: [1, 1, 1], metallic: 0, roughness: 0.02, transmission: 1, ior: q.ior, absorption: q.tint.map((c) => -Math.log(Math.max(c, 0.001)) / q.radius) as unknown as Vec3 } });
-    if (cloud) instances.push({ name: 'sparks', shape: cloud.shape, ...place, material: { name: 'sparks', baseColor: [0.02, 0.02, 0.02], metallic: 0, roughness: 0.4, finish: { program: SPARK_SKIN, a: [q.glow, 0.7, 0, 0], b: [...q.glowColor, 0] } } });
+    if (cloud) instances.push({ name: 'sparks', shape: cloud.shape, ...place, material: { name: 'sparks', baseColor: [0.02, 0.02, 0.02], metallic: 0, roughness: 0.4, finish: { program: SPARK_SKIN, a: [q.glow, 0.4, 0, 0], b: [...q.glowColor, 0] } } });
     return {
       outputs: { scene: { kind: 'scene', lights: [], instances } },
       simulation: {

@@ -49,11 +49,12 @@ export const mirrorStage = defineGenerator({
     return { outputs: { scene: { kind: 'scene', instances: [], lights: [], environment: { wgsl: /* wgsl */ `
 fn environment(d: vec3f) -> vec3f {
   var c = ${c(q.horizonColor, q.horizon)} * (0.35 + 0.65 * exp(-abs(d.y + 0.08) * 5.0));
-  c += ${c(q.floorColor, q.floor)} * smoothstep(-0.25, -1.0, d.y);
+  c += ${c(q.floorColor, q.floor)} * smoothstep(-0.26, -0.58, d.y) * (1.0 - 0.85 * smoothstep(-0.5, -0.92, d.y)); // a ring of light, darker right below the subject
   if (d.y > 0.0) { // panels on a flat ceiling, so they run together towards the horizon like real ones
     let q = d.xz / max(d.y, 0.05);
     let row = abs(fract(q.x * ${n(q.panels / 4)} + 0.5) - 0.5) * 2.0;
-    c += ${c(q.topColor, q.top)} * smoothstep(0.62, 0.42, row) * smoothstep(1.5, 1.1, abs(q.x)) * smoothstep(1.7, 1.2, abs(q.y)) * smoothstep(0.42, 0.6, d.y);
+    let along = 0.35 + 0.65 * smoothstep(1.9, -0.6, abs(q.y - 0.3));                 // brighter in the middle, like a lamp behind cloth
+    c += ${c(q.topColor, q.top)} * along * smoothstep(0.66, 0.22, row) * smoothstep(1.9, 1.3, abs(q.x)) * smoothstep(1.9, 1.3, abs(q.y)) * smoothstep(0.36, 0.55, d.y);
   }${strip(q.leftAzimuth, q.leftColor, q.left)}${strip(q.rightAzimuth, q.rightColor, q.right)}
   return c;
 }` } } } };
