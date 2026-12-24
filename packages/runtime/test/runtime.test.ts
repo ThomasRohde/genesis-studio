@@ -23,9 +23,10 @@ describe('scenes in the repository', () => {
 describe('cooking', () => {
   it('recooks only what changed, and nothing for live parameters', async () => {
     const cooker = new Cooker(library);
-    const first = await cooker.cook(machine);
+    const { tracks: _keys, ...still } = machine; // a key would win over the value that this test sets
+    const first = await cooker.cook(still);
     const before = Math.hypot(...first.pose(machine.shots[0], 0).position); // live signals move earlier results too
-    const camera = applyEdit(machine, { op: 'set-param', node: 'cam-hero', param: 'distance', value: 900 });
+    const camera = applyEdit(still, { op: 'set-param', node: 'cam-hero', param: 'distance', value: 900 });
     const second = await cooker.cook(camera);
     expect(second.nodes.every((n) => n.cached)).toBe(true);
     expect(second.scene).toBe(first.scene);

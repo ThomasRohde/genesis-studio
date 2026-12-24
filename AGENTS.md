@@ -17,6 +17,9 @@ The first command starts a render host that stops by itself after 30 idle minute
 
 ## Working side by side
 - Add `--frozen` to any command for a second host that works from a snapshot of the source. Use it for long renders. `host.stop --frozen` ends it, and the next start takes a new snapshot.
+- `--mode preview` draws with the real-time backend. A whole film takes about a minute, so check motion with it before any path-traced film.
+- Look for strobing: a repeated part must not move by about half its spacing per frame. `experiments/strobe.py` measures it.
+- `node packages/agent/src/mcp.ts` is the MCP server. `.mcp.json` registers it for clients that read that file. Its tools come from the same table as the CLI.
 - Set `GENESIS_HOST=<your-stream>` so that you get your own browser and queue.
 - Stay inside the folders your stream owns (docs/roadmap.md). Shared contracts change only by agreement.
 - Commit only your own paths. Do not switch branches in a shared folder.

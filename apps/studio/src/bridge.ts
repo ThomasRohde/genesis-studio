@@ -16,7 +16,13 @@ export function createExecutor(engine: Engine, token: string): (method: string, 
     'scene.open': ({ scene }: CommandInput<'scene.open'>) => { engine.open(findScene(scene)); return { opened: scene }; },
     'scene.create': ({ document }: CommandInput<'scene.create'>) => { engine.open(document as unknown as SceneDocument); return { opened: engine.document.name }; },
     'scene.get': () => engine.document,
-    'scene.edit': ({ edits, label }: CommandInput<'scene.edit'>) => { engine.edit(edits as SceneEdit[], 'agent', label); const h = engine.timeline; return { applied: edits.length, step: h.cursor, label: h.entries[h.cursor].label }; },
+    'scene.edit': ({ edits, label }: CommandInput<'scene.edit'>) => { 
+      engine.edit(edits as SceneEdit[], 'agent', label);
+      const h = engine.timeline, tracks = engine.document.tracks ?? [];
+      // Without this note the edit seems to do nothing, because the keys win.
+      const hidden = (edits as SceneEdit[]).flatMap((x) => (x.op === 'set-param' && tracks.some((t) => t.node === x.node && t.param === x.param) ? [`${x.node}.${x.param}`] : []));
+      return { applied: edits.length, step: h.cursor, label: h.entries[h.cursor].label, ...(hidden.length ? { note: `${hidden.join(', ')} has keys, and they win over the value you set. Use set-track or remove-track.` } : {}) };
+    },
     'scene.undo': () => ({ undone: engine.undo() }),
     'scene.redo': () => ({ redone: engine.redo() }),
     'scene.history': () => { const h = engine.timeline; return { cursor: h.cursor, steps: h.entries.map((e, i) => ({ step: i, label: e.label, author: e.author, at: new Date(e.at).toISOString() })) }; },
