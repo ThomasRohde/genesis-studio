@@ -34,7 +34,7 @@ const cuts = [
   cut('glide', 'Glide', 8, 10.5, { azimuth: [[8, -128, 'linear'], [10.5, -106]], elevation: [[8, 17, 'linear'], [10.5, 22]], distance: [[8, 215, 'linear'], [10.5, 330]], targetX: [[8, -20, 'linear'], [10.5, 30]], targetZ: 40, targetY: 208, focalLength: 45, fStop: 13 }),
   cut('close', 'Closing', 10.5, 14, { azimuth: [[10.5, -40, 'linear'], [14, -72]], elevation: [[10.5, 17], [14, 26]], distance: [[10.5, 1240], [14, 1230]], targetY: [[10.5, 190], [14, 165]], focalLength: 45, fStop: 16 }),
   cut('ring', 'Ring', 14, 18, { azimuth: [[14, -100, 'linear'], [18, -70]], elevation: [[14, 22], [17.5, 36], [18, 36]], distance: [[14, 1220], [17.5, 1130], [18, 1130]], targetY: 158, focalLength: 45, fStop: 16 }),
-  cut('bloom', 'Bloom', 18, 23.5, { azimuth: [[18, -100, 'linear'], [23.5, -82]], elevation: [[18, 26], [22, 38], [23.5, 52]], distance: [[18, 1350], [20.75, 2400], [22, 2400], [23.5, 1400]], targetY: [[18, 165], [20.75, 50], [22, 50], [23.5, 200]], focalLength: 45, fStop: 22 }),
+  cut('bloom', 'Bloom', 18, 23.5, { azimuth: [[18, -100, 'linear'], [23.5, -82]], elevation: [[18, 26], [22, 38], [23.5, 52]], distance: [[18, 1350], [20.75, 2400], [22, 2400], [23.5, 1400]], targetY: [[18, 165], [20.75, -20], [22, -20], [23.5, 200]], focalLength: 45, fStop: 22 }),
   cut('unrest', 'Unrest', 23.5, DURATION, { azimuth: [[23.5, -84, 'linear'], [30, -112]], elevation: [[23.5, 52], [24.75, 52], [29.25, 27]], distance: [[23.5, 960], [24.75, 1040, PUSH], [29.25, 125]], targetX: [[24.75, 0, EARLY], [29.25, SOLO.x]], targetY: [[23.5, 200], [24.75, 205], [29.25, SOLO.y]], targetZ: [[24.75, 40, EARLY], [29.25, SOLO.z]], focalLength: 32, fStop: 13 }),
 ];
 
@@ -69,11 +69,12 @@ export default defineScene({
     track('pieces', 'solo', [[28.4, 0], [29.65, 1]], 'linear'),
     // Every act has its light: low and raking for the sorting, a dark stage with a hard rim for the ring, and a warm swell for
     // the opening. All of it is back where it was at the end.
-    track('light', 'sun', [[0, 1700], [10, 1700], [12, 750], [18, 600], [20.6, 2800], [22, 2600], [24.5, 1700], [30, 1700]]),
+    track('light', 'sun', [[0, 1700], [10, 1700], [12, 750], [18, 600], [20.6, 2400], [22, 2300], [24.5, 1700], [30, 1700]]),
     track('light', 'sunElevation', [[0, 27], [10, 27], [18, 30], [20.6, 46], [22, 46], [24.5, 27], [30, 27]]),
     track('light', 'sunAzimuth', [[0, -168], [9, -142], [18, -196], [23.5, -150], [30, -168]]),
     track('light', 'sunTemperature', [[0, 4700], [9.5, 5000], [17.5, 3700], [20.5, 3500], [24.5, 4700], [30, 4700]]),
-    track('light', 'window', [[0, 4], [10, 4], [12, 15], [18, 17], [20.6, 5], [24.5, 4], [30, 4]]),
+    track('light', 'window', [[0, 4], [10, 4], [12, 1], [18, 1], [20.6, 3], [24.5, 4], [30, 4]]),
+    track('light', 'strip', [[0, 12], [10, 12], [12, 28], [18, 38], [20.6, 12], [24.5, 12], [30, 12]]),
     track('light', 'sky', [[0, 0.17], [10, 0.17], [12, 0.06], [18, 0.05], [20.6, 0.22], [22, 0.22], [24.5, 0.17], [30, 0.17]]),
     // The line of reflections travels over the sheet, round the ring and out through the sun.
     track('light', 'stripElevation', [[0, 40], [8, 22], [10.5, 48], [14, 20], [18, 62], [20.6, 30], [22, 58], [30, 40]]),

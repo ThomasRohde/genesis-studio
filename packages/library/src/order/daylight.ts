@@ -47,7 +47,7 @@ export const daylightStudio = defineGenerator({
     strip: p.float(12, { min: 0, max: 200, group: 'Strip', description: 'A long narrow light. Polished parts show it as a line that travels when its height changes.' }), stripTemperature: p.float(6000, { min: 1800, max: 12000, unit: 'K', group: 'Strip' }),
     stripAzimuth: p.float(90, { min: -720, max: 720, unit: '°', group: 'Strip' }), stripElevation: p.float(35, { min: 5, max: 89, unit: '°', group: 'Strip' }),
     sky: p.float(0.2, { min: 0, max: 10, group: 'Sky' }),
-    floor: p.color([0.016, 0.037, 0.05], { group: 'Room' }), plan: p.float(0.55, { min: 0, max: 1, group: 'Room', description: 'Strength of the lines on the floor.' }),
+    floor: p.color([0.008, 0.013, 0.023], { group: 'Room' }), plan: p.float(0.55, { min: 0, max: 1, group: 'Room', description: 'Strength of the lines on the floor.' }),
     spacing: p.float(10, { min: 1, max: 100, group: 'Room', locked: true }), side: p.int(64, { min: 8, max: 64, group: 'Room', locked: true }),
   },
   inputs: {}, outputs: { scene: { type: 'scene' } },
