@@ -68,7 +68,7 @@ describe('the film', () => {
     expect(way(pieces(14), pieces(17.75))).toBeLessThan(1e-3);
   });
   it('ends with one piece that moves alone, and that piece takes part in the first exchange', () => {
-    const rest = pieces(28.5), turn = pieces(29.375), moved = (a: Float32Array, b: Float32Array): number[] => { const out: number[] = []; for (let o = 0; o < a.length; o += 12) if (Math.hypot(a[o + 3] - b[o + 3], a[o + 7] - b[o + 7], a[o + 11] - b[o + 11]) > 0.01) out.push(o); return out; };
+    const rest = pieces(28.2), turn = pieces(29.025), moved = (a: Float32Array, b: Float32Array): number[] => { const out: number[] = []; for (let o = 0; o < a.length; o += 12) if (Math.hypot(a[o + 3] - b[o + 3], a[o + 7] - b[o + 7], a[o + 11] - b[o + 11]) > 0.01) out.push(o); return out; };
     const alone = moved(rest, turn);
     expect(alone).toHaveLength(1);
     const o = alone[0], solo = events.streams['solo'] as ContactStream, at = solo.events()[0].at;
@@ -82,7 +82,7 @@ describe('the film', () => {
 });
 
 describe('the forms', () => {
-  const bend: Bend = { side: SIDE, spacing: SPACING, sheetHeight: 205, ringHeight: 175, sunHeight: 95, lag: 0.5, petals: 8 };
+  const bend: Bend = { side: SIDE, spacing: SPACING, sheetHeight: 205, ringHeight: 175, sunHeight: 95, lag: 0.3, openLag: 0.5, petals: 2 };
   const at = (form: number, i: number, j: number): Place => { const out: Place = { x: 0, y: 0, z: 0, ax: 0, ay: 0, az: 0, nx: 0, ny: 0, nz: 0 }; placeOn(form, bend, i, j, 0, 0, out); return out; };
   it.each([1, 2, 3])('meet without a step at %i', (form) => {
     for (let k = 0; k < SIDE * SIDE; k += 7) {
@@ -111,7 +111,7 @@ describe('the events', () => {
   it('follow the score', () => {
     const near = (name: string, ...spans: [number, number?][]): void => { const all = of(name); expect(all).toHaveLength(spans.length); spans.forEach(([t, until], i) => { expect(all[i].t).toBeCloseTo(t, 1); if (until) expect(all[i].until).toBeCloseTo(until, 1); }); };
     expect(of('exchange').map((e) => e.part)).toEqual(Array.from({ length: 24 }, (_, i) => i));
-    near('ripple', [9.5, 11]); near('join', [12, 14]); near('turn', [14, 17.5]); near('flip', [15.75, 17.5], [18.75, 21.25]); near('fold', [22, 23.5]); near('solo', [28.75, 30]);
+    near('ripple', [9.5, 11]); near('join', [12, 14]); near('turn', [14, 17.5]); near('flip', [15.75, 17.5], [18, 20.5]); near('fold', [22, 23.5]); near('solo', [28.4, 29.65]);
     expect(of('close')).toHaveLength(SIDE); expect(of('open')).toHaveLength(SIDE);
     expect(of('open')[0].t).toBeGreaterThan(19); expect(of('open')[SIDE - 1].t).toBeCloseTo(20.75, 1);
     const landings = of('landing');

@@ -61,7 +61,7 @@ export function moments(q: Score): EventsValue {
     });
   });
   /** One moment for each row, when it comes to rest at the end of a leg. */
-  const rows = (leg: number, wait: (j: number) => number, i: number): Moment[] => Array.from({ length: n }, (_, j) => j).flatMap((j) => spans(q.form, leg + wait(j) * b.lag, leg + wait(j) * b.lag + 1 - b.lag)
+  const rows = (leg: number, lag: number, wait: (j: number) => number, i: number): Moment[] => Array.from({ length: n }, (_, j) => j).flatMap((j) => spans(q.form, leg + wait(j) * lag, leg + wait(j) * lag + 1 - lag)
     .map(({ t, until }) => ({ t: seam(until), at: at(q.form(until), i, j), speed: pace(t, until, i, j), part: j, weight: 1 })));
   const whole = (leg: number, i: number, j: number): Moment[] => spans(q.form, leg, leg + 1).map(({ t, until }) => ({ t, until, at: at(leg + 0.5, i, j), speed: pace(t, until, i, j), part: leg, weight: 1 }));
   const turning = (): Moment[] => {
@@ -78,9 +78,9 @@ export function moments(q: Score): EventsValue {
   return { kind: 'events', streams: {
     exchange: contacts('Exchanges', 'A stage of the network begins. Pairs of pieces trade places in half circles', exchanges),
     landing: contacts('Lines land', 'All pieces of one line come to rest in their new places', landings),
-    close: contacts('Rings close', 'The two ends of a row meet', () => rows(0, (j) => j / (n - 1), n - 0.5)),
+    close: contacts('Rings close', 'The two ends of a row meet', () => rows(0, b.lag, (j) => j / (n - 1), n - 0.5)),
     join: contacts('The torus closes', 'The cylinder bends until its ends meet', () => whole(1, 0, n - 1)),
-    open: contacts('Rays land', 'An opened ring lies flat as a ray of the sun', () => rows(2, q.petal, n - 1)),
+    open: contacts('Rays land', 'An opened ring lies flat as a ray of the sun', () => rows(2, b.openLag, q.petal, n - 1)),
     fold: contacts('The sun folds', 'The rays draw together into the sheet', () => whole(3, n - 1, n - 1)),
     flip: contacts('Pieces turn over', 'A wave of pieces turns from glaze to gold or back', () => [0, 1].flatMap((k) => spans(q.flip, k, k + 1).map(({ t, until }): Moment => ({ t, until, at: at(q.form((t + until) / 2), c, c), speed: (Math.PI * 0.48 * S) / ((until - t) * 0.28), part: k, weight: 1 })))),
     ripple: contacts('A ripple', 'One swell runs from the middle over the edge', () => spans(q.ripple, 0, 1).map(({ t, until }, part): Moment => ({ t, until, at: at(q.form(t), c, c), speed: (Math.SQRT2 * c * S) / (until - t), part, weight: 0.5 }))),

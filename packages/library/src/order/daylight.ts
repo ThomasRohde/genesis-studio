@@ -27,7 +27,7 @@ fn fin_ground_plan(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   for (var i = 0; i < 3; i++) { k = max(k, fin_ground_plan_line(r - ring * f32(i + 1), a.z, f)); }
   k = max(k, fin_ground_plan_line(r - ring - side, a.z * 1.6, f));
   if (r > ring && r < ring + side) {
-    let t = atan2(q.y, q.x) / 6.2831853 * a.y - 0.5; let d = (fract(t) - 0.5) * 6.2831853 * r / a.y;
+    let t = atan2(q.y, q.x) / 6.2831853 * a.y; let d = (fract(t) - 0.5) * 6.2831853 * r / a.y;
     k = max(k, 0.7 * fin_ground_plan_line(d, a.z * 0.7, f));
   }
   (*s).base = mix((*s).base, vec3f(0.62, 0.40, 0.17), k * a.w); (*s).roughness = mix((*s).roughness, 0.4, k * a.w);
@@ -44,9 +44,9 @@ export const daylightStudio = defineGenerator({
     sun: p.float(1300, { min: 0, max: 20000, group: 'Sun', description: 'Radiance. The light on the floor grows with this and with the square of the size.' }), sunTemperature: p.float(4200, { min: 1800, max: 12000, unit: 'K', group: 'Sun' }),
     sunAzimuth: p.float(-168, { min: -720, max: 720, unit: '°', group: 'Sun' }), sunElevation: p.float(35, { min: 5, max: 89, unit: '°', group: 'Sun' }),
     sunSize: p.float(200, { min: 5, max: 1500, group: 'Sun', description: 'Diameter. A larger sun has softer shadows.' }),
-    window: p.float(6, { min: 0, max: 60, group: 'Window' }), windowTemperature: p.float(7200, { min: 1800, max: 12000, unit: 'K', group: 'Window' }), windowAzimuth: p.float(80, { min: -720, max: 720, unit: '°', group: 'Window' }),
+    window: p.float(4, { min: 0, max: 60, group: 'Window' }), windowTemperature: p.float(7200, { min: 1800, max: 12000, unit: 'K', group: 'Window' }), windowAzimuth: p.float(80, { min: -720, max: 720, unit: '°', group: 'Window' }),
     sky: p.float(0.2, { min: 0, max: 10, group: 'Sky' }),
-    floor: p.color([0.028, 0.062, 0.082], { group: 'Room' }), plan: p.float(0.75, { min: 0, max: 1, group: 'Room', description: 'Strength of the lines on the floor.' }),
+    floor: p.color([0.016, 0.037, 0.05], { group: 'Room' }), plan: p.float(0.55, { min: 0, max: 1, group: 'Room', description: 'Strength of the lines on the floor.' }),
     spacing: p.float(10, { min: 1, max: 100, group: 'Room', locked: true }), side: p.int(64, { min: 8, max: 64, group: 'Room', locked: true }),
   },
   inputs: {}, outputs: { scene: { type: 'scene' } },

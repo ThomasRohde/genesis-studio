@@ -7,7 +7,9 @@ import { GILT, glaze, pieceMeshes, tide } from './parts.ts';
 
 const TAU = 2 * Math.PI;
 /** Order in which the lines of an exchange start, from 0 to 1. x runs across the lines. */
-const WAVES: readonly ((x: number) => number)[] = [(x) => 1 - x, (x) => Math.abs(2 * x - 1), (x) => x, (x) => 1 - Math.abs(2 * x - 1)];
+const SORTING: readonly ((x: number) => number)[] = [(x) => 1 - x, (x) => Math.abs(2 * x - 1), (x) => x, (x) => 1 - Math.abs(2 * x - 1)];
+/** Disorder spreads from the middle, on both axes in turn. */
+const spreading = (x: number): number => Math.abs(2 * x - 1);
 
 export const perfectOrder = defineGenerator({
   id: 'choreography.perfect-order', version: '1.0.0', category: 'motion',
@@ -38,8 +40,11 @@ export const perfectOrder = defineGenerator({
     soloColumn: p.int(21, { min: 0, max: 63, group: 'Score' }), soloRow: p.int(59, { min: 0, max: 63, group: 'Score', description: 'Row of the piece that jumps alone. The first exchange starts at the last row.' }),
     rippleHeight: p.float(2.2, { min: 0, max: 6, group: 'Score', description: 'In spacings.' }),
     somersaults: p.int(1, { min: 0, max: 3, group: 'Cascade', description: 'Turns of a piece while it changes places. Its gilt side flashes in flight.' }),
+    returnSomersaults: p.int(0, { min: 0, max: 3, group: 'Cascade', description: 'The same while the order dissolves again. 0 keeps the glaze on top.' }),
     lag: p.float(0.5, { min: 0, max: 0.9, group: 'Cascade', description: 'Share of a stage by which the last line starts later than the first.' }),
     bendLag: p.float(0.3, { min: 0, max: 0.9, group: 'Cascade' }),
+    openLag: p.float(0.5, { min: 0, max: 0.9, group: 'Cascade', description: 'For the rings that open into the sun.' }),
+    wings: p.int(2, { min: 1, max: 16, group: 'Cascade', description: 'Places round the ring where the opening starts. The waves run from there and meet.' }),
     flipLag: p.float(0.72, { min: 0, max: 0.95, group: 'Cascade' }),
     sheetHeight: p.float(205, { min: 0, max: 5000, group: 'Place' }), ringHeight: p.float(175, { min: 0, max: 5000, group: 'Place' }), sunHeight: p.float(95, { min: 0, max: 5000, group: 'Place' }),
   },
@@ -47,9 +52,9 @@ export const perfectOrder = defineGenerator({
   examples: { 'small': { bits: 4, folds: 2, swell: 2 }, 'half sorted': { order: 6 }, 'torus': { order: 12, form: 2 }, 'sun': { order: 12, form: 3 } },
   cook({ params: q, signals: s, context }) {
     const net = sortingNetwork(q.bits, context.random.stream('coins')), n = net.side, count = n * n, S = q.spacing, last = net.stages.length, c = (n - 1) / 2;
-    const reach = (n / 4) * S;
+    const reach = (n / 4) * S, begins = (stage: number): ((x: number) => number) => (stage < last / 2 ? SORTING[stage % 4] : spreading);
     if (q.sheetHeight > 0 && q.sheetHeight < reach + S / 2) throw new GenesisError({ severity: 'error', code: 'order.floor', message: `pieces dip ${reach} below the sheet, and it hangs only ${q.sheetHeight} above the floor`, hint: `raise sheetHeight above ${reach + S / 2}` });
-    const bend: Bend = { side: n, spacing: S, sheetHeight: q.sheetHeight, ringHeight: q.ringHeight, sunHeight: q.sunHeight, lag: q.bendLag, petals: q.folds * 2 };
+    const bend: Bend = { side: n, spacing: S, sheetHeight: q.sheetHeight, ringHeight: q.ringHeight, sunHeight: q.sunHeight, lag: q.bendLag, openLag: q.openLag, petals: q.wings };
 
     // The finished pattern: bands along the rows whose edges rise and fall across them. Pieces of one tone share a material.
     const tones = Array.from({ length: n }, (): number[] => []);
@@ -66,7 +71,7 @@ export const perfectOrder = defineGenerator({
       const order = s.order(t) % last, form = s.form(t), turn = s.turn(t) * TAU, wave = s.wave(t) * TAU, drift = s.drift(t) * TAU, flip = s.flip(t), ripple = s.ripple(t), solo = s.solo(t), key = `${order},${form},${turn},${wave},${drift},${flip},${ripple},${solo}`;
       if (key === placedFor) return;
       placedFor = key;
-      const k = Math.min(last - 1, Math.floor(order)), u = order - k, stage = net.stages[k], from = net.cells[k], to = net.cells[k + 1], start = WAVES[k % 4];
+      const k = Math.min(last - 1, Math.floor(order)), u = order - k, stage = net.stages[k], from = net.cells[k], to = net.cells[k + 1], start = begins(k), turns = k < last / 2 ? q.somersaults : q.returnSomersaults;
       const turned = Math.floor(flip), over = flip - turned, front = ripple * (c * 1.42 + 20) - 10;
       for (let piece = 0; piece < count; piece++) {
         const a = from[piece], b = to[piece];
@@ -74,14 +79,14 @@ export const perfectOrder = defineGenerator({
         if (a !== b) {
           const line = stage.axis === 0 ? j : i, ahead = b > a ? 1 : -1, r = stage.distance / 2, angle = Math.PI * smoother(cascade(u, start(line / (n - 1)), q.lag)), way = ahead * r * (1 - Math.cos(angle));
           if (stage.axis === 0) i += way; else j += way;
-          lift = ahead * r * Math.sin(angle) * S; roll = 2 * angle * q.somersaults;
+          lift = ahead * r * Math.sin(angle) * S; roll = 2 * angle * turns;
         }
         if (ripple > 0 && ripple < 1) {
           const dx = i - c, dz = j - c, d = Math.hypot(dx, dz) || 1, e = (d - front) / 3.4, bell = q.rippleHeight * Math.exp(-e * e), slope = (bell * -2 * e) / 3.4;
           lift += bell * S; si = (slope * dx) / d; sj = (slope * dz) / d;
         }
         let turnover = 0;
-        if (solo > 0 && solo < 1 && a === soloCell) { lift += 3 * S * Math.sin(Math.PI * smoother(solo)) ** 2; turnover = TAU * smoother(solo); }
+        if (solo > 0 && solo < 1 && a === soloCell) { lift += 3 * S * Math.sin(Math.PI * smoother(solo)) ** 2; turnover = TAU * smoother(Math.min(1, solo * 1.5)); /* gold on the way up, glaze from the top on */ }
         placeOn(form, bend, i, j, lift, turn + wave * Math.sin((TAU * q.folds * (j - c)) / n + drift), at);
         let { ax, ay, az, nx, ny, nz } = at;
         if (si || sj) { // leans with the swell, about its own middle
@@ -92,7 +97,7 @@ export const perfectOrder = defineGenerator({
         const home = piece % n, line = Math.floor(piece / n);
         // The first wave runs round the ring and meets itself. The second starts at the inner edge and runs outwards.
         const wait = turned === 0 ? 0.85 * Math.abs((2 * line) / (n - 1) - 1) + 0.15 * (home / (n - 1)) : home / (n - 1);
-        const half = Math.PI * (turned + smoother(cascade(over, wait, q.flipLag))) + (roll < 2 * Math.PI * q.somersaults ? roll : 0) + turnover;
+        const half = Math.PI * (turned + smoother(cascade(over, wait, q.flipLag))) + (roll < TAU * turns ? roll : 0) + turnover;
         if (half > 0) { // turns over about the direction of its row
           const cf = Math.cos(half), sf = Math.sin(half), bx = ay * nz - az * ny, by = az * nx - ax * nz, bz = ax * ny - ay * nx;
           nx = nx * cf + bx * sf; ny = ny * cf + by * sf; nz = nz * cf + bz * sf;
@@ -112,7 +117,7 @@ export const perfectOrder = defineGenerator({
       ...tones.map((pieces, k) => set(`glazed caps ${k + 1}`, cap, glaze(k, tide(k / (n - 1), q.chroma), S), pieces)).filter((x) => x.count > 0),
       set('gilt cups', cup, metals.turned('gilt', GILT, 0.28), Array.from({ length: count }, (_, i) => i)),
     ] };
-    const events = moments({ net, bend, duration: context.duration, order: s.order, form: s.form, flip: s.flip, ripple: s.ripple, solo: s.solo, soloAt: [soloCell % n, Math.floor(soloCell / n)], turn: s.turn, wave: s.wave, lag: q.lag, start: (k, x) => WAVES[k % 4](x), petal: (j) => petal(bend, j) });
+    const events = moments({ net, bend, duration: context.duration, order: s.order, form: s.form, flip: s.flip, ripple: s.ripple, solo: s.solo, soloAt: [soloCell % n, Math.floor(soloCell / n)], turn: s.turn, wave: s.wave, lag: q.lag, start: (k, x) => begins(k)(x), petal: (j) => petal(bend, j) });
     return { outputs: { events, scene } };
   },
 });

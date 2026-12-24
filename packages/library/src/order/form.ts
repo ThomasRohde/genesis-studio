@@ -11,6 +11,8 @@ export interface Bend {
   readonly sheetHeight: number; readonly ringHeight: number; readonly sunHeight: number;
   /** Share of a leg by which the last row starts later than the first. */
   readonly lag: number;
+  /** The same for the rings that open into the sun, and the number of places round the ring where the opening starts. */
+  readonly openLag: number;
   readonly petals: number;
 }
 /** Radii by which the sheet rises in the middle of closing, so that its edges clear the floor. */
@@ -48,7 +50,7 @@ export function placeOn(form: number, b: Bend, i: number, j: number, lift: numbe
     const bow = k < 1e-9 ? 0 : (Math.cos(alpha) - mean) / k;
     baseX = bow + R * (Math.cos(alpha) - mean); baseZ = (k < 1e-9 ? z : Math.sin(alpha) / k) + R * Math.sin(alpha); r = R * Math.sin(q);
   } else if (leg === 2) {
-    const own = smoother(cascade(u, petal(b, j), b.lag)), first = (Math.PI / 2) * (1 - own * own), k = -(1 - own) / R, a = (i + 0.5) * s;
+    const own = smoother(cascade(u, petal(b, j), b.openLag)), first = (Math.PI / 2) * (1 - own * own), k = -(1 - own) / R, a = (i + 0.5) * s;
     const [x, y] = arc(first, k, a);
     alpha = ((j - c) * 2 * Math.PI) / n; r = R + x; dir = first + k * a; baseX = 0; baseZ = 0;
     // A petal swings below the place where it is held, so it leaps by as much as it needs to clear the floor.

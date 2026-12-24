@@ -22,15 +22,21 @@ const cut = (id: string, label: string, start: number, end: number, pose: Pose):
 };
 /** Where the piece lies that jumps alone. The film ends and begins close to it. */
 const SOLO = { x: (21 - 31.5) * 10, y: 212, z: (59 - 31.5) * 10 };
+/**
+ * A zoom looks even when the distance grows by equal factors, so the camera leaves slowly while it is close and brakes when
+ * it comes close. It turns to another point only while it is far away, where that hardly moves the picture.
+ */
+const PULL: Ease = [0.55, 0.02, 0.75, 1], PUSH: Ease = [0.25, 0, 0.45, 0.98], LATE: Ease = [0.65, 0, 0.75, 1], EARLY: Ease = [0.25, 0, 0.35, 1];
 const cuts = [
-  cut('storm', 'Storm', 0, 3.75, { azimuth: [[0, -112, 'linear'], [3.75, -124]], elevation: [[0, 27], [3.25, 22], [3.75, 22]], distance: [[0, 105], [3.25, 780], [3.75, 780]], targetX: [[0, SOLO.x], [3.25, 0]], targetY: [[0, SOLO.y], [3.25, 215]], targetZ: [[0, SOLO.z], [3.25, 20]], focalLength: 32, fStop: 13 }),
-  cut('square', 'Square', 3.75, 6, { azimuth: [[3.75, -93, 'linear'], [6, -87]], elevation: 88, distance: [[3.75, 1760, 'linear'], [6, 1660]], targetY: 205, focalLength: 45, fStop: 16 }),
-  cut('settle', 'Settling', 6, 8, { azimuth: [[6, -64, 'linear'], [8, -70]], elevation: [[6, 50, 'linear'], [8, 40]], distance: [[6, 760, 'linear'], [8, 560]], targetY: 205, focalLength: 40, fStop: 16 }),
-  cut('click', 'Click', 8, 10.5, { azimuth: [[8, -118, 'linear'], [10.5, -106]], elevation: [[8, 24, 'linear'], [10.5, 20]], distance: [[8, 250, 'linear'], [10.5, 330]], targetX: 20, targetZ: 40, targetY: 208, focalLength: 45, fStop: 11 }),
-  cut('close', 'Closing', 10.5, 14, { azimuth: [[10.5, -38, 'linear'], [14, -72]], elevation: [[10.5, 17], [14, 26]], distance: [[10.5, 1240], [14, 1230]], targetY: [[10.5, 190], [14, 165]], focalLength: 45, fStop: 16 }),
+  cut('storm', 'Storm', 0, 3.75, { azimuth: [[0, -112, 'linear'], [3.75, -124]], elevation: [[0, 27], [3.75, 22]], distance: [[0, 105, PULL], [3.75, 780]], targetX: [[0, SOLO.x, LATE], [3.75, 0]], targetY: [[0, SOLO.y], [3.75, 215]], targetZ: [[0, SOLO.z, LATE], [3.75, 60]], focalLength: 32, fStop: 13 }),
+  cut('breakers', 'Breakers', 3.75, 6, { azimuth: [[3.75, -97, 'linear'], [6, -86]], elevation: [[3.75, 15, 'linear'], [6, 18]], distance: [[3.75, 470, 'linear'], [6, 430]], targetY: 212, focalLength: 30, fStop: 13 }),
+  cut('settle', 'Settling', 6, 8, { azimuth: [[6, -64, 'linear'], [8, -70]], elevation: [[6, 50, 'linear'], [8, 44]], distance: [[6, 760, 'linear'], [8, 600]], targetY: 205, focalLength: 40, fStop: 16 }),
+  cut('perfect', 'Perfect', 8, 9.5, { azimuth: [[8, -91, 'linear'], [9.5, -90]], elevation: 88, distance: [[8, 1640, 'linear'], [9.5, 1560]], targetY: 205, focalLength: 45, fStop: 16 }),
+  cut('swell', 'Swell', 9.5, 10.75, { azimuth: [[9.5, -114, 'linear'], [10.75, -107]], elevation: [[9.5, 23, 'linear'], [10.75, 20]], distance: [[9.5, 270, 'linear'], [10.75, 330]], targetX: 20, targetZ: 40, targetY: 208, focalLength: 45, fStop: 13 }),
+  cut('close', 'Closing', 10.75, 14, { azimuth: [[10.75, -40, 'linear'], [14, -72]], elevation: [[10.75, 17], [14, 26]], distance: [[10.75, 1240], [14, 1230]], targetY: [[10.75, 190], [14, 165]], focalLength: 45, fStop: 16 }),
   cut('ring', 'Ring', 14, 18, { azimuth: [[14, -100, 'linear'], [18, -70]], elevation: [[14, 22], [17.5, 36], [18, 36]], distance: [[14, 1220], [17.5, 1130], [18, 1130]], targetY: 158, focalLength: 45, fStop: 16 }),
-  cut('bloom', 'Bloom', 18, 23.5, { azimuth: [[18, -100, 'linear'], [23.5, -84]], elevation: [[18, 14], [18.5, 14], [21.25, 80], [22, 80], [23.5, 52]], distance: [[18, 1180], [21, 1800], [22.5, 1800], [23.5, 1250]], targetY: [[18, 172], [21, 95], [22, 95], [23.5, 200]], focalLength: 45, fStop: 22 }),
-  cut('unrest', 'Unrest', 23.5, DURATION, { azimuth: [[23.5, -146, 'linear'], [30, -112]], elevation: [[23.5, 32], [26.5, 22], [27, 22], [29.5, 27]], distance: [[23.5, 520], [26.5, 780], [27, 780], [29.5, 105]], targetX: [[27, 0], [29.5, SOLO.x]], targetY: [[23.5, 205], [27, 215], [29.5, SOLO.y]], targetZ: [[27, 20], [29.5, SOLO.z]], focalLength: 32, fStop: 13 }),
+  cut('bloom', 'Bloom', 18, 23.5, { azimuth: [[18, -96, 'linear'], [23.5, -86]], elevation: [[18, 27], [18.5, 27], [21, 80], [22, 80], [23.5, 52]], distance: [[18, 1350], [20.5, 1950], [22.5, 1900], [23.5, 1250]], targetY: [[18, 165], [20.75, 95], [22, 95], [23.5, 200]], focalLength: 45, fStop: 22 }),
+  cut('unrest', 'Unrest', 23.5, DURATION, { azimuth: [[23.5, -84, 'linear'], [30, -112]], elevation: [[23.5, 52], [25.5, 52], [29.25, 27]], distance: [[23.5, 900], [25.5, 1080, PUSH], [29.25, 105]], targetX: [[25.5, 0, EARLY], [29.25, SOLO.x]], targetY: [[23.5, 200], [25.5, 205], [29.25, SOLO.y]], targetZ: [[25.5, 40, EARLY], [29.25, SOLO.z]], focalLength: 32, fStop: 13 }),
 ];
 
 /**
@@ -57,10 +63,13 @@ export default defineScene({
     // The fastest ring moves about a third of a spacing per frame. At half a spacing its pieces would seem to flicker or run backwards.
     track('pieces', 'wave', [[14, 0, [0.3, 0, 0.7, 1]], [15.75, 0.15, [0.3, 0, 0.7, 1]], [17.5, 0]]),
     // All gold is the held breath. The colour comes back while the sun opens.
-    track('pieces', 'flip', [[15.75, 0], [17.5, 1], [18.75, 1], [21.25, 2]], 'linear'),
-    // Everything rests. One piece turns over, and where it lands the first exchange begins.
-    track('pieces', 'solo', [[28.75, 0], [30, 1]], 'linear'),
-    track('light', 'sun', [[0, 1200], [9.5, 1200], [16.5, 800], [18, 800], [20.75, 2100], [22, 2100], [24.5, 1200], [30, 1200]]),
+    track('pieces', 'flip', [[15.75, 0], [17.5, 1], [18, 1], [20.5, 2]], 'linear'),
+    // Everything rests. One piece turns over and lands, a breath passes, and with its row the first exchange begins.
+    track('pieces', 'solo', [[28.4, 0], [29.65, 1]], 'linear'),
+    // The sun wanders and grows warm until the rings open, and is back where it was at the end.
+    track('light', 'sun', [[0, 1300], [9.5, 1300], [16.5, 800], [18, 800], [20.5, 2100], [22, 2100], [24.5, 1300], [30, 1300]]),
+    track('light', 'sunAzimuth', [[0, -168], [9, -142], [18, -196], [23.5, -150], [30, -168]]),
+    track('light', 'sunTemperature', [[0, 4700], [9.5, 5000], [17.5, 3700], [20.5, 3500], [24.5, 4700], [30, 4700]]),
     ...cuts.flatMap((c) => c.tracks),
   ],
   grade: { exposure: 0, contrast: 1.12, saturation: 1.05, bloom: 0.03, vignette: 0.22, grain: 0.008 },
