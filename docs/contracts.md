@@ -1,6 +1,6 @@
 # Shared contracts
 
-Status: **stable at 0.6 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. 0.5 adds `AreaLight.spread` and `ImplicitShape.detail`. 0.6 adds `SceneValue.beams`, `SceneValue.beamRegion`, `Material.dispersion`, `Material.thin` and `Material.grating`. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
+Status: **stable at 0.6 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. 0.5 adds `AreaLight.spread` and `ImplicitShape.detail`. 0.6 adds `SceneValue.beams`, `SceneValue.beamRegion`, `Material.dispersion`, `Material.thin` and `Material.grating`. 0.7 defines what a transparent picture holds. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
 
 The types are the contract. This page says what the types cannot.
 
@@ -74,6 +74,19 @@ A finish may write `Surface.emission`. Paths that hit such a surface see its lig
 - A photon follows at most 12 surfaces. With `maxBounces` 0 or 1 no photons are sent.
 - Light is summed as whole numbers of 1/1024 with a carry, so it cannot overflow. A single contribution above 64 is cut off. Fractions below one step are rounded by chance, which adds noise but no error on average.
 - Scenes with beams need 64 bytes more per pixel. Scenes without them compile the same kernel as before.
+
+## Transparent pictures
+
+`RenderOptions.transparent` asks for a picture without its surroundings. Colour is straight (not premultiplied) and display-encoded like any other picture. `node tools/quality.ts alpha` compares it with geometry, and laid over a background with the same scene rendered in front of that background.
+
+- **Coverage** is the share of a pixel's camera paths that meet something: a surface, or an area light that the camera may see. Soft edges from motion and lens blur are part of it. In the path tracer it is the fourth number of the second guide. The denoiser does not touch it.
+- **Glass covers completely.** It shows the environment that it refracts, not what an editor puts behind it.
+- **Fog** covers by the light it holds back: 1 − transmittance, for paths that meet nothing behind it. Light of beams adds colour and no coverage.
+- **The environment** still lights the scene and shows in reflections. Only the direct view of it is left out.
+- **Glow** has light but hardly any coverage. Pixels far brighter than their coverage explains get the alpha that is right over black and over middle grey. Over a white background glow comes out as a faint shade, so set `bloom` to 0 for that.
+- **Edges** cannot match everywhere. An editor mixes display values, and a lens mixes light. They agree where object and background are equally bright. A mid-grey edge over black is up to 38 of 255 too dark.
+- The vignette is left out, because it belongs to the whole picture. Grain stays.
+- The raster preview gives coverage from its four samples per pixel, and skips the same shapes as always.
 
 ## Adding a generator
 

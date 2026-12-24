@@ -92,19 +92,20 @@ fn at(q: vec2i) -> u32 { let s = clamp(q, vec2i(0), vec2i(u.size) - 1); return u
 }`;
 
 // The light of beams comes from the photon pass, smooth enough to stay as it is. It lies behind the light of the medium.
-const toTextureWgsl = (air: boolean, beams: boolean): string => /* wgsl */ `
+// Coverage comes from the raw guides, because the smoothed ones would soften the outline.
+const toTextureWgsl = (air: boolean, beams: boolean, transparent: boolean): string => /* wgsl */ `
 struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> src: array<vec4f>;
 @group(0) @binding(2) var<storage, read> guide: array<vec4f>;
 @group(0) @binding(3) var dst: texture_storage_2d<rgba16float, write>;
 ${air ? '@group(0) @binding(4) var<storage, read> fog: array<vec4f>;' : ''}
-${beams ? '@group(0) @binding(5) var<storage, read> raw: array<vec4f>;' : ''}
+${beams || transparent ? `@group(0) @binding(${air ? 5 : 4}) var<storage, read> raw: array<vec4f>;` : ''}
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
   if (any(g.xy >= u.size)) { return; }
   let i = g.y * u.size.x + g.x;
   let albedo = max(guide[i * 2u].rgb / max(1.0, u.samples), vec3f(0.03));
-  textureStore(dst, g.xy, vec4f(min(src[i].rgb * albedo${air ? ' + fog[i].rgb' : ''}${beams ? ' + raw[u.size.x * u.size.y * 3u + i].rgb / max(1.0, u.samples)' : ''}, vec3f(60000.0)), 1.0));
+  textureStore(dst, g.xy, vec4f(min(src[i].rgb * albedo${air ? ' + fog[i].rgb' : ''}${beams ? ' + raw[u.size.x * u.size.y * 3u + i].rgb / max(1.0, u.samples)' : ''}, vec3f(60000.0)), ${transparent ? 'saturate(raw[i * 2u + 1u].w / max(1.0, u.samples))' : '1.0'}));
 }`;
 
 const DOWN = /* wgsl */ `
@@ -133,7 +134,7 @@ const UP = /* wgsl */ `
 }`;
 
 /** The deep one writes 16 bits per channel into a buffer. Its dither suits the 10 bits of a video, which is where such a picture ends. */
-const gradeWgsl = (deep: boolean): string => /* wgsl */ `
+const gradeWgsl = (deep: boolean, transparent: boolean): string => /* wgsl */ `
 struct G { exposure: f32, contrast: f32, saturation: f32, temperature: f32, bloom: f32, vignette: f32, grain: f32, seed: f32 }
 @group(0) @binding(0) var<uniform> g: G;
 @group(0) @binding(1) var hdr: texture_2d<f32>;
@@ -156,10 +157,28 @@ fn agx_out(x: vec3f) -> vec3f {
   let m = mat3x3f(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
   return m * x;                                            // already display-encoded
 }
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
+${transparent ? `fn tone(c: vec3f) -> vec3f {
+  let v = pow(max(agx(max(c, vec3f(0.0))), vec3f(0.0)), vec3f(g.contrast));
+  return agx_out(lum(v) + (v - lum(v)) * g.saturation);
+}
+` : ''}@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
   let size = textureDimensions(${deep ? 'hdr' : 'dst'}); if (any(id.xy >= size)) { return; }
   let uv = (vec2f(id.xy) + 0.5) / vec2f(size);
-  var c = textureLoad(hdr, id.xy, 0).rgb;
+${transparent ? `  // No vignette: it belongs to the whole picture.
+  let covered = mix(textureLoad(hdr, id.xy, 0), textureSampleLevel(bloom, smp, uv, 0.0), g.bloom);
+  let share = max(covered.rgb, vec3f(0.0)) * exp2(g.exposure) * vec3f(1.0 + 0.18 * g.temperature, 1.0, 1.0 - 0.22 * g.temperature);
+  var a = saturate(covered.a);
+  // The grade works on the colour of what is there, not on its share of the pixel.
+  let own = share / max(a, 1e-5); var v = tone(own);
+  // Glow is light with hardly any coverage, and laying it over a picture would lose it. So it gets the alpha that is right in front of
+  // black and of middle grey. The brighter a pixel is for its coverage, the more this counts.
+  let glow = smoothstep(0.3, 2.0, max(own.r, max(own.g, own.b)));
+  if (glow > 0.0 && a < 1.0) {
+    let dark = saturate(tone(share)); let grey = saturate(tone(share + (1.0 - a) * 0.18));
+    let fit = max(1.0 - lum(grey - dark) / lum(tone(vec3f(0.18))), max(dark.r, max(dark.g, dark.b)));
+    let light = mix(saturate(v) * a, dark, glow); a = saturate(mix(a, fit, glow)); v = light / max(a, 1e-5);
+  }
+` : `  var c = textureLoad(hdr, id.xy, 0).rgb;
   c = mix(c, textureSampleLevel(bloom, smp, uv, 0.0).rgb, g.bloom);
   let q = (uv - 0.5) * vec2f(1.0, f32(size.y) / f32(size.x)) * 2.0;
   c *= mix(1.0, pow(1.0 / (1.0 + dot(q, q) * 0.55), 2.0), g.vignette);   // cos⁴-like falloff
@@ -168,10 +187,11 @@ fn agx_out(x: vec3f) -> vec3f {
   v = pow(max(v, vec3f(0.0)), vec3f(g.contrast));
   v = lum(v) + (v - lum(v)) * g.saturation;
   v = agx_out(v);
-  let r = hash(vec3u(id.xy, u32(g.seed))); let r2 = hash(vec3u(id.yx, u32(g.seed) + 7919u));
+`}  let r = hash(vec3u(id.xy, u32(g.seed))); let r2 = hash(vec3u(id.yx, u32(g.seed) + 7919u));
   v += (r.x + r2.x - 1.0) * g.grain * (1.0 - 0.6 * lum(saturate(v)));    // triangular luminance grain
   v += (r - 0.5 + r2 - 0.5) / ${deep ? '1023.0' : '255.0'} * 0.5;                               // breaks up banding
-  ${deep ? 'let o = saturate(v); dst[id.y * size.x + id.x] = vec2u(pack2x16unorm(o.rg), pack2x16unorm(vec2f(o.b, 1.0)))' : 'textureStore(dst, id.xy, vec4f(saturate(v), 1.0))'};
+  let o = ${transparent ? 'select(vec4f(0.0), vec4f(saturate(v), a), a > 0.5 / ' + (deep ? '65535.0' : '255.0') + ')' : 'vec4f(saturate(v), 1.0)'};
+  ${deep ? 'dst[id.y * size.x + id.x] = vec2u(pack2x16unorm(o.rg), pack2x16unorm(o.ba))' : 'textureStore(dst, id.xy, o)'};
 }`;
 
 /** Denoise, bloom, tone map and grade. Works on any HDR picture, so both backends share one look. */
@@ -228,12 +248,12 @@ export class PostChain {
   }
 
   /** Turns path tracer accumulation into the HDR texture. `strength` 0 skips denoising. */
-  async resolve(w: number, h: number, accum: GPUBuffer, raw: GPUBuffer, samples: number, strength: number): Promise<void> {
+  async resolve(w: number, h: number, accum: GPUBuffer, raw: GPUBuffer, samples: number, strength: number, transparent = false): Promise<void> {
     this.allocate(w, h);
     const px = w * h, beams = raw.size === px * 80, air = beams || raw.size === px * 48; // 32 bytes of guides per pixel, 16 more for the light of a medium, 32 more for beams
     if (!air && raw.size !== px * 32) throw new Error(`guide buffer of ${raw.size} bytes does not fit ${w}x${h}`);
     const g = this.gpu, tag = air ? ' with air' : '';
-    const [guides, resolve, atrous, airAtrous, copy] = await Promise.all([g.compute('guides', GUIDES), g.compute(`resolve${tag}`, resolveWgsl(air)), g.compute('atrous', atrousWgsl(false)), air ? g.compute('atrous air', atrousWgsl(true)) : null, g.compute(`to-texture${tag}${beams ? ' and beams' : ''}`, toTextureWgsl(air, beams))]);
+    const [guides, resolve, atrous, airAtrous, copy] = await Promise.all([g.compute('guides', GUIDES), g.compute(`resolve${tag}`, resolveWgsl(air)), g.compute('atrous', atrousWgsl(false)), air ? g.compute('atrous air', atrousWgsl(true)) : null, g.compute(`to-texture${tag}${beams ? ' and beams' : ''}${transparent ? ' and coverage' : ''}`, toTextureWgsl(air, beams, transparent))]);
     if (air && !this.fog.length) this.fog = [g.storage('post fog ping', w * h * 16), g.storage('post fog pong', w * h * 16)];
     let [fa, fb] = this.fog;
     const encoder = g.device.createCommandEncoder({ label: 'resolve' });
@@ -249,19 +269,19 @@ export class PostChain {
     this.pass(encoder, resolve, [uniform(0, 0), { buffer: accum }, { buffer: guide }, { buffer: a }, ...(air ? [{ buffer: raw }, { buffer: fa }] : [])], w, h);
     if (strength > 0) for (let i = 0; i < 5; i++) { this.pass(encoder, atrous, [uniform(i + 1, 1 << i), { buffer: a }, { buffer: guide }, { buffer: b }], w, h); [a, b] = [b, a]; }
     if (strength > 0 && airAtrous) for (let i = 0; i < 5; i++) { this.pass(encoder, airAtrous, [uniform(i + 1, 1 << i), { buffer: fa }, { buffer: guide }, { buffer: fb }], w, h); [fa, fb] = [fb, fa]; }
-    this.pass(encoder, copy, [uniform(6, 0), { buffer: a }, { buffer: guide }, this.hdr_!.createView(), ...(air ? [{ buffer: fa }] : []), ...(beams ? [{ buffer: raw }] : [])], w, h);
+    this.pass(encoder, copy, [uniform(6, 0), { buffer: a }, { buffer: guide }, this.hdr_!.createView(), ...(air ? [{ buffer: fa }] : []), ...(beams || transparent ? [{ buffer: raw }] : [])], w, h);
     g.device.queue.submit([encoder.finish()]);
   }
 
   /** Makes the HDR target available to a backend that renders straight into it. */
   target(w: number, h: number): GPUTexture { this.allocate(w, h); return this.hdr_!; }
 
-  async finish(grade: Grade, seed: number): Promise<GPUTexture> { await this.develop(grade, seed, false); return this.output; }
+  async finish(grade: Grade, seed: number, transparent = false): Promise<GPUTexture> { await this.develop(grade, seed, false, transparent); return this.output; }
   /** The same picture with 16 bits per channel: RGBA in rows without padding, low byte first. */
-  async finishDeep(grade: Grade, seed: number): Promise<GPUBuffer> { await this.develop(grade, seed, true); return this.deep_!; }
+  async finishDeep(grade: Grade, seed: number, transparent = false): Promise<GPUBuffer> { await this.develop(grade, seed, true, transparent); return this.deep_!; }
 
-  private async develop(grade: Grade, seed: number, deep: boolean): Promise<void> {
-    const g = this.gpu, [down, up, final] = await Promise.all([g.compute('bloom down', DOWN), g.compute('bloom up', UP), g.compute(deep ? 'grade deep' : 'grade', gradeWgsl(deep))]);
+  private async develop(grade: Grade, seed: number, deep: boolean, transparent: boolean): Promise<void> {
+    const g = this.gpu, [down, up, final] = await Promise.all([g.compute('bloom down', DOWN), g.compute('bloom up', UP), g.compute(deep ? 'grade deep' : 'grade', gradeWgsl(deep, transparent))]);
     const encoder = g.device.createCommandEncoder({ label: 'post' });
     let src = this.hdr;
     for (const t of this.down) { this.pass(encoder, down, [src.createView(), this.sampler, t.createView()], t.width, t.height); src = t; }

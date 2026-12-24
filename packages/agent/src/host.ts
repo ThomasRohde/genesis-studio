@@ -9,8 +9,8 @@ import { build, createServer as createVite, type Plugin } from 'vite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
 import { FROZEN, ROOT, STATE_DIR, STATE_FILE } from './client.ts';
-import { encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun } from './film.ts';
-import { composeSheet, encodePng, LOOK, shrink, toScreen } from './png.ts';
+import { assertCodec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun } from './film.ts';
+import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './png.ts';
 import { Projects } from './project.ts';
 import { isSketch, serveSketch } from './sketch.ts';
 import { bundleTrial, checkSource, listSource, readSource, stopChecker, writeSource } from './source.ts';
@@ -175,9 +175,9 @@ const inside = (path: string): string => {
   return full;
 };
 const shown = (path: string): string => relative(ROOT, path).replaceAll('\\', '/');
-/** A picture small enough for an agent to look at. Large renders get a reduced copy next to the host's state. */
-const lookAt = (path: string, width: number, height: number, rgba: Uint8Array): string => {
-  if (Math.max(width, height) <= LOOK) return relative(ROOT, path).replaceAll('\\', '/');
+/** A picture small enough for an agent to look at. Large renders get a reduced copy next to the host's state, and `copy` asks for one anyway. */
+const lookAt = (path: string, width: number, height: number, rgba: Uint8Array, copy = false): string => {
+  if (!copy && Math.max(width, height) <= LOOK) return relative(ROOT, path).replaceAll('\\', '/');
   const small = shrink(width, height, rgba), out = join(STATE_DIR, 'look.png');
   writeFileSync(out, encodePng(small.width, small.height, small.rgba));
   return relative(ROOT, out).replaceAll('\\', '/');
@@ -207,10 +207,10 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'source.trial': async ({ path, text }) => bundleTrial(path, text),
   'source.write': async ({ path, text, base }) => { const r = writeSource(path, text, base); say('source written', r.path); return r; },
   'render.frame': async (i) => {
-    const r = await pixels({ ...base(i), depth: i.depth, time: i.time });
+    const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }), screen = toScreen(r.rgba, i.depth);
     const out = inside(i.out ?? `out/frames/${i.scene ?? 'open'}-${stamp()}.png`);
-    writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }, { depth: i.depth, alpha: false }));
-    return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, toScreen(r.rgba, i.depth)), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
+    writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }, { depth: i.depth, alpha: i.transparent }));
+    return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, i.transparent ? overBoard(i.width, i.height, screen) : screen, i.transparent), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
   },
   'render.sheet': async (i) => {
     type Tile = { label: string; request: Omit<PageRender, 'upload'> };
@@ -230,11 +230,12 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, sheet.width, sheet.height, sheet.rgba), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend };
   },
   'render.video': async (i) => {
+    assertCodec(i.codec, i.transparent);
     const doc = (await ask('page.document', clean({ scene: i.scene, edits: i.edits }))) as SceneDocument;
     const fps = i.fps ?? doc.fps, first = Math.round(i.from * fps), last = Math.round((i.to ?? doc.duration) * fps);
     if (last <= first) throw fail('video.range', 'the range holds no frames');
     const out = inside(i.out ?? `out/video/${doc.name}-${stamp()}.${EXTENSION[i.codec]}`);
-    const plan: FilmPlan = { document: doc, fps, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode, ...(i.shot ? { shot: i.shot } : {}), ...(i.depth === 16 ? { depth: 16 } : {}) };
+    const plan: FilmPlan = { document: doc, fps, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode, ...(i.shot ? { shot: i.shot } : {}), ...(i.depth === 16 ? { depth: 16 } : {}), ...(i.transparent ? { transparent: true } : {}) };
     const film = Film.open(Film.folder(out), plan);
     try {
       const notes: string[] = [];
@@ -267,7 +268,7 @@ const LOST_IN_A_ROW = 3;
  */
 async function produce(job: Job, i: CommandInput<'render.video'>, film: Film, first: number, last: number, out: string): Promise<void> {
   const { plan } = film, doc = plan.document;
-  const draw = async (frame: number): Promise<Buffer> => (await pixels({ ...base(i), depth: i.depth, scene: undefined, edits: undefined, document: doc, time: frame / plan.fps })).rgba;
+  const draw = async (frame: number): Promise<Buffer> => (await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, scene: undefined, edits: undefined, document: doc, time: frame / plan.fps })).rgba;
   let entry = null as FilmRun | null, before = film.lastRun?.machine, inARow = 0;
   /** The page that has shown that it draws this film as before. Any other page has to show it first. */
   let proved: WebSocket | null = null;

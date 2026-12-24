@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { defineScene, GenesisError, ref, type SceneDocument } from '@genesis/sdk';
-import { encodeFilm, Film, firstDifference, reasons, spans, type FilmMachine, type FilmPlan } from '../src/film.ts';
+import { assertCodec, encodeFilm, Film, firstDifference, reasons, spans, type FilmMachine, type FilmPlan } from '../src/film.ts';
 import { decodePng } from '../../../tools/image.ts';
 
 const document = (over: Partial<SceneDocument> = {}): SceneDocument => ({ ...defineScene({
@@ -100,6 +100,23 @@ describe('16 bits per channel', () => {
     };
     expect(await steps(16)).toBeLessThan(0.5 * (await steps(8)));
   });
+});
+
+describe('transparent films', () => {
+  it('keep their alpha in the frames and in every format that can hold it', async () => {
+    const W = 64, H = 32, rgba = new Uint8Array(W * H * 4).map((_, i) => (i % 4 === 3 ? ((i >> 2) % W) * 4 : 120)), alphaOf = (f: string, ...how: string[]): Uint8Array => execFileSync('ffmpeg', ['-loglevel', 'error', ...how, '-i', f, '-vf', 'extractplanes=a,format=gray', '-f', 'rawvideo', '-']);
+    const a = Film.open(dir, plan({ width: W, height: H, transparent: true }));
+    await a.put(0, rgba); await a.settled();
+    expect(readFileSync(a.path(0))[25]).toBe(6); expect(await a.compare(0, rgba)).toBeNull();
+    const other = rgba.slice(); other[3] ^= 8; expect(await a.compare(0, other)).toMatch(/\(120, 120, 120, 0\) before, \(120, 120, 120, 8\) now/);
+    for (const [codec, slack, how] of [['ffv1', 0, []], ['prores', 1, []], ['vp9', 6, ['-c:v', 'libvpx-vp9']]] as const) {
+      const file = join(home, `t.${codec === 'vp9' ? 'webm' : codec === 'prores' ? 'mov' : 'mkv'}`);
+      await encodeFilm(a, 0, 1, codec, file);
+      alphaOf(file, ...how).forEach((v, i) => expect(Math.abs(v - rgba[i * 4 + 3])).toBeLessThanOrEqual(slack));
+    }
+    a.close();
+  });
+  it('refuse a format without alpha', () => { expect(() => assertCodec('h264', true)).toThrow(/cannot be transparent/); expect(() => assertCodec('h264', false)).not.toThrow(); });
 });
 
 describe('explanations', () => {

@@ -228,7 +228,7 @@ export class RasterPreview {
   }
 
   /** Draws into `out`, an rgba16float texture of the view's size. */
-  render(view: FrameView, out: GPUTexture): void {
+  render(view: FrameView, out: GPUTexture, transparent = false): void {
     const stage = this.prepare(view.scene);
     const { width: w, height: h, time } = view;
     const target = this.targetFor(w, h);
@@ -240,6 +240,7 @@ export class RasterPreview {
     c.updateProjectionMatrix(); c.updateMatrixWorld();
     this.pixel.value = 36 / pose.focalLength / w;
     this.look.value.set(LOOKS.indexOf(view.look ?? 'picture'), d);
+    this.renderer.setClearColor(0x000000, transparent ? 0 : 1);
     this.renderer.setRenderTarget(target);
     this.renderer.render(stage.scene, c);
     // The one use of Three's internals. The version is pinned for this line.

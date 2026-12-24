@@ -21,6 +21,8 @@ export interface RenderOptions {
   readonly mode?: 'final' | 'preview';
   /** Bits per channel. 16 keeps smooth gradients smooth in 10-bit video and in later grading. */
   readonly depth?: 8 | 16;
+  /** Leaves out the surroundings and gives every pixel an alpha. The colour is straight, not multiplied by it. */
+  readonly transparent?: boolean;
   readonly onProgress?: (done: number, total: number) => void;
   /** Return true to stop early. */
   readonly cancelled?: () => boolean;
@@ -102,15 +104,15 @@ export class Engine {
     return view.look && view.look !== 'picture' ? post.hdr : post.finish(view.grade, seed);
   }
 
-  private async rasterise(view: FrameView, post: PostChain): Promise<void> {
+  private async rasterise(view: FrameView, post: PostChain, transparent = false): Promise<void> {
     this.raster ??= import('@genesis/render/raster').then((m) => m.RasterPreview.create(this.gpu));
-    (await this.raster).render(view, post.target(view.width, view.height));
+    (await this.raster).render(view, post.target(view.width, view.height), transparent);
   }
 
   /** Whoever accumulates samples over several calls checks this first, because the tracer holds one picture. */
   tracerOwner: unknown = null;
   /** Compiles shaders and builds acceleration structures without drawing. Reports what the GPU objects to. */
-  async check(cooked: CookedScene): Promise<void> { this.tracerOwner = null; await this.tracer.prepare(cooked.scene); }
+  async check(cooked: CookedScene, transparent = false): Promise<void> { this.tracerOwner = null; await this.tracer.prepare(cooked.scene, transparent); }
 
   /** Small preview of the open document, or of another one that stays closed. */
   thumbnail(o: { time: number; width: number; height: number; shot?: string }, doc?: SceneDocument): Promise<Uint8Array<ArrayBuffer>> {
@@ -134,26 +136,26 @@ export class Engine {
 
   /** Final-quality still. Deterministic for equal document, options and GPU driver. */
   render(options: RenderOptions, doc?: SceneDocument): Promise<RenderedFrame> {
-    const { time = 0, width, height, samples = 64, denoise = 2.5, depth = 8 } = options;
+    const { time = 0, width, height, samples = 64, denoise = 2.5, depth = 8, transparent = false } = options;
     return this.exclusive(async () => {
       const began = performance.now();
       const cooked = await this.cook(time, doc ?? this.document);
       await this.cooker.advance(time);
       const view = this.view(cooked, { time, width, height, ...(options.shot ? { shot: options.shot } : {}) });
       const seed = 1 + Math.round(time * cooked.document.fps);
-      const developed = async (): Promise<Uint8Array<ArrayBuffer>> => (depth === 16 ? new Uint8Array(await this.gpu.readBytes(await this.post.finishDeep(view.grade, seed))) : this.gpu.readRgba8(await this.post.finish(view.grade, seed)));
+      const developed = async (): Promise<Uint8Array<ArrayBuffer>> => (depth === 16 ? new Uint8Array(await this.gpu.readBytes(await this.post.finishDeep(view.grade, seed, transparent))) : this.gpu.readRgba8(await this.post.finish(view.grade, seed, transparent)));
       if (options.mode === 'preview') {
-        await this.rasterise(view, this.post);
+        await this.rasterise(view, this.post, transparent);
         return { width, height, depth, pixels: await developed(), ms: performance.now() - began, samples: 0 };
       }
-      await this.check(cooked);
+      await this.check(cooked, transparent);
       this.tracer.reset(width, height);
       const hold = Math.min(8, Math.max(1, Math.floor(samples / 16))); // at least 16 moments of the shutter
       for (let i = 0; i < samples && !options.cancelled?.(); i++) {
         await this.tracer.sample(view, { seed, hold, ...(options.maxBounces !== undefined ? { maxBounces: options.maxBounces } : {}) });
         options.onProgress?.(i + 1, samples);
       }
-      await this.post.resolve(width, height, this.tracer.accum!, this.tracer.guide!, this.tracer.samples, denoise);
+      await this.post.resolve(width, height, this.tracer.accum!, this.tracer.guide!, this.tracer.samples, denoise, transparent);
       return { width, height, depth, pixels: await developed(), ms: performance.now() - began, samples: this.tracer.samples };
     });
   }

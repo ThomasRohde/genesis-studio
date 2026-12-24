@@ -87,6 +87,7 @@ export class PathTracer {
   /** Follows the light of beams. Made for the first scene that has any. */
   private photons: LightTracer | null = null;
   private lit = false;
+  private transparent = false;
   private glowLayout: GPUBindGroupLayout | null = null;
   private glowBind: GPUBindGroup | null = null;
   private glowUniform: GPUBuffer | null = null;
@@ -109,9 +110,9 @@ export class PathTracer {
 
   get stats(): PathTracerStats { return { ...this.stats_, instances: this.count, lights: this.scene?.lights.length ?? 0, samples: this.samples }; }
 
-  /** Compiles shaders and uploads everything that does not move. Unchanged scenes return at once. */
-  async prepare(scene: SceneValue): Promise<void> {
-    if (scene === this.scene && this.static_) return;
+  /** Compiles shaders and uploads everything that does not move. Unchanged scenes return at once. `transparent` leaves out what camera rays see of the environment and records how much of each pixel is covered. */
+  async prepare(scene: SceneValue, transparent = false): Promise<void> {
+    if (scene === this.scene && this.static_ && transparent === this.transparent) return;
     const programs = programsOf(scene), implicits = implicitsOf(scene), traced = tracedOf(scene);
     const external = traced.reduce((n, s) => n + s.storage.length, 0), limit = this.gpu.device.limits.maxStorageBuffersPerShaderStage;
     if (OWN_STORAGE_BUFFERS + external > limit) throw new GenesisError({ severity: 'error', code: 'gpu.limit', message: `the scene's traced shapes bind ${external} storage buffers and the path tracer ${OWN_STORAGE_BUFFERS}, but maxStorageBuffersPerShaderStage is ${limit}`, hint: 'merge buffers or use fewer traced shapes' });
@@ -129,8 +130,8 @@ export class PathTracer {
       this.glowLayout = this.gpu.device.createBindGroupLayout({ label: 'beam region', entries: [at(0, 'uniform'), at(1, 'read-only-storage')] });
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [this.layout, tracedLayout ?? this.gpu.device.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), this.glowLayout] });
     }
-    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit }), layout);
-    this.lit = lit;
+    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit, transparent }), layout);
+    this.lit = lit; this.transparent = transparent;
     this.tracedLayout = tracedLayout; this.traced = traced; this.tracedBind = null;
     const began = performance.now();
 

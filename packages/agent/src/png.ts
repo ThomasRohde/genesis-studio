@@ -43,6 +43,17 @@ export const encodePng = (width: number, height: number, rgba: Uint8Array, text:
 /** The same picture, compressed faster and beside the caller. For the frames of a film. */
 export const packPng = async (width: number, height: number, rgba: Uint8Array, layout = PLAIN): Promise<Buffer> => assemble(width, height, await promisify(deflate)(scanlines(width, height, rgba, layout), { level: 2 }), {}, layout);
 
+/** Lays a transparent picture of 8 bits over a chequered board, so that a reader sees what is there. */
+export function overBoard(width: number, height: number, rgba: Uint8Array): Uint8Array {
+  const out = new Uint8Array(rgba.length);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4, a = rgba[i + 3] / 255, board = ((x >> 4) + (y >> 4)) & 1 ? 150 : 105;
+    for (let c = 0; c < 3; c++) out[i + c] = Math.round(rgba[i + c] * a + board * (1 - a));
+    out[i + 3] = 255;
+  }
+  return out;
+}
+
 /** The picture as a screen shows it: 8 bits. */
 export function toScreen(rgba: Uint8Array, depth: 8 | 16): Uint8Array {
   if (depth === 8) return rgba;

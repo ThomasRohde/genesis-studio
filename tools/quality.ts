@@ -2,6 +2,7 @@
 import { checkBudgets, compareCosts } from './checks/budgets.ts';
 import { checkHost } from './checks/host.ts';
 import { checkLifecycle } from './checks/lifecycle.ts';
+import { checkAlpha } from './checks/alpha.ts';
 import { checkOptics } from './checks/optics.ts';
 import { checkPlay } from './checks/play.ts';
 import { checkPhysics } from './checks/physics.ts';
@@ -16,6 +17,7 @@ const USAGE = `Usage: node tools/quality.ts [check …] [options]
   visual      the calibration pictures still look the same
   physics     light, glass and metal agree with theory
   optics      beams, prisms, gratings and pulses agree with theory
+  alpha       transparent pictures cover what they should and fit over a background
   budgets     time, memory and size stay inside tools/budgets.json
   play        how fast the studio plays each shot. It reports and never fails
   lifecycle   nothing leaks, and a dead GPU process is survived
@@ -47,7 +49,7 @@ async function withOther(compare: (other: LabBrowser) => Promise<Report>, alone:
   try { return await compare(other); } finally { await other.close(); }
 }
 const checks: Record<string, (lab: LabBrowser) => Promise<Report>> = {
-  shaders: checkShaders, physics: checkPhysics, optics: checkOptics, host: checkHost,
+  shaders: checkShaders, physics: checkPhysics, optics: checkOptics, alpha: checkAlpha, host: checkHost,
   visual: async (lab) => {
     if (options.has('accept')) return acceptPictures(lab, only);
     if (options.has('prove')) return provePictures(lab, rev, only);

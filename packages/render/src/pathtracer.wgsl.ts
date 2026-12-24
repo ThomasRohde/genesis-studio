@@ -181,6 +181,8 @@ export interface KernelOptions {
   readonly glow?: boolean;
   /** Adds what the photon pass found behind rough surfaces, one plane of the guides that holds the light of this sample. */
   readonly beams?: boolean;
+  /** Camera rays that meet nothing leave the pixel uncovered instead of showing the environment. */
+  readonly transparent?: boolean;
 }
 const GLOW_STEPS = 40;
 /**
@@ -251,7 +253,7 @@ fn light_grid(l: Light, c: f32) -> f32 { return cone_share(l.grid, c); }
 @group(0) @binding(5) var<storage, read> mats: array<Mat>;
 @group(0) @binding(6) var<storage, read> lights: array<Light>;
 @group(0) @binding(7) var<storage, read_write> accum: array<vec4f>;   // sum of radiance, sum of luminance²
-@group(0) @binding(8) var<storage, read_write> guide: array<vec4f>;   // sum of [albedo, log depth] then [normal, 1]
+@group(0) @binding(8) var<storage, read_write> guide: array<vec4f>;   // sum of [albedo, log depth] then [normal, coverage]
 
 ${SURFACE_WGSL}
 ${surfaceDispatch(programs)}
@@ -538,7 +540,7 @@ export const TANGENT_WGSL = /* wgsl */ `
 fn to_world_t(i: Inst, t: vec3f) -> vec3f { return i.r0.xyz * t.x + i.r1.xyz * t.y + i.r2.xyz * t.z; }
 `;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics })}${medium && glow ? glowWgsl(medium) : ''}
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics })}${medium && glow ? glowWgsl(medium) : ''}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let px = vec2u(gid.x, gid.y + frame.tile.x);
@@ -562,7 +564,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
   var radiance = vec3f(0.0); var beta = vec3f(1.0);
   var pdf_prev = 0.0; var specular = true; var medium = vec3f(0.0); var cone = 0.0; var travelled = 0.0;
-  var g_albedo = vec3f(0.0); var g_normal = vec3f(0.0); var g_depth = 0.0; var guided = false;${optics ? ' var lambda = 0.0;' : ''}${medium ? ' var air = vec3f(0.0);' : ''}
+  var g_albedo = vec3f(0.0); var g_normal = vec3f(0.0); var g_depth = 0.0; var guided = false;${optics ? ' var lambda = 0.0;' : ''}${medium ? ' var air = vec3f(0.0);' : ''}${transparent ? ' var cover = 1.0;' : ''}
 
   for (var bounce = 0u; bounce <= frame.max_bounces; bounce++) {
     let hit = trace(o, d, INF);
@@ -583,7 +585,8 @@ ${medium ? `    var haze = 1.0;
       break;
     }
     if (hit.inst == 0xffffffffu) {
-      let c = beta * environment(d);
+${transparent ? `      if (bounce == 0u) { cover = ${medium ? '1.0 - haze' : '0.0'}; break; }   // seen directly, the surroundings are what the picture leaves out
+` : ''}      let c = beta * environment(d);
       radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
       break;
     }
@@ -719,7 +722,7 @@ ${beams ? '  radiance += clamp_lum(guide[frame.size.x * frame.size.y * 4u + inde
     let y = lum(radiance);
     accum[index] += vec4f(radiance, y * y);
     guide[index * 2u] += vec4f(g_albedo, g_depth);
-    guide[index * 2u + 1u] += vec4f(g_normal, 1.0);
+    guide[index * 2u + 1u] += vec4f(g_normal, ${transparent ? 'cover' : '1.0'});
 ${medium ? '    let ya = lum(air); guide[frame.size.x * frame.size.y * 2u + index] += vec4f(air, ya * ya);   // kept apart for the denoiser' : ''}
   }
 }

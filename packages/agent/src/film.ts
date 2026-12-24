@@ -17,6 +17,7 @@ export interface FilmPlan {
   readonly samples: number; readonly denoise: number; readonly bounces: number; readonly mode: 'final' | 'preview'; readonly shot?: string;
   /** Absent means 8, so films from before continue. */
   readonly depth?: 16;
+  readonly transparent?: true;
 }
 /** What else can change a pixel. It may change between two runs, and then more frames are compared. */
 export interface FilmMachine { readonly source: string; readonly browser: string; readonly gpu: string; readonly driver: string }
@@ -28,7 +29,7 @@ const fail = (code: string, message: string, hint?: string): GenesisError => new
 const nameOf = (frame: number): string => `f${String(frame).padStart(6, '0')}.png`;
 const gigabytes = (n: number): string => (n < 2 ** 30 ? `${Math.ceil(n / 2 ** 20)} MB` : `${(n / 2 ** 30).toFixed(1)} GB`);
 
-export const layoutOf = (p: FilmPlan): Layout => ({ depth: p.depth ?? 8, alpha: false });
+export const layoutOf = (p: FilmPlan): Layout => ({ depth: p.depth ?? 8, alpha: p.transparent ?? false });
 
 /** Text that a person may change without changing the picture. */
 const visible = (p: FilmPlan): unknown => {
@@ -193,18 +194,25 @@ const run = (exe: string, args: readonly string[]): Promise<Buffer> => new Promi
   p.on('error', no); p.on('close', (code) => (code === 0 ? ok(Buffer.concat(parts)) : no(fail('ffmpeg.failed', errors.trim() || `${exe} ended with ${code}`))));
 });
 
-export type Codec = 'h264' | 'h265' | 'prores' | 'ffv1';
-export const EXTENSION: Record<Codec, string> = { h264: 'mp4', h265: 'mp4', prores: 'mov', ffv1: 'mkv' };
+export type Codec = 'h264' | 'h265' | 'prores' | 'ffv1' | 'vp9';
+export const EXTENSION: Record<Codec, string> = { h264: 'mp4', h265: 'mp4', prores: 'mov', ffv1: 'mkv', vp9: 'webm' };
+/** Refused before the first frame, not after the last one. */
+export function assertCodec(codec: Codec, transparent: boolean): void {
+  if (transparent && (codec === 'h264' || codec === 'h265')) throw fail('video.alpha', `${codec} files cannot be transparent`, 'use prores for editing, vp9 for the web, or ffv1 for the exact frames');
+}
 
 /** Encodes frames first … first + count − 1. The file appears under its name only when it is complete. */
 export async function encodeFilm(film: Film, first: number, count: number, codec: Codec, out: string): Promise<void> {
   const tag = 'range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709';
   const filter = (format: string): string[] => ['-vf', `scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+lanczos,format=${format},setparams=${tag}`];
+  const { depth, alpha } = layoutOf(film.plan);
+  assertCodec(codec, alpha);
   const how: Record<Codec, string[]> = {
     h264: [...filter('yuv420p'), '-c:v', 'libx264', '-preset', 'slow', '-crf', '15', '-movflags', '+faststart'],
     h265: [...filter('yuv420p10le'), '-c:v', 'libx265', '-preset', 'medium', '-crf', '16', '-tag:v', 'hvc1', '-movflags', '+faststart'],
-    prores: [...filter('yuv422p10le'), '-c:v', 'prores_ks', '-profile:v', '3', '-vendor', 'apl0'],
-    ffv1: ['-c:v', 'ffv1', '-level', '3', '-pix_fmt', film.plan.depth === 16 ? 'gbrp16le' : 'bgr0'],
+    prores: [...filter(alpha ? 'yuva444p10le' : 'yuv422p10le'), '-c:v', 'prores_ks', '-profile:v', alpha ? '4444' : '3', '-vendor', 'apl0', ...(alpha ? ['-alpha_bits', '16'] : [])],
+    ffv1: ['-c:v', 'ffv1', '-level', '3', '-pix_fmt', depth === 16 ? (alpha ? 'gbrap16le' : 'gbrp16le') : alpha ? 'bgra' : 'bgr0'],
+    vp9: [...filter(alpha ? 'yuva420p' : depth === 16 ? 'yuv420p10le' : 'yuv420p'), '-c:v', 'libvpx-vp9', '-crf', '18', '-b:v', '0', '-row-mt', '1', '-cpu-used', '2'],
   };
   const ext = extname(out), part = `${out.slice(0, out.length - ext.length)}.part${ext}`;
   try {

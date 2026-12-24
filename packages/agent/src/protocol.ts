@@ -43,6 +43,7 @@ const picture = {
 };
 
 const depth = z.union([z.literal(8), z.literal(16)]).default(8).describe('Bits per channel of the PNG. 16 keeps smooth gradients smooth in 10-bit video (h265, prores) and in later grading. Frames are two to three times as large.');
+const transparent = z.boolean().default(false).describe('Leaves out the environment behind the scene and gives every pixel an alpha. Colour is straight, not premultiplied. Floors and walls are part of the scene: switch them off with an edit.');
 const projectName = z.string().regex(/^[a-z0-9-]+$/).describe('Small letters, digits and hyphens.');
 const sourcePath = z.string().max(300).describe('Path inside the project, such as scenes/calibration.scene.ts.');
 const draftText = z.string().max(524_288);
@@ -83,7 +84,7 @@ export const commands = {
   },
   'generators.list': { on: 'page', about: 'Every generator with its summary.', input: z.object({ category: z.string().optional() }) },
   'generators.describe': { on: 'page', about: 'Parameters as JSON Schema, ports, notes, cost and examples of one generator.', input: z.object({ id: z.string() }) },
-  'render.frame': { on: 'host', about: 'Path traces one picture and saves it as PNG.', input: z.object({ ...picture, depth, time: z.number().min(0).default(0), out: z.string().optional().describe('PNG path inside the project.') }) },
+  'render.frame': { on: 'host', about: 'Path traces one picture and saves it as PNG.', input: z.object({ ...picture, depth, transparent, time: z.number().min(0).default(0), out: z.string().optional().describe('PNG path inside the project.') }) },
   'render.sheet': {
     on: 'host', about: 'Contact sheet: one picture per time, shot, variation seed or parameter value.',
     input: z.object({
@@ -95,7 +96,7 @@ export const commands = {
   },
   'render.video': {
     on: 'host', about: 'Starts a job that renders frame by frame and encodes with ffmpeg. Returns a job id. Finished frames stay in a folder next to the file, so the same command with the same out continues a film that stopped, and another codec needs no new render.',
-    input: z.object({ ...picture, depth, width: picture.width.default(1280), height: picture.height.default(720), from: z.number().min(0).default(0), to: z.number().optional(), fps: z.number().min(1).max(120).optional(), codec: z.enum(['h264', 'h265', 'prores', 'ffv1']).default('h264'),
+    input: z.object({ ...picture, depth, transparent, width: picture.width.default(1280), height: picture.height.default(720), from: z.number().min(0).default(0), to: z.number().optional(), fps: z.number().min(1).max(120).optional(), codec: z.enum(['h264', 'h265', 'prores', 'ffv1', 'vp9']).default('h264').describe('A transparent film needs prores, vp9 or ffv1.'),
       out: z.string().optional().describe('Video path inside the project. The frames of out/a.mp4 live in out/a.frames.'),
       redoFrom: z.number().min(0).optional().describe('Seconds. Finished frames from here on are set aside, not deleted, and rendered again.') }),
   },
@@ -107,7 +108,7 @@ export type CommandName = keyof typeof commands;
 export type CommandInput<N extends CommandName> = z.output<(typeof commands)[N]['input']>;
 
 /** Page-only call behind every host render. The pixels travel separately over HTTP. */
-export interface PageRender { scene?: string | undefined; /** Used instead of a named scene. */ document?: unknown; edits?: unknown[] | undefined; variation?: { seed: number; amount: number; nodes?: string[] }; shot?: string; time: number; width: number; height: number; samples: number; denoise: number; bounces: number; mode: 'final' | 'preview'; depth?: 8 | 16; upload: string }
+export interface PageRender { scene?: string | undefined; /** Used instead of a named scene. */ document?: unknown; edits?: unknown[] | undefined; variation?: { seed: number; amount: number; nodes?: string[] }; shot?: string; time: number; width: number; height: number; samples: number; denoise: number; bounces: number; mode: 'final' | 'preview'; depth?: 8 | 16; transparent?: boolean; upload: string }
 export interface PageRenderResult { ms: number; samples: number; variedParams?: Record<string, Record<string, unknown>> }
 
 export type RpcResult = { readonly ok: true; readonly result: unknown } | { readonly ok: false; readonly diagnostics: readonly { severity: string; code: string; message: string; path?: string; hint?: string }[] };

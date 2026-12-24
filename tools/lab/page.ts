@@ -386,6 +386,8 @@ const lab = {
 
   /** Beams of light, traced from the lamp, against geometry and optics. Loaded late, because older revisions have no beams. */
   optics: async () => (await import('./optics.ts')).optics(engine),
+  /** Transparent pictures against geometry and against pictures with their background. */
+  alpha: async () => (await import('./alpha.ts')).alpha(engine),
 
   /** Cooks random siblings of a scene, as the variation explorer does. Refusals are legal, but each one is a blank tile. */
   async variations(s: { scene: string; count: number; amount: number }) {
