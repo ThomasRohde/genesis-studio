@@ -23,18 +23,18 @@ function later(load: () => Promise<Panel>): Panel {
 }
 const PANELS: Record<ViewName, Panel> = {
   picture: Stage, scene: Tree, library: Library, variations: Variations, history: Steps, settings: Inspector, film: Film, curves: Curves, performance: Performance,
-  code: later(async () => (await import('./source.tsx')).Source),
+  files: later(async () => (await import('./source.tsx')).Files), code: later(async () => (await import('./source.tsx')).Code), problems: later(async () => (await import('./source.tsx')).Problems), explain: later(async () => (await import('./source.tsx')).Explain),
 };
 
 /** Where a closed view comes back when nothing is left of the group it was in. */
 interface Home { with: readonly ViewName[]; side: 'left' | 'right' | 'above' | 'below'; size: number }
 const HOME: Record<ViewName, Home> = {
   picture: { with: [], side: 'right', size: 640 },
-  scene: { with: ['library', 'variations', 'history'], side: 'left', size: 252 }, library: { with: ['scene', 'variations', 'history'], side: 'left', size: 252 },
-  variations: { with: ['library', 'scene', 'history'], side: 'left', size: 300 }, history: { with: ['scene', 'library', 'variations'], side: 'left', size: 252 },
-  settings: { with: [], side: 'right', size: 304 },
-  film: { with: ['curves', 'performance'], side: 'below', size: 170 }, curves: { with: ['film', 'performance'], side: 'below', size: 300 }, performance: { with: ['film', 'curves'], side: 'below', size: 300 },
-  code: { with: [], side: 'right', size: 760 },
+  scene: { with: ['library', 'variations', 'history', 'files'], side: 'left', size: 252 }, library: { with: ['scene', 'variations', 'history', 'files'], side: 'left', size: 252 },
+  variations: { with: ['library', 'scene', 'history', 'files'], side: 'left', size: 300 }, history: { with: ['scene', 'library', 'variations', 'files'], side: 'left', size: 252 },
+  settings: { with: ['explain'], side: 'right', size: 304 },
+  film: { with: ['curves', 'performance', 'problems'], side: 'below', size: 170 }, curves: { with: ['film', 'performance', 'problems'], side: 'below', size: 300 }, performance: { with: ['film', 'curves', 'problems'], side: 'below', size: 300 },
+  files: { with: ['scene', 'library'], side: 'left', size: 220 }, code: { with: [], side: 'right', size: 760 }, problems: { with: ['film', 'curves', 'performance'], side: 'below', size: 170 }, explain: { with: ['settings'], side: 'right', size: 340 },
 };
 
 /** A row or column of the starting layouts. The first view of a group is in front. */
@@ -42,15 +42,15 @@ interface Place { views: readonly ViewName[]; at?: ViewName; side?: Home['side']
 function starting(name: LayoutName, w: number, h: number): readonly Place[] {
   // A narrow window has room for one column.
   if (w < 900) return name === 'picture' ? [{ views: ['picture'] }, { views: ['settings', 'scene', 'film', 'library'], side: 'below', h: Math.round(h * 0.45) }]
-    : [{ views: ['code', 'scene'] }, { views: ['picture', 'settings'], side: 'below', h: Math.round(h * 0.4) }];
+    : [{ views: ['code', 'files'] }, { views: ['picture', 'explain', 'problems', 'settings'], side: 'below', h: Math.round(h * 0.4) }];
   const side = Math.round(Math.min(560, w * 0.3));
   if (name === 'picture') return [
     { views: ['picture'] }, { views: ['film', 'curves', 'performance'], side: 'below', h: 200 },
     { views: ['scene', 'library', 'variations', 'history'], at: 'picture', side: 'left', w: 272 }, { views: ['settings'], at: 'picture', side: 'right', w: 304 },
   ];
   return [
-    { views: ['code'] }, { views: ['film', 'curves'], side: 'below', h: 132 },
-    { views: ['picture'], at: 'code', side: 'right', w: side }, { views: ['settings', 'scene'], at: 'picture', side: 'below', h: Math.round(h * 0.42) },
+    { views: ['code'] }, { views: ['film', 'curves', 'problems'], side: 'below', h: 132 },
+    { views: ['files', 'scene'], at: 'code', side: 'left', w: 210 }, { views: ['picture'], at: 'code', side: 'right', w: side }, { views: ['explain', 'settings'], at: 'picture', side: 'below', h: Math.round(h * 0.42) },
   ];
 }
 
@@ -92,7 +92,10 @@ export function Workspace({ session: s, onWindow }: { session: Session; onWindow
       }
       api.getPanel(name)?.api.setActive();
     };
+    /** Counts belong in the tab, where they show even when the view is behind another. */
+    const counts = new Map<ViewName, number>(), name = (v: ViewName): void => { const n = counts.get(v) ?? 0, title = n > 0 ? `${VIEWS[v]} (${n})` : VIEWS[v], p = api.getPanel(v); if (p && p.title !== title) p.api.setTitle(title); };
     const report = (): void => {
+      for (const v of counts.keys()) name(v);
       const open = new Set<ViewName>(), shown = new Set<ViewName>();
       for (const p of api.panels) { open.add(p.id as ViewName); if (p.api.isVisible) shown.add(p.id as ViewName); }
       s.views.report(memory.now, open, shown);
@@ -125,7 +128,7 @@ export function Workspace({ session: s, onWindow }: { session: Session; onWindow
     const failed = api.onDidOpenPopoutWindowFail(() => s.tell({ text: 'The browser did not open a second window. Allow pop-ups for this page to move a view out.' }));
     const layout = api.onDidLayoutChange(changed), active = api.onDidActivePanelChange(changed);
     open(memory.now in LAYOUTS ? memory.now : 'picture');
-    const detach = s.views.attach({ show, close: (v) => { api.getPanel(v)?.api.close(); }, use: (l) => { save(); open(l); }, reset });
+    const detach = s.views.attach({ show, close: (v) => { api.getPanel(v)?.api.close(); }, use: (l) => { save(); open(l); }, reset, count: (v, n) => { counts.set(v, n); name(v); } });
     const leave = (): void => { if (timer) save(); };
     addEventListener('pagehide', leave);
     return () => { removeEventListener('pagehide', leave); leave(); detach(); for (const d of [gone, company, out, back, failed, layout, active]) d.dispose(); for (const f of windows.values()) f(); api.dispose(); };

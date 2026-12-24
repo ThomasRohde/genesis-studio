@@ -47,7 +47,9 @@ const servePage = FROZEN ? await snapshot() : (await createVite({ ...web, plugin
 
 /** Builds the pages once and serves the files from memory. */
 async function snapshot(): Promise<(q: IncomingMessage, r: ServerResponse) => void> {
-  const built = await build({ ...web, logLevel: 'warn', build: { write: false, minify: false } });
+  // The editor is most of the studio's code, and nobody can edit here.
+  const noEditor: Plugin = { name: 'genesis-frozen', enforce: 'pre', resolveId: (id, from) => (/(^|\/)source\.tsx$/.test(id) && from ? resolve(dirname(from), 'source.frozen.tsx') : null) };
+  const built = await build({ ...web, plugins: [noEditor], logLevel: 'warn', build: { write: false, minify: false } });
   const files = new Map([built].flat().flatMap((b) => ('output' in b ? b.output : [])).map((f) => [`/${f.fileName}`, f.type === 'chunk' ? f.code : f.source]));
   const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
   return (q, r) => {

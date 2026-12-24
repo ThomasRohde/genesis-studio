@@ -4,6 +4,7 @@ import { Engine } from '@genesis/runtime';
 import { readReason } from './reason.ts';
 import { connectBridge } from './bridge.ts';
 import { findScene, listScenes } from './scenes.ts';
+import { recordShaders } from './code/compiler.ts';
 import { Session } from './ui/session.ts';
 import { App } from './ui/app.tsx';
 
@@ -11,6 +12,7 @@ const root = document.getElementById('app')!;
 const token = location.hash.slice(1);
 let session: Session | null = null;
 try {
+  if (typeof GPUDevice !== 'undefined') recordShaders();
   const engine = await Engine.create(createLibrary(), (_reason, message) => {
     // The document survives a lost device, because it is plain data and the session keeps it.
     console.error('GPU device lost', message);

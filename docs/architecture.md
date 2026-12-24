@@ -43,6 +43,13 @@ A WebGPU canvas cannot change its document, so the picture gets a new canvas whe
 
 The editor reads and writes files only through the host (`source.*`). Writable are `.ts` files under `scenes`, `packages/library/src` and `packages/simulation/src`, without tests. Dotfiles and `.genesis` can never be read. A file is written only when a person presses Save, and never over a change on disk that they have not seen.
 
+The editor is Monaco (`src/code`, loaded with the first code view). It has one language: TypeScript that knows the WGSL in templates marked `/* wgsl */`. Everything it says about a shader comes from the browser's own compiler, so the editor and the picture cannot disagree:
+- `templates.ts` fills the holes of a template. Values come from the shaders that the window has compiled (`recordShaders`), so types work in files whose shader has run. A shader counts as readable only when its version on disk compiles.
+- `lens.ts` asks for the type of an expression by adding `let x: bool = …;` before the statement and reading the complaint. The rest of the function goes, so half a line does no harm.
+- `explain.ts` turns complaints into plain words and a repair. `words.ts` holds what the editor knows about each function, type and keyword, with graphs.
+
+A frozen host leaves the editor out (`source.frozen.tsx`), because nobody can edit there.
+
 A draft passes three stages while it is typed, and each one names the line that is wrong:
 1. The TypeScript service checks types.
 2. The host bundles the draft, and a worker in a sandboxed frame cooks the open scene with it. The frame has no origin, network, storage or GPU, and it ends after 12 seconds.

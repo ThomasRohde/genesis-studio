@@ -1,5 +1,7 @@
 import type { Environment, SceneValue, SurfaceProgram } from '@genesis/sdk';
 import { DEFAULT_ENVIRONMENT, implicitsOf, pathTracerWgsl, programsOf, tracedOf } from '@genesis/render';
+import { explain } from '../code/explain.ts';
+import { outline } from '../code/wgsl.ts';
 import type { Problem } from './sandbox.ts';
 
 /** WGSL of a draft: put in the place of the scene's own, checked by the compiler, and kept from hanging the GPU. */
@@ -19,9 +21,11 @@ export function withPrograms(scene: SceneValue, drafts: ReadonlyMap<string, stri
     ...(scene.medium ? { medium: { ...scene.medium, program: swap(scene.medium.program) } } : {}),
   };
 }
+/** Every program that a person can write and that this scene runs. */
+export const shadersOf = (scene: SceneValue): readonly SurfaceProgram[] => [...programsOf(scene), ...implicitsOf(scene), ...tracedOf(scene).map((s) => s.program), ...(scene.medium ? [scene.medium.program] : [])];
 /** Programs of the drafts that differ from what the scene uses now. */
 export function changedIn(scene: SceneValue, drafts: ReadonlyMap<string, string>): Map<string, string> {
-  const now = new Map([...programsOf(scene), ...implicitsOf(scene), ...tracedOf(scene).map((s) => s.program), ...(scene.medium ? [scene.medium.program] : [])].map((p) => [p.id, p.wgsl]));
+  const now = new Map(shadersOf(scene).map((p) => [p.id, p.wgsl]));
   return new Map([...drafts].filter(([id, w]) => now.has(id) && now.get(id) !== w));
 }
 
@@ -31,13 +35,14 @@ export async function checkShader(device: GPUDevice, scene: SceneValue, drafts: 
   device.pushErrorScope('validation');
   const module = device.createShaderModule({ label: 'draft', code });
   const [info] = await Promise.all([module.getCompilationInfo(), device.popErrorScope()]);
-  const lines = code.split('\n');
+  const lines = code.split('\n'), known = info.messages.some((m) => m.type === 'error') ? outline(code) : null;
   return info.messages.filter((m) => m.type === 'error').map((m): Problem => {
     for (const [id, text] of drafts) {
       const from = code.indexOf(text), first = from < 0 ? 0 : code.slice(0, from).split('\n').length, own = text.split('\n');
       if (from < 0 || m.lineNum < first || m.lineNum >= first + own.length) continue;
       const at = m.lineNum - first, line = findLine(own, at, file.split('\n'));
-      return { severity: 'error', message: m.message, where: id, ...(line === null ? { hint: own[at].trim() } : columnsOf(own[at], file.split('\n')[line], line, m.linePos, m.length)) };
+      const { say } = explain({ severity: 'error', message: m.message, from: m.offset, to: m.offset + m.length }, code, known!);
+      return { severity: 'error', message: m.message, where: id, ...(say ? { say } : {}), ...(line === null ? { hint: own[at].trim() } : columnsOf(own[at], file.split('\n')[line], line, m.linePos, m.length)) };
     }
     return { severity: 'error', message: m.message, where: 'path tracer', hint: lines[m.lineNum - 1]?.trim() ?? '' };
   });

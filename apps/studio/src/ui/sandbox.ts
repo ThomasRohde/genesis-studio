@@ -2,7 +2,7 @@ import type { Diagnostic, SceneDocument } from '@genesis/sdk';
 import type { TrialReport } from '../trial/report.ts';
 
 export interface TrialBundle { readonly path: string; readonly code: string; readonly map: { readonly sources: readonly string[]; readonly mappings: string } }
-export interface Problem { readonly severity: 'error' | 'warning'; readonly message: string; readonly line?: number; readonly column?: number; readonly endLine?: number; readonly endColumn?: number; readonly hint?: string; readonly where?: string }
+export interface Problem { readonly severity: 'error' | 'warning'; readonly message: string; readonly line?: number; readonly column?: number; readonly endLine?: number; readonly endColumn?: number; /** The studio's own explanation. */ readonly say?: string; readonly hint?: string; readonly where?: string }
 export interface TrialResult { readonly problems: readonly Problem[]; readonly programs: ReadonlyMap<string, string>; readonly skipped: readonly string[]; readonly ms: number }
 
 /**

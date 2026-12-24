@@ -2,7 +2,7 @@
 export const VIEWS = {
   picture: 'Picture', scene: 'Scene', library: 'Library', variations: 'Variations', history: 'History', settings: 'Settings',
   film: 'Film', curves: 'Curves', performance: 'Performance',
-  code: 'Code',
+  files: 'Files', code: 'Code', problems: 'Problems', explain: 'Explain',
 } as const;
 export type ViewName = keyof typeof VIEWS;
 export const VIEW_NAMES = Object.keys(VIEWS) as readonly ViewName[];
@@ -10,7 +10,7 @@ export const LAYOUTS = { picture: 'Picture', code: 'Code' } as const;
 export type LayoutName = keyof typeof LAYOUTS;
 
 /** What the workspace does for the rest of the studio. */
-export interface Dock { show(v: ViewName): void; close(v: ViewName): void; use(l: LayoutName): void; reset(): void }
+export interface Dock { show(v: ViewName): void; close(v: ViewName): void; use(l: LayoutName): void; reset(): void; count(v: ViewName, n: number): void }
 
 /** Which panels are there. The session reads it, and the workspace keeps it up to date. */
 export class Views {
@@ -29,6 +29,8 @@ export class Views {
   close(v: ViewName): void { this.dock?.close(v); }
   use(l: LayoutName): void { this.dock?.use(l); }
   reset(): void { this.dock?.reset(); }
+  /** Shows a number behind the name of a view. */
+  count(v: ViewName, n: number): void { this.dock?.count(v, n); }
 
   attach(dock: Dock): () => void {
     this.dock = dock;

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { Views, type Dock, type ViewName } from '../src/ui/views.ts';
 
-const dock = (seen: string[]): Dock => ({ show: (v) => seen.push(`show ${v}`), close: (v) => seen.push(`close ${v}`), use: (l) => seen.push(`use ${l}`), reset: () => seen.push('reset') });
+const dock = (seen: string[]): Dock => ({ show: (v) => seen.push(`show ${v}`), close: (v) => seen.push(`close ${v}`), use: (l) => seen.push(`use ${l}`), reset: () => seen.push('reset'), count: () => undefined });
 
 test('a view that is asked for before the panels exist opens when they do', () => {
   const v = new Views(() => undefined), seen: string[] = [];
