@@ -496,7 +496,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       if (!this.looks.includes(this.look)) this.look = 'picture';
       if (JSON.stringify(notes) !== JSON.stringify(this.problems)) { this.problems = notes; this.changed(); }
     }
-    const afterCook = performance.now(), moved = await this.engine.advance(time), afterSteps = performance.now();
+    const afterCook = performance.now(), moved = await this.engine.advance(time, true), afterSteps = performance.now();
     const { free, overlay, knob } = this, look = overlay?.programs && !TRACED_LOOKS.includes(this.look) ? 'picture' : this.look, shot = this.engine.view(cooked, { time, width: w, height: h, shot: this.activeShot.id });
     const view: FrameView = { ...shot, look, ...(free ? { camera: () => poseOf(free) } : {}) };
     const cost = (kind: 'preview' | 'trace'): void => this.profiler.end({ kind, cook: afterCook - began, simulate: afterSteps - afterCook, draw: performance.now() - afterSteps });

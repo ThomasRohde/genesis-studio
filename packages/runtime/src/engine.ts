@@ -87,8 +87,8 @@ export class Engine {
     if (errors.length) throw new GenesisError(errors);
   }
 
-  /** Moves simulations to `time`. True when their state changed. */
-  advance(time: number): Promise<boolean> { return this.cooker.advance(time); }
+  /** Moves simulations to `time`. True when their state changed. `onwards` lets a changed live value act from now on instead of replaying from zero. */
+  advance(time: number, onwards = false): Promise<boolean> { return this.cooker.advance(time, undefined, onwards); }
   cook(time = 0, doc = this.document): Promise<CookedScene> { return this.cooker.cook(doc, time); }
 
   view(cooked: CookedScene, o: { time: number; width: number; height: number; shot?: string }): FrameView {

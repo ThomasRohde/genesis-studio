@@ -19,7 +19,11 @@ export interface CookedScene {
   outputOf(reference: NodeRef): unknown;
 }
 
-interface Entry { steps: number; upstream: readonly string[]; key: string; result: CookResult<never>; scope: Scope; live: { params: Record<string, ParamValue>; doc: SceneDocument }; notes: Diagnostic[] }
+/**
+ * `signals` names the live values and tracks a node sees, its own and those of everything it reads. `history` is what they were while
+ * a simulation came to its state, and `drawn` what they were when it last prepared itself for rendering.
+ */
+interface Entry { steps: number; signals: string; history: string; drawn: string; upstream: readonly string[]; key: string; result: CookResult<never>; scope: Scope; live: { params: Record<string, ParamValue>; doc: SceneDocument }; notes: Diagnostic[] }
 
 /**
  * Pull-based evaluation with content-addressed caching. A node cooks again only when its generator version, cooked
@@ -51,15 +55,17 @@ export class Cooker {
         const upstream = Object.entries(node.inputs ?? {}).map(([k, r]) => [k, (Array.isArray(r) ? r : [r]).map((x: NodeRef) => `${keys.get(x.node)}.${x.output}`)]);
         const key = contentHash([g.id, g.version, cooked, upstream, seed, doc.duration, doc.loop, doc.fps, doc.shutter, sourceId(g)]);
         keys.set(node.id, key);
+        const signals = contentHash([Object.entries(params).filter(([k]) => g.params[k].live), (doc.tracks ?? []).filter((t) => t.node === node.id && g.params[t.param]?.live), refsOf(node).map((r) => next.get(r.node)?.signals ?? '')]);
         const hit = this.cache.get(node.id);
         if (hit?.key === key) {
-          hit.live.params = params; hit.live.doc = doc;
+          hit.live.params = params; hit.live.doc = doc; hit.signals = signals;
           next.set(node.id, hit);
           diagnostics.push(...hit.notes);
           reports.push({ id: node.id, generator: g.id, cached: true, ms: 0 });
           continue;
         }
         const entry = await this.run(node, g, key, seed, params, doc, next);
+        entry.entry.signals = signals;
         next.set(node.id, entry.entry);
         diagnostics.push(...entry.entry.notes);
         reports.push({ id: node.id, generator: g.id, cached: false, ms: entry.ms });
@@ -86,13 +92,16 @@ export class Cooker {
     };
   }
 
+  /** Steps per submission. It follows the time they take, because Windows resets a GPU that is busy for two seconds. */
+  private batch = 1;
   /**
    * Brings every simulation to the last step at or before `time`. Returns true when any state changed, which means
    * that accumulated samples are stale. Steps of different simulations interleave by time, producers first.
+   *
+   * A simulation remembers. When a live value it reads has changed, it replays from zero, so that a picture never depends on what was
+   * rendered before. `onwards` skips that: a hand on a slider acts on the running simulation, and the next exact call replays.
    */
-  /** Steps per submission. It follows the time they take, because Windows resets a GPU that is busy for two seconds. */
-  private batch = 1;
-  async advance(time: number, onProgress?: (done: number, total: number) => void): Promise<boolean> {
+  async advance(time: number, onProgress?: (done: number, total: number) => void, onwards = false): Promise<boolean> {
     if (!this.device) return false;
     const { device } = this;
     // The cache is in topological order, so the first of several equally early simulations is the producer.
@@ -103,10 +112,14 @@ export class Cooker {
       restart.add(id);
       this.cache.get(id)?.upstream.forEach(replay);
     };
-    for (const s of all) if (s.entry.steps < 0 || s.want < s.entry.steps) replay(s.id);
-    const active = all.filter((s) => restart.has(s.id) || s.want !== s.entry.steps);
+    for (const s of all) if (s.entry.steps < 0 || s.want < s.entry.steps || (!onwards && s.entry.history !== s.entry.signals)) replay(s.id);
+    const active = all.filter((s) => restart.has(s.id) || s.want !== s.entry.steps || (s.sim.present && s.entry.drawn !== s.entry.signals));
     if (active.length === 0) return false;
-    for (const s of active) if (restart.has(s.id)) { s.sim.reset(); s.entry.steps = 0; }
+    for (const s of active) {
+      if (restart.has(s.id)) { s.sim.reset(); s.entry.steps = 0; s.entry.history = s.entry.signals; }
+      else if (s.want !== s.entry.steps && s.entry.history !== s.entry.signals) s.entry.history = 'mixed';
+      s.entry.drawn = s.entry.signals;
+    }
     const left = (): number => active.reduce((n, s) => n + s.want - s.entry.steps, 0);
     const total = left();
     const submit = async (record: (encoder: GPUCommandEncoder) => void): Promise<void> => {
@@ -162,7 +175,7 @@ export class Cooker {
       });
       for (const name of Object.keys(g.outputs)) if (!(result.outputs as Record<string, unknown>)[name]) throw new Error(`${g.id} did not return its output "${name}"`);
       if ((g.temporal === 'stateful') !== (result.simulation !== undefined)) throw new Error(`${g.id} declares "${g.temporal}" but ${result.simulation ? 'returns' : 'does not return'} a simulation`);
-      return { entry: { steps: -1, upstream: refsOf(node).map((r) => r.node), key, result: result as CookResult<never>, scope, live, notes }, ms: performance.now() - began };
+      return { entry: { steps: -1, signals: '', history: '', drawn: '', upstream: refsOf(node).map((r) => r.node), key, result: result as CookResult<never>, scope, live, notes }, ms: performance.now() - began };
     } catch (e) {
       scope.dispose();
       throw new GenesisError(toDiagnostics(e).map((d) => ({ ...d, path: d.path ? `${path} › ${d.path}` : path, code: d.code === 'internal' ? 'cook.failed' : d.code })));
