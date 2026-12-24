@@ -3,7 +3,7 @@
 `pnpm check` runs types and unit tests without a GPU. The checks here need Chrome and the real GPU. Each run works from its own copy of the sources in its own browser, so edits and other threads cannot disturb it.
 
 ```
-node tools/quality.ts                      # everything, about 4 minutes
+node tools/quality.ts                      # everything; `lifecycle` alone takes over 2 minutes
 node tools/quality.ts shaders visual       # some of it
 node tools/quality.ts visual --against HEAD    # my changes against the last commit, measured now
 node tools/quality.ts budgets --against HEAD
@@ -35,6 +35,23 @@ On an overloaded GPU, Chrome sometimes gives up. The check then runs once more i
 
 ## Reading the budgets
 Other programs use the same GPU, and it slows down when it is hot, so milliseconds change by a factor of three from minute to minute. Costs are therefore multiples of a fixed kernel (`lab/reference.wgsl.ts`) that runs before and after every sample. Even so, the same code measured 1.3 on a quiet GPU and 2.6 on a busy one. The limits only catch a cost that grows two to three times. For less, use `--against`: it found 1.00 ± 0.05 for identical code on `calibration`, but only 0.7 to 1.6 on `perpetual-machine`. Raise a limit in the commit that needs it, and say why.
+
+## How fast the preview plays
+Median milliseconds per frame on 2026-12-24, on a laptop RTX 4060 that heat and power often slowed down. "Kept stages" is 4c519af and "depth first" is 9db46ec. The first three columns come from one run, during which other short tests used the GPU a little. The last column repeats "depth first" with the GPU alone. The commit message of 9db46ec mixes both runs.
+
+| Raster, 1920×1080 | Before | Kept stages | Depth first | Repeated |
+|---|---|---|---|---|
+| Light Laboratory, ride | 148 | 70 | 27 | 23 |
+| Light Laboratory, film | 147 | 23 | 13 | 13 |
+| Light Laboratory, mirrors | 142 | 39 | 26 | 24 |
+| Light Laboratory, wide | 210 | 118 | 58 | 50 |
+| Perpetual Machine, hero | 48 | 46 | 32 | 27 |
+| Perpetual Machine, cradle | 54 | 51 | 34 | 24 |
+| Perpetual Machine, heart | 48 | 53 | 34 | 26 |
+
+Scenes that `needsTracing` picks play as one traced sample at 768×432. In the repeated run: Emergence 53 to 74 ms, Liquid Alchemy 91 to 98 ms, Infinite Cathedral 149 ms, World Engine 259 to 273 ms.
+
+When `play` says "The preview leaves out ...", its number is not the frame rate of the scene.
 
 ## Adding to it
 - A new generator is covered by `shaders` and, when it cooks without a GPU, by `packages/library/test` as soon as it is registered.
