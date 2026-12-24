@@ -58,6 +58,8 @@ export interface LookRequest { readonly doc: SceneDocument; readonly node: strin
       if (Math.abs(z) < H * 0.03) { const d = bits[i * 8 + 7], glow = (d & 255) / 255; slab[o * 3] += 0.12 + glow; slab[o * 3 + 1] += 0.12 + glow * 0.3; slab[o * 3 + 2] += 0.12; }
     }
     notes.push(`   rms radius ${Math.sqrt(r2 / n).toFixed(1)}`);
+    const span = [0, 1, 2].map((k) => { const v = Float32Array.from({ length: Math.ceil(n / 7) }, (_, i) => bodies[i * 56 + k]).sort(), at = (f: number): string => v[Math.floor(f * (v.length - 1))].toFixed(0); return `${'xyz'[k]} ${at(0.005)} to ${at(0.995)}, middle ${at(0.5)}`; });
+    notes.push(`   99% of the bodies: ${span.join('; ')}`);
     put(col, 0, (x, y) => {
       const o = y * S + x, i = who[o];
       if (i < 0) return [0, 0, 0];
