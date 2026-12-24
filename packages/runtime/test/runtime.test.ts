@@ -17,6 +17,15 @@ describe('scenes in the repository', () => {
     expect(cooked.diagnostics).toEqual([]);
     expect(checkLoop(cooked)).toEqual([]);
   });
+  it('the ray of the Perpetual Machine meets the ruby while it burns', async () => {
+    const cooker = new Cooker(library), m = new Float32Array(12);
+    for (const t of [13.5, 14.4, 15.4, 16]) {
+      const { scene } = await cooker.cook(machine, t), ray = scene.lights.find((l) => l.name === 'ray')!;
+      scene.instances.find((s) => s.name === 'ruby balls')!.sample(t, m, 0);
+      [m[3], m[7], m[11]].forEach((x, k) => expect(ray.target[k]).toBeCloseTo(x, 1));
+    }
+    for (const t of [0, 9, 20]) expect((await cooker.cook(machine, t)).scene.lights.some((l) => l.name === 'ray')).toBe(false);
+  });
   it('the vertical film differs from the wide one in its cameras only, and closes without a cut', async () => {
     const parts = (d: SceneDocument) => ({ nodes: d.nodes.filter((n) => !n.id.startsWith('cam-')), tracks: d.tracks!.filter((t) => !t.node.startsWith('cam-')), cuts: d.shots.map((s) => [s.id, s.start, s.end]), output: d.output, grade: d.grade, seed: d.seed });
     expect(parts(vertical)).toEqual(parts(machine)); expect(vertical.aspect).toEqual([9, 16]);
@@ -41,7 +50,7 @@ describe('cooking', () => {
     const { tracks: _keys, ...still } = machine; // a key would win over the value that this test sets
     const first = await cooker.cook(still);
     const before = Math.hypot(...first.pose(machine.shots[0], 0).position); // live signals move earlier results too
-    const camera = applyEdit(still, { op: 'set-param', node: 'cam-hero', param: 'distance', value: 900 });
+    const camera = applyEdit(still, { op: 'set-param', node: 'cam-hero', param: 'fill', value: 0.6 });
     const second = await cooker.cook(camera);
     expect(second.nodes.every((n) => n.cached)).toBe(true);
     expect(second.scene).toBe(first.scene);
@@ -76,7 +85,7 @@ describe('validation names the problem and the place', () => {
     ['param.out-of-range', applyEdit(machine, { op: 'set-param', node: 'wave', param: 'lobes', value: 300 })],
     ['ref.type', { ...machine, output: [ref('wave', 'drive')] }],
     ['generator.version', { ...machine, nodes: machine.nodes.map((n) => (n.id === 'wave' ? { ...n, generator: 'mechanics.wave-cam@9' } : n)) }],
-    ['track.order', { ...machine, tracks: [{ node: 'cam-hero', param: 'distance', keys: [{ t: 2, value: 900 }, { t: 1, value: 950 }] }] }],
+    ['track.order', { ...machine, tracks: [{ node: 'cam-hero', param: 'fill', keys: [{ t: 2, value: 0.4 }, { t: 1, value: 0.3 }] }] }],
   ])('%s', (code, doc) => { expect(codes(doc)).toContain(code); });
 });
 

@@ -5,6 +5,7 @@ import { balance } from './mechanics/balance.ts';
 import { tourbillon } from './mechanics/tourbillon.ts';
 import { movementFrame } from './mechanics/movement-frame.ts';
 import { watchStudio } from './studio/lighting.ts';
+import { rayToStone } from './studio/ray.ts';
 import { gyroidOrb } from './implicit/gyroid.ts';
 import { cathedral, cathedralCamera, cathedralLight } from './implicit/cathedral.ts';
 import { swatches } from './surface/swatches.ts';
@@ -22,10 +23,10 @@ export * from './surface/metals.ts';
 export * from './instances.ts';
 export * from './camera/index.ts';
 export * from './mechanics/wave-cam.ts';
-export { waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera, spectrumEngine, opticsLight };
+export { waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, rayToStone, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera, spectrumEngine, opticsLight };
 
 export { perfectOrder, daylightStudio };
 
-export const generators: readonly AnyGenerator[] = [waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera, framing, move, rackFocus, handheld, blendCameras, pathCamera, spectrumEngine, opticsLight];
+export const generators: readonly AnyGenerator[] = [waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, rayToStone, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera, framing, move, rackFocus, handheld, blendCameras, pathCamera, spectrumEngine, opticsLight];
 const orderGenerators: readonly AnyGenerator[] = [perfectOrder, daylightStudio];
 export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators, ...orderGenerators, ...simulationGenerators, ...worldGenerators);

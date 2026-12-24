@@ -32,6 +32,7 @@ export const watchStudio = defineGenerator({
     strip: p.float(22, { min: 0, max: 120, group: 'Strip' }),
     kicker: p.float(48, { min: 0, max: 200, group: 'Kicker' }),
     kickerTemperature: p.float(3200, { min: 1800, max: 12000, unit: 'K', group: 'Kicker' }),
+    keyAzimuth: p.float(0, { min: -180, max: 180, unit: '°', group: 'Key', description: 'Swings the key round the subject. 0 is behind it, on the −Z side.' }),
     keyDepth: p.float(260, { min: 40, max: 1200, group: 'Key', description: 'Extent of the key towards the camera. A narrow key lets brushed metal fan out.' }),
     front: p.float(5, { min: 0, max: 60, group: 'Front', description: 'Low, wide strip near the camera. It draws the vertical faces.' }),
     well: p.float(40, { min: 0, max: 200, group: 'Front', description: 'Small warm lamp, low on the +Z side. It reaches into openings.' }),
@@ -46,8 +47,9 @@ export const watchStudio = defineGenerator({
     const s = q.scale, at = (x: number, y: number, z: number): Vec3 => [x * s, y * s, z * s];
     const colour = (k: number, i: number): Vec3 => { const c = kelvin(k); return [c[0] * i, c[1] * i, c[2] * i]; };
     const light = (name: string, position: Vec3, target: Vec3, w: number, h: number, radiance: Vec3, falloff: number, roll = 0): AreaLight => ({ name, shape: 'rect', position, target, size: [w * s, h * s], radiance, falloff, roll });
+    const swing = (q.keyAzimuth * Math.PI) / 180;
     const lights = [
-      light('key', at(0, q.keyHeight, -690), at(0, 50, 0), 900, q.keyDepth, colour(q.keyTemperature, q.key), 0.85),
+      light('key', at(-690 * Math.sin(swing), q.keyHeight, -690 * Math.cos(swing)), at(0, 50, 0), 900, q.keyDepth, colour(q.keyTemperature, q.key), 0.85),
       light('strip', at(-800, 350, 100), at(0, 50, 0), 80, 900, colour(6800, q.strip), 0.4, Math.PI / 2),
       light('kicker', at(550, 130, -450), at(0, 55, 0), 130, 130, colour(q.kickerTemperature, q.kicker), 0.5),
       light('front', at(-420, 90, 760), at(0, 45, 0), 620, 110, colour(6000, q.front), 0.7),
