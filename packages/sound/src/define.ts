@@ -15,13 +15,15 @@ export interface Room extends Part<'room'> {}
 export interface Mix extends Part<'mix'> {}
 
 /** What one contact becomes. Whatever a `play` function leaves out keeps its usual value. */
-export interface Hit { readonly level: number; readonly hardness: number; /** Semitones above the pitch of the body. */ readonly pitch: number }
-export interface Heard extends Contact { /** Counts the contacts of this sound from 0. */ readonly index: number }
+export interface Hit { readonly level: number; readonly hardness: number; /** Semitones above the pitch of the body. */ readonly pitch: number; /** Seconds after the event, such as the end of a movement that begins with it. */ readonly after: number }
+export interface Heard extends Contact { /** Counts the contacts of this sound from 0. */ readonly index: number; /** When the movement that begins here comes to its end, if the scene says so. */ readonly until?: number }
+/** One note, several for a chord or a run, or null for silence. */
+export type Played = Partial<Hit> | readonly Partial<Hit>[] | null;
 /** `with` names a value of the scene that is animated, such as `light.key`. The sound swells and fades with it. */
 interface Swells { readonly with?: string }
-export interface Strike extends Part<'strike'>, Swells { /** Streams of the scene as `node.stream`, such as `train.ring`. */ readonly on: readonly string[]; readonly body: Body; readonly play?: (e: Heard, v: ValuesOf<'strike'>) => Partial<Hit> | null }
+export interface Strike extends Part<'strike'>, Swells { /** Streams of the scene as `node.stream`, such as `train.ring`. */ readonly on: readonly string[]; readonly body: Body; readonly play?: (e: Heard, v: ValuesOf<'strike'>) => Played }
 export interface Roll extends Part<'roll'>, Swells { readonly on: readonly string[]; readonly body: Body }
-export interface Melody extends Part<'melody'>, Swells { readonly on: readonly string[]; readonly body: Body; /** Semitones above the pitch of the body. */ readonly scale: readonly number[]; readonly play?: (e: Heard, v: ValuesOf<'melody'>) => Partial<Hit> | null }
+export interface Melody extends Part<'melody'>, Swells { readonly on: readonly string[]; readonly body: Body; /** Semitones above the pitch of the body. */ readonly scale: readonly number[]; readonly play?: (e: Heard, v: ValuesOf<'melody'>) => Played }
 export type Sound = Strike | Roll | Melody;
 export interface Soundtrack { readonly scene: string; readonly title: string; readonly sounds: readonly Sound[]; readonly room: Room; readonly mix: Mix }
 

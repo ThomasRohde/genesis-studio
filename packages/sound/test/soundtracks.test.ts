@@ -4,8 +4,10 @@ import { Cooker } from '@genesis/runtime';
 import { measure, mixDown, networkOf, planOf, renderVoice, stageOf } from '../src/index.ts';
 import scene from '../../../scenes/perpetual-machine.scene.ts';
 import track from '../../../scenes/sound/perpetual-machine/index.ts';
+import order from '../../../scenes/perfect-order.scene.ts';
+import orderTrack from '../../../scenes/sound/perfect-order/index.ts';
 
-describe('the sound of Perpetual Machine', () => {
+describe.each([['Perpetual Machine', scene, track], ['Perfect Order', order, orderTrack]] as const)('the sound of %s', (_, scene, track) => {
   it('comes from events of the scene, and stays below full scale', async () => {
     const stage = stageOf(await new Cooker(createLibrary()).cook(scene)), t0 = performance.now(), plan = planOf(track, stage), t1 = performance.now();
     const voices = new Map(plan.voices.map((v) => [v.id, renderVoice(v, plan)])), t2 = performance.now(), all = mixDown(plan, voices), t3 = performance.now();

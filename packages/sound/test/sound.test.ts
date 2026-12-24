@@ -38,6 +38,12 @@ describe('synthesis', () => {
     expect(() => planOf(one('lamp.key'), s)).toThrow(/lamp\.key/);
     expect(networkOf(one('light.key'), s.stream, s.value)).toMatchObject({ boxes: expect.arrayContaining([expect.objectContaining({ id: 'light.key', title: 'Light, key' })]), lines: expect.arrayContaining([['light.key', 'tick']]) });
   });
+  it('plays several notes for one event, over the end of a loop too', () => {
+    const run = { ...strike(), play: () => [{ level: 1 }, { level: 1, pitch: 7, after: 0.3 }] } as Soundtrack['sounds'][number], s = stage({ 'a.beat': beats([1.8]) });
+    const notes = (loop: boolean): [number, number][] => planOf(track([run]), { ...s, loop }).voices[0].banks.flatMap((b) => b.touches.map((x): [number, number] => [+(b.modes[0].hz / pitchOf(bar())).toFixed(3), +x[0].toFixed(6)]));
+    expect(notes(true)).toEqual([[1, 1.8], [1.498, 0.1]]); expect(notes(false)).toEqual([[1, 1.8]]);
+    expect(() => planOf(track([{ ...run, play: () => ({ after: -1 }) } as typeof run]), s)).toThrow(/did not return numbers/);
+  });
   it('rings at the pitch of its bar', () => {
     const b = bar({ ring: 1 }), m = measure(renderPlan(planOf(track([strike({ hardness: 0.3 }, b)]), stage({ 'a.beat': beats([0.1]) }))));
     expect(Math.abs(m.pitch / pitchOf(b) - 1)).toBeLessThan(0.002);

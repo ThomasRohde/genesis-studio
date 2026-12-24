@@ -3,11 +3,13 @@ import type { Bank, Plan, Track, Voice } from './plan.ts';
 /** Turns a plan into samples. It uses only arithmetic, so the studio, a worker and Node give the same result. */
 export const RATE = 48000;
 export interface Stereo { readonly left: Float32Array; readonly right: Float32Array }
+/** Samples that are skipped together while nothing sounds. */
+const BLOCK = 512;
 const stereo = (n: number): Stereo => ({ left: new Float32Array(n), right: new Float32Array(n) });
 const lengthOf = (p: Plan): number => Math.round(p.duration * RATE);
 
 /** Presses the contact into the signal. Its area is the strength, so a shorter contact is not weaker, only sharper. */
-function press(touches: Bank['touches'], into: Stereo, loop: boolean): void {
+function press(touches: Bank['touches'], into: Stereo, loop: boolean, busy: Uint8Array): void {
   const n = into.left.length;
   for (const [t, contact, l, r] of touches) {
     const width = Math.max(2, contact * RATE), start = t * RATE, first = Math.ceil(start), last = Math.floor(start + width);
@@ -18,6 +20,7 @@ function press(touches: Bank['touches'], into: Stereo, loop: boolean): void {
       if (i >= n && !loop) break;
       const w = (1 - Math.cos((2 * Math.PI * (i - start)) / width)) / sum, k = i % n;
       into.left[k] += w * l; into.right[k] += w * r;
+      if (into.left[k] !== 0 || into.right[k] !== 0) busy[(k / BLOCK) | 0] = 1;
     }
   }
 }
@@ -46,17 +49,14 @@ function grain(i: number, seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 2147483648 - 1;
 }
 
-const BLOCK = 512;
 /** Sets a part that rolls at the usual speed beside a strike of the usual strength. */
 const RUBBED = 0.05;
 /**
  * Adds a ringing body: one resonator per partial. What still rings at the end of a loop goes on at its start.
  * A body that is rubbed without a break builds up while it rings, so its drive is evened out. Ringing then changes the colour and not the level.
  */
-function ring(bank: Bank, from: Stereo, into: Stereo, loop: boolean, rubbed: boolean): void {
+function ring(bank: Bank, from: Stereo, into: Stereo, loop: boolean, rubbed: boolean, busy: Uint8Array): void {
   const n = from.left.length, tail = loop ? Math.min(n, Math.ceil(Math.max(0, ...bank.modes.map((m) => m.decay)) * 1.5 * RATE)) : 0;
-  const busy = new Uint8Array(Math.ceil((n + tail) / BLOCK));
-  for (let i = 0; i < n; i++) if (from.left[i] !== 0 || from.right[i] !== 0) busy[(i / BLOCK) | 0] = 1;
   for (const m of bank.modes) {
     const w = (2 * Math.PI * m.hz) / RATE, r = Math.exp(-6.9078 / (m.decay * RATE)), a1 = 2 * r * Math.cos(w), a2 = r * r, b = m.gain * Math.sin(w) * (rubbed ? Math.sqrt(1 - a2) * RUBBED : 1);
     for (const [x, y] of [[from.left, into.left], [from.right, into.right]]) {
@@ -72,12 +72,14 @@ function ring(bank: Bank, from: Stereo, into: Stereo, loop: boolean, rubbed: boo
 
 /** One sound without its level and without the room. The level comes later, so turning it needs no new synthesis. */
 export function renderVoice(voice: Voice, plan: Pick<Plan, 'duration' | 'loop'>): Stereo {
-  const n = lengthOf(plan as Plan), out = stereo(n);
+  const n = lengthOf(plan as Plan), out = stereo(n), drive = stereo(n), busy = new Uint8Array(Math.ceil((2 * n) / BLOCK) + 1);
   for (const bank of voice.banks) {
-    const drive = stereo(n);
-    press(bank.touches, drive, plan.loop);
+    press(bank.touches, drive, plan.loop, busy);
+    if (voice.tracks.length) busy.fill(1, 0, Math.ceil(n / BLOCK));
     for (const t of voice.tracks) rub(t, drive);
-    ring(bank, drive, out, plan.loop, voice.tracks.length > 0);
+    ring(bank, drive, out, plan.loop, voice.tracks.length > 0, busy);
+    // Most of the film is empty for one note, so only what was used is wiped.
+    for (let b = 0; b < busy.length; b++) if (busy[b]) { drive.left.fill(0, b * BLOCK, (b + 1) * BLOCK); drive.right.fill(0, b * BLOCK, (b + 1) * BLOCK); busy[b] = 0; }
   }
   return out;
 }

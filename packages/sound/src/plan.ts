@@ -71,16 +71,19 @@ export function planOf(track: Soundtrack, stage: Stage): Plan {
       const heard: Heard[] = (s.family === 'melody' ? all.filter((e, i) => i === 0 || e.t - all[i - 1].t > 1e-3).filter((_, i) => i % s.values.every === 0) : all).map((e, index) => ({ ...e, index }));
       const banks = new Map<number, Touch[]>();
       for (const e of heard) {
-        const usually: Hit = s.family === 'melody' ? { level: 1, hardness: s.values.hardness, pitch: s.scale[(e.index * s.values.stride) % s.scale.length] } : { level: force(e.speed) * (1 + s.values.uneven * random.range(-0.6, 0.6)), hardness: clamp(s.values.hardness + s.values.uneven * random.range(-0.15, 0.15), 0, 1), pitch: 0 };
+        const usually: Hit = s.family === 'melody' ? { level: 1, hardness: s.values.hardness, pitch: s.scale[(e.index * s.values.stride) % s.scale.length], after: 0 } : { level: force(e.speed) * (1 + s.values.uneven * random.range(-0.6, 0.6)), hardness: clamp(s.values.hardness + s.values.uneven * random.range(-0.15, 0.15), 0, 1), pitch: 0, after: 0 };
         const own = s.family === 'melody' ? s.play?.(e, s.values) : s.play?.(e, s.values);
-        if (own === null) continue;
-        const hit = { ...usually, ...own }, ear = ears(e.at, e.t);
-        if (![hit.level, hit.hardness, hit.pitch].every(Number.isFinite)) throw new GenesisError({ severity: 'error', code: 'sound.play', message: `play of ${s.title} did not return numbers for contact ${e.index}`, path: s.id });
-        // A sound that swells is often silent. What nobody can hear needs no place in the plan.
-        if (ear.left * hit.level === 0 && ear.right * hit.level === 0) continue;
-        const touches = banks.get(hit.pitch) ?? [];
-        touches.push([fine(e.t), fine(contactTime(clamp(hit.hardness, 0, 1))), fine(ear.left * hit.level), fine(ear.right * hit.level)]);
-        banks.set(hit.pitch, touches);
+        for (const one of own === null ? [] : Array.isArray(own) ? (own as readonly Partial<Hit>[]) : [own as Partial<Hit> | undefined]) {
+          const hit = { ...usually, ...one }, late = e.t + hit.after;
+          if (![hit.level, hit.hardness, hit.pitch, hit.after].every(Number.isFinite) || hit.after < 0) throw new GenesisError({ severity: 'error', code: 'sound.play', message: `play of ${s.title} did not return numbers for contact ${e.index}`, path: s.id, ...(hit.after < 0 ? { hint: 'a note cannot come before its event' } : {}) });
+          if (late >= stage.duration && !stage.loop) continue;
+          const t = late % stage.duration, ear = ears(e.at, t);
+          // A sound that swells is often silent. What nobody can hear needs no place in the plan.
+          if (ear.left * hit.level === 0 && ear.right * hit.level === 0) continue;
+          const touches = banks.get(hit.pitch) ?? [];
+          touches.push([fine(t), fine(contactTime(clamp(hit.hardness, 0, 1))), fine(ear.left * hit.level), fine(ear.right * hit.level)]);
+          banks.set(hit.pitch, touches);
+        }
       }
       return { id: s.id, title: s.title, level: s.values.level, tracks: [], banks: [...banks].map(([pitch, touches]) => ({ modes: modesOf(s.body, pitch), touches })) };
     }),
