@@ -52,9 +52,16 @@ struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, 
   dst[i * 2u] = sa / ws * n; dst[i * 2u + 1u] = sm / ws * n;
 }`;
 
+/**
+ * Uniform slot, distance between the pixels that are compared, and whether it is the last pass. The passes with even steps never
+ * compare neighbours, so a lone bright pixel that survives the first pass comes back at every second pixel around it. One more
+ * fine pass removes that grid. It takes every neighbour inside the blur disc of the lens, because real detail there is never so fine.
+ */
+const PASSES = [[1, 1, 0], [2, 2, 0], [3, 4, 0], [4, 8, 0], [5, 16, 0], [9, 1, 1]] as const;
+
 // Edge-avoiding à-trous wavelet steered by the measured variance of each pixel (after Schied et al. 2017).
 const atrousWgsl = (air: boolean): string => /* wgsl */ `
-struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32, focus: f32, lens: f32 }
+struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32, focus: f32, lens: f32, last: f32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> src: array<vec4f>;
 @group(0) @binding(2) var<storage, read> guide: array<vec4f>;
@@ -92,7 +99,7 @@ fn blur_radius(depth: f32, hits: f32) -> f32 { return u.lens * abs(1.0 / u.focus
     let wz = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + mix(0.05, 2e-4, trust)));
     let wa = exp(-length(pa.rgb - ga.rgb) * mix(3.0, 24.0, trust));
     ${air ? 'let wd = exp(-abs(pa.a - ga.a) / (dz * length(vec2f(o)) + 0.06)); let w = kernel[abs(x)] * kernel[abs(y)] * wl * wd;   // fog has depth, but neither facets nor texture' : `let soft = select(0.0, 1.0 - smoothstep(0.2, 0.45, length(vec2f(o)) / max(min(disc, blur_radius(pa.a, guide[j * 2u + 1u].w / n)), 1e-3)), disc > 2.0); let base = kernel[abs(x)] * kernel[abs(y)]; let w = base * wl * wn * wz * wa * (1.0 - soft);
-    if (soft > 0.0) { let ratio = max(pa.rgb, vec3f(0.03)) / colour; let lr = lum(max(pa.rgb, vec3f(0.03))) / lum(colour); let there = s.rgb * ratio; let gap = lum(there) - lc; let ww = base * soft * exp(-gap * gap / (9.0 * (max(v / vw, 0.0) + s.a * lr * lr) + 1e-12)); sum += there * ww; ws += ww; var_sum += s.a * lr * lr * ww * ww; }`}
+    if (soft > 0.0) { let ratio = max(pa.rgb, vec3f(0.03)) / colour; let lr = lum(max(pa.rgb, vec3f(0.03))) / lum(colour); let there = s.rgb * ratio; let gap = lum(there) - lc; let ww = base * soft * select(exp(-gap * gap / (9.0 * (max(v / vw, 0.0) + s.a * lr * lr) + 1e-12)), 1.0, u.last > 0.5); sum += there * ww; ws += ww; var_sum += s.a * lr * lr * ww * ww; }`}
     sum += s.rgb * w; ws += w; var_sum += s.a * w * w;
   } }
   dst[i] = vec4f(sum / ws, var_sum / (ws * ws));
@@ -264,9 +271,9 @@ export class PostChain {
     if (air && !this.fog.length) this.fog = [g.storage('post fog ping', w * h * 16), g.storage('post fog pong', w * h * 16)];
     let [fa, fb] = this.fog;
     const encoder = g.device.createCommandEncoder({ label: 'resolve' });
-    const uniform = (i: number, step: number): GPUBindingResource => {
+    const uniform = (i: number, step: number, last = 0): GPUBindingResource => {
       const d = new ArrayBuffer(48);
-      new Uint32Array(d).set([w, h]); new Float32Array(d).set([samples, step, strength, ...this.tune, ...lens], 2);
+      new Uint32Array(d).set([w, h]); new Float32Array(d).set([samples, step, strength, ...this.tune, ...lens, last], 2);
       g.device.queue.writeBuffer(this.uniforms[i], 0, d);
       return { buffer: this.uniforms[i] };
     };
@@ -274,8 +281,8 @@ export class PostChain {
     const guide = strength > 0 ? this.guides! : raw;
     if (strength > 0) this.pass(encoder, guides, [uniform(8, 0), { buffer: raw }, { buffer: guide }], w, h);
     this.pass(encoder, resolve, [uniform(0, 0), { buffer: accum }, { buffer: guide }, { buffer: a }, ...(air ? [{ buffer: raw }, { buffer: fa }] : [])], w, h);
-    if (strength > 0) for (let i = 0; i < 5; i++) { this.pass(encoder, atrous, [uniform(i + 1, 1 << i), { buffer: a }, { buffer: guide }, { buffer: b }], w, h); [a, b] = [b, a]; }
-    if (strength > 0 && airAtrous) for (let i = 0; i < 5; i++) { this.pass(encoder, airAtrous, [uniform(i + 1, 1 << i), { buffer: fa }, { buffer: guide }, { buffer: fb }], w, h); [fa, fb] = [fb, fa]; }
+    if (strength > 0) for (const [slot, step, last] of PASSES) { this.pass(encoder, atrous, [uniform(slot, step, last), { buffer: a }, { buffer: guide }, { buffer: b }], w, h); [a, b] = [b, a]; }
+    if (strength > 0 && airAtrous) for (const [slot, step, last] of PASSES) { this.pass(encoder, airAtrous, [uniform(slot, step, last), { buffer: fa }, { buffer: guide }, { buffer: fb }], w, h); [fa, fb] = [fb, fa]; }
     this.pass(encoder, copy, [uniform(6, 0), { buffer: a }, { buffer: guide }, this.hdr_!.createView(), ...(air ? [{ buffer: fa }] : []), ...(beams || transparent ? [{ buffer: raw }] : [])], w, h);
     g.device.queue.submit([encoder.finish()]);
   }
