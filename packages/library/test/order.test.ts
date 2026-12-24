@@ -51,7 +51,8 @@ describe('the kinds of disorder', () => {
       expect([...cells[2 * bits]]).toEqual(Array.from({ length: count }, (_, i) => i));
       expect([...cells[4 * bits]]).toEqual([...cells[0]]);
       for (const at of cells) expect(new Set(at).size).toBe(count);
-      expect(cells[0].filter((c, i) => c === i).length).toBeLessThanOrEqual(2 ** bits);
+      // A real disorder: at the size of the film hardly any piece starts at home. Smaller sheets have fewer digits to ask, so more do.
+      expect(cells[0].filter((c, i) => c === i).length).toBeLessThanOrEqual(bits === 6 ? 2 ** bits : count / 8);
     }
   });
   it('weave moves whole lines, and half of them in every stage', () => {

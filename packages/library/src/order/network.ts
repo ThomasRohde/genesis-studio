@@ -23,9 +23,10 @@ export interface Network {
 
 /**
  * Who trades places when the order dissolves. `coins` lets chance decide for every pair. `tiles` lets it decide for whole
- * tiles, as large as the way that they travel. `weave` leaves nothing to chance: whole lines move, and the number of a line,
- * read backwards in binary, says in which stages. So the longest way is taken by every second line, the next by every second
- * pair of lines and so on, and half of all pieces rest in every stage.
+ * tiles, as large as the way that they travel. `weave` leaves nothing to chance: whole lines move, and the number of a line
+ * says in which stages. The longest way is taken by every second line, the next by every second pair of lines and so on. The
+ * short ways are again taken by every second line, so that neighbours interlock and the colours blend instead of forming
+ * blocks. Half of all pieces rest in every stage.
  */
 export type Disorder = 'coins' | 'tiles' | 'weave';
 
@@ -48,8 +49,8 @@ export function sortingNetwork(bits: number, random: Random, disorder: Disorder 
     // A pair and its neighbour pair along the other axis flip the same coin. That lets the two axes of a scale trade places.
     const r = random.stream(`coins ${axis} ${bit}`), coins = Uint8Array.from({ length: count }, () => (r.next() < 0.5 ? 1 : 0)), other = 1 << (bit + (1 - axis) * bits);
     // The largest tiles are the whole sheet, and there the coin must fall for a trade. A line may not ask the digit that its
-    // neighbour pair differs in, so the middle digit of an odd number asks the next one.
-    const tile = ~(((1 << bit) - 1) * (1 + side)) & ~other, mirrored = bits - 1 - bit, line = 1 << ((mirrored === bit ? (bit + 1) % bits : mirrored) + (1 - axis) * bits);
+    // neighbour pair differs in, so the shortest way asks the second digit.
+    const tile = ~(((1 << bit) - 1) * (1 + side)) & ~other, mirrored = bits - 1 - bit, digit = mirrored < bit ? mirrored : bit === 0 ? 1 : 0, line = 1 << (digit + (1 - axis) * bits);
     const trades = disorder === 'coins' ? (c: number) => coins[c & ~other] === 1 : disorder === 'tiles' ? (c: number) => bit === bits - 1 || coins[c & tile] === 1 : (c: number) => (c & line) !== 0;
     disturb.push(exchange(disturb[disturb.length - 1], axis, bit, bits, trades));
     down.push({ axis, distance: 1 << bit });

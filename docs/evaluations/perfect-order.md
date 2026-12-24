@@ -91,9 +91,9 @@ The critic calls the weave clearly better, because rows peel off and travel as u
 
 | Fault that remains, worst first | What was done |
 |---|---|
-| The colours form a patchwork at 5.3 to 6.8 s and 24.9 to 25.5 s | Not changed |
+| The colours form a patchwork at 5.3 to 6.8 s and 24.9 to 25.5 s | In the short stages every second row moves now, instead of eight neighbours together, so the colours interlock. Seen in six stills between 5.3 and 25.5 s: the colours blend |
 | Too many layers move at once at 4.3 and 26.5 s | Not changed |
-| The folding fan leaves the upper edge at 22.8 s, in both versions | The camera stands further back and rises with the fan. Checked in a sketch, not in a rendered frame |
+| The folding fan leaves the upper edge at 22.8 s, in both versions | The camera stands further back and rises with the fan. Seen in stills at 22, 22.4, 22.8 and 23.4 s: the fan stays in the frame |
 
 One critic compared one set of stills, so the scores are no measure of the film. Three clips of the weave, 960 by 540 with 24 samples, show even camera steps at about 1.5, 23.1 and 27.3 s, seen in single frames next to each other and before the camera at 22 to 23 s was changed.
 
