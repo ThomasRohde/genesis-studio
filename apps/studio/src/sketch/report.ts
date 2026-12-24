@@ -18,7 +18,7 @@ export type Report =
   | { readonly is: 'ready'; readonly names: readonly string[]; readonly methods: readonly string[] }
   | { readonly is: 'ran'; readonly id: number; readonly made: readonly Made[]; readonly vertex: Shader; readonly fragment: Shader; readonly moves: boolean; readonly ms: number }
   | { readonly is: 'fault'; readonly id: number; readonly faults: readonly Fault[] }
-  | { readonly is: 'beat'; readonly ms: number }
+  | { readonly is: 'beat'; readonly ms: number; /** Share of the pixels, below 1 for a heavy sketch. */ readonly share: number }
   | { readonly is: 'showing'; readonly showing: Showing | null };
 
 const MARK = /\/\*#([\d,]+)\*\//g;

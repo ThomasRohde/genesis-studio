@@ -115,6 +115,7 @@ export function explainFault(f: Fault, text: string, names: readonly string[], m
   if (plain) { const w = pieces(text).find((x) => x.text === plain) ?? here; return { from: w.from, to: w.to, message: `${plain} is not a node`, say: `${plain} has to be a node. Wrap a plain number, such as float(0.5) or color(0x336699).` }; }
   if (/^genesis:nothing/.test(message)) return { from: 0, to: 0, message: 'The sketch exports nothing to draw', say: 'Export a colour, so that there is something to see: export const colorNode = …' };
   if (/^genesis:shape/.test(message)) { const w = pieces(text).find((x) => x.text === 'shape') ?? here; return { from: w.from, to: w.to, message: 'Unknown shape', say: "The shape is one of 'screen', 'plane', 'sphere', 'box' and 'torus'." }; }
+  if (/^genesis:heavy/.test(message)) return { ...here, message: 'The sketch is too heavy for the GPU', say: 'Even a tiny picture of it takes too long. Make its loops shorter, or let them do less. The last picture stays.' };
   if (/^genesis:lost/.test(message)) return { ...here, message: 'The GPU stopped the sketch', say: 'The sketch took too long for one picture. Make its loops shorter before you run it again.' };
   if (/^genesis:no-webgpu/.test(message)) return { ...here, message: 'This browser gives the sketch no WebGPU' };
   if (/^WGSL: /.test(message)) {

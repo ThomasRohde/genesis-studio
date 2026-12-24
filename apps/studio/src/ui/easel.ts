@@ -28,7 +28,7 @@ export class Easel implements Turner {
   private readonly result = monaco.editor.createModel('', WGSL);
   private frame: HTMLIFrameElement | null = null; private box: HTMLElement | null = null;
   state: 'closed' | 'starting' | 'running' | 'stopped' = 'closed'; /** Why nothing runs. */ why = '';
-  private began = 0; playing = true; ms = 0; busy = false;
+  private began = 0; playing = true; ms = 0; share = 1; busy = false;
   names: readonly string[] = []; methods: readonly string[] = []; notes: readonly Note[] = [];
   private made: readonly Made[] = []; private ran = ''; private shaders = { vertex: EMPTY, fragment: EMPTY }; private list: Listing = { text: '', from: [], margin: [] };
   whole = false; subject: TslSubject | null = null; showing: Showing | null = null; shown: { readonly name: string; readonly mark: string } | null = null;
@@ -135,7 +135,7 @@ export class Easel implements Turner {
   private listen_(r: Report): void {
     if (typeof r !== 'object' || r === null) return;
     if (r.is === 'ready' && this.state === 'starting') { this.names = namesOf(r.names); this.methods = namesOf(r.methods); this.state = 'running'; if (!this.playing) this.tell({ do: 'play', on: false }); this.run(); }
-    else if (r.is === 'beat') { this.ms = Number(r.ms) || 0; for (const f of this.ticks) f(); return; }
+    else if (r.is === 'beat') { this.ms = Number(r.ms) || 0; this.share = Number(r.share) || 1; for (const f of this.ticks) f(); return; }
     else if (r.is === 'showing') { const x = r.showing; this.showing = x && this.shown ? { type: tame(x.type, 20), low: Number(x.low), high: Number(x.high), found: !!x.found, here: isList(x.here) ? x.here.slice(0, 4).map(Number) : null } : null; }
     else if (r.is === 'ran' && r.id === this.sent?.id) {
       const shader = (x: Shader): Shader => (isText(x?.text) && isList(x.from) ? { text: x.text.slice(0, 400_000), from: x.text.split('\n').map((_, i) => (isList(x.from[i]) ? x.from[i].map(Number).slice(0, 200) : [])) } : EMPTY);

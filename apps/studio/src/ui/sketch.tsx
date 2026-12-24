@@ -41,7 +41,7 @@ function Remove({ e }: { e: Easel }): JSX.Element {
 export function SketchPicture({ session }: { session: Session }): JSX.Element {
   const e = useEasel(session), box = useRef<HTMLDivElement>(null), time = useRef<HTMLSpanElement>(null), v = e.showing, on = e.state === 'running' || e.state === 'starting', parts = v?.here?.length ?? 1;
   useEffect(() => e.mountFrame(box.current!), [e]);
-  useEffect(() => { const f = (): void => { if (time.current) time.current.textContent = e.ms ? `${e.ms.toFixed(1)} ms` : ''; }; e.ticks.add(f); return () => { e.ticks.delete(f); }; }, [e]);
+  useEffect(() => { const f = (): void => { if (time.current) time.current.textContent = e.ms ? `${e.share < 1 ? 'Heavy, so drawn coarser. ' : ''}${e.ms.toFixed(1)} ms` : ''; }; e.ticks.add(f); return () => { e.ticks.delete(f); }; }, [e]);
   return <div class="sketch-view">
     {e.shown && <div class="value-key">
       <p><code>{e.shown.name}</code>{v?.here ? <output>{v.here.map(tidy).join('  ')}</output> : <span>{v && !v.found ? 'No point of the picture computes this value' : 'Point at the picture to read it'}</span>}</p>

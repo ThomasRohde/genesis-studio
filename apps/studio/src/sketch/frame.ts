@@ -1,6 +1,7 @@
 import * as three from 'three/webgpu';
 import * as tsl from 'three/tsl';
 import { capLoops } from '../code/loops.ts';
+import { nextShare, pace } from './pace.ts';
 import { linked, mark, unmark, type Fault, type Made, type Order, type Report, type Shader, type Spot } from './report.ts';
 
 /**
@@ -83,6 +84,7 @@ const TSL = from(tsl, '__tsl'), THREE = from(three, '__three');
 
 // ---------------------------------------------------------------- the picture
 let faults: Fault[] = [], renderer: three.WebGPURenderer, id = 0;
+let timer: three.GPUTimer;
 /** Shader text to the lines of the sketch, for messages of the compiler. */
 const fault = (message: unknown, at?: Partial<Spot> | null, severity: Fault['severity'] = 'error'): void => { const text = String(message).slice(0, 2000); if (faults.length < 20 && !faults.some((f) => f.message === text && f.line === at?.line)) faults.push({ message: text, severity, ...(at?.line ? { line: at.line, ...(at.column ? { column: at.column } : {}) } : {}) }); };
 three.setConsoleFunction((type: string, message: string, ...more: AnyNode[]) => { if (type === 'log' || /^THREE\.WebGPURenderer/.test(message)) return; const f = more[0]?.stack?.find?.((x: { file: string }) => x.file === sketch); fault([message, ...more.filter((x) => typeof x === 'string')].join(' ').replace(/^THREE\.(TSL: )?/, ''), f, type === 'error' ? 'error' : 'warning'); });
@@ -114,8 +116,10 @@ function assemble(slots: Record<string, AnyNode>, shape: ShapeName, showing: boo
   mesh.frustumCulled = false;
   return { mesh, shape, material, slots };
 }
+/** Share of the pixels that the sketch gets. It is below 1 only for a heavy one. */
+let share = 1;
 function place(): void {
-  const w = canvas.clientWidth || 2, h = canvas.clientHeight || 2, dpr = Math.min(devicePixelRatio, 1.5, Math.sqrt(900_000 / (w * h)));
+  const w = canvas.clientWidth || 2, h = canvas.clientHeight || 2, dpr = Math.min(devicePixelRatio, 1.5, Math.sqrt(900_000 / (w * h))) * Math.sqrt(share);
   if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) { renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); }
   camera.aspect = w / h; camera.position.set(Math.sin(yaw) * Math.cos(pitch) * 4.4, Math.sin(pitch) * 4.4, Math.cos(yaw) * Math.cos(pitch) * 4.4); camera.lookAt(0, 0, 0); camera.updateProjectionMatrix();
 }
@@ -169,6 +173,7 @@ async function run(text: string, n: number, at: Spot | null): Promise<void> {
         next = assemble(slots, shape, false); place(); put(next.mesh);
         shaders = await renderer.debug.getShaderAsync(scene, eye(next), next.mesh);
         await complaints(shaders.vertexShader); await complaints(shaders.fragmentShader);
+        if (!faults.some((f) => f.severity === 'error')) { const s = await tryOut(next); if (s === null) fault('genesis:heavy'); else share = s; }
       }
     } catch (e) { caught(e); }
     building = false;
@@ -181,6 +186,29 @@ async function run(text: string, n: number, at: Spot | null): Promise<void> {
   if (shaders && !bad) tell({ is: 'ran', id: n, made: [...made.values()], vertex: strip(shaders.vertexShader), fragment: strip(shaders.fragmentShader), moves, ms: now() - start });
   tell({ is: 'fault', id: n, faults });
   dirty = true;
+}
+
+/**
+ * Draws, waits until the GPU is done and returns its time in ms. The clock of the GPU counts where there is one, because
+ * another program on the same card, such as a film that renders, makes everybody wait and is not the sketch's fault.
+ */
+async function cost(draw: () => void): Promise<number> {
+  const start = now(); timer.begin();
+  let time: ReturnType<three.GPUTimer['end']>;
+  try { draw(); } finally { time = timer.end(); drawing = (renderer.backend as AnyNode).device.queue.onSubmittedWorkDone(); }
+  await drawing;
+  return (await time.catch(() => null))?.delta ?? now() - start;
+}
+/** Finds out what the sketch costs, in pictures that nobody sees. */
+async function tryOut(p: Piece): Promise<number | null> {
+  const g = p.mesh.geometry, count = g.index?.count ?? g.attributes['position'].count, full = Math.sqrt(Math.min(900_000, canvas.clientWidth * canvas.clientHeight * Math.min(devicePixelRatio, 1.5) ** 2) || 1), aspect = Math.sqrt((canvas.clientWidth || 1) / (canvas.clientHeight || 1));
+  const target = new three.RenderTarget(8, 8, { type: three.HalfFloatType, samples: 4 });
+  try {
+    return await pace(async (t) => {
+      g.setDrawRange(0, Math.ceil((count * t.triangles) / 3) * 3); target.setSize(Math.max(4, Math.round(full * aspect * Math.sqrt(t.pixels))), Math.max(4, Math.round((full / aspect) * Math.sqrt(t.pixels))));
+      return await cost(() => { renderer.setRenderTarget(target); renderer.render(scene, eye(p)); renderer.setRenderTarget(null); });
+    }, count / 3);
+  } finally { g.setDrawRange(0, Infinity); renderer.setRenderTarget(null); target.dispose(); }
 }
 
 /** The place of the sketch where somebody wrote this line of WGSL by hand, for `wgslFn`. Spaces may differ. */
@@ -270,13 +298,12 @@ async function frame(): Promise<void> {
   const p = piece;
   if (p && !building && !document.hidden && canvas.clientWidth > 0 && (dirty || value || (moves && playing))) {
     dirty = false; place();
-    const t = now();
-    try { if (value) paintValue(p); else renderer.render(scene, eye(p)); } catch (e) { caught(e); piece = null; tell({ is: 'fault', id, faults }); }
     // The next frame waits until the GPU has finished this one, so a heavy sketch never piles up work.
-    await (drawing = (renderer.backend as AnyNode).device.queue.onSubmittedWorkDone());
-    spent = now() - t;
+    spent = await cost(() => { try { if (value) paintValue(p); else renderer.render(scene, eye(p)); } catch (e) { caught(e); piece = null; tell({ is: 'fault', id, faults }); } });
+    // A heavy sketch loses pixels at once. One that got cheaper gains them back.
+    if (piece === p) { const s = nextShare(share, spent, (moves && playing) || value !== null); if (s > share) dirty = true; share = s; }
   }
-  if (now() - beat > 400) { beat = now(); tell({ is: 'beat', ms: p ? spent : 0 }); }
+  if (now() - beat > 400) { beat = now(); tell({ is: 'beat', ms: p ? spent : 0, share }); }
   requestAnimationFrame(() => void frame());
 }
 canvas.addEventListener('pointermove', (e) => { mouse = { x: e.offsetX / canvas.clientWidth, y: e.offsetY / canvas.clientHeight }; if (e.buttons & 1 && piece && piece.shape !== 'screen') { yaw -= e.movementX * 0.008; pitch = Math.max(-1.5, Math.min(1.5, pitch + e.movementY * 0.008)); dirty = true; } });
@@ -291,11 +318,12 @@ addEventListener('message', (e: MessageEvent<Order>) => {
   if (m.do === 'run') { id = m.id; queue = queue.then(() => (id === m.id ? run(m.code, m.id, m.show) : undefined)); } else if (m.do === 'show') queue = queue.then(() => show(m.at)); else if (m.do === 'play') { playing = m.on; dirty = true; }
 });
 
-const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }), device = await adapter?.requestDevice();
+const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }), device = await adapter?.requestDevice({ requiredFeatures: adapter.features.has('timestamp-query') ? ['timestamp-query'] : [] });
 if (!device) { fault('genesis:no-webgpu'); tell({ is: 'fault', id: 0, faults }); } else {
   watch(device);
   renderer = new three.WebGPURenderer({ canvas, device, antialias: true });
   await renderer.init();
+  timer = new three.GPUTimer(renderer);
   tell({ is: 'ready', names: Object.keys(tsl), methods: methodsOf() });
   void frame();
 }
