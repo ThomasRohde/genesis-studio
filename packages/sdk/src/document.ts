@@ -100,9 +100,11 @@ export interface Recut {
   readonly aspect?: readonly [number, number]; readonly grade?: Partial<Grade>;
   /** By the id of the shot. A shot that is not named keeps its camera. */
   readonly shots: Readonly<Record<string, (start: number, end: number) => ShotCameras>>;
+  /** Keys for anything that is no camera, such as the light. They take the place of the scene's keys for the same parameter. */
+  readonly tracks?: readonly ParamTrack[];
 }
 /**
- * Another film of the same world: other cameras, and everything else from the scene, also what is changed there later.
+ * Another film of the same world: other cameras, other keys where it names them, and everything else from the scene, also what is changed there later.
  * Cameras that no shot uses any more are left out, together with their tracks.
  */
 export function recut(scene: SceneDocument, r: Recut): SceneDocument {
@@ -113,11 +115,13 @@ export function recut(scene: SceneDocument, r: Recut): SceneDocument {
   const upstream = (from: readonly string[]): Set<string> => { const seen = new Set<string>(), visit = (id: string): void => { if (seen.has(id)) return; seen.add(id); const n = scene.nodes.find((x) => x.id === id); if (n) refsOf(n).forEach((x) => visit(x.node)); }; from.forEach(visit); return seen; };
   const before = upstream(scene.shots.map((s) => s.camera.node)), still = upstream([...scene.shots.filter((s) => !made.some((m) => m.shot === s.id)).map((s) => s.camera.node), ...scene.output.map((o) => o.node)]);
   const stays = (id: string): boolean => !before.has(id) || still.has(id);
-  const { shots: _s, ...rest } = r;
+  const own = r.tracks ?? [], lost = own.find((t) => !scene.nodes.some((n) => n.id === t.node));
+  if (lost) throw new Error(`"${scene.name}" has no node "${lost.node}" for the keys of "${lost.param}"`);
+  const { shots: _s, tracks: _t, ...rest } = r;
   return {
     ...scene, ...rest, grade: { ...scene.grade, ...r.grade }, shots,
     nodes: [...scene.nodes.filter((n) => stays(n.id)), ...made.flatMap((m) => m.nodes)],
-    tracks: [...(scene.tracks ?? []).filter((t) => stays(t.node)), ...made.flatMap((m) => m.tracks ?? [])],
+    tracks: [...(scene.tracks ?? []).filter((t) => stays(t.node) && !own.some((o) => o.node === t.node && o.param === t.param)), ...own, ...made.flatMap((m) => m.tracks ?? [])],
   };
 }
 

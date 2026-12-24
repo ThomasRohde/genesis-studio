@@ -25,6 +25,12 @@ describe('recut', () => {
     const r = recut(scene, { name: 'n', title: 'n', shots: { two: () => ({ nodes: [camera('other')] }) } });
     expect(r.nodes.filter((n) => n.id === 'other')).toHaveLength(1); expect(r.tracks!.map((t) => t.node)).toEqual(['thing', 'base']);
   });
+  it('puts its own keys in the place of those for the same parameter, and leaves the others', () => {
+    const own = [{ node: 'thing', param: 'a', keys: [{ t: 0, value: 5 }] }, { node: 'thing', param: 'b', keys: [{ t: 0, value: 6 }] }];
+    const r = recut(scene, { name: 'n', title: 'n', shots: {}, tracks: own });
+    expect(r.tracks!.filter((t) => t.node === 'thing')).toEqual(own); expect(r.tracks!.map((t) => t.node)).toEqual(['base', 'other', 'thing', 'thing']);
+    expect(() => recut(scene, { name: 'n', title: 'n', shots: {}, tracks: [{ node: 'lamp', param: 'a', keys: [{ t: 0, value: 1 }] }] })).toThrow('"wide" has no node "lamp"');
+  });
   it('refuses a shot that the scene does not have, and leaves the scene as it was', () => {
     expect(() => recut(scene, { name: 'n', title: 'n', shots: { four: () => ({ nodes: [camera('x')] }) } })).toThrow('"wide" has no shot "four". It has "one", "two", "three"');
     expect(scene.nodes).toHaveLength(5);
