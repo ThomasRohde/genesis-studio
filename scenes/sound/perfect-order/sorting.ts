@@ -12,7 +12,7 @@ const astray = (note: number): number => (((note * 7) % 16) / 15 - 0.5) * 1.4;
 export const lines = defineStrike({
   id: 'lines', title: 'Lines land',
   on: ['pieces.landing'], body: tile,
-  values: { hardness: 0.5, uneven: 0.3, level: 0.3 },
+  values: { hardness: 0.5, uneven: 0.3, level: 0.35 },
   play: (e) => { const note = Math.floor((e.part ?? 0) / 4), far = Math.round((e.weight ?? 1) * 6) / 6; return { pitch: degree(note) + astray(note) * far, level: 0.25 + 0.75 * far }; },
 });
 
