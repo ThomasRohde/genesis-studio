@@ -1,0 +1,304 @@
+import * as library from '@genesis/library';
+import { circle, extrude, lathe } from '@genesis/geometry';
+import { pathTracerWgsl, programsOf, implicitsOf, surfaceDispatch, DEFAULT_ENVIRONMENT, type FrameView } from '@genesis/render';
+import { applyEdit, Engine } from '@genesis/runtime';
+import {
+  DEFAULT_GRADE, defineScene, ref, resolveParams, SURFACE_WGSL, toDiagnostics, xform,
+  type CameraPose, type InstanceSet, type Material, type SceneDocument, type SceneEdit, type SceneValue, type Shape, type SurfaceProgram,
+} from '@genesis/sdk';
+import { findScene, listScenes } from '../../apps/studio/src/scenes.ts';
+import { drainShaders, instrument, memory, timePasses } from './instrument.ts';
+import { REFERENCE_WGSL } from './reference.wgsl.ts';
+
+instrument();
+const lost: string[] = [];
+const create = (): Promise<Engine> => Engine.create(library.createLibrary(), (reason, message) => { lost.push(`${reason}: ${message}`); });
+let engine = await create();
+
+export interface PictureSpec { scene: string; time: number; width: number; height: number; samples: number; denoise: number; shot?: string; edits?: SceneEdit[]; /** `preview` is the raster backend, which has no noise. */ mode?: 'final' | 'preview'; /** Another random sequence for the same picture. */ noise?: number }
+
+const documentOf = (scene: string, edits: readonly SceneEdit[] = []): SceneDocument => edits.reduce(applyEdit, findScene(scene));
+const toBase64 = (bytes: Uint8Array): string => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
+
+/** Every document worth compiling: the scenes, and each generator alone at its defaults and at each example. */
+function documents(): { name: string; doc: SceneDocument }[] {
+  const out = listScenes().map(({ name }) => ({ name: `scene ${name}`, doc: findScene(name) }));
+  for (const g of engine.registry.list()) {
+    const port = Object.entries(g.outputs).find(([, p]) => p.type === 'scene')?.[0];
+    if (!port || Object.values(g.inputs).some((i) => !i.optional && !i.many)) continue;
+    for (const [example, params] of Object.entries({ defaults: {}, ...g.examples })) out.push({
+      name: `${g.id} ${example}`,
+      doc: defineScene({ name: 'lab', title: 'lab', seed: 1, duration: 4, fps: 24, loop: true, nodes: [{ id: 'it', generator: g.id, params: params as never }, { id: 'cam', generator: 'camera.orbit' }], output: [ref('it', port)], shots: [{ id: 's', start: 0, end: 4, camera: ref('cam', 'camera') }] }),
+    });
+  }
+  return out;
+}
+
+/** The kernels of `reference.wgsl.ts`, timed next to real work so that a busy or hot GPU cancels out. */
+class Reference {
+  private readonly data: GPUBuffer; private readonly out: GPUBuffer;
+  private pipeline: GPUComputePipeline | null = null;
+  private readonly gpu: Engine['gpu'];
+  constructor(gpu: Engine['gpu']) {
+    this.gpu = gpu;
+    const n = 1 << 22, a = new Uint32Array(n);
+    let x = 1;
+    for (let i = 0; i < n; i++) a[i] = x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+    this.data = gpu.storage('lab reference data', a); this.out = gpu.storage('lab reference out', 4 << 16);
+  }
+  async run(): Promise<void> {
+    this.pipeline ??= await this.gpu.compute('lab reference', REFERENCE_WGSL);
+    const { device } = this.gpu, e = device.createCommandEncoder(), p = e.beginComputePass();
+    p.setPipeline(this.pipeline);
+    p.setBindGroup(0, device.createBindGroup({ layout: this.pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.data } }, { binding: 1, resource: { buffer: this.out } }] }));
+    p.dispatchWorkgroups(32, 32); p.end();
+    device.queue.submit([e.finish()]);
+    await device.queue.onSubmittedWorkDone();
+  }
+  dispose(): void { this.gpu.free(this.data, this.out); }
+}
+
+// ---------------------------------------------------------------- scenes with a known answer
+const material = (m: Partial<Material>): Material => ({ name: 'lab', baseColor: [1, 1, 1], metallic: 0, roughness: 1, ...m });
+const still = (shape: Shape, m: Material, scale = 1): InstanceSet => ({ name: 'lab', shape, material: m, count: 1, dynamic: false, sample: (_t, o, at) => xform().scale(scale).write(o, at) });
+const uniform = (radiance: number): { wgsl: string } => ({ wgsl: `fn environment(d: vec3f) -> vec3f { return vec3f(${radiance.toFixed(4)}); }` });
+const BALL: SurfaceProgram = { id: 'lab_ball', wgsl: 'fn lab_ball(p: vec3f, a: vec4f, b: vec4f) -> f32 { return length(p) - a.x; }' };
+const shapes = (): Record<'sphere' | 'mesh' | 'implicit', Shape> => ({
+  sphere: { kind: 'sphere' },
+  mesh: lathe(Array.from({ length: 257 }, (_, i) => { const a = -Math.PI / 2 + (i / 256) * Math.PI; return [i % 256 ? Math.cos(a) : 0, Math.sin(a)] as const; }), 512),
+  implicit: { kind: 'implicit', program: BALL, min: [-1.01, -1.01, -1.01], max: [1.01, 1.01, 1.01], a: [1, 0, 0, 0] },
+});
+const viewOf = (scene: SceneValue, size: number, pose: CameraPose): FrameView => ({ scene, camera: () => pose, time: 0, shutter: 0, width: size, height: size, metresPerUnit: 0.01, grade: DEFAULT_GRADE });
+/** Mean linear radiance over a centred square, and over the whole picture as blocks. */
+async function measure(scene: SceneValue, pose: CameraPose, size: number, samples: number, part: number, bounces = 7, clampIndirect = 1e6): Promise<{ mean: number[]; blocks: number[] }> {
+  return engine.exclusive(async () => {
+    await engine.tracer.prepare(scene);
+    engine.tracer.reset(size, size);
+    const view = viewOf(scene, size, pose);
+    for (let i = 0; i < samples; i++) await engine.tracer.sample(view, { seed: 1, maxBounces: bounces, clampIndirect });
+    const f = await engine.gpu.readFloats(engine.tracer.accum!), lo = Math.round((size * (1 - part)) / 2), hi = size - lo, mean = [0, 0, 0], B = 8, blocks = new Array<number>((size / B) ** 2).fill(0);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) for (let c = 0; c < 3; c++) {
+      const v = f[(y * size + x) * 4 + c] / samples;
+      if (x >= lo && x < hi && y >= lo && y < hi) mean[c] += v / (hi - lo) ** 2;
+      blocks[Math.floor(y / B) * (size / B) + Math.floor(x / B)] += v / 3 / B ** 2;
+    }
+    return { mean, blocks };
+  });
+}
+const FRONT: CameraPose = { position: [0, 0, 20], target: [0, 0, 0], focalLength: 180, fStop: Infinity };
+
+// ---------------------------------------------------------------- what the command line can ask for
+const lab = {
+  info: () => ({ gpu: engine.gpu.info, scenes: listScenes().map((s) => s.name), generators: engine.registry.list().map((g) => `${g.id}@${g.version}`), errors: engine.gpu.errors, lost }),
+
+  /** Compiles every kernel that the project can produce and renders a thumbnail with each, which also builds the pipelines. */
+  async shaders() {
+    await drainShaders();
+    const results: { name: string; ok: boolean; compileMs: number; bytes: number; problems: string[] }[] = [];
+    const surfaces = new Map<string, SurfaceProgram>(), implicits = new Map<string, SurfaceProgram>(), covered = new Set<string>();
+    const settle = async (name: string, problems: string[]): Promise<void> => {
+      const { shaders, pipelines } = await drainShaders();
+      for (const s of shaders) for (const m of s.messages) problems.push(`${m.type} in ${s.label}:${m.line} ${m.message}\n      ${m.excerpt}`);
+      for (const p of pipelines) if (p.error) problems.push(`pipeline ${p.label}: ${p.error}`);
+      for (const e of engine.gpu.errors.splice(0)) problems.push(`${e.code}: ${e.message}`);
+      results.push({ name, ok: problems.length === 0, compileMs: pipelines.reduce((s, p) => s + p.ms, 0), bytes: shaders.reduce((s, x) => s + x.bytes, 0), problems });
+    };
+    for (const { name, doc } of documents()) {
+      const problems: string[] = [];
+      try {
+        const { scene } = await engine.cook(0, doc);
+        for (const n of doc.nodes) covered.add(engine.registry.resolve(n.generator).id);
+        for (const [found, all] of [[programsOf(scene), surfaces], [implicitsOf(scene), implicits]] as const) for (const q of found) {
+          const before = all.get(q.id);
+          if (before && before.wgsl !== q.wgsl) problems.push(`"${q.id}" has two different definitions in the library`);
+          all.set(q.id, q);
+        }
+        await engine.render({ width: 32, height: 32, samples: 1, denoise: 1.5 }, doc);
+      } catch (e) { problems.push(...toDiagnostics(e).map((d) => `${d.code}: ${d.message}`)); }
+      await settle(name, problems);
+      const preview: string[] = [];
+      try { await engine.render({ width: 32, height: 32, mode: 'preview' }, doc); } catch (e) { preview.push(...toDiagnostics(e).map((d) => `${d.code}: ${d.message}`)); }
+      await settle(`${name}, preview`, preview);
+    }
+    // Programs that are exported but not used by any scene or default still have to compile.
+    for (const q of Object.values(library) as Partial<SurfaceProgram>[]) if (typeof q === 'object' && typeof q.wgsl === 'string' && typeof q.id === 'string') (new RegExp(`fn ${q.id}\\(\\s*s\\s*:`).test(q.wgsl) ? surfaces : implicits).set(q.id, q as SurfaceProgram);
+    // Alone, a program may use only what the contract gives it. Together, no two may collide.
+    const attempt = async (name: string, code: string, pipeline: boolean): Promise<void> => {
+      const problems: string[] = [];
+      try { if (pipeline) await engine.gpu.device.createComputePipelineAsync({ label: name, layout: 'auto', compute: { module: engine.gpu.device.createShaderModule({ label: name, code }), entryPoint: 'main' } }); else engine.gpu.device.createShaderModule({ label: name, code }); } catch (e) { problems.push(String(e)); }
+      await engine.gpu.device.queue.onSubmittedWorkDone();
+      await settle(name, problems);
+    };
+    for (const q of surfaces.values()) await attempt(`finish ${q.id} alone`, SURFACE_WGSL + surfaceDispatch([q]), false);
+    for (const q of implicits.values()) await attempt(`implicit ${q.id} alone`, q.wgsl, false);
+    await attempt('all programs together', pathTracerWgsl([...surfaces.values()], DEFAULT_ENVIRONMENT, [...implicits.values()]), true);
+    return { results, surfaces: [...surfaces.keys()].sort(), implicits: [...implicits.keys()].sort(), uncovered: engine.registry.list().map((g) => g.id).filter((id) => !covered.has(id)) };
+  },
+
+  async picture(s: PictureSpec) {
+    const doc = documentOf(s.scene, s.edits), { time, width, height, samples, denoise } = s;
+    if (s.noise === undefined || s.mode === 'preview') {
+      const f = await engine.render({ time, width, height, samples, denoise, mode: s.mode ?? 'final', ...(s.shot ? { shot: s.shot } : {}) }, doc);
+      return { rgba: toBase64(f.pixels), ms: f.ms };
+    }
+    return engine.exclusive(async () => {
+      const began = performance.now(), cooked = await engine.cook(time, doc), seed = 1_000_003 * (s.noise! + 1);
+      await engine.advance(time);
+      const view = engine.view(cooked, { time, width, height, ...(s.shot ? { shot: s.shot } : {}) });
+      await engine.tracer.prepare(cooked.scene);
+      engine.tracer.reset(width, height);
+      for (let i = 0; i < samples; i++) await engine.tracer.sample(view, { seed });
+      await engine.post.resolve(width, height, engine.tracer.accum!, engine.tracer.guide!, engine.tracer.samples, denoise);
+      return { rgba: toBase64(await engine.gpu.readRgba8(await engine.post.finish(cooked.document.grade, seed % 65521))), ms: performance.now() - began };
+    });
+  },
+
+  /** Costs of one scene. Each sample is timed between two runs of the reference kernel. */
+  async profile(s: { scene: string; time: number; width: number; height: number; rounds: number; shot?: string }) {
+    engine.dispose();
+    engine = await create();
+    await drainShaders();
+    const reference = new Reference(engine.gpu), doc = documentOf(s.scene);
+    await reference.run();
+    const base = memory().bytes;
+    const cookStart = performance.now(), cooked = await engine.cook(s.time, doc), cookMs = performance.now() - cookStart;
+    await engine.advance(s.time);
+    const view = engine.view(cooked, { time: s.time, width: s.width, height: s.height, ...(s.shot ? { shot: s.shot } : {}) });
+    const prepareStart = performance.now();
+    await engine.tracer.prepare(cooked.scene);
+    const prepareMs = performance.now() - prepareStart;
+    engine.tracer.reset(s.width, s.height);
+    for (let i = 0; i < 3; i++) await engine.tracer.sample(view, { seed: 1 }); // lets the tile size settle
+    const rounds: { reference: number; sample: number; wall: number; topLevel: number }[] = [];
+    for (let i = 0; i < s.rounds; i++) {
+      const wall = { ms: 0 };
+      const { passes } = await timePasses(engine.gpu.device, async () => {
+        await reference.run();
+        const t = performance.now();
+        await engine.tracer.sample(view, { seed: 1 });
+        wall.ms = performance.now() - t;
+        await reference.run();
+      });
+      const sum = (f: (name: string) => boolean): number => passes.filter((p) => f(p.pipeline)).reduce((a, p) => a + p.ms, 0);
+      rounds.push({ reference: sum((n) => n === 'lab reference') / 2, sample: sum((n) => n === 'pathtracer'), wall: wall.ms, topLevel: engine.tracer.stats.topLevelMs });
+    }
+    const post: { passes: Record<string, number>; reference: number }[] = [];
+    for (let i = 0; i < 9; i++) {
+      const { passes } = await timePasses(engine.gpu.device, async () => {
+        await reference.run();
+        await engine.post.resolve(s.width, s.height, engine.tracer.accum!, engine.tracer.guide!, engine.tracer.samples, 1.5);
+        await engine.post.finish(cooked.document.grade, 1);
+        await engine.gpu.device.queue.onSubmittedWorkDone();
+        await reference.run();
+      });
+      const all: Record<string, number> = {};
+      for (const p of passes) all[p.pipeline] = (all[p.pipeline] ?? 0) + p.ms;
+      const { 'lab reference': twice = 0, ...own } = all;
+      post.push({ passes: own, reference: twice / 2 });
+    }
+    const { pipelines } = await drainShaders(), stats = engine.tracer.stats;
+    const bytes = memory().bytes - base;
+    reference.dispose();
+    return { cookMs, prepareMs, blasMs: stats.blasMs, compileMs: pipelines.reduce((a, p) => a + p.ms, 0), triangles: stats.triangles, uniqueMeshes: stats.uniqueMeshes, instances: stats.instances, lights: stats.lights, bytes, rounds, post };
+  },
+
+  /** Opens, resizes, edits and closes scenes, and counts what stays behind. */
+  async lifecycle(s: { cycles: number }) {
+    engine.dispose();
+    const before = memory();
+    engine = await create();
+    const names = listScenes().map((x) => x.name), after: number[] = [], bytes: number[] = [];
+    for (let i = 0; i < s.cycles; i++) {
+      for (const name of names) {
+        const doc = findScene(name);
+        for (const [width, height] of [[64, 36], [48, 48]]) await engine.render({ width, height, samples: 1, time: (i % 3) * 0.25 }, doc);
+        await engine.render({ width: 64, height: 36, samples: 1 }, { ...doc, seed: doc.seed + i + 1 }); // cooks everything again
+      }
+      const m = memory(); after.push(m.objects); bytes.push(m.bytes);
+    }
+    const tracked = engine.gpu.memory, seen = memory();
+    engine.dispose();
+    const left = memory();
+    engine = await create();
+    return { before: before.objects, after, bytes, untrackedObjects: seen.objects - before.objects - tracked.objects, left: left.objects - before.objects, leftLabels: left.labels };
+  },
+
+  /** Pictures whose answer is known from physics, not from an earlier picture. */
+  async physics() {
+    const out: { name: string; got: number; want: number; tolerance: number; atMost?: boolean }[] = [];
+    const round = shapes();
+    // White furnace: a body that absorbs nothing vanishes in a uniform room. Any other value is lost or invented energy.
+    for (const roughness of [0.05, 0.25, 0.5, 0.8, 1]) {
+      const { mean } = await measure({ kind: 'scene', instances: [still(round.sphere, material({ metallic: 1, roughness }))], lights: [], environment: uniform(1) }, FRONT, 64, 128, 0.25, 12);
+      out.push({ name: `furnace, white metal, roughness ${roughness}`, got: mean[1], want: 1, tolerance: 0.05 });
+    }
+    for (const [name, m] of Object.entries({ 'white dielectric': material({ roughness: 0.4 }), 'white under clear coat': material({ roughness: 0.4, coat: 1 }), 'brushed white metal': material({ metallic: 1, roughness: 0.4, anisotropy: 0.85 }) })) {
+      const { mean } = await measure({ kind: 'scene', instances: [still(round.sphere, m)], lights: [], environment: uniform(1) }, FRONT, 64, 128, 0.25, 12);
+      out.push({ name: `furnace, ${name}`, got: mean[1], want: 1, tolerance: 0.02, atMost: true });
+    }
+    {
+      const { mean } = await measure({ kind: 'scene', instances: [still(round.sphere, material({ roughness: 0, ior: 1.5, transmission: 1 }))], lights: [], environment: uniform(1) }, FRONT, 64, 128, 0.25, 24);
+      out.push({ name: 'furnace, clear glass', got: mean[1], want: 1, tolerance: 0.02 });
+    }
+    // Irradiance of a coaxial disc on a matt floor: E = πL·R²/(R²+h²), and the floor reflects ρE/π.
+    const floor = extrude({ outer: circle(50, 64) }, { y0: -1, y1: 0 }), L = 5, R = 2, h = 3, rho = 0.5;
+    const down: CameraPose = { position: [0, 2.5, 0], target: [0, 0, 0], up: [0, 0, -1], focalLength: 400, fStop: Infinity };
+    for (const [shape, size, want] of [
+      ['disc', [2 * R, 2 * R], (rho * L * R * R) / (R * R + h * h)],
+      // Rectangle a × b straight above: configuration factor of a differential element to a parallel rectangle, four corners.
+      ['rect', [2 * R, 2 * R], (() => { const x = R / h, k = Math.sqrt(1 + x * x); return rho * L * 4 * (1 / (2 * Math.PI)) * 2 * (x / k) * Math.atan(x / k); })()],
+    ] as const) {
+      const { mean } = await measure({ kind: 'scene', instances: [still(floor, material({ baseColor: [rho, rho, rho], ior: 1 }))], lights: [{ name: 'l', shape, position: [0, h, 0], target: [0, 0, 0], size, radiance: [L, L, L] }], environment: uniform(0) }, down, 64, 64, 1, 1);
+      out.push({ name: `${shape} light on a matt floor`, got: mean[1], want, tolerance: 0.02 });
+    }
+    // Fog. Through an absorbing one the room dims by exp(−σ·distance). In a scattering one, light that turns once towards
+    // the camera is an integral along the ray and over the disc, done here by plain quadrature.
+    const fog = (sigma: number, albedo: number, anisotropy: number, maxDistance: number): SceneValue['medium'] => ({ program: { id: 'lab_fog', wgsl: 'fn lab_fog(p: vec3f, a: vec4f, b: vec4f) -> f32 { return a.x; }' }, a: [sigma, 0, 0, 0], albedo: [albedo, albedo, albedo], anisotropy, maxDistance });
+    const along: CameraPose = { position: [0, 0, 0], target: [10, 0, 0], focalLength: 400, fStop: Infinity };
+    {
+      const { mean } = await measure({ kind: 'scene', instances: [], lights: [], environment: uniform(1), medium: fog(0.1, 0, 0, 10) }, along, 64, 16, 1, 0);
+      out.push({ name: 'absorbing fog in front of a uniform room', got: mean[1], want: Math.exp(-1), tolerance: 0.004 });
+    }
+    for (const g of [0, 0.6]) {
+      const sigma = 0.15, albedo = 0.8, reach = 20, radiance = 40, radius = 0.5, light: [number, number, number] = [5, 3, 0], T = 2000, U = 12, V = 24;
+      let want = 0;
+      for (let i = 0; i < T; i++) for (let j = 0; j < U; j++) for (let k = 0; k < V; k++) {
+        const t = ((i + 0.5) / T) * reach, r = radius * Math.sqrt((j + 0.5) / U), a = ((k + 0.5) / V) * 2 * Math.PI;
+        const x = light[0] + r * Math.cos(a) - t, y = light[1], z = r * Math.sin(a), d = Math.hypot(x, y, z), c = x / d;
+        want += (albedo * sigma * Math.exp(-sigma * (t + d)) * ((1 - g * g) / (4 * Math.PI * (1 + g * g - 2 * g * c) ** 1.5)) * radiance * (y / d) / d ** 2) * (reach / T) * ((Math.PI * radius ** 2) / (U * V));
+      }
+      const { mean } = await measure({ kind: 'scene', instances: [], lights: [{ name: 'l', shape: 'disc', position: light, target: [5, 0, 0], size: [2 * radius, 2 * radius], radiance: [radiance, radiance, radiance] }], environment: uniform(0), medium: fog(sigma, albedo, g, reach) }, along, 64, 128, 1, 0);
+      out.push({ name: `light scattered once by even fog, g ${g} (relative)`, got: mean[1] / want, want: 1, tolerance: 0.02 });
+    }
+    // One ball, three representations.
+    const lit = (shape: Shape): SceneValue => ({ kind: 'scene', instances: [still(shape, material({ baseColor: [0.8, 0.5, 0.3], metallic: 1, roughness: 0.3 }))], environment: uniform(0.1), lights: [{ name: 'l', shape: 'rect', position: [-6, 8, 9], target: [0, 0, 0], size: [5, 5], radiance: [6, 6, 6] }] });
+    const exact = await measure(lit(round.sphere), FRONT, 128, 96, 1);
+    for (const kind of ['mesh', 'implicit'] as const) {
+      const other = await measure(lit(round[kind]), FRONT, 128, 96, 1);
+      const worst = Math.max(...exact.blocks.map((v, i) => Math.abs(v - other.blocks[i]) / Math.max(v, 0.05)));
+      out.push({ name: `${kind} ball against the exact sphere, worst block`, got: worst, want: 0, tolerance: 0.06 });
+    }
+    return out;
+  },
+
+  /** Cooks random siblings of a scene, as the variation explorer does. Refusals are legal, but each one is a blank tile. */
+  async variations(s: { scene: string; count: number; amount: number }) {
+    const refused: { seed: number; code: string; message: string }[] = [];
+    for (let seed = 1; seed <= s.count; seed++) {
+      try { await engine.cook(0, engine.variation(seed, s.amount, undefined, findScene(s.scene))); } catch (e) { const d = toDiagnostics(e)[0]; refused.push({ seed, code: d.code, message: `${d.path ?? ''} ${d.message}`.slice(0, 200) }); }
+    }
+    return { count: s.count, refused };
+  },
+
+  defaults: () => Object.fromEntries(engine.registry.list().map((g) => [g.id, resolveParams(g.params, {}).values])),
+  /** After the GPU process died: is the loss reported, and does a new engine work in the same page? */
+  async recover() {
+    for (let i = 0; i < 50 && lost.length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+    const reported = [...lost];
+    engine = await create();
+    const f = await engine.render({ width: 32, height: 32, samples: 1 }, findScene(listScenes()[0].name));
+    return { reported, rendered: f.pixels.some((v, i) => i % 4 !== 3 && v > 0) };
+  },
+};
+export type Lab = typeof lab;
+Object.assign(window, { lab });

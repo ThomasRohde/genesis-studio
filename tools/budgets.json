@@ -1,0 +1,8 @@
+{
+  "about": "sampleCost and postCost are multiples of the kernel in tools/lab/reference.wgsl.ts. megabytes is all GPU memory at this picture size. The limits leave room for about twice the cost measured in December 2026 on a busy GPU. Use --against for small changes.",
+  "budgets": [
+    {"scene": "calibration", "time": 0, "width": 480, "height": 270, "limits": {"sampleCost": 4, "postCost": 4, "triangles": 5000, "instances": 50, "megabytes": 32, "cookMs": 250, "compileMs": 8000}},
+    {"scene": "perpetual-machine", "shot": "hero", "time": 0, "width": 480, "height": 270, "limits": {"sampleCost": 12, "postCost": 4, "triangles": 500000, "instances": 10000, "megabytes": 80, "cookMs": 1500, "compileMs": 8000}},
+    {"scene": "perpetual-machine", "shot": "cradle", "time": 12, "width": 480, "height": 270, "limits": {"sampleCost": 20, "postCost": 4, "triangles": 500000, "instances": 10000, "megabytes": 80, "cookMs": 1500, "compileMs": 8000}}
+  ]
+}
