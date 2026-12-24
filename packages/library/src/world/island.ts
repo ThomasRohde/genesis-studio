@@ -210,7 +210,7 @@ fn ${id}_wall(p: vec3f, kind: u32, time: f32) -> ${id}_Look {
   let column = max(pipe, y - level - 0.5 * n2); let arm = max(abs(y + 19.0 + 5.0 * n1 - r * 0.16) - 0.42 * smoothstep(33.0, 8.0, r), r - 33.0);
   let melt = min(min(chamber, column), arm + 0.7 * (1.0 - smoothstep(0.55, 0.95, deed.x)));
   let hot = smoothstep(0.12, -0.12, melt); let cells = ${id}_churn(p * vec3f(0.23, 0.34, 0.23), vec3f(0.0, -0.32, 0.0), time, 4); let press = mix(0.35, 1.0, deed.x);
-  let skin = smoothstep(-0.2, 0.32, cells + 0.25 * n2 + 0.12); var heat = hot * mix(0.42, 1.0, skin) * press * mix(0.8, 1.0, smoothstep(-3.0, 0.0, -melt));
+  let skin = smoothstep(-0.2, 0.32, cells + 0.25 * n2 + 0.12); var heat = hot * mix(0.2, 1.0, skin) * press * mix(0.8, 1.0, smoothstep(-3.0, 0.0, -melt));
   heat += (1.0 - hot) * 0.34 * press * exp(-max(melt, 0.0) / 0.85) * (0.75 + 0.5 * n2);
   let baked = exp(-max(melt, 0.0) / 3.0) * (1.0 - hot); base = mix(base, base * vec3f(0.55, 0.3, 0.25), baked); base = mix(base, vec3f(0.03), hot);
   let frozen = smoothstep(0.2, 0.0, abs(pipe) - 0.25) * step(level, y) * step(-30.0, y); base = mix(base, vec3f(0.045, 0.04, 0.045), frozen * 0.8);
@@ -302,7 +302,7 @@ export const island = defineGenerator({
   tags: ['terrain', 'water', 'geology', 'volcano'], temporal: 'closed-form', requires: { gpu: true }, cost: { cookMs: 200, instances: 2, gpuBytes: 32 << 20 },
   params: {
     base: p.float(-54, { min: -90, max: -25, group: 'Cut', description: 'Height of the underside.' }),
-    glow: p.float(26, { min: 0, max: 200, group: 'Fire', description: 'Radiance of melt at its hottest.' }),
+    glow: p.float(11, { min: 0, max: 200, group: 'Fire', description: 'Radiance of melt at its hottest.' }),
     grain: p.float(0.34, { min: 0, max: 1.5, group: 'Surface', description: 'Depth of the grain that is finer than the map.' }),
     waves: p.float(1, { min: 0, max: 3, group: 'Sea' }),
     turquoise: p.float(1, { min: 0, max: 4, group: 'Sea', description: 'Light that the water scatters back.' }),

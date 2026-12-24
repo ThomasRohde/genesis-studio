@@ -62,7 +62,7 @@ fn curl(i: vec3i) -> vec3f {
     m = vec4f(m.xyz + u.dt * u.swirl * CELL * cross(e / max(length(e), 1e-4), c), m.w);
   }
   // The vent.
-  let from_vent = vec3f(p.x, (p.y - u.peak - 1.0) * 1.2, p.z); let vent = smoothstep(u.crater, u.crater * 0.5, length(from_vent));
+  let from_vent = vec3f(p.x, (p.y - u.peak - 1.0) * 1.2, p.z); let vent = smoothstep(u.crater * 1.25, u.crater * 0.6, length(from_vent));
   if (vent > 0.0 && u.jet > 0.0) {
     let shake = vec3f(q_noise(vec3f(p.xz * 0.5, u.t * 7.0)), q_noise(vec3f(p.zx * 0.5 + 9.0, u.t * 9.0)), q_noise(vec3f(p.xz * 0.5 + 21.0, u.t * 7.0)));
     let k = vent * min(1.0, 14.0 * u.dt); m = mix(m, vec4f(vec3f(0.0, u.jet * (1.0 + 0.3 * shake.y), 0.0) + shake * u.jet * 0.34 + vec3f(p.x, 0.0, p.z) * 1.4, u.heat), k); s = vec4f(mix(s.x, 0.35, k), mix(s.y, u.ash, k), s.z, mix(s.w, 0.5, k));
@@ -113,12 +113,14 @@ fn storm() -> f32 { return smoothstep(5.6, 9.0, u.t) * (1.0 - smoothstep(20.5, 2
 fn fair(p: vec3f) -> f32 {
   let keep = u.fair * (1.0 - storm()); if (keep <= 0.0 || p.y < 21.0 || p.y > 39.0) { return 0.0; }
   var best = 0.0;
-  for (var k = 0; k < 11; k++) {
-    let h = vec3f(q_hash(vec3i(k, 1, 0)), q_hash(vec3i(k, 2, 0)), q_hash(vec3i(k, 3, 0))) * 0.5 + 0.5; let ang = 6.2831853 * ((f32(k) + 0.6 * h.x) / 11.0 + u.t / 24.0); let far = mix(38.0, 82.0, h.y);
-    let c = vec3f(cos(ang) * far, 26.0 + 4.0 * h.z, sin(ang) * far); let size = mix(5.0, 10.5, fract(h.x * 7.7));
+  for (var k = 0; k < 9; k++) {
+    let h = vec3f(q_hash(vec3i(k, 1, 0)), q_hash(vec3i(k, 2, 0)), q_hash(vec3i(k, 3, 0))) * 0.5 + 0.5; let ang = 6.2831853 * ((f32(k) + 0.8 * h.x) / 9.0 + u.t / 24.0); let far = mix(38.0, 82.0, h.y);
+    let c = vec3f(cos(ang) * far, 26.0 + 4.0 * h.z, sin(ang) * far); let size = mix(4.0, 13.0, pow(fract(h.x * 7.7), 1.5));
     let d = p - c; if (dot(d.xz, d.xz) > size * size * 2.6) { continue; }
     let q = vec3f(cos(ang) * d.x + sin(ang) * d.z, d.y, cos(ang) * d.z - sin(ang) * d.x) + vec3f(h.y, h.z, h.x) * 90.0;   // the pattern rides along with its cloud
-    let flat = select(d.y * 1.75, d.y * 5.0, d.y < 0.0); let r = length(vec3f(d.x, flat, d.z) / vec3f(size, size, size)); best = max(best, smoothstep(1.0, 0.15, r + 0.62 * (0.75 - billow(q * 0.16)) ));
+    // Three heaps of different height on one flat base.
+    var r = 9.0; for (var j = 0; j < 3; j++) { let w = vec3f(q_hash(vec3i(k, j, 5)), q_hash(vec3i(k, j, 6)), q_hash(vec3i(k, j, 7))) * 0.5 + 0.5; let e = d - vec3f(w.x - 0.5, 0.0, w.y - 0.5) * size * 1.1; let wide = size * mix(0.4, 0.8, w.z); r = min(r, length(vec3f(e.x, select(e.y * 1.15, e.y * 5.0, e.y < 0.0), e.z)) / wide); }
+    best = max(best, smoothstep(1.0, 0.35, r + 1.0 * (0.72 - billow(q * mix(0.3, 0.17, size / 13.0)))));
   }
   return best * keep;
 }
@@ -150,7 +152,7 @@ fn value(i: vec3u) -> f32 { let q = min(i, vec3u(${z.f - 1}u, ${z.fh - 1}u, ${z.
   textureStore(thin, g, vec4f(sum / 27.0 * u.density, clamp(s.y / all, 0.0, 1.0), clamp((s.z * 0.3 + 0.16 * shower(p)) / all, 0.0, 1.0), 0.0));
 }`,
   block: /* wgsl */ `
-@group(0) @binding(0) var<storage, read> fine: array<u32>;
+@group(0) @binding(0) var<storage, read_write> fine: array<u32>;   // only read, but it shares a buffer with what is written
 @group(0) @binding(1) var<storage, read_write> blocks: array<f32>;
 fn row(x: i32, y: i32, z: i32) -> vec4f { return unpack4x8unorm(fine[(u32(clamp(z, 0, ${z.f - 1})) * ${z.fh}u + u32(clamp(y, 0, ${z.fh - 1}))) * ${z.f / 4}u + u32(clamp(x, 0, ${z.f / 4 - 1}))]); }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) g: vec3u) {
@@ -162,6 +164,12 @@ fn row(x: i32, y: i32, z: i32) -> vec4f { return unpack4x8unorm(fine[(u32(clamp(
   blocks[(g.z * ${z.bh}u + g.y) * ${z.b}u + g.x] = top * top;
 }`,
 });
+
+/** Where the finished cloud lies in its one buffer, in bytes: density of every cell, then the greatest density of each block, then the light. */
+export function place(z: Sizes): { readonly fine: number; readonly blocks: number; readonly light: number; readonly size: number } {
+  const up = (n: number): number => Math.ceil(n / 256) * 256, blocks = up(z.f * z.f * z.fh), light = blocks + up(z.b * z.b * z.bh * 4);
+  return { fine: 0, blocks, light, size: light + up(z.c * z.c * z.ch * 32 + 32) };
+}
 
 /** Light that reaches each place of a coarse grid: sun, open sky, glare of the fire and lightning. Two vec4f per cell, and a header behind them. */
 export const LIGHT = (z: Sizes): string => /* wgsl */ `${UNIFORMS}
@@ -186,7 +194,9 @@ fn between(p: vec3f, q: vec3f) -> f32 { let d = q - p; let n = 9.0; var tau = 0.
   var sky = 0.0; for (var k = 0; k < 5; k++) { let a = f32(k) * 1.2566; let d = select(vec3f(0.75 * cos(a), 0.66, 0.75 * sin(a)), vec3f(0.0, 1.0, 0.0), k == 4); sky += exp(-0.45 * depth(p, d, 2.0, 1.5, 7)); }
   let fire = vec3f(0.0, u.peak + 5.0, 0.0); let e = fire - p; let ember = u.ember * exp(-0.55 * between(p, fire)) / (dot(e, e) + 24.0);
   var flash = 0.0; for (var k = 0; k < 4; k++) { let s = u.strikes[k]; if (s.w > 0.0) { let d = s.xyz - p; flash += u.flash * s.w * exp(-0.3 * between(p, s.xyz)) / (dot(d, d) + 40.0); } }
-  light[i * 2u] = vec4f(open, sky / 5.0, ember, flash); light[i * 2u + 1u] = vec4f(textureLoad(thin, g, 0).yzw, 0.0);
+  // Where lava meets the sea, it lights the steam from below.
+  var shore = 0.0; for (var k = 0; k < 4; k++) { let s = u.entries[k]; if (s.z > 0.0) { let at = vec3f(s.x, 2.0, s.y); let d = at - p; shore += 0.3 * u.spare.x * s.z * exp(-0.4 * between(p, at)) / (dot(d, d) + 14.0); } }
+  light[i * 2u] = vec4f(open, sky / 5.0, ember + shore, flash); light[i * 2u + 1u] = vec4f(textureLoad(thin, g, 0).yzw, 0.0);
   if (i == 0u) { let h = ${z.c * z.c * z.ch * 2}u; light[h] = vec4f(u.dir, u.night); light[h + 1u] = vec4f(u.sun, u.sky); }
 }`;
 
@@ -198,12 +208,13 @@ fn between(p: vec3f, q: vec3f) -> f32 { let d = q - p; let n = 9.0; var tau = 0.
 export const traceWgsl = (id: string, z: Sizes): string => /* wgsl */ `
 fn ${id}_dice(o: vec3f, d: vec3f) -> vec3u { var v = (bitcast<vec3u>(o) * vec3u(0x9e3779b9u, 0x85ebca6bu, 0xc2b2ae35u)) ^ bitcast<vec3u>(d.yzx); v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> vec3u(16u); v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
 fn ${id}_roll(v: ptr<function, vec3u>) -> f32 { var x = (*v).x; x ^= x << 13u; x ^= x >> 17u; x ^= x << 5u; (*v).x = x; let y = (x + (*v).y) * 0x2545f491u; return f32((y ^ (y >> 15u)) >> 8u) * 5.9604645e-8; }
-fn ${id}_cell(x: i32, y: i32, z: i32) -> f32 { let q = clamp(vec3i(x, y, z), vec3i(0), vec3i(${z.f - 1}, ${z.fh - 1}, ${z.f - 1})); let v = unpack4x8unorm(${id}_fine[u32((q.z * ${z.fh} + q.y) * ${z.f / 4} + (q.x >> 2u))])[u32(q.x & 3)]; return v * v; }
+fn ${id}_cell(x: i32, y: i32, z: i32) -> f32 { let q = clamp(vec3i(x, y, z), vec3i(0), vec3i(${z.f - 1}, ${z.fh - 1}, ${z.f - 1})); let k = u32((q.z * ${z.fh} + q.y) * ${z.f / 4} + (q.x >> 2u)); let v = unpack4x8unorm(${id}_air[k >> 2u][k & 3u])[u32(q.x & 3)]; return v * v; }
 fn ${id}_thick(p: vec3f) -> f32 {
   let g = (p + vec3f(${f(z.half)}, 0.0, ${f(z.half)})) * ${f(z.f / (2 * z.half))} - 0.5; let i = vec3i(floor(g)); let q = g - vec3f(i);
   return mix(mix(mix(${id}_cell(i.x, i.y, i.z), ${id}_cell(i.x + 1, i.y, i.z), q.x), mix(${id}_cell(i.x, i.y + 1, i.z), ${id}_cell(i.x + 1, i.y + 1, i.z), q.x), q.y),
     mix(mix(${id}_cell(i.x, i.y, i.z + 1), ${id}_cell(i.x + 1, i.y, i.z + 1), q.x), mix(${id}_cell(i.x, i.y + 1, i.z + 1), ${id}_cell(i.x + 1, i.y + 1, i.z + 1), q.x), q.y), q.z);
 }
+fn ${id}_most(c: vec3i) -> f32 { let k = u32((c.z * ${z.bh} + c.y) * ${z.b} + c.x); return bitcast<f32>(${id}_air[${place(z).blocks / 16}u + (k >> 2u)][k & 3u]); }
 fn ${id}_haze(p: vec3f, k: f32) -> f32 { return k * exp(-p.y / 13.0) * smoothstep(${f((z.radius + 1) ** 2)}, ${f((z.radius - 14) ** 2)}, dot(p.xz, p.xz)); }
 fn ${id}_code(d: vec3f) -> u32 { var o = d.xy / (abs(d.x) + abs(d.y) + abs(d.z)); if (d.z < 0.0) { o = (1.0 - abs(o.yx)) * select(vec2f(-1.0), vec2f(1.0), o >= vec2f(0.0)); } return pack2x16snorm(o); }
 fn ${id}_way(e: u32) -> vec3f { let o = unpack2x16snorm(e); var n = vec3f(o, 1.0 - abs(o.x) - abs(o.y)); let t = max(-n.z, 0.0); n.x += select(t, -t, n.x >= 0.0); n.y += select(t, -t, n.y >= 0.0); return normalize(n); }
@@ -215,7 +226,7 @@ fn ${id}(o: vec3f, d: vec3f, tmax: f32, time: f32, any_hit: bool, a: vec4f, b: v
   var c = clamp(vec3i(floor((o + v * t - lo) / size)), vec3i(0), n - 1); let dir = vec3i(sign(v)); let step_t = abs(size * inv); var next = (lo + (vec3f(c) + step(vec3f(0.0), v)) * size - o) * inv;
   for (var k = 0u; k < 160u; k++) {
     let out = min(min(next.x, next.y), min(next.z, end));
-    let most = (${id}_blocks[u32((c.z * ${z.bh} + c.y) * ${z.b} + c.x)] * a.x + haze * exp(-f32(c.y) * size / 13.0)) * long;
+    let most = (${id}_most(c) * a.x + haze * exp(-f32(c.y) * size / 13.0)) * long;
     if (most > 1e-7) {
       for (var j = 0u; j < 256u; j++) {
         t -= log(1.0 - ${id}_roll(&dice)) / most; if (t >= out) { break; }
@@ -229,11 +240,11 @@ fn ${id}(o: vec3f, d: vec3f, tmax: f32, time: f32, any_hit: bool, a: vec4f, b: v
   return TracedHit(INF, 0u);
 }
 fn ${id}_lobe(c: f32, g: f32) -> f32 { let k = 1.0 + g * g - 2.0 * g * c; return (1.0 - g * g) / (12.5663706 * k * sqrt(k)); }
-fn ${id}_lit(i: vec3i, k: u32) -> vec4f { let q = clamp(i, vec3i(0), vec3i(${z.c - 1}, ${z.ch - 1}, ${z.c - 1})); return ${id}_light[u32((q.z * ${z.ch} + q.y) * ${z.c} + q.x) * 2u + k]; }
+fn ${id}_lit(i: vec3i, k: u32) -> vec4f { let q = clamp(i, vec3i(0), vec3i(${z.c - 1}, ${z.ch - 1}, ${z.c - 1})); return bitcast<vec4f>(${id}_air[${place(z).light / 16}u + u32((q.z * ${z.ch} + q.y) * ${z.c} + q.x) * 2u + k]); }
 fn ${id}_at(prim: u32, p: vec3f, time: f32, a: vec4f, b: vec4f) -> TracedPoint {
   let d = ${id}_way(prim); let g = (p + vec3f(${f(z.half)}, 0.0, ${f(z.half)})) * ${f(z.c / (2 * z.half))} - 0.5; let i = vec3i(floor(g)); let q = g - vec3f(i); var l = vec4f(0.0); var m = vec4f(0.0);
   for (var k = 0; k < 8; k++) { let o = vec3i(k & 1, (k >> 1u) & 1, k >> 2u); let w = mix(1.0 - q, q, vec3f(o)); let f = w.x * w.y * w.z; l += f * ${id}_lit(i + o, 0u); m += f * ${id}_lit(i + o, 1u); }
-  let h = ${z.c * z.c * z.ch * 2}u; let sun = ${id}_light[h]; let shine = ${id}_light[h + 1u]; let c = dot(d, sun.xyz); let day = 1.0 - sun.w;
+  let h = ${place(z).light / 16 + z.c * z.c * z.ch * 2}u; let sun = bitcast<vec4f>(${id}_air[h]); let shine = bitcast<vec4f>(${id}_air[h + 1u]); let c = dot(d, sun.xyz); let day = 1.0 - sun.w;
   let haze = ${id}_haze(p, a.y); let cloud = ${id}_thick(p) * a.x;
   let blue = mix(vec3f(0.26, 0.47, 1.0), vec3f(0.05, 0.08, 0.17), sun.w) * shine.w; let fire = vec3f(1.0, 0.25, 0.035) * l.z; let bolt = vec3f(0.62, 0.7, 1.0) * l.w; let moon = vec3f(0.35, 0.5, 0.8) * 0.085 * sun.w * l.y;
   // Thick cloud passes light on many times, so its dark side is lifted by light that has lost its direction.
