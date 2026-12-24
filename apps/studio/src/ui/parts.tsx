@@ -25,7 +25,7 @@ const toHex = (c: readonly number[]): string => `#${c.map((x) => Math.round(255 
 const fromHex = (h: string): [number, number, number] => [1, 3, 5].map((i) => toLinear(parseInt(h.slice(i, i + 2), 16) / 255)) as [number, number, number];
 const tidy = (v: number): string => String(+v.toPrecision(5));
 
-function NumberField(props: { value: number; min: number; max: number; int?: boolean; onChange: (v: number) => void; label: string }): JSX.Element {
+export function NumberField(props: { value: number; min: number; max: number; int?: boolean; onChange: (v: number) => void; label: string }): JSX.Element {
   const commit = (e: Event): void => {
     const input = e.currentTarget as HTMLInputElement, v = Number(input.value);
     if (input.value.trim() === '' || !Number.isFinite(v)) { input.value = tidy(props.value); return; }

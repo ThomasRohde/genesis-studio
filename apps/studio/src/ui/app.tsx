@@ -1,10 +1,12 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { DEFAULT_GRADE, defineScene, ref, resolveParams, type AnyGenerator, type Grade, type ParamDef, type SceneDocument, type SceneNode } from '@genesis/sdk';
+import type { Look } from '@genesis/render';
 import { listScenes } from '../scenes.ts';
 import { Control, Dialog, Picture, useSession } from './parts.tsx';
 import { FORMATS, labelOf, type Session } from './session.ts';
-import { Timeline } from './timeline.tsx';
+import { Dock } from './dock.tsx';
+import { dolly, fly, look, orbit } from './view.ts';
 
 type Props = { session: Session };
 
@@ -12,30 +14,33 @@ export function App({ session }: Props): JSX.Element {
   const s = useSession(session), [exporting, setExporting] = useState(false);
   useEffect(() => {
     const keys = (e: KeyboardEvent): void => {
-      const field = (e.target as HTMLElement).matches('input:not([type=range]):not([type=checkbox]), select, textarea');
+      const field = (e.target as HTMLElement).matches('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable], [contenteditable] *');
       if (field || (e.target as HTMLElement).closest('dialog')) return;
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
       if (mod && k === 'z') { if (e.shiftKey) s.engine.redo(); else s.engine.undo(); } else if (mod && k === 'y') s.engine.redo();
-      else if (mod) return;
+      else if (mod || e.altKey) return;
+      else if (s.free && 'wasdqe'.includes(k)) s.held.add(k);
       else if (k === ' ') s.set({ playing: !s.playing });
       else if (k === 'arrowright' && !(e.target as HTMLElement).matches('input')) s.step(e.shiftKey ? 10 : 1);
       else if (k === 'arrowleft' && !(e.target as HTMLElement).matches('input')) s.step(e.shiftKey ? -10 : -1);
       else if (k === 'home') s.seek(0);
       else if (k === 'f') void present(s, !s.presenting);
       else if (k === 'escape' && s.presenting) void present(s, false);
+      else if (k === 'escape' && s.free) s.set({ free: null });
       else return;
       e.preventDefault();
     };
+    const up = (e: KeyboardEvent): void => { s.held.delete(e.key.toLowerCase()); }, blur = (): void => s.held.clear();
     const left = (): void => { if (!document.fullscreenElement && s.presenting) s.set({ presenting: false }); };
-    addEventListener('keydown', keys); document.addEventListener('fullscreenchange', left);
-    return () => { removeEventListener('keydown', keys); document.removeEventListener('fullscreenchange', left); };
+    addEventListener('keydown', keys); addEventListener('keyup', up); addEventListener('blur', blur); document.addEventListener('fullscreenchange', left);
+    return () => { removeEventListener('keydown', keys); removeEventListener('keyup', up); removeEventListener('blur', blur); document.removeEventListener('fullscreenchange', left); };
   }, [s]);
   return <div class={`studio${s.presenting ? ' presenting' : ''}`}>
     <Bar session={s} onExport={() => setExporting(true)} />
     <Shelf session={s} />
     <Stage session={s} />
     <Inspector session={s} />
-    <Timeline session={s} />
+    <Dock session={s} />
     {exporting && <Export session={s} onClose={() => setExporting(false)} />}
   </div>;
 }
@@ -45,6 +50,8 @@ async function present(s: Session, on: boolean): Promise<void> {
   // Full screen can be refused, and hiding the panels still works then.
   try { if (on) await document.documentElement.requestFullscreen(); else if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* stays in the window */ }
 }
+
+const LOOK_NAMES: Record<Look, string> = { picture: 'Picture', clay: 'Clay', facets: 'Facets', normal: 'Normals', albedo: 'Base colour', roughness: 'Roughness', depth: 'Depth', parts: 'Parts' };
 
 function Bar({ session: s, onExport }: Props & { onExport: () => void }): JSX.Element {
   const h = s.engine.timeline;
@@ -56,6 +63,10 @@ function Bar({ session: s, onExport }: Props & { onExport: () => void }): JSX.El
     <button disabled={h.cursor === 0} onClick={() => s.engine.undo()} title="Ctrl+Z">Undo</button>
     <button disabled={h.cursor >= h.entries.length - 1} onClick={() => s.engine.redo()} title="Ctrl+Y">Redo</button>
     <span class="gap" />
+    {s.free && <><button onClick={() => s.shotFromView()} title="Cuts to this view at the playhead. At the start of a shot it takes the place of that shot.">New shot from here</button>{s.orbit && <button onClick={() => s.placeShotCamera()}>Put the shot camera here</button>}</>}
+    <button aria-pressed={s.free !== null} onClick={() => (s.free ? s.set({ free: null }) : s.lookAround())} title="Leaves the shots as they are. Escape goes back.">Look around</button>
+    <button aria-pressed={s.guides} onClick={() => s.set({ guides: !s.guides })}>Guides</button>
+    <select aria-label="Look" value={s.look} onChange={(e) => s.set({ look: e.currentTarget.value as Look })}>{s.looks.map((x) => <option key={x} value={x}>{LOOK_NAMES[x]}</option>)}</select>
     <label class="inline"><input type="checkbox" class="switch" checked={s.refine} onChange={(e) => s.set({ refine: e.currentTarget.checked })} />Path trace when still</label>
     <select aria-label="Picture format" value={s.format} onChange={(e) => s.set({ format: e.currentTarget.value as keyof typeof FORMATS })}>{Object.keys(FORMATS).map((f) => <option key={f}>{f}</option>)}</select>
     <button onClick={() => void present(s, true)} title="F">Present</button>
@@ -172,11 +183,22 @@ function Stage({ session: s }: Props): JSX.Element {
   }, [ratio, s.presenting]);
   useEffect(() => s.onTick(() => {
     const r = s.readout;
-    if (read.current) read.current.textContent = s.playing ? `${r.fps.toFixed(0)} frames per second, ${r.ms.toFixed(1)} ms` : r.samples ? `Path traced, ${r.samples} samples, ${r.ms.toFixed(0)} ms each` : `Preview, ${r.ms.toFixed(1)} ms`;
+    if (read.current) read.current.textContent = s.playing ? `${r.fps.toFixed(0)} frames per second, ${r.ms.toFixed(1)} ms` : r.samples ? `Path traced, ${r.samples} ${r.samples === 1 ? 'sample' : 'samples'}, ${r.ms.toFixed(0)} ms each` : `${s.look === 'picture' ? 'Preview' : 'Data look'}, ${r.ms.toFixed(1)} ms`;
   }), [s]);
+  const looking = (e: PointerEvent): void => {
+    const el = e.currentTarget as HTMLElement, way = e.button === 2 ? 'turn' : e.button === 1 || e.shiftKey ? 'pan' : 'orbit'; let x = e.clientX, y = e.clientY;
+    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent): void => {
+      const dx = m.clientX - x, dy = m.clientY - y; x = m.clientX; y = m.clientY;
+      s.steer((c) => { const k = 36 / c.focalLength / el.clientWidth; return way === 'pan' ? fly(c, -dx * k, dy * k, 0) : way === 'turn' ? look(c, -dx * 0.12, -dy * 0.12) : orbit(c, -dx * 0.25, dy * 0.25); });
+    };
+    const up = (): void => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+  };
   const drag = (e: PointerEvent): void => {
     const n = s.orbit;
-    if (!n || e.button !== 0) return;
+    if (s.free || !n) { looking(e); return; }
+    if (e.button !== 0) return;
     const el = e.currentTarget as HTMLElement, x0 = e.clientX, y0 = e.clientY, az = s.valueOf(n, 'azimuth') as number, elev = s.valueOf(n, 'elevation') as number, ty = s.valueOf(n, 'targetY') as number, dist = s.valueOf(n, 'distance') as number;
     el.setPointerCapture(e.pointerId);
     const move = (m: PointerEvent): void => {
@@ -190,10 +212,11 @@ function Stage({ session: s }: Props): JSX.Element {
     const up = (): void => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); };
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
   };
-  const wheel = (e: WheelEvent): void => { const n = s.orbit; if (!n) return; e.preventDefault(); s.setParam(n, 'distance', +Math.min(20000, Math.max(5, (s.valueOf(n, 'distance') as number) * Math.exp(e.deltaY * 0.0008))).toFixed(1)); };
+  const wheel = (e: WheelEvent): void => { const n = s.orbit; e.preventDefault(); if (s.free || !n) { s.steer((c) => dolly(c, Math.exp(e.deltaY * 0.0008))); return; } s.setParam(n, 'distance', +Math.min(20000, Math.max(5, (s.valueOf(n, 'distance') as number) * Math.exp(e.deltaY * 0.0008))).toFixed(1)); };
   return <main class="stage" ref={area}>
-    <canvas ref={canvas} style={{ width: `${box.w}px`, height: `${box.h}px` }} class={s.orbit ? 'orbit' : ''} onPointerDown={drag} onWheel={wheel} aria-label="Picture" />
-    <p class="readout"><span ref={read} />{s.orbit && <span>Drag to orbit, Shift to raise, wheel to move closer</span>}</p>
+    <canvas ref={canvas} style={{ width: `${box.w}px`, height: `${box.h}px` }} class="orbit" onPointerDown={drag} onWheel={wheel} onContextMenu={(e) => e.preventDefault()} aria-label="Picture" />
+    {s.guides && <svg class="guides" viewBox="0 0 300 300" preserveAspectRatio="none" style={{ width: `${box.w}px`, height: `${box.h}px` }} aria-hidden="true"><path d="M100 0V300M200 0V300M0 100H300M0 200H300" /><rect x="15" y="15" width="270" height="270" /><path d="M147 150H153M150 145V155" /></svg>}
+    <p class="readout"><span ref={read} /><span>{s.free ? 'Drag to orbit, right button to turn, Shift to slide, W A S D to fly' : s.orbit ? 'Drag to orbit, Shift to raise, wheel to move closer' : 'Drag to look around'}</span></p>
     {s.problems.length > 0 && <div class="problems" role="alert">{s.problems.map((p, i) => <p key={i} class={p.severity}><b>{p.message}</b>{p.path && <code>{p.path}</code>}{p.hint && <span>{p.hint}</span>}</p>)}</div>}
   </main>;
 }
