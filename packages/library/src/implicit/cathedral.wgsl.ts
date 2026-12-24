@@ -56,7 +56,7 @@ fn ${id}_field(p: vec3f, a: vec4f, b: vec4f) -> ${id}_Field {
   let first = i32(ceil(lod - ${(Math.log(COARSE) / Math.log(3)).toFixed(4)}));
   let finest = lod + b.x;
   var out = ${id}_Field(-1e9, 1e9, 1e9, -1e9, 1e9);
-  var pitch = pow(3.0, -f32(first)); var web = 1e9; var shield = 1e9;
+  var pitch = pow(3.0, -f32(first)); var web = 1e9; var shield = 1e9; var plumb = -1e9; var pier = 1e9;
   for (var k = first; f32(k) < finest; k++) {
     // Finer halls only remove stone, so a comfortable distance is already a lower bound.
     if (out.stone > 0.3 * pitch) { out.stone -= 0.04 * pitch; out.rest = out.stone; break; }
@@ -110,24 +110,26 @@ fn ${id}_field(p: vec3f, a: vec4f, b: vec4f) -> ${id}_Field {
 
     // Upper storeys are glazed just behind their mouths. Halls on the ground stay open under a tympanum of bare tracery.
     let storey = floor(l.y); let glazed = storey - 3.0 * floor(storey / 3.0) > 0.5;
-    let bed = coarse + b.z * 0.8;                                  // tracery needs a wall around it
+    let bed = max(max(coarse, plumb / pitch) + b.z * 0.8, -pier / pitch);              // tracery needs an upright wall, not a leaning vault
     let bar = select(0.0075, 0.0065, glazed) * grow; let foot = select(h.y - q.y, -1.0, glazed);
     let tx = max(${id}_tracery(q.z, q.y, h), foot); let tz = max(${id}_tracery(q.x, q.y, h), foot);
     t = min(t, max(min(max(length(vec2f(tx, px)) - bar, ax), max(length(vec2f(tz, pz)) - bar, az)), bed));
     if (glazed) { out.glass = min(out.glass, min(max(max(ax, px - 0.004), bed), max(max(az, pz - 0.004), bed)) * pitch); }
     else { t = min(t, max(min(max(length(vec2f(sill, px)) - bar * 1.5, ax), max(length(vec2f(sill, pz)) - bar * 1.5, az)), bed)); }
     }
-    t = max(t, 0.02 - shield / pitch);                               // nothing finer grows through a closed web
+    t = max(t, max(0.02 - shield / pitch, -pier / pitch));           // nothing finer grows through a closed web or a pier
     out.trim = min(out.trim, max(t, -q.y) * pitch * 0.9);
 
     // Under a floor the hall above is near. Without it the distance would jump there, and normals would sample the jump.
     let under = max(1.0 - q.y, min(q.x, q.z) - a.x);
-    let carved = -min(min(hall, min(lantern, under)), max(min(o1, o2), -q.y)) * pitch;
+    let carved = min(-min(min(hall, min(lantern, under)), max(min(o1, o2), -q.y)) * pitch, pier);
     out.stone = max(out.stone, carved);
     // A closed web carries each vault. Only the next level may break through it, so no splinters hang from the crown.
     shield = min(shield, max(web, carved)); out.trim = min(out.trim, shield * 0.9);
     web = max(max(max(-side, side - 0.03), ${VAULT} - q.y), max(-lantern, coarse)) * pitch;
-    out.wall = max(out.wall, -min(side, lantern) * pitch);
+    out.wall = max(out.wall, -min(side, lantern) * pitch); plumb = max(plumb, (a.x - min(q.x, q.z)) * pitch);
+    // Corners and the orders of a portal stay solid, so no small hall is cut by shafts or mouldings.
+    pier = min(pier, min(length(q.xz - a.x) - 0.031, max(side - 0.030, -coarse - 0.030)) * pitch);
     pitch /= 3.0;
   }
   return out;
@@ -164,8 +166,18 @@ fn fin_cathedral_glass(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
     let l = fin_cathedral_home(fin_cathedral_lattice(p, k, pitch), k); let i = round(l); let q = abs(l - i); let y = l.y - floor(l.y);
     if (length(q.xz) < a.w + 0.004 && y > a.y && y < 0.9 && abs((*s).n.y) > 0.9) {       // the rose under a lantern
       let v = l.xz - i.xz; let petal = floor(atan2(v.y, v.x) / 6.2831853 * 8.0 + 8.0); let odd = petal - 2.0 * floor(petal * 0.5);
-      let outer = smoothstep(0.066, 0.068, length(v));
-      (*s).emission = mix(mix(vec3f(0.02, 0.09, 1.0), vec3f(1.0, 0.04, 0.02), odd), vec3f(1.0, 0.45, 0.06), outer) * b.w * 1.2;
+      let mid = (petal - 7.5) * 0.7853982; let axis = vec2f(cos(mid), sin(mid)); let e = v - axis * 0.0540;
+      let g = vec2f(dot(e, axis), dot(e, vec2f(-axis.y, axis.x))); let r = length(g) / 0.0165; let w = clamp((*s).footprint / pitch / 0.0165, 0.01, 0.5);
+      if (r < 1.1) {                                                 // a petal: a boss, six panes around it, and a beaded border
+        let turn = atan2(g.y, g.x) / 6.2831853; let pane = floor(turn * 6.0 + 6.0); let bead = floor(turn * 18.0 + 18.0);
+        let ground = mix(vec3f(0.02, 0.09, 1.0), vec3f(1.0, 0.04, 0.02), odd); let counter = mix(vec3f(1.0, 0.05, 0.03), vec3f(0.03, 0.1, 1.0), odd);
+        let shade = fin_cathedral_glass_hash(vec3f(pane, petal, 5.0)).x;
+        var c = ground * (0.45 + 0.9 * shade);
+        if (r < 0.30) { c = vec3f(1.0, 0.5, 0.09) * 0.8; } else if (r > 0.76) { c = mix(counter * 0.7, vec3f(1.0, 0.5, 0.09) * 0.7, bead - 2.0 * floor(bead * 0.5)); }
+        let spoke = (0.5 - abs(fract(turn * 6.0) - 0.5)) * 6.2831853 / 6.0 * r; let stud = (0.5 - abs(fract(turn * 18.0) - 0.5)) * 6.2831853 / 18.0 * r;
+        let came = min(min(abs(r - 0.30), abs(r - 0.76)), select(select(1.0, spoke, r > 0.30), stud, r > 0.76));
+        (*s).emission = c * mix(0.75, smoothstep(0.03 - w * 0.5, 0.06 + w * 0.5, came), smoothstep(0.4, 0.1, w)) * b.w * 1.1;
+      } else { (*s).emission = vec3f(1.0, 0.45, 0.06) * b.w; }
       (*s).base = vec3f(0.02); (*s).roughness = 0.25; return;
     }
     let storey = floor(l.y);
@@ -250,11 +262,16 @@ fn fin_cathedral_stone(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
     let ax = fin_cathedral_ogive(q.z, q.y, h); let az = fin_cathedral_ogive(q.x, q.y, h);
     if (q.y > ${VAULT} && abs(min(ax, az)) < 0.0012 && length(q.xz) > a.w + 0.012) {
       let v = select(vec2f(l.x, q.y * 1.15), vec2f(l.z, q.y * 1.15), az < ax) * 34.0;
-      let c = floor(v); let g = v - c - 0.5 + (vec2f(fin_cathedral_h(c), fin_cathedral_h(c + 71.0)) - 0.5) * 0.35;
-      let w = clamp((*s).footprint / pitch * 34.0, 0.0, 1.0); let t = atan2(g.y, g.x);
-      let star = 1.0 - smoothstep(-0.5 * w, 0.5 * w + 0.01, length(g) - 0.11 * (1.0 + 0.55 * cos(5.0 * t)));
+      let c = floor(v); let r = fin_cathedral_h2(c); let r2 = fin_cathedral_h2(c + 71.0); let g = v - c - 0.5 + (r2 - 0.5) * 0.5;
+      let w = clamp((*s).footprint / pitch * 34.0, 0.0, 1.0); let t = atan2(g.y, g.x) + r.x * 6.0;
+      let size = select(0.035 + 0.075 * r.y * r.y, 0.17, r.x > 0.93) * step(0.16, r.x);       // many faint stars, few great ones, and gaps
+      let up = clamp((q.y - ${VAULT}) / (h.y + 0.334 - ${VAULT}), 0.0, 1.0);
+      let star = 1.0 - smoothstep(-0.5 * w, 0.5 * w + 0.01, length(g) - size * (1.0 + 0.55 * cos(select(5.0, 8.0, r.x > 0.93) * t)));
       let age = 0.75 + 0.5 * fin_cathedral_n(v * 0.35);
-      (*s).base = mix(vec3f(0.022, 0.05, 0.16) * age, vec3f(0.78, 0.5, 0.14), mix(star, 0.05, smoothstep(0.35, 0.9, w)));
+      // The blue deepens towards the crown, and a gilded cornice with a row of beads closes the painting below.
+      (*s).base = mix(mix(vec3f(0.035, 0.085, 0.26), vec3f(0.010, 0.018, 0.075), sqrt(up)) * age, vec3f(0.78, 0.5, 0.14) * (0.55 + 0.45 * r2.x), mix(star, 0.03, smoothstep(0.35, 0.9, w)));
+      let foot = q.y - ${VAULT}; let bead = length(vec2f((fract(v.x * 3.0) - 0.5) / 102.0, foot - 0.0095)) - 0.0034;
+      if (foot < 0.022) { (*s).base = mix(vec3f(0.62, 0.4, 0.12), vec3f(0.14, 0.012, 0.01), smoothstep(-0.0008, 0.0008, bead) * step(0.004, foot) * step(foot, 0.015)); }
       (*s).roughness = 0.55;
       return;
     }

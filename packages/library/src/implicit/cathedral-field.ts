@@ -15,7 +15,7 @@ export function cathedralField(p: Vec3, s: CathedralShape): CathedralField {
     return min(y > s.spring * 0.92 || u < 0.01 ? light : u, abs(eye - 0.052), abs(hypot(max(ex, ey) - 0.021, min(ex, ey)) - 0.0195) + 0.0035);
   };
   const first = Math.ceil(lod - Math.log(COARSE) / Math.log(3)), finest = lod + s.detail;
-  let stone = -1e9, trim = 1e9, glass = 1e9, wall = -1e9, rest = 1e9, web = 1e9, shield = 1e9;
+  let stone = -1e9, trim = 1e9, glass = 1e9, wall = -1e9, rest = 1e9, web = 1e9, shield = 1e9, plumb = -1e9, pier = 1e9;
   for (let k = first; k < finest; k++) {
     const pitch = 3 ** -k;
     if (stone > 0.3 * pitch) { stone -= 0.04 * pitch; rest = stone; break; }
@@ -41,19 +41,19 @@ export function cathedralField(p: Vec3, s: CathedralShape): CathedralField {
     t = min(t, max(hypot(x - s.halfWidth, sill) - s.rib * 0.8, -ax - s.rib), max(hypot(z - s.halfWidth, sill) - s.rib * 0.8, -az - s.rib));
     t = max(t, coarse - s.rib * 1.5);
     if (k > first) t = min(t, hypot(side - 0.034 * grow, coarse) - roll, hypot(side - 0.017 * grow, coarse + 0.012) - roll, hypot(side, coarse + 0.03) - roll);
-    const glazed = storey - 3 * floor(storey / 3) > 0.5, bed = coarse + s.glassDepth * 0.8;
+    const glazed = storey - 3 * floor(storey / 3) > 0.5, bed = max(max(coarse, plumb / pitch) + s.glassDepth * 0.8, -pier / pitch);
     const bar = (glazed ? 0.0065 : 0.0075) * grow, foot = glazed ? -1 : s.spring - y;
     t = min(t, max(min(max(hypot(max(tracery(z, y), foot), px) - bar, ax), max(hypot(max(tracery(x, y), foot), pz) - bar, az)), bed));
     if (glazed) glass = min(glass, min(max(ax, px - 0.004, bed), max(az, pz - 0.004, bed)) * pitch);
     else t = min(t, max(min(max(hypot(sill, px) - bar * 1.5, ax), max(hypot(sill, pz) - bar * 1.5, az)), bed));
     }
-    t = max(t, 0.02 - shield / pitch);
+    t = max(t, 0.02 - shield / pitch, -pier / pitch);
     trim = min(trim, max(t, -y) * pitch * 0.9);
-    const carved = -min(hall, lantern, max(1 - y, min(x, z) - s.halfWidth), max(min(o1, o2), -y)) * pitch;
+    const carved = min(-min(hall, lantern, max(1 - y, min(x, z) - s.halfWidth), max(min(o1, o2), -y)) * pitch, pier);
     stone = max(stone, carved);
     shield = min(shield, max(web, carved)); trim = min(trim, shield * 0.9);
     web = max(-side, side - 0.03, VAULT - y, -lantern, coarse) * pitch;
-    wall = max(wall, -min(side, lantern) * pitch);
+    wall = max(wall, -min(side, lantern) * pitch); plumb = max(plumb, (s.halfWidth - min(x, z)) * pitch); pier = min(pier, min(hypot(x - s.halfWidth, z - s.halfWidth) - 0.031, max(side - 0.030, -coarse - 0.030)) * pitch);
   }
   return { stone, trim, glass, rest };
 }
