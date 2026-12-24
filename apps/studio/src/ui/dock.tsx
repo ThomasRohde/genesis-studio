@@ -1,4 +1,5 @@
 import type { JSX } from 'preact';
+import type { ComponentType } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Curves } from './curves.tsx';
 import { useSession } from './parts.tsx';
@@ -6,8 +7,15 @@ import { Performance } from './performance.tsx';
 import type { DockName, Session } from './session.ts';
 import { clock, Film } from './timeline.tsx';
 
-const DOCKS: readonly (readonly [DockName, string])[] = [['film', 'Film'], ['curves', 'Curves'], ['performance', 'Performance']];
+const DOCKS: readonly (readonly [DockName, string])[] = [['film', 'Film'], ['curves', 'Curves'], ['source', 'Source'], ['performance', 'Performance']];
 const saved = Number(localStorage.getItem('genesis.dock')) || 300;
+
+/** The editor is large and many visits never need it. */
+function LazySource({ session }: { session: Session }): JSX.Element {
+  const [Loaded, setLoaded] = useState<ComponentType<{ session: Session }> | null>(null), [wrong, setWrong] = useState(false);
+  useEffect(() => { import('./source.tsx').then((m) => setLoaded(() => m.Source), () => setWrong(true)); }, []);
+  return Loaded ? <Loaded session={session} /> : <p class="hint">{wrong ? 'The editor did not load. Reload the window to try again.' : 'Opening the editor'}</p>;
+}
 
 /** Transport, and below it one of several views of the same time. */
 export function Dock({ session }: { session: Session }): JSX.Element {
@@ -34,6 +42,6 @@ export function Dock({ session }: { session: Session }): JSX.Element {
     </div>
     {/* The film strip stays alive while hidden, because its frames cost a render each. */}
     <div class={`dock-body film-body${film ? '' : ' away'}`}><Film session={s} /></div>
-    {!film && <div class="dock-body fixed">{s.dock === 'curves' ? <Curves session={s} /> : s.dock === 'performance' ? <Performance session={s} /> : null}</div>}
+    {!film && <div class="dock-body fixed">{s.dock === 'curves' ? <Curves session={s} /> : s.dock === 'source' ? <LazySource session={s} /> : s.dock === 'performance' ? <Performance session={s} /> : null}</div>}
   </footer>;
 }

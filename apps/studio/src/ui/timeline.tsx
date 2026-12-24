@@ -1,7 +1,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ParamTrack } from '@genesis/sdk';
-import { FORMATS, labelOf, type Session } from './session.ts';
+import { QUICK_SAMPLES, FORMATS, labelOf, type Session } from './session.ts';
 import { useSession } from './parts.tsx';
 
 export const clock = (t: number, fps: number): string => { const f = Math.round(t * fps), s = Math.floor(f / fps); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}:${String(f % fps).padStart(2, '0')}`; };
@@ -39,7 +39,9 @@ function Strip({ session: s }: { session: Session }): JSX.Element {
     const run = async (): Promise<void> => {
       const stateful = doc.nodes.some((x) => s.generatorOf(x).temporal === 'stateful');
       for (let i = 0; i < n && live; i++) {
-        while (live && s.playing) await new Promise((r) => setTimeout(r, 400));
+        // One tracer serves both pictures. The large one comes first, and it keeps still while the strip fills.
+        while (live && (s.playing || s.dock !== 'film' || (s.onlyTraced && s.readout.samples < QUICK_SAMPLES))) { s.stripping = false; await new Promise((r) => setTimeout(r, 400)); }
+        s.stripping = live && s.onlyTraced;
         const time = Math.min(doc.duration - 1 / doc.fps, ((i + 0.5) * w * doc.duration) / width);
         if (!live || stateful) return; // stepping a simulation back and forth for a ruler costs too much
         const shot = s.shot ? { shot: s.shot } : {};
@@ -47,8 +49,8 @@ function Strip({ session: s }: { session: Session }): JSX.Element {
         await new Promise((r) => setTimeout(r, 8));
       }
     };
-    const t = setTimeout(() => void run(), 700);
-    return () => { live = false; clearTimeout(t); };
+    const t = setTimeout(() => void run().finally(() => { if (live) s.stripping = false; }), 700);
+    return () => { live = false; s.stripping = false; clearTimeout(t); };
   }, [doc, width, s.format, s.shot]);
   return <div class="film" ref={box}><canvas ref={canvas} width={n * w * 2} height={h * 2} style={{ width: `${n * w}px`, height: `${h}px` }} /></div>;
 }

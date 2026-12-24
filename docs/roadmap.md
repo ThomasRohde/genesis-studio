@@ -21,7 +21,7 @@ Progress is measured in working capability and looked-at pictures, not in files.
 ## Milestone 3: after the slice, because they touch its files
 - Optics: dispersion, caustics, spectral film, volumetrics (`packages/render`). The Light Laboratory.
 - Grid shape for liquids and smoke, with the simulation stream.
-- Studio depth: curve editor, source and shader editor with hot reload, viewport modes, profiling panel, projects.
+- Studio depth, done: curve editor, source and shader editor with hot reload, viewport modes, profiling panel, projects.
 - Cinematic production: 4K, 10-bit, transparent output, camera language.
 - Perfect Order and World Engine.
 

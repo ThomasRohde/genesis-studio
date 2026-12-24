@@ -33,6 +33,17 @@ scenes/*.scene.ts ──► SceneDocument ──► Cooker ──► SceneValue 
 
 `packages/agent/src/protocol.ts` lists every operation once. The CLI, the MCP server and argument checks derive from it. The host spawns Chrome without a window on the discrete GPU, and the page dials back. Pixels return over HTTP from an offscreen texture, never from a screenshot. The host listens on 127.0.0.1 only, and checks a per-launch token, `Host` and `Origin`.
 
+## Editing source in the studio
+
+The editor reads and writes files only through the host (`source.*`). Writable are `.ts` files under `scenes`, `packages/library/src` and `packages/simulation/src`, without tests. Dotfiles and `.genesis` can never be read. A file is written only when a person presses Save, and never over a change on disk that they have not seen.
+
+A draft passes three stages while it is typed, and each one names the line that is wrong:
+1. The TypeScript service checks types.
+2. The host bundles the draft, and a worker in a sandboxed frame cooks the open scene with it. The frame has no origin, network, storage or GPU, and it ends after 12 seconds.
+3. The GPU compiles changed surface and shape programs. Loops get a limit, a small picture measures the cost, and then the draft shows in the picture.
+
+After Save, new generators replace the old ones between two pictures. Undo steps, the camera and the time stay. The render page reloads instead, so a running job fails rather than mix two versions. Projects (`project.*`) live in `scenes/saved`. Each save keeps the version before it, and a removed project moves to `scenes/saved/.removed`.
+
 ## Trust
 
-Scenes and generators in this repository run as trusted code in the page. Running modules from strangers needs the sandboxed frame described in [research 03](research/03-capture-agents-tooling.md). It is not built, so do not load untrusted modules.
+A saved scene or generator runs as trusted code in the page. The sandboxed frame protects only the trial of a draft, so read a module from a stranger before you save it.

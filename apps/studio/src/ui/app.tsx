@@ -6,14 +6,16 @@ import { listScenes } from '../scenes.ts';
 import { Control, Dialog, Picture, useSession } from './parts.tsx';
 import { FORMATS, labelOf, type Session } from './session.ts';
 import { Dock } from './dock.tsx';
+import { ProjectDialogs, saveOr, type Ask } from './projects.tsx';
 import { dolly, fly, look, orbit } from './view.ts';
 
 type Props = { session: Session };
 
 export function App({ session }: Props): JSX.Element {
-  const s = useSession(session), [exporting, setExporting] = useState(false);
+  const s = useSession(session), [exporting, setExporting] = useState(false), [ask, setAsk] = useState<Ask | null>(null);
   useEffect(() => {
     const keys = (e: KeyboardEvent): void => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !e.defaultPrevented) { e.preventDefault(); if (!(e.target as HTMLElement).closest('dialog')) void saveOr(s, setAsk); return; }
       const field = (e.target as HTMLElement).matches('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable], [contenteditable] *');
       if (field || (e.target as HTMLElement).closest('dialog')) return;
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
@@ -36,11 +38,12 @@ export function App({ session }: Props): JSX.Element {
     return () => { removeEventListener('keydown', keys); removeEventListener('keyup', up); removeEventListener('blur', blur); document.removeEventListener('fullscreenchange', left); };
   }, [s]);
   return <div class={`studio${s.presenting ? ' presenting' : ''}`}>
-    <Bar session={s} onExport={() => setExporting(true)} />
+    <Bar session={s} onExport={() => setExporting(true)} ask={setAsk} />
     <Shelf session={s} />
     <Stage session={s} />
     <Inspector session={s} />
     <Dock session={s} />
+    {ask && <ProjectDialogs key={ask.what} session={s} ask={ask} setAsk={setAsk} />}
     {exporting && <Export session={s} onClose={() => setExporting(false)} />}
   </div>;
 }
@@ -53,13 +56,14 @@ async function present(s: Session, on: boolean): Promise<void> {
 
 const LOOK_NAMES: Record<Look, string> = { picture: 'Picture', clay: 'Clay', facets: 'Facets', normal: 'Normals', albedo: 'Base colour', roughness: 'Roughness', depth: 'Depth', parts: 'Parts' };
 
-function Bar({ session: s, onExport }: Props & { onExport: () => void }): JSX.Element {
+function Bar({ session: s, onExport, ask }: Props & { onExport: () => void; ask: (a: Ask) => void }): JSX.Element {
   const h = s.engine.timeline;
   return <header class="bar">
-    <select class="scene-name" aria-label="Scene" value={s.document.name} onChange={(e) => s.open(e.currentTarget.value)}>
+    <select class="scene-name" aria-label="Scene" value={s.document.name} onChange={(e) => { const to = e.currentTarget.value, go = (): void => void s.open(to); e.currentTarget.value = s.document.name; if (s.unsaved) ask({ what: 'leave', then: go }); else go(); }}>
       {listScenes().map((x) => <option key={x.name} value={x.name}>{x.title}</option>)}
       {!listScenes().some((x) => x.name === s.document.name) && <option value={s.document.name}>{s.document.title}</option>}
     </select>
+    <button onClick={() => ask({ what: 'projects' })}>Projects</button><button disabled={!s.unsaved} onClick={() => void saveOr(s, ask)} title="Ctrl+S">{s.unsaved ? 'Save' : 'Saved'}</button>
     <button disabled={h.cursor === 0} onClick={() => s.engine.undo()} title="Ctrl+Z">Undo</button>
     <button disabled={h.cursor >= h.entries.length - 1} onClick={() => s.engine.redo()} title="Ctrl+Y">Redo</button>
     <span class="gap" />
@@ -214,9 +218,11 @@ function Stage({ session: s }: Props): JSX.Element {
   };
   const wheel = (e: WheelEvent): void => { const n = s.orbit; e.preventDefault(); if (s.free || !n) { s.steer((c) => dolly(c, Math.exp(e.deltaY * 0.0008))); return; } s.setParam(n, 'distance', +Math.min(20000, Math.max(5, (s.valueOf(n, 'distance') as number) * Math.exp(e.deltaY * 0.0008))).toFixed(1)); };
   return <main class="stage" ref={area}>
-    <canvas ref={canvas} style={{ width: `${box.w}px`, height: `${box.h}px` }} class="orbit" onPointerDown={drag} onWheel={wheel} onContextMenu={(e) => e.preventDefault()} aria-label="Picture" />
+    <canvas ref={canvas} style={{ visibility: s.waiting ? 'hidden' : 'visible', width: `${box.w}px`, height: `${box.h}px` }} class="orbit" onPointerDown={drag} onWheel={wheel} onContextMenu={(e) => e.preventDefault()} aria-label="Picture" />
     {s.guides && <svg class="guides" viewBox="0 0 300 300" preserveAspectRatio="none" style={{ width: `${box.w}px`, height: `${box.h}px` }} aria-hidden="true"><path d="M100 0V300M200 0V300M0 100H300M0 200H300" /><rect x="15" y="15" width="270" height="270" /><path d="M147 150H153M150 145V155" /></svg>}
     <p class="readout"><span ref={read} /><span>{s.free ? 'Drag to orbit, right button to turn, Shift to slide, W A S D to fly' : s.orbit ? 'Drag to orbit, Shift to raise, wheel to move closer' : 'Drag to look around'}</span></p>
+    {s.waiting && s.problems.length === 0 && <p class="waiting" role="status">Preparing the picture. A large scene takes a few seconds the first time.</p>}
+    {s.notice && <div class="notice" role="status"><p>{s.notice.text}</p>{s.notice.action && <button onClick={() => { const { run } = s.notice!.action!; s.tell(null); run(); }}>{s.notice.action.label}</button>}<button onClick={() => s.tell(null)}>Close</button></div>}
     {s.problems.length > 0 && <div class="problems" role="alert">{s.problems.map((p, i) => <p key={i} class={p.severity}><b>{p.message}</b>{p.path && <code>{p.path}</code>}{p.hint && <span>{p.hint}</span>}</p>)}</div>}
   </main>;
 }
@@ -237,7 +243,7 @@ function Inspector({ session: s }: Props): JSX.Element {
   const groups = new Map<string, [string, ParamDef][]>();
   for (const [k, d] of Object.entries(g.params) as [string, ParamDef][]) { const name = d.group ?? 'Settings'; groups.set(name, [...(groups.get(name) ?? []), [k, d]]); }
   return <aside class="inspector"><div class="scroll">
-    <section><h2>{n.label ?? g.title}</h2><p class="summary">{g.summary}</p>{g.notes && <details><summary>How it works</summary><p>{g.notes}</p></details>}<p class="summary"><code>{g.id} {g.version}</code></p></section>
+    <section><h2>{n.label ?? g.title}</h2><p class="summary">{g.summary}</p>{g.notes && <details><summary>How it works</summary><p>{g.notes}</p></details>}<p class="summary"><code>{g.id} {g.version}</code> <button class="link" onClick={() => { s.sourceFor = n.id; s.set({ dock: 'source' }); }}>Source</button></p></section>
     {[...groups].map(([name, list]) => <section key={name}><h3>{name}</h3>{list.map(([k, d]) => {
       const changed = JSON.stringify(values[k]) !== JSON.stringify(d.default), label = labelOf(k, d), key = s.keyAt(n.id, k);
       return <div class={`row${changed ? ' changed' : ''}`} key={k} title={d.description}>

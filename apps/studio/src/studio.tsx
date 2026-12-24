@@ -8,19 +8,18 @@ import { App } from './ui/app.tsx';
 
 const root = document.getElementById('app')!;
 const token = location.hash.slice(1);
+let session: Session | null = null;
 try {
   const engine = await Engine.create(createLibrary(), (_reason, message) => {
-    // The document survives a lost device, because it is plain data.
-    sessionStorage.setItem('genesis.recover', JSON.stringify(engine.document));
+    // The document survives a lost device, because it is plain data and the session keeps it.
     console.error('GPU device lost', message);
+    Session.lost();
     location.reload();
   });
-  const recovered = sessionStorage.getItem('genesis.recover');
-  sessionStorage.removeItem('genesis.recover');
   const last = localStorage.getItem('genesis.scene');
-  const first = listScenes().find((s) => s.name === last)?.name ?? 'perpetual-machine';
-  engine.open(recovered ? JSON.parse(recovered) : findScene(first));
-  const session = new Session(engine, token);
+  engine.open(findScene(listScenes().find((s) => s.name === last)?.name ?? 'perpetual-machine'));
+  session = new Session(engine, token);
+  await session.resume();
   if (token) connectBridge(engine, token, 'studio');
   render(<App session={session} />, root);
   if (import.meta.env.DEV) Object.assign(window, { genesis: session });
@@ -32,3 +31,6 @@ try {
   box.querySelector('p')!.textContent = e instanceof Error ? e.message : String(e);
   root.append(box);
 }
+// New generator code takes the place of the old in the running window. Everything else about the window stays.
+if (import.meta.hot) import.meta.hot.on('vite:error', (p) => session?.tell({ text: `The code does not run: ${p.err.message.split('\n')[0]}`, action: { label: 'Open the editor', run: () => session?.set({ dock: 'source' }) } }));
+if (import.meta.hot) import.meta.hot.accept('@genesis/library', (next) => { if (next && session) void session.reloadLibrary((next as unknown as typeof import('@genesis/library')).createLibrary().list()); });

@@ -3,5 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "dependencies": { "@genesis/sdk": "workspace:*", "@genesis/gpu": "workspace:*", "@genesis/render": "workspace:*", "@genesis/runtime": "workspace:*", "@genesis/library": "workspace:*", "@genesis/agent": "workspace:*", "preact": "11.3.0" }
+  "dependencies": {
+    "@codemirror/lang-javascript": "6.2.5",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.4",
+    "@genesis/agent": "workspace:*",
+    "@genesis/gpu": "workspace:*",
+    "@genesis/library": "workspace:*",
+    "@genesis/render": "workspace:*",
+    "@genesis/runtime": "workspace:*",
+    "@genesis/sdk": "workspace:*",
+    "@lezer/highlight": "1.2.5",
+    "codemirror": "6.0.2",
+    "preact": "11.3.0"
+  }
 }

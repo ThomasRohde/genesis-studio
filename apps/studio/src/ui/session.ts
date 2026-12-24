@@ -1,10 +1,12 @@
-import { GenesisError, resolveParams, toDiagnostics, sampleTrack, type AnyGenerator, type Diagnostic, type ParamDef, type ParamTrack, type ParamValue, type SceneDocument, type SceneEdit, type SceneNode, type Shot } from '@genesis/sdk';
+import { defineScene, GenesisError, ref, resolveParams, toDiagnostics, sampleTrack, type AnyGenerator, type Diagnostic, type ParamDef, type ParamTrack, type ParamValue, type SceneDocument, type SceneEdit, type SceneNode, type SceneValue, type Shot } from '@genesis/sdk';
 import type { CookedScene, Engine } from '@genesis/runtime';
 import type { RpcResult } from '@genesis/agent';
 import { LOOKS, type FrameView, type Look } from '@genesis/render';
-import { findScene } from '../scenes.ts';
+import { findScene, isSaved, listScenes, onScenes } from '../scenes.ts';
 import { GuideLook, TRACED_LOOKS } from './guides.ts';
 import { Profiler } from './profiler.ts';
+import { capLoops, changedIn, checkShader, withPrograms } from './shader.ts';
+import type { Problem } from './sandbox.ts';
 import { fly, freeFrom, orbitParams, poseOf, type FreeCamera } from './view.ts';
 
 export interface Frame { w: number; h: number }
@@ -13,6 +15,14 @@ export const FORMATS = { '16:9': 16 / 9, '2.39:1': 2.39, '1:1': 1, '4:5': 0.8, '
 const MAX_SAMPLES = 1024;
 /** Enough for smooth edges in the looks that come from the path tracer. */
 const GUIDE_SAMPLES = 12;
+/** Enough to read a traced picture. A scene that only the tracer can draw gets this many even without path tracing at rest. */
+export const QUICK_SAMPLES = 24;
+/** A traced sample of a draft may take this long at the size of the window. More would freeze the whole computer. */
+const DRAFT_LIMIT_MS = 2500;
+export interface Project { readonly name: string; readonly hash: string }
+/** What survives a reload of the page. */
+interface Kept { document: SceneDocument | null; scene: string; project: Project | null; clean: SceneDocument | null; time: number; selected: string | null; dock: DockName; look: Look; refine: boolean; format: keyof typeof FORMATS }
+const KEPT = 'genesis.session', LOST = 'genesis.lost';
 export type DockName = 'film' | 'curves' | 'source' | 'performance';
 
 /** State of one studio window: what is selected, where time stands, and the loop that draws. The scene itself lives in the engine. */
@@ -35,6 +45,22 @@ export class Session {
   readonly profiler: Profiler;
   /** Keys held down to fly: w a s d q e. */
   readonly held = new Set<string>();
+  /** The saved project behind the document, or null for a scene from source. */
+  project: Project | null = null;
+  /** The document as it was opened or last saved. */
+  clean: SceneDocument | null = null;
+  /** The GPU gave up during the last visit, so drafts stay out of the picture until the person asks for them. */
+  readonly lostBefore: boolean;
+  /** Node whose source the editor should bring to the front next. */
+  sourceFor: string | null = null;
+  /** Said once about something that happened outside this window. */
+  notice: { text: string; action?: { label: string; run: () => void } } | null = null;
+  /** Shader programs of a draft, already limited, that replace those of the scene in this window only. */
+  private draft: { programs: ReadonlyMap<string, string>; revision: number } | null = null;
+  private drafts = 0;
+  /** The last draft changed no shader that the open scene uses. */
+  untouched = false;
+  private dressed: { from: SceneValue; draft: object; scene: SceneValue } | null = null;
   problems: readonly Diagnostic[] = [];
   readout: Readout = { fps: 0, ms: 0, samples: 0, refining: false };
   cooked: CookedScene | null = null;
@@ -45,7 +71,15 @@ export class Session {
   private blit: GPURenderPipeline | null = null;
   private guideLook: GuideLook | null = null;
   private drawn = '';
+  /** True until the first picture of a scene that was just opened. The picture of the scene before it stays hidden. */
+  waiting = true;
+  /** The film strip uses the tracer, so the large picture rests. */
+  stripping = false;
+  /** Samples in the traced picture on the screen. */
+  private shown = 0;
   private touched = 0;
+  /** The view that the guides in the tracer belong to. */
+  private guided = '';
   /** Share of the full resolution while playing. It follows the measured time per frame. */
   private speed = 1;
   private last = 0;
@@ -53,7 +87,11 @@ export class Session {
 
   constructor(engine: Engine, token: string) {
     this.engine = engine; this.token = token; this.profiler = new Profiler(engine.gpu.device);
+    this.lostBefore = sessionStorage.getItem(LOST) !== null; sessionStorage.removeItem(LOST);
     this.selected = this.document.nodes[0]?.id ?? null;
+    this.clean = this.document;
+    onScenes(() => this.sceneFilesChanged());
+    addEventListener('pagehide', () => this.keep());
     engine.subscribe(() => {
       this.touched = performance.now();
       this.time = Math.min(this.time, this.document.duration - 1e-6);
@@ -78,7 +116,131 @@ export class Session {
   edit(edits: SceneEdit[], label?: string): boolean {
     try { this.engine.edit(edits, 'you', label); this.problems = []; return true; } catch (e) { this.problems = toDiagnostics(e); this.changed(); return false; }
   }
-  open(name: string): void { this.engine.open(findScene(name)); localStorage.setItem('genesis.scene', name); this.set({ selected: this.document.nodes[0]?.id ?? null, shot: null, playing: false, free: null }); this.seek(0); }
+  /** Opens a scene from source or a saved project. The caller has asked about unsaved changes. */
+  async open(name: string, version?: string): Promise<boolean> {
+    try {
+      // A project that was saved a moment ago may not be in the list yet.
+      if (this.token && (isSaved(name) || !listScenes().some((x) => x.name === name))) {
+        const now = await this.call<{ document: SceneDocument; hash: string }>('project.read', { name });
+        const old = version ? await this.call<{ document: SceneDocument }>('project.read', { name, version }) : null;
+        this.show(now.document, { name, hash: now.hash });
+        // An earlier version counts as unsaved until the person saves it over the current one.
+        if (old) { this.engine.open(old.document); this.clean = now.document; this.changed(); }
+      } else this.show(findScene(name), null);
+      localStorage.setItem('genesis.scene', name);
+      return true;
+    } catch (e) { this.problems = toDiagnostics(e); this.changed(); return false; }
+  }
+  /** Shows a document from its start. */
+  private show(d: SceneDocument, project: Project | null): void {
+    this.engine.open(d); this.waiting = true; this.drawn = ''; this.clean = d; this.project = project; this.notice = null; this.problems = [];
+    this.set({ selected: d.nodes[0]?.id ?? null, shot: null, playing: false, free: null }); this.seek(0);
+  }
+  get unsaved(): boolean { return this.document !== this.clean; }
+  /** An empty stage: a light and a camera, ready for generators from the library. */
+  blank(): void {
+    this.show(defineScene({ name: 'untitled', title: 'Untitled', seed: 1, duration: 12, fps: 24, loop: true, metresPerUnit: 0.001, nodes: [{ id: 'light', label: 'Studio light', generator: 'lighting.product-studio@1' }, { id: 'camera', label: 'Camera', generator: 'camera.orbit@1' }], output: [ref('light', 'scene')], shots: [{ id: 'main', label: 'Main', start: 0, end: 12, camera: ref('camera', 'camera') }] }), null);
+  }
+  /** Saves under the project's own name, or as a new project when a name is given. */
+  async save(name?: string, title?: string): Promise<void> {
+    const to = name ?? this.project?.name;
+    if (!to) throw new GenesisError({ severity: 'error', code: 'project.name', message: 'this scene needs a name first' });
+    const d = this.document, titled = title ?? d.title;
+    const { hash } = await this.call<{ hash: string }>('project.save', { name: to, document: { ...d, name: to, title: titled }, base: this.project?.name === to ? this.project.hash : null });
+    // Edits made while the file was written are not in it.
+    const whole = this.document === d;
+    if (this.document.name !== to || this.document.title !== titled) this.edit([{ op: 'set-scene', value: { name: to, title: titled } }], 'Name the project');
+    this.project = { name: to, hash }; this.clean = whole ? this.document : d;
+    localStorage.setItem('genesis.scene', to);
+    this.changed();
+  }
+  tell(notice: Session['notice']): void {
+    this.notice = notice; this.changed();
+    if (notice && !notice.action) setTimeout(() => { if (this.notice === notice) this.tell(null); }, 5000);
+  }
+  /** The file of the open scene changed on disk. An untouched scene follows it, an edited one asks. */
+  private sceneFilesChanged(): void {
+    if (this.project || this.document.name === 'untitled') { this.changed(); return; }
+    let next: SceneDocument;
+    try { next = findScene(this.document.name); } catch { this.changed(); return; }
+    if (JSON.stringify(next) === JSON.stringify(this.clean)) { this.changed(); return; }
+    const take = (): void => { const { time, selected } = this; try { this.show(next, null); } catch (e) { this.problems = toDiagnostics(e); } this.time = Math.min(time, this.document.duration - 1e-6); this.set({ selected: this.document.nodes.some((n) => n.id === selected) ? selected : null }); };
+    if (this.unsaved) this.tell({ text: 'The source of this scene changed.', action: { label: 'Load it and drop my edits', run: take } }); else take();
+  }
+  /** New code for the generators. It waits for the picture that is being drawn, so that no picture mixes two versions. */
+  async reloadLibrary(generators: readonly AnyGenerator[]): Promise<void> {
+    await this.engine.exclusive(async () => { this.engine.registry.register(...generators); this.draft = null; this.engine.gpu.errors.length = 0; });
+    this.problems = []; this.touched = performance.now(); this.changed();
+  }
+
+  // ---------------------------------------------------------------- reload
+  private keep(): void {
+    const kept: Kept = { document: this.unsaved ? this.document : null, scene: this.document.name, project: this.project, clean: this.unsaved ? this.clean : null, time: this.time, selected: this.selected, dock: this.dock, look: this.look, refine: this.refine, format: this.format };
+    sessionStorage.setItem(KEPT, JSON.stringify(kept));
+  }
+  static lost(): void { sessionStorage.setItem(LOST, '1'); }
+  /** Goes back to where this window was before the page reloaded. */
+  async resume(): Promise<void> {
+    const text = sessionStorage.getItem(KEPT);
+    sessionStorage.removeItem(KEPT);
+    if (!text) { const last = localStorage.getItem('genesis.scene'); if (last && isSaved(last)) await this.open(last); return; }
+    const k = JSON.parse(text) as Kept;
+    if (k.document) {
+      try { this.show(k.document, k.project); this.clean = k.clean; if (this.lostBefore) this.notice = { text: 'The GPU stopped and the page started again. Your edits are still here, the undo steps are not.' }; } catch (e) {
+        // The code may have changed so much that the document no longer fits. It waits until the code is right again.
+        this.problems = toDiagnostics(e);
+        const again = (): void => { try { this.show(k.document!, k.project); this.clean = k.clean; this.changed(); } catch (x) { this.problems = toDiagnostics(x); this.changed(); } };
+        this.notice = { text: 'Your edited scene does not fit the current code.', action: { label: 'Try again', run: again } };
+      }
+    } else if (this.document.name !== k.scene || k.project) await this.open(k.scene);
+    this.time = Math.min(k.time, this.document.duration - 1e-6);
+    this.set({ dock: k.dock, look: k.look, refine: k.refine, format: k.format, selected: this.document.nodes.some((n) => n.id === k.selected) ? k.selected : null });
+  }
+
+  // ---------------------------------------------------------------- drafts of shaders
+  /** The document that a trial of a draft runs with. */
+  get drafted(): boolean { return this.draft !== null; }
+  dropDraft(): void { if (this.draft) { this.draft = null; this.touched = performance.now(); this.changed(); } }
+  /** Compiles the programs of a draft, tries them on a small picture and then shows them. Returns what is wrong with them. */
+  tryDraft(programs: ReadonlyMap<string, string>, file: string, show: boolean): Promise<readonly Problem[]> {
+    this.untouched = false;
+    return this.engine.exclusive(async () => {
+      const cooked = this.cooked, { engine } = this;
+      if (!cooked) return [];
+      const changed = changedIn(cooked.scene, programs);
+      if (changed.size === 0) { this.untouched = true; this.dropDraft(); return []; }
+      const wrong = await checkShader(engine.gpu.device, cooked.scene, changed, file);
+      if (wrong.length || !show) { if (!show) this.dropDraft(); return wrong; }
+      const limited = new Map([...changed].map(([id, w]) => [id, capLoops(w, id)])), scene = withPrograms(cooked.scene, limited), c = this.canvas!;
+      /** Milliseconds for one sample at the size of the window, from the fastest of three at a smaller size. Other programs on the GPU can only make a sample slower. */
+      const cost = async (of: SceneValue, part: number): Promise<number> => {
+        const w = Math.max(16, Math.round((c.width * part) / 8) * 8), h = Math.max(16, Math.round((c.height * part) / 8) * 8);
+        const view = { ...engine.view(cooked, { time: this.snapped, width: w, height: h, shot: this.activeShot.id }), scene: of };
+        await engine.check({ ...cooked, scene: of });
+        engine.tracer.reset(w, h);
+        let best = Infinity;
+        for (let i = 0; i < 3; i++) { const began = performance.now(); await engine.tracer.sample(view, { seed: 1 }); await engine.gpu.device.queue.onSubmittedWorkDone(); best = Math.min(best, performance.now() - began); if (best > 400) break; }
+        return (best * c.width * c.height) / (w * h);
+      };
+      try {
+        // A tiny picture first, so that even a hopeless shader holds the GPU only for a moment.
+        let ms = await cost(scene, 0.04);
+        if (ms < 100 * DRAFT_LIMIT_MS) ms = await cost(scene, 0.15);
+        // A small picture exaggerates the fixed cost of a sample, so a larger one decides, next to the scene without the draft.
+        if (ms > DRAFT_LIMIT_MS && ms < 12 * DRAFT_LIMIT_MS) ms = await cost(scene, 0.4);
+        if (ms > DRAFT_LIMIT_MS && ms > 2 * (await cost(cooked.scene, 0.4))) { this.dropDraft(); return [{ severity: 'warning', message: `This shader would need about ${(ms / 1000).toFixed(0)} seconds for one sample of the picture, so it is not shown.`, hint: 'use fewer steps' }]; }
+      } catch (e) { this.dropDraft(); return toDiagnostics(e).map((d): Problem => ({ severity: 'error', message: d.message, hint: 'the draft compiles, but not with a limit on its loops' })); }
+      this.draft = { programs: limited, revision: ++this.drafts };
+      this.touched = performance.now(); this.changed();
+      return [];
+    });
+  }
+  private dress(cooked: CookedScene): CookedScene {
+    const { draft } = this;
+    if (!draft) return cooked;
+    if (this.dressed?.from !== cooked.scene || this.dressed.draft !== draft) this.dressed = { from: cooked.scene, draft, scene: withPrograms(cooked.scene, draft.programs) };
+    return { ...cooked, scene: this.dressed.scene };
+  }
   generatorOf(n: SceneNode): AnyGenerator { return this.engine.registry.resolve(n.generator); }
   valueOf(n: SceneNode, param: string): ParamValue {
     const track = this.document.tracks?.find((t) => t.node === n.id && t.param === param);
@@ -158,6 +320,8 @@ export class Session {
   }
   /** Implicit and traced shapes are drawn by the path tracer only. */
   get tracedOnly(): boolean { return this.cooked?.scene.instances.some((s) => s.shape.kind === 'implicit' || s.shape.kind === 'traced') ?? false; }
+  /** The fast preview cannot draw implicit shapes. A scene of little else is traced even while it moves, at a lower resolution. */
+  get onlyTraced(): boolean { const all = this.cooked?.scene.instances ?? []; return all.some((s) => s.shape.kind === 'implicit') && all.every((s) => s.shape.kind === 'implicit' || s.count < 4); }
   get looks(): readonly Look[] { return this.tracedOnly ? TRACED_LOOKS : LOOKS; }
 
   // ---------------------------------------------------------------- picture
@@ -214,14 +378,14 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
   private async draw(dt: number): Promise<void> {
     const c = this.canvas!;
     // A multiple of 8 fits the compute workgroups, and 1920 is plenty for a window.
-    const scale = Math.min(devicePixelRatio, 1920 / Math.max(1, c.clientWidth)) * (this.playing ? this.speed : 1), w = Math.max(64, Math.round((c.clientWidth * scale) / 8) * 8), h = Math.max(64, Math.round((c.clientHeight * scale) / 8) * 8);
+    const scale = Math.min(devicePixelRatio, 1920 / Math.max(1, c.clientWidth)) * (this.playing ? this.speed : 1) * (this.look === 'picture' && this.onlyTraced && (this.playing || performance.now() - this.touched < 300) ? 0.4 : 1), w = Math.max(64, Math.round((c.clientWidth * scale) / 8) * 8), h = Math.max(64, Math.round((c.clientHeight * scale) / 8) * 8);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const time = this.playing ? this.time : this.snapped, began = performance.now();
     this.profiler.begin();
-    const cooked = await this.engine.cook(time);
-    if (cooked !== this.cooked) {
-      this.cooked = cooked;
-      const notes = [...cooked.diagnostics];
+    const plain = await this.engine.cook(time), cooked = this.dress(plain);
+    if (plain !== this.cooked) {
+      this.cooked = plain;
+      const notes = [...plain.diagnostics];
       if (!this.looks.includes(this.look)) this.look = 'picture';
       if (JSON.stringify(notes) !== JSON.stringify(this.problems)) { this.problems = notes; this.changed(); }
     }
@@ -229,42 +393,64 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     const { free, look } = this, shot = this.engine.view(cooked, { time, width: w, height: h, shot: this.activeShot.id });
     const view: FrameView = { ...shot, look, ...(free ? { camera: () => poseOf(free) } : {}) };
     const cost = (kind: 'preview' | 'trace'): void => this.profiler.end({ kind, cook: afterCook - began, simulate: afterSteps - afterCook, draw: performance.now() - afterSteps });
-    const key = `${cooked.revision}|${time}|${this.activeShot.id}|${w}x${h}|${this.refine}|${look}|${free ? JSON.stringify(free) : ''}`;
+    const key = `${cooked.revision}|${time}|${this.activeShot.id}|${w}x${h}|${this.refine}|${this.draft?.revision ?? 0}|${look}|${free ? JSON.stringify(free) : ''}`;
     const fresh = key !== this.drawn || moved || this.playing;
-    if (look !== 'picture' && this.tracedOnly) { if (await this.drawGuides(view, cooked, fresh)) { this.drawn = key; cost('trace'); } return; }
+    if (look !== 'picture' && this.tracedOnly) { if (await this.drawGuides(view, cooked, key.replace(`|${look}|`, '|'), fresh)) { this.drawn = key; this.arrived(plain); cost('trace'); } return; }
+    const { onlyTraced } = this;
+    if (fresh && look === 'picture' && onlyTraced) {
+      const { tracer, post } = this.engine;
+      await this.engine.check(cooked); tracer.reset(w, h); this.engine.tracerOwner = this;
+      await tracer.sample(view, { seed: 1 });
+      await post.resolve(w, h, tracer.accum!, tracer.guide!, 1, 2.5); this.present(await post.finish(cooked.document.grade, 1));
+      await this.engine.gpu.device.queue.onSubmittedWorkDone();
+      const ms = performance.now() - began;
+      this.readout = { fps: this.playing ? this.readout.fps * 0.9 + 0.1 / Math.max(dt, 1e-3) : 0, ms, samples: 1, refining: true };
+      this.shown = 1; this.drawn = key; this.arrived(plain); cost('trace');
+      if (this.playing) this.pace(ms);
+      return;
+    }
     if (fresh) {
       this.present(await this.engine.preview(view));
       await this.engine.gpu.device.queue.onSubmittedWorkDone();
       const ms = performance.now() - began;
       this.readout = { fps: this.playing ? this.readout.fps * 0.9 + 0.1 / Math.max(dt, 1e-3) : 0, ms, samples: 0, refining: false };
       this.drawn = key;
+      this.arrived(plain);
       cost('preview');
       if (this.playing) this.pace(ms);
       return;
     }
     const resting = !this.playing && performance.now() - this.touched > 300;
-    if (!this.refine || look !== 'picture' || !resting || this.readout.samples >= MAX_SAMPLES) return;
+    if ((!this.refine && !(onlyTraced && this.readout.samples < QUICK_SAMPLES)) || this.stripping || look !== 'picture' || !resting || this.readout.samples >= MAX_SAMPLES) return;
     const { tracer, post } = this.engine;
     if (this.readout.samples === 0 || this.engine.tracerOwner !== this) { await this.engine.check(cooked); tracer.reset(w, h); this.engine.tracerOwner = this; }
     const traced = performance.now();
     await tracer.sample(view, { seed: 1 });
     const n = tracer.samples;
     // The preview stays up until the traced picture is better than it.
-    if (n >= 6 && (n < 32 || n % 4 === 0)) { await post.resolve(w, h, tracer.accum!, tracer.guide!, n, 2.5); this.present(await post.finish(cooked.document.grade, 1)); }
+    if ((onlyTraced ? n > this.shown : n >= 6) && (n < 32 || n % 4 === 0)) { this.shown = n; await post.resolve(w, h, tracer.accum!, tracer.guide!, n, 2.5); this.present(await post.finish(cooked.document.grade, 1)); }
     this.readout = { fps: 0, ms: performance.now() - traced, samples: n, refining: true };
     cost('trace');
   }
+  /** A picture that was still under way when another scene opened does not count. */
+  private arrived(cooked: CookedScene): void { if (this.waiting && cooked.document === this.document) { this.waiting = false; this.changed(); } }
   /** Returns false when there was nothing left to do. */
-  private async drawGuides(view: FrameView, cooked: CookedScene, fresh: boolean): Promise<boolean> {
-    const { tracer } = this.engine;
-    if (!fresh && this.engine.tracerOwner === this && tracer.samples >= GUIDE_SAMPLES) return false;
-    if (fresh || this.engine.tracerOwner !== this) { await this.engine.check(cooked); tracer.reset(view.width, view.height); this.engine.tracerOwner = this; }
-    const began = performance.now(), pose = view.camera(view.time), d = [0, 1, 2].map((i) => pose.position[i] - pose.target[i]), focus = Math.hypot(...d);
+  private async drawGuides(view: FrameView, cooked: CookedScene, seen: string, fresh: boolean): Promise<boolean> {
+    const { tracer } = this.engine, same = this.engine.tracerOwner === this && this.guided === seen && !this.playing;
+    if (!fresh && same && tracer.samples >= GUIDE_SAMPLES) return false;
+    // Another look at the same picture needs no new tracing, which can take seconds in a large implicit scene.
+    if (same && fresh && tracer.samples > 0) { this.drawLook(view); return true; }
+    if (!same) { await this.engine.check(cooked); tracer.reset(view.width, view.height); this.engine.tracerOwner = this; this.guided = seen; }
+    const began = performance.now();
     // The guides belong to the first surface, so deeper paths would be wasted.
     await tracer.sample(view, { seed: 1, maxBounces: 1 });
-    if (this.context && this.guideLook) this.guideLook.draw({ guide: tracer.guide!, width: view.width, height: view.height, samples: tracer.samples, look: LOOKS.indexOf(view.look ?? 'picture'), focus, eye: d.map((x) => x / focus) as [number, number, number] }, this.context.getCurrentTexture().createView());
+    this.drawLook(view);
     this.readout = { fps: 0, ms: performance.now() - began, samples: 0, refining: false };
     return true;
+  }
+  private drawLook(view: FrameView): void {
+    const { tracer } = this.engine, pose = view.camera(view.time), d = [0, 1, 2].map((i) => pose.position[i] - pose.target[i]), focus = Math.hypot(...d);
+    if (this.context && this.guideLook) this.guideLook.draw({ guide: tracer.guide!, width: view.width, height: view.height, samples: tracer.samples, look: LOOKS.indexOf(view.look ?? 'picture'), focus, eye: d.map((x) => x / focus) as [number, number, number] }, this.context.getCurrentTexture().createView());
   }
 
   // ---------------------------------------------------------------- host
