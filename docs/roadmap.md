@@ -19,7 +19,7 @@ Progress is measured in working capability and looked-at pictures, not in files.
 | Quality and performance | `packages/*/test`, `tools/` | Visual regression on `calibration`, performance budgets |
 
 ## Milestone 3: after the slice, because they touch its files
-- Optics, in the renderer: beams traced forwards, caustics, dispersion, soap films, gratings, pulses of light. The Light Laboratory uses all of them; three independent critiques are done (`docs/evaluations/light-laboratory.md`), and the final film is next.
+- Optics, in the renderer: beams traced forwards, caustics, dispersion, soap films, gratings, pulses of light. The Light Laboratory uses all of them; four independent critiques are done (`docs/evaluations/light-laboratory.md`), and the final film is next.
 - Grid shape for liquids and smoke, with the simulation stream.
 - Studio depth, done: curve editor, source and shader editor with hot reload, viewport modes, profiling panel, projects.
 - Cinematic production: 4K, 10-bit, transparent output, camera language.
