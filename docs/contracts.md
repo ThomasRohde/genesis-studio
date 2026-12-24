@@ -1,6 +1,6 @@
 # Shared contracts
 
-Status: **stable at 0.3 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
+Status: **stable at 0.4 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
 
 The types are the contract. This page says what the types cannot.
 

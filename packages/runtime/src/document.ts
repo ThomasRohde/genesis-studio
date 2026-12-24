@@ -1,6 +1,6 @@
 import {
-  GenesisError, refsOf, resolveParams, toDiagnostics, type AnyGenerator, type Diagnostic, type GeneratorRegistry,
-  type NodeRef, type SceneDocument, type SceneEdit, type SceneNode,
+  easeRange, GenesisError, refsOf, resolveParams, toDiagnostics, type AnyGenerator, type Diagnostic, type GeneratorRegistry,
+  type EaseCurve, type NodeRef, type ParamTrack, type SceneDocument, type SceneEdit, type SceneNode,
 } from '@genesis/sdk';
 
 const problem = (code: string, message: string, path?: string, hint?: string): Diagnostic => ({ severity: 'error', code, message, ...(path ? { path } : {}), ...(hint ? { hint } : {}) });
@@ -59,10 +59,23 @@ export function validateDocument(doc: SceneDocument, registry: GeneratorRegistry
     else if (g) t.keys.forEach((k, j) => {
       out.push(...resolveParams(g.params, { [t.param]: k.value }, `${path}.keys.${j}`).diagnostics);
       if (j > 0 && k.t <= t.keys[j - 1].t) out.push(problem('track.order', 'keys must be in increasing time', `${path}.keys.${j}`));
+      if (k.ease !== undefined && typeof k.ease !== 'string') out.push(...checkCurve(g, t, j, `${path}.keys.${j}.ease`));
     });
   });
   try { topological(doc); } catch (e) { out.push(...toDiagnostics(e)); }
   return out;
+}
+
+/** A curve may overshoot its keys, but never the range of the parameter. */
+function checkCurve(g: AnyGenerator, t: ParamTrack, j: number, path: string): Diagnostic[] {
+  const e = t.keys[j].ease as EaseCurve, next = t.keys[j + 1], def = g.params[t.param];
+  if (e.length !== 4 || !e.every(Number.isFinite) || Math.min(e[0], e[2]) < 0 || Math.max(e[0], e[2]) > 1) return [problem('track.ease', `[${e.join(', ')}] is not a time curve`, path, 'give x1, y1, x2, y2 with both x in 0…1')];
+  if (!next) return [];
+  const [lo, hi] = easeRange(e), a = [t.keys[j].value].flat() as number[], b = [next.value].flat() as number[];
+  if (typeof a[0] !== 'number' || typeof b[0] !== 'number') return [];
+  const min = def.type === 'color' ? 0 : 'min' in def ? def.min : -Infinity, max = 'max' in def ? def.max : Infinity;
+  const reach = a.flatMap((x, i) => [x + (b[i] - x) * lo, x + (b[i] - x) * hi]), slack = 1e-9 * Math.max(1, ...reach.map(Math.abs));
+  return reach.some((x) => x < min - slack || x > max + slack) ? [problem('track.overshoot', `the curve reaches ${Math.min(...reach).toPrecision(4)} to ${Math.max(...reach).toPrecision(4)}, outside [${min}, ${max}]`, path, 'move the handles closer to the keys')] : [];
 }
 
 /** Nodes in dependency order. Throws on a cycle and names it. */

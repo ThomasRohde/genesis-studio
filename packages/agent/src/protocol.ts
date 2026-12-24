@@ -11,7 +11,9 @@ const node = z.object({
   id: z.string(), generator: z.string(), label: z.string().optional(), params: z.record(z.string(), value).optional(),
   inputs: z.record(z.string(), z.union([nodeRef, z.array(nodeRef)])).optional(), seed: z.number().optional(), enabled: z.boolean().optional(),
 });
-const track = z.object({ node: z.string(), param: z.string(), keys: z.array(z.object({ t: z.number(), value, ease: z.enum(['hold', 'linear', 'smooth', 'in', 'out']).optional() })).min(1) });
+const ease = z.union([z.enum(['hold', 'linear', 'smooth', 'in', 'out']), z.tuple([z.number().min(0).max(1), z.number(), z.number().min(0).max(1), z.number()])])
+  .describe('Shape of the way to the next key. Four numbers are the handles x1, y1, x2, y2 of a cubic Bézier, as in CSS.');
+const track = z.object({ node: z.string(), param: z.string(), keys: z.array(z.object({ t: z.number(), value, ease: ease.optional() })).min(1) });
 const shot = z.object({ id: z.string(), start: z.number(), end: z.number(), camera: nodeRef, label: z.string().optional() });
 
 export const editSchema = z.discriminatedUnion('op', [

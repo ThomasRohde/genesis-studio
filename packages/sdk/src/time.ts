@@ -1,15 +1,34 @@
-import type { Ease, Keyframe, ParamTrack } from './document.ts';
+import type { Ease, EaseCurve, EaseName, Keyframe, ParamTrack } from './document.ts';
 import { mix } from './math.ts';
 import type { ParamValue } from './params.ts';
 
-const EASE: Record<Ease, (x: number) => number> = {
+const EASE: Record<EaseName, (x: number) => number> = {
   hold: () => 0,
   linear: (x) => x,
   smooth: (x) => x * x * x * (x * (x * 6 - 15) + 10),
   in: (x) => x * x * x,
   out: (x) => 1 - (1 - x) ** 3,
 };
-export const ease = (kind: Ease, x: number): number => EASE[kind](Math.min(1, Math.max(0, x)));
+const cubic = (a: number, b: number, s: number): number => { const m = 1 - s; return 3 * m * m * s * a + 3 * m * s * s * b + s * s * s; };
+/** Bisection with a fixed count: the same bits every time, and no trouble where the curve stands upright. */
+function bezier([x1, y1, x2, y2]: EaseCurve, x: number): number {
+  if (x <= 0 || x >= 1) return x <= 0 ? 0 : 1;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 48; i++) { const s = (lo + hi) / 2; if (cubic(x1, x2, s) < x) lo = s; else hi = s; }
+  return cubic(y1, y2, (lo + hi) / 2);
+}
+export const ease = (kind: Ease, x: number): number => { const c = Math.min(1, Math.max(0, x)); return typeof kind === 'string' ? EASE[kind](c) : bezier(kind, c); };
+
+/** Lowest and highest value that an ease reaches. Beyond 0…1 it overshoots its keys. */
+export function easeRange(kind: Ease): readonly [number, number] {
+  if (typeof kind === 'string') return [0, 1];
+  const [, a, , b] = kind, out = [0, 1];
+  // Roots of the derivative of y: (3a − 3b + 1)s² + (2b − 4a)s + a = 0
+  const p = 3 * a - 3 * b + 1, q = 2 * b - 4 * a, d = q * q - 4 * p * a;
+  const roots = Math.abs(p) < 1e-12 ? [-a / q] : d >= 0 ? [(-q + Math.sqrt(d)) / (2 * p), (-q - Math.sqrt(d)) / (2 * p)] : [];
+  for (const s of roots) if (s > 0 && s < 1) out.push(cubic(a, b, s));
+  return [Math.min(...out), Math.max(...out)];
+}
 
 function blend(a: ParamValue, b: ParamValue, t: number): ParamValue {
   if (typeof a === 'number' && typeof b === 'number') return mix(a, b, t);

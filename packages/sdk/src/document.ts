@@ -18,7 +18,10 @@ export interface SceneNode {
   readonly enabled?: boolean;
 }
 
-export type Ease = 'hold' | 'linear' | 'smooth' | 'in' | 'out';
+export type EaseName = 'hold' | 'linear' | 'smooth' | 'in' | 'out';
+/** Handles [x1, y1, x2, y2] of a cubic Bézier from (0, 0) to (1, 1). x is time and stays in 0…1. y may overshoot. */
+export type EaseCurve = readonly [number, number, number, number];
+export type Ease = EaseName | EaseCurve;
 export interface Keyframe { readonly t: number; readonly value: ParamValue; readonly ease?: Ease }
 export interface ParamTrack { readonly node: string; readonly param: string; readonly keys: readonly Keyframe[] }
 
