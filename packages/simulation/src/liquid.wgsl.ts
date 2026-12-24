@@ -46,21 +46,36 @@ export const REARRANGE = /* wgsl */ `${HEAD}
 export const SCATTER_DROPS = /* wgsl */ `${HEAD}
 @group(0) @binding(1) var<storage, read> drops: array<Drop>;
 @group(0) @binding(2) var<storage, read_write> nodes: array<atomic<i32>>;
-@compute @workgroup_size(256) fn main(@builtin(global_invocation_id) g: vec3u) {
-  if (g.x >= u.n) { return; }
-  let s = drops[g.x]; let c = vec3i(floor(s.p)); let w = weights(s.p - vec3f(c) - 0.5); let m = 1.0 / u.rest; let density = s.c0.w;
-  let grad = mat3x3f(s.c0.xyz, s.c1.xyz, s.c2.xyz); // its columns are the rows of the gradient
-  var t = (grad + transpose(grad)) * mix(u.viscosity_a, u.viscosity_b, s.kind);
-  // The second part calms sound waves, almost as strongly as an explicit step allows.
-  let push = 0.06 / u.h * (s.c0.x + s.c1.y + s.c2.z) * min(density, 1.0) - u.stiffness * clamp(density - 1.0, -0.02, 1.0);
-  t[0].x += push; t[1].y += push; t[2].z += push;
-  let affine = transpose(grad) - t * (4.0 * u.h / max(density, 0.2));
-  for (var k = 0; k < 27; k++) {
-    let o = vec3i(k % 3, (k / 3) % 3, k / 9); let q = c + o - 1; let d = vec3f(q) + 0.5 - s.p;
-    let wm = w[o.x].x * w[o.y].y * w[o.z].z * m; let i = node(q) * 5u;
-    let v = (s.v + affine * d) * wm * u.h;                  // momentum per step fits the fixed-point range
-    atomicAdd(&nodes[i], i32(wm * FIXED)); atomicAdd(&nodes[i + 4u], i32(wm * s.kind * FIXED));
-    atomicAdd(&nodes[i + 1u], i32(round(v.x * FIXED))); atomicAdd(&nodes[i + 2u], i32(round(v.y * FIXED))); atomicAdd(&nodes[i + 3u], i32(round(v.z * FIXED)));
+// Drops of one workgroup are neighbours, so they first add up in a block of 8 x 8 x 8 nodes of their own. Whole numbers make the order irrelevant.
+var<workgroup> low: array<atomic<i32>, 3>;                  // 4096 minus the lowest corner of the block
+var<workgroup> tile: array<atomic<i32>, 2560>;
+@compute @workgroup_size(256) fn main(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) l: u32) {
+  let there = g.x < u.n; let s = drops[min(g.x, u.n - 1u)]; let c = vec3i(floor(s.p));
+  if (there) { for (var k = 0; k < 3; k++) { atomicMax(&low[k], 4096 - (c[k] - 1)); } }
+  workgroupBarrier();
+  let base = 4096 - vec3i(atomicLoad(&low[0]), atomicLoad(&low[1]), atomicLoad(&low[2]));
+  if (there) {
+    let w = weights(s.p - vec3f(c) - 0.5); let m = 1.0 / u.rest; let density = s.c0.w;
+    let grad = mat3x3f(s.c0.xyz, s.c1.xyz, s.c2.xyz); // its columns are the rows of the gradient
+    var t = (grad + transpose(grad)) * mix(u.viscosity_a, u.viscosity_b, s.kind);
+    // The second part calms sound waves, almost as strongly as an explicit step allows.
+    let push = 0.06 / u.h * (s.c0.x + s.c1.y + s.c2.z) * min(density, 1.0) - u.stiffness * clamp(density - 1.0, -0.02, 1.0);
+    t[0].x += push; t[1].y += push; t[2].z += push;
+    let affine = transpose(grad) - t * (4.0 * u.h / max(density, 0.2));
+    for (var k = 0; k < 27; k++) {
+      let o = vec3i(k % 3, (k / 3) % 3, k / 9); let q = c + o - 1; let d = vec3f(q) + 0.5 - s.p;
+      let wm = w[o.x].x * w[o.y].y * w[o.z].z * m;
+      let v = (s.v + affine * d) * wm * u.h;                  // momentum per step fits the fixed-point range
+      let add = array<i32, 5>(i32(wm * FIXED), i32(round(v.x * FIXED)), i32(round(v.y * FIXED)), i32(round(v.z * FIXED)), i32(wm * s.kind * FIXED));
+      let r = q - base;
+      if (all(r < vec3i(8))) { let i = u32((r.z * 8 + r.y) * 8 + r.x) * 5u; for (var j = 0u; j < 5u; j++) { atomicAdd(&tile[i + j], add[j]); } }
+      else { let i = node(q) * 5u; for (var j = 0u; j < 5u; j++) { atomicAdd(&nodes[i + j], add[j]); } }
+    }
+  }
+  workgroupBarrier();
+  for (var k = l; k < 2560u; k += 256u) {
+    let x = atomicLoad(&tile[k]); if (x == 0) { continue; }
+    let t = i32(k / 5u); atomicAdd(&nodes[node(base + vec3i(t % 8, (t / 8) % 8, t / 64)) * 5u + k % 5u], x);
   }
 }`;
 
