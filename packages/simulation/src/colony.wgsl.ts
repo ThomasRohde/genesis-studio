@@ -3,7 +3,7 @@ import { BODY_WGSL } from './cloud.ts';
 /** Per-step uniform. The TypeScript side writes the fields in this order, see COLONY_FIELDS. */
 export const COLONY_FIELDS = [
   'dt', 'time', 'half', 'radius', 'speed', 'turn', 'reach', 'spread', 'trail', 'align', 'chemistry', 'level', 'pressure', 'packing', 'wander', 'wander_scale',
-  'swirl', 'hold', 'deposit', 'decay', 'feed', 'kill', 'inoculate', 'period', 'threshold', 'spark', 'body', 'per_cell', 'sharpness', 'flash', 'gather', 'shine', 'shells', 'shell_width', 'lobes', 'coarse',
+  'swirl', 'hold', 'deposit', 'decay', 'feed', 'kill', 'inoculate', 'period', 'threshold', 'spark', 'body', 'per_cell', 'sharpness', 'flash', 'gather', 'shine', 'shells', 'shell_width', 'lobes', 'coarse', 'torch', 'torch_x', 'torch_y', 'torch_z',
 ] as const;
 
 const HEAD = /* wgsl */ `
@@ -110,7 +110,7 @@ fn slope(t: texture_3d<f32>, c: vec3f, pick: vec4f) -> vec3f {
   let luck = hash3(vec3u(zone.x + zone.y * 512u + zone.z * 262144u, u.seed + 7u, u.step / 4u)); let spot = hash3(vec3u(bitcast<u32>(luck.x), zone.x, zone.y + zone.z * 512u));
   let spark = luck.x < u.spark * u.dt * 4.0 && distance(q - vec3f(zone), 0.35 + 0.3 * spot) < 0.2 + 0.15 * fract(s.seed * 193.3);
   if (s.phase > 0.0) { s.phase += u.dt * mix(0.94, 1.06, fract(s.seed * 57.31)); if (s.phase - 1.0 > u.period) { s.phase = 0.0; } }
-  else if (spark || mark.y > u.threshold * max(mark.w, 0.05)) { s.phase = 1.0; }
+  else if (spark || distance(s.p, vec3f(u.torch_x, u.torch_y, u.torch_z)) < u.torch || mark.y > u.threshold * max(mark.w, 0.05)) { s.phase = 1.0; }
   let firing = s.phase > 0.0 && s.phase - 1.0 < 0.1 * u.period;
   agents[g.x] = s;
 
