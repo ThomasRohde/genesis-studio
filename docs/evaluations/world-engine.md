@@ -40,7 +40,7 @@ The changes below were seen only in small processor pictures (320 × 180, coarse
 | The gap of the cut shows empty background, and a rod hangs below the ring | The rods are gone. The gap is unchanged |
 | Speckled patches in the water | Mirror images of the ring, unchanged |
 | Rainbow colours lie on the cloud | The bow no longer crosses most of the cloud. The faint outer bow still does |
-| An empty background | Twice as many stars. No glow at the horizon |
+| An empty background | The night sky and its stars are twice as bright. No glow at the horizon |
 
 ## Round 6: test stills
 
