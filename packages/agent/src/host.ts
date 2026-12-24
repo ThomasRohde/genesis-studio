@@ -5,11 +5,13 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { build, createServer as createVite } from 'vite';
+import { build, createServer as createVite, type Plugin } from 'vite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
 import { FROZEN, ROOT, STATE_DIR, STATE_FILE } from './client.ts';
 import { composeSheet, encodePng, LOOK, shrink } from './png.ts';
+import { Projects } from './project.ts';
+import { bundleTrial, checkSource, listSource, readSource, stopChecker, writeSource } from './source.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 
 /**
@@ -27,7 +29,9 @@ await once(http, 'listening');
 const port = (http.address() as AddressInfo).port;
 const origin = `http://127.0.0.1:${port}`;
 const web = { root: join(ROOT, 'apps/studio'), configFile: join(ROOT, 'vite.config.ts') };
-const servePage = FROZEN ? await snapshot() : (await createVite({ ...web, appType: 'mpa', server: { middlewareMode: true, hmr: { server: http } } })).middlewares;
+/** Vite remembers a removed scene file. When its name comes back nothing imports that old entry, and Vite would reload every page for it. */
+const returningScenes: Plugin = { name: 'genesis:returning-scenes', hotUpdate: { order: 'post', handler: ({ file, modules }) => (/\/scenes\/.*\.scene\.(json|ts)$/.test(file) && modules.some((m) => m.importers.size > 0) ? modules.filter((m) => m.importers.size > 0) : undefined) } };
+const servePage = FROZEN ? await snapshot() : (await createVite({ ...web, plugins: [returningScenes], appType: 'mpa', server: { middlewareMode: true, hmr: { server: http, overlay: false } } })).middlewares;
 
 /** Builds the pages once and serves the files from memory. */
 async function snapshot(): Promise<(q: IncomingMessage, r: ServerResponse) => void> {
@@ -137,16 +141,25 @@ const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o
 const base = (i: CommandInput<'render.frame'> | CommandInput<'render.sheet'> | CommandInput<'render.video'>): Omit<PageRender, 'upload' | 'time'> =>
   clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode }) as Omit<PageRender, 'upload' | 'time'>;
 
+const projects = new Projects();
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>) => Promise<unknown> } = {
   'host.status': async () => ({ origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: studio !== null, jobs: [...jobs.values()].map(report) }),
   'studio.open': async () => { spawn(browser(), [`--app=${origin}/#${token}`, '--start-maximized'], { detached: true, stdio: 'ignore' }).unref(); return { opened: `${origin}/` }; },
   'host.stop': async () => { setTimeout(shutdown, 100); return { stopping: true }; },
   'scene.save': async ({ name }) => {
     const doc = (await ask('scene.get', {})) as SceneDocument;
-    const out = inside(`scenes/saved/${name}.scene.json`);
-    writeFileSync(out, `${JSON.stringify({ ...doc, name }, null, 2)}\n`);
-    return { path: relative(ROOT, out).replaceAll('\\', '/') };
+    return { path: projects.save(name, doc).path };
   },
+  'project.list': async () => projects.list(),
+  'project.save': async ({ name, document, base }) => projects.save(name, document as unknown as SceneDocument, base),
+  'project.versions': async ({ name }) => projects.versions(name),
+  'project.read': async ({ name, version }) => projects.read(name, version),
+  'project.remove': async ({ name }) => projects.remove(name),
+  'source.list': async () => listSource(),
+  'source.read': async ({ path }) => readSource(path),
+  'source.check': async ({ path, text }) => checkSource(path, text),
+  'source.trial': async ({ path, text }) => bundleTrial(path, text),
+  'source.write': async ({ path, text, base }) => { const r = writeSource(path, text, base); say('source written', r.path); return r; },
   'render.frame': async (i) => {
     const r = await pixels({ ...base(i), time: i.time });
     const out = inside(i.out ?? `out/frames/${i.scene ?? 'open'}-${stamp()}.png`);
@@ -268,6 +281,7 @@ let lastUse = Date.now();
 function touch(): void { lastUse = Date.now(); }
 function shutdown(): void {
   chrome?.kill();
+  stopChecker();
   rmSync(STATE_FILE, { force: true });
   process.exit(0);
 }

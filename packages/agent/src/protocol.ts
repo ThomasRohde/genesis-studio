@@ -42,6 +42,12 @@ const picture = {
   bounces: z.number().int().min(1).max(32).default(7),
 };
 
+const projectName = z.string().regex(/^[a-z0-9-]+$/).describe('Small letters, digits and hyphens.');
+const sourcePath = z.string().max(300).describe('Path inside the project, such as scenes/calibration.scene.ts.');
+const draftText = z.string().max(524_288);
+/** `destroys` marks commands that replace or remove something a person made. MCP clients ask before they run them. */
+interface CommandSpec { readonly on: 'host' | 'page'; readonly about: string; readonly input: z.ZodType; readonly destroys?: true }
+
 export const commands = {
   'host.status': { on: 'host', about: 'Adapter, open scene and running jobs.', input: z.object({}) },
   'host.stop': { on: 'host', about: 'Stops the render host and its browser.', input: z.object({}) },
@@ -56,7 +62,23 @@ export const commands = {
   'scene.history': { on: 'page', about: 'Who changed what, newest last.', input: z.object({}) },
   'scene.validate': { on: 'page', about: 'Checks structure, parameters, loop closure and GPU errors.', input: z.object({ scene: z.string().optional() }) },
   'scene.inspect': { on: 'page', about: 'Instance sets, triangle counts, lights, cook times and memory of a scene.', input: z.object({ scene: z.string().optional() }) },
-  'scene.save': { on: 'host', about: 'Saves the open scene as JSON under scenes/saved.', input: z.object({ name: z.string().regex(/^[a-z0-9-]+$/) }) },
+  'scene.save': { on: 'host', about: 'Saves the open scene as JSON under scenes/saved. An earlier file of that name is kept as a version.', input: z.object({ name: z.string().regex(/^[a-z0-9-]+$/) }) },
+  'project.list': { on: 'host', about: 'Saved scenes, newest first, with the number of earlier versions.', input: z.object({}) },
+  'project.save': {
+    on: 'host', about: 'Saves a scene document as a project. The text it replaces is kept as a version.', destroys: true,
+    input: z.object({ name: projectName, document: z.record(z.string(), z.unknown()), base: z.string().nullable().describe('Hash that the project had when you read it. Null for a new project. A project that changed since is not overwritten.') }),
+  },
+  'project.versions': { on: 'host', about: 'Earlier versions of a project, newest first.', input: z.object({ name: projectName }) },
+  'project.read': { on: 'host', about: 'The document of a project or of one of its versions, and the hash to save with.', input: z.object({ name: projectName, version: z.string().optional() }) },
+  'project.remove': { on: 'host', about: 'Moves a project to scenes/saved/.removed. Nothing is deleted.', destroys: true, input: z.object({ name: projectName }) },
+  'source.list': { on: 'host', about: 'Source files that can be read, which of them can be written, and the generators they define.', input: z.object({}) },
+  'source.read': { on: 'host', about: 'Text and hash of a source file.', input: z.object({ path: sourcePath }) },
+  'source.check': { on: 'host', about: 'Type-checks a draft of a source file without saving it.', input: z.object({ path: sourcePath, text: draftText }) },
+  'source.trial': { on: 'host', about: 'Bundles the library with a draft of one file, for the sandbox of the studio. The host does not run it.', input: z.object({ path: sourcePath, text: draftText }) },
+  'source.write': {
+    on: 'host', about: 'Writes a source file under scenes, packages/library/src or packages/simulation/src. The code runs at once in every open page, so check it first.', destroys: true,
+    input: z.object({ path: sourcePath, text: draftText, base: z.string().nullable().describe('Hash from source.read. Null for a new file. A file that changed since is not overwritten.') }),
+  },
   'generators.list': { on: 'page', about: 'Every generator with its summary.', input: z.object({ category: z.string().optional() }) },
   'generators.describe': { on: 'page', about: 'Parameters as JSON Schema, ports, notes, cost and examples of one generator.', input: z.object({ id: z.string() }) },
   'render.frame': { on: 'host', about: 'Path traces one picture and saves it as PNG.', input: z.object({ ...picture, time: z.number().min(0).default(0), out: z.string().optional().describe('PNG path inside the project.') }) },
@@ -75,7 +97,7 @@ export const commands = {
   },
   'job.status': { on: 'host', about: 'Progress of a job.', input: z.object({ id: z.string() }) },
   'job.cancel': { on: 'host', about: 'Stops a job. Finished frames are kept in the file.', input: z.object({ id: z.string() }) },
-} as const satisfies Record<string, { on: 'host' | 'page'; about: string; input: z.ZodType }>;
+} as const satisfies Record<string, CommandSpec>;
 
 export type CommandName = keyof typeof commands;
 export type CommandInput<N extends CommandName> = z.output<(typeof commands)[N]['input']>;

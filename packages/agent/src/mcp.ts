@@ -10,7 +10,7 @@ import { commands, type CommandName } from './protocol.ts';
  * MCP server over stdio. Every tool comes from the protocol table, so it can do what the CLI can do.
  * Renders return the picture itself, because an agent has to look at what it made.
  */
-const READS = /\.(status|list|get|history|validate|inspect|describe)$/;
+const READS = /\.(status|list|get|history|validate|inspect|describe|read|check|trial|versions)$/;
 const instructions = `Genesis Studio makes pictures and films from code. Work in a loop: edit the scene, validate it, render a small frame, look at it, criticise it, refine it.
 Start with scene_list and generators_list. generators_describe gives the parameters of a generator. scene_open and scene_edit work on the open scene, which a person may be watching in the studio window.
 render_frame with mode "preview" is instant. mode "final" is path traced: 16 to 32 samples for a look, 128 or more for judging. render_sheet compares times, shots, variations or parameter values in one picture.
@@ -31,7 +31,7 @@ serveStdio(() => {
   for (const [name, c] of Object.entries(commands) as [CommandName, (typeof commands)[CommandName]][]) {
     server.registerTool(name.replace('.', '_'), {
       description: c.about, inputSchema: c.input,
-      annotations: { readOnlyHint: READS.test(name), destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: READS.test(name), destructiveHint: 'destroys' in c, openWorldHint: false },
     }, async (input: unknown) => {
       try { return await run(name, input); } catch (e) { return { isError: true, content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }] }; }
     });
