@@ -167,7 +167,7 @@ fn ${id}_top(p: vec3f, slope: vec2f, time: f32) -> ${id}_Look {
   if (edge > 0.5) {
     let since = clock - ${f(ERUPTION)} - m.lava / ${f(LAVA_SPEED)};
     let old = mix(vec3f(0.05, 0.047, 0.045), vec3f(0.09, 0.075, 0.062), smoothstep(-0.3, 0.5, n2)) * (1.0 + 0.4 * n3); let cover = smoothstep(0.5, 0.62, edge);
-    let bare = select(0.0, 1.0, since > 0.0) * (1.0 - smoothstep(19.4, 23.2, clock + 1.6 * n2)); base = mix(base, old, bare * cover); rough = mix(rough, 0.75, bare * cover);
+    let bare = select(0.0, 1.0, since > 0.0) * (1.0 - smoothstep(21.6, 23.9, clock + 0.6 * n2)); base = mix(base, old, bare * cover); rough = mix(rough, 0.75, bare * cover);
     if (since > 0.0) {
       let age = max(0.0, clock - ${f(SPENT)} + 0.02 * m.lava); let flow = m.lava * 0.55 - clock * 2.2;
       let plates = ${id}_noise(vec3f(p.x * 1.5, flow, p.z * 1.5)) + 0.55 * ${id}_noise(vec3f(p.x * 4.1, flow * 2.3, p.z * 4.1)); let middle = smoothstep(0.5, 1.0, m.cover);

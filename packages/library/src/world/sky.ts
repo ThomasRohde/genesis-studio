@@ -1,6 +1,6 @@
-import { createRandom, defineGenerator, mix, p, xform, type AreaLight, type InstanceSet, type MeshData, type Random, type Vec3 } from '@genesis/sdk';
+import { createRandom, defineGenerator, mix, p, xform, smoothstep, type AreaLight, type InstanceSet, type Material, type MeshData, type Random, type Vec3 } from '@genesis/sdk';
 import { mergeMeshes, tube } from '@genesis/geometry';
-import { fixed } from '../instances.ts';
+import { fixed, UNIT_SPHERE } from '../instances.ts';
 import { DAY, eruption, filling, flash, MOON, night, STRIKES, sunColour, sunDirection, type Strike } from './day.ts';
 
 const far = (d: Vec3, k: number): Vec3 => [d[0] * k, d[1] * k, d[2] * k];
@@ -27,6 +27,18 @@ const channel = (s: Strike, ground: number, thick: number): MeshData => {
   return m;
 };
 
+/** The sky as one sees it past the small world: space with stars at night, a blue glow around the level of the world by day, and fire on the side of a low sun. */
+const DOME = { id: 'world_dome', wgsl: /* wgsl */ `
+fn world_dome(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
+  let d = normalize((*s).p); let band = exp(-pow(dot(d, vec3f(0.36, 0.8, -0.48)) * 3.2, 2.0)); var c = vec3f(0.0011, 0.0014, 0.0024) + vec3f(0.0022, 0.0021, 0.0031) * band;
+  let q = d * 170.0; let i = floor(q); let h = fract(sin(vec3f(dot(i, vec3f(12.99, 78.23, 37.72)), dot(i, vec3f(39.35, 11.14, 83.16)), dot(i, vec3f(73.16, 52.24, 9.15)))) * 43758.55);
+  if (h.x > 0.982 - 0.012 * band) { let r = length(fract(q) - 0.3 - 0.4 * h.yzx); c += smoothstep(0.24, 0.0, r) * pow(h.y, 6.0) * mix(vec3f(1.0, 0.78, 0.6), vec3f(0.7, 0.82, 1.0), h.z) * 0.5; }
+  c *= b.y; let low = exp(-pow((d.y + 0.08) / 0.32, 2.0)); let toward = 0.5 + 0.5 * dot(d.xz, a.xz) / max(length(d.xz) * length(a.xz), 1e-4);
+  c += a.w * mix(vec3f(0.0015, 0.0045, 0.013), vec3f(0.009, 0.029, 0.054), low);
+  c += b.x * (vec3f(0.24, 0.066, 0.015) * exp(-pow((d.y + 0.06) / 0.17, 2.0)) * (0.06 + toward * toward) + vec3f(0.013, 0.007, 0.018) * low);
+  (*s).base = vec3f(0.0); (*s).emission = c;
+}` };
+
 export const sky = defineGenerator({
   id: 'world.sky', version: '1.0.0', category: 'lighting',
   title: 'Day and night of a small world', summary: 'Sun, sky, moon, the glare of the crater and volcanic lightning, all led by one clock that runs from 0 to 24.',
@@ -35,8 +47,8 @@ export const sky = defineGenerator({
   params: {
     clock: p.float(2, { min: 0, max: DAY, unit: 'h', group: 'Day' }),
     sun: p.float(9, { min: 0, max: 60, group: 'Day', description: 'Irradiance of the sun when it stands high.' }), sunSize: p.float(2.6, { min: 0.5, max: 12, unit: '°', group: 'Day', description: 'Width of the sun. Larger is softer and less noisy.' }),
-    sky: p.float(0.5, { min: 0, max: 10, group: 'Day' }), moon: p.float(0.42, { min: 0, max: 10, group: 'Night' }), fill: p.float(0.55, { min: 0, max: 10, group: 'Day', description: 'Irradiance of a wide, weak lamp in front of the cut, so that the beds of rock can be read at every hour.' }), space: p.float(1, { min: 0, max: 20, group: 'Night', description: 'Brightness of the dark around the world.' }),
-    ember: p.float(26, { min: 0, max: 400, group: 'Fire', description: 'Glare of the jet on the slopes below it.' }), bolt: p.float(70, { min: 0, max: 4000, group: 'Fire', description: 'Radiance of lightning.' }), flash: p.float(420, { min: 0, max: 8000, group: 'Fire', description: 'Light that a strike throws on the land.' }), thickness: p.float(0.16, { min: 0.02, max: 1, group: 'Fire' }),
+    sky: p.float(0.5, { min: 0, max: 10, group: 'Day' }), moon: p.float(0.42, { min: 0, max: 10, group: 'Night' }), fill: p.float(0.55, { min: 0, max: 10, group: 'Day', description: 'Irradiance of a wide, weak lamp in front of the cut, so that the beds of rock can be read at every hour.' }), space: p.float(1, { min: 0, max: 20, group: 'Night', description: 'Brightness of the dark around the world.' }), dome: p.float(1, { min: 0, max: 10, group: 'Day', description: 'Brightness of the sky behind the world by day and at dusk.' }),
+    ember: p.float(26, { min: 0, max: 400, group: 'Fire', description: 'Glare of the jet on the slopes below it.' }), bolt: p.float(70, { min: 0, max: 4000, group: 'Fire', description: 'Radiance of lightning.' }), flash: p.float(420, { min: 0, max: 8000, group: 'Fire', description: 'Light that a strike throws on the land.' }), thickness: p.float(0.24, { min: 0.02, max: 1, group: 'Fire' }),
     peak: p.float(40, { min: 0, max: 100, group: 'Fire', description: 'Height of the crater.' }),
   },
   examples: { night: { clock: 14.9 }, dawn: { clock: 19.6 } },
@@ -57,13 +69,10 @@ export const sky = defineGenerator({
       disc(`strike ${s.at}`, [s.x, s.top, s.z], [s.x, 0, s.z], 11, times([0.62, 0.72, 1], q.flash * f), 0.2);
       if (!s.hidden) instances.push(fixed(`bolt ${s.at}`, channel(s, 0.4, q.thickness), { name: 'lightning', baseColor: [0, 0, 0], metallic: 0, roughness: 1, emission: times([0.72, 0.8, 1], q.bolt * f) }, [xform()]));
     }
-    const n = (x: number): string => x.toFixed(6);
-    return { outputs: { scene: { kind: 'scene', instances, lights, environment: { wgsl: /* wgsl */ `
-fn environment(d: vec3f) -> vec3f {   // deep space: hardly any light, a faint band of dust, and stars
-  let band = exp(-pow(dot(d, vec3f(0.36, 0.8, -0.48)) * 3.2, 2.0)); var c = vec3f(0.0011, 0.0014, 0.0024) + vec3f(0.0022, 0.0021, 0.0031) * band;
-  let q = d * 170.0; let i = floor(q); let h = fract(sin(vec3f(dot(i, vec3f(12.99, 78.23, 37.72)), dot(i, vec3f(39.35, 11.14, 83.16)), dot(i, vec3f(73.16, 52.24, 9.15)))) * 43758.55);
-  if (h.x > 0.982 - 0.012 * band) { let r = length(fract(q) - 0.3 - 0.4 * h.yzx); c += smoothstep(0.24, 0.0, r) * pow(h.y, 6.0) * mix(vec3f(1.0, 0.78, 0.6), vec3f(0.7, 0.82, 1.0), h.z) * 0.5; }
-  return c * ${n(q.space)};
-}` } } } };
+    // The dome stands behind every lamp. Its colours are parameters of a material, so they follow the clock and no shader is built again.
+    const day = smoothstep(-0.04, 0.42, dir[1]), dusk = Math.exp(-((((Math.asin(dir[1]) * 180) / Math.PI - 3) / 8) ** 2));
+    const dome: Material = { name: 'sky', baseColor: [0, 0, 0], metallic: 0, roughness: 1, unlit: true, finish: { program: DOME, a: [dir[0], dir[1], dir[2], day * q.dome], b: [dusk * q.dome, q.space * (1 - 0.85 * day), 0, 0] } };
+    instances.push(fixed('dome', UNIT_SPHERE, dome, [xform().scale(3000)]));
+    return { outputs: { scene: { kind: 'scene', instances, lights, environment: { wgsl: 'fn environment(d: vec3f) -> vec3f { return vec3f(0.0); }' } } } };
   },
 });

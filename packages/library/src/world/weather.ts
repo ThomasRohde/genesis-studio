@@ -30,7 +30,7 @@ export const weather = defineGenerator({
     lift: p.float(1.6, { min: 0, max: 10, group: 'Air', description: 'Buoyancy of warm air.' }), layers: p.float(0.2, { min: 0, max: 2, group: 'Air', description: 'How strongly the air resists rising. It decides how high the cloud spreads.' }), swirl: p.float(5, { min: 0, max: 30, group: 'Air' }),
     damp: p.float(1, { min: 0, max: 4, group: 'Storm', description: 'Moisture that the warm sea feeds into the storm.' }), rain: p.float(1, { min: 0, max: 6, group: 'Storm' }), fall: p.float(30, { min: 5, max: 90, unit: 'units/s', group: 'Storm' }),
     density: p.float(1.7, { min: 0, max: 10, group: 'Look', description: 'Extinction of thick cloud per unit.' }), carve: p.float(0.85, { min: 0, max: 2, group: 'Look', description: 'How deep the fine noise cuts into the cloud.' }), fair: p.float(1, { min: 0, max: 3, group: 'Look', description: 'Small clouds of a fine day.' }),
-    haze: p.float(0.0012, { min: 0, max: 0.03, group: 'Look', description: 'Extinction of the air at sea level per unit.' }), sun: p.float(9, { min: 0, max: 60, group: 'Light' }), sky: p.float(0.55, { min: 0, max: 10, group: 'Light' }), ember: p.float(150, { min: 0, max: 3000, group: 'Light' }), flash: p.float(1500, { min: 0, max: 20000, group: 'Light' }), bow: p.float(1.4, { min: 0, max: 8, group: 'Light', description: 'Strength of the rainbow.' }),
+    haze: p.float(0.0012, { min: 0, max: 0.03, group: 'Look', description: 'Extinction of the air at sea level per unit.' }), sun: p.float(9, { min: 0, max: 60, group: 'Light' }), sky: p.float(0.55, { min: 0, max: 10, group: 'Light' }), ember: p.float(150, { min: 0, max: 3000, group: 'Light' }), flash: p.float(1500, { min: 0, max: 20000, group: 'Light' }), bow: p.float(1, { min: 0, max: 8, group: 'Light', description: 'Strength of the rainbow.' }),
   },
   inputs: { land: { type: 'land', required: true } }, outputs: { scene: { type: 'scene' } },
   async cook({ params: q, inputs, context }) {
@@ -49,7 +49,7 @@ export const weather = defineGenerator({
     /** The sea boils where a stream of lava enters it, while the stream runs. */
     const entries = l.entries.slice(0, 4).map((e) => ({ x: e.x, z: e.z, from: ERUPTION + e.at / LAVA_SPEED }));
     const write = (slot: number, time: number): GPUBufferBinding => {
-      const t = wrapDay(time), dir = sunDirection(t), sun = sunColour(t), e = eruption(t), dry = smooth(17.6, 20, t);
+      const t = wrapDay(time), dir = sunDirection(t), sun = sunColour(t), e = eruption(t), dry = smooth(16.8, 19, t);
       const data = new Float32Array(SLOT / 4), strikes = STRIKES.map((s) => ({ s, f: flash(s, t) })).filter((x) => x.f > 0.003).slice(0, 4);
       data.set([t, dt, l.options.peak, l.options.crater, e * q.jet, e * q.heat, e * q.ash, q.lift,
         q.layers, q.swirl, q.damp * smooth(10.6, 13, t) * (1 - smooth(15.5, 18.5, t)), q.rain * raining(t), q.fall, 0.04 + 0.25 * smooth(16.5, 18.6, t) + 3.4 * dry, q.density, q.carve,

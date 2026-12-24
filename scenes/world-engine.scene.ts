@@ -18,6 +18,7 @@ export default defineScene({
     { id: 'island', label: 'Rock, sea and magma', generator: 'world.island@1', inputs: { land: ref('land', 'land') } },
     { id: 'forest', label: 'Forest', generator: 'world.forest@1', inputs: { land: ref('land', 'land') } },
     { id: 'weather', label: 'Weather', generator: 'world.weather@1', inputs: { land: ref('land', 'land') } },
+    { id: 'bombs', label: 'Glowing rocks', generator: 'world.bombs@1', inputs: { land: ref('land', 'land') } },
     { id: 'sky', label: 'Sun, moon and lightning', generator: 'world.sky@1' },
     { id: 'ring', label: 'Ring of the hours', generator: 'world.day-ring@1' },
     { id: 'cam-world', label: 'The world', generator: 'camera.orbit@1', params: { targetY: -8, focalLength: 50, fStop: 11 } },
@@ -31,14 +32,14 @@ export default defineScene({
     track('cam-world', 'azimuth', 'smooth', [0, -62], [4.6, -72], [22.6, -55], [24, -62]), track('cam-world', 'elevation', 'smooth', [0, 22], [4.6, 17], [22.6, 24], [24, 22]), track('cam-world', 'distance', 'smooth', [0, 372], [4.6, 300], [22.6, 400], [24, 372]),
     // Close to the crater for the blast, then back and up with the column until all of it stands in the picture.
     track('cam-fire', 'azimuth', 'smooth', [4.6, -118], [9.4, -84]), track('cam-fire', 'elevation', 'smooth', [4.6, 13], [6, 8], [9.4, 6]), track('cam-fire', 'distance', 'smooth', [4.6, 96], [5.4, 120], [8, 345], [9.4, 360]),
-    track('cam-fire', 'targetY', 'smooth', [4.6, 39], [5.4, 50], [8, 38], [9.4, 35]),
+    track('cam-fire', 'targetY', 'smooth', [4.6, 38], [5.4, 47], [8, 38], [9.4, 35]),
     track('cam-steam', 'azimuth', 'linear', [9.4, -96], [13.2, -76]), track('cam-steam', 'elevation', 'smooth', [9.4, 9], [13.2, 13]), track('cam-steam', 'distance', 'smooth', [9.4, 74], [13.2, 128]), track('cam-steam', 'targetY', 'smooth', [9.4, 5], [13.2, 18]),
     track('cam-storm', 'azimuth', 'linear', [13.2, -84], [18.2, -60]), track('cam-storm', 'elevation', 'smooth', [13.2, 10], [18.2, 15]), track('cam-storm', 'distance', 'smooth', [13.2, 330], [18.2, 268]),
     // This camera goes round as fast as the sun behind it, so the rainbow stands still while the lens opens wide enough for all of it.
     track('cam-green', 'azimuth', 'linear', [18.2, -36], [22.6, 27]), track('cam-green', 'elevation', 'smooth', [18.2, 14], [20.8, 9], [22.6, 8]), track('cam-green', 'distance', 'smooth', [18.2, 205], [20.8, 180], [22.6, 188]),
     track('cam-green', 'targetY', 'smooth', [18.2, 14], [20.8, 18]), track('cam-green', 'focalLength', 'smooth', [18.2, 45], [20.6, 20]),
   ],
-  output: ['island', 'forest', 'ring', 'weather', 'sky'].map((n) => ref(n, 'scene')),
+  output: ['island', 'forest', 'ring', 'weather', 'bombs', 'sky'].map((n) => ref(n, 'scene')),
   shots: [
     { id: 'world', label: 'The world', start: 0, end: 4.6, camera: ref('cam-world', 'camera') },
     { id: 'fire', label: 'Fire', start: 4.6, end: 9.4, camera: ref('cam-fire', 'camera') },

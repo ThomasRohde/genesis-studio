@@ -4,6 +4,7 @@ import { defineScene, ref, type InstanceSet } from '@genesis/sdk';
 import { createLibrary } from '../src/index.ts';
 import { DAY, eruption, ERUPTION, filling, flash, LAVA_SPEED, night, pressure, raining, STRIKES, sunColour, sunDirection, wetness } from '../src/world/day.ts';
 import { LEVELS, packMarks, summits } from '../src/world/island.ts';
+import { throwBombs } from '../src/world/bombs.ts';
 import { drain, growLand, NEVER, route, type LandOptions } from '../src/world/land.ts';
 
 const options: LandOptions = { seed: 7, cells: 384, radius: 100, peak: 40, crater: 4.6, coast: 62, seaDepth: 15, flows: [-160, -12], wedge: 86 };
@@ -67,5 +68,16 @@ describe('forest', () => {
       for (let i = 0; i < s.count; i++) { const x = m[i * 12 + 3], y = m[i * 12 + 7], z = m[i * 12 + 11]; expect(y).toBeGreaterThan(0.1); expect(y).toBeCloseTo(land.heightAt(x, z), 2); expect(land.fromCut(x, z)).toBeGreaterThan(0.3); expect(Math.hypot(x, z)).toBeGreaterThan(options.crater); }
     });
     expect(count).toBeGreaterThan(1500);
+  });
+});
+
+describe('rocks from the crater', () => {
+  it('leave only while the vent is open, and end at the ground', () => {
+    const all = throwBombs(land, 300, 66, 46, 'test'); expect(all).toHaveLength(300);
+    for (const b of all) {
+      expect(eruption(b.at)).toBeGreaterThan(0); expect(b.until).toBeLessThan(8);
+      const x = b.vx * b.until, z = b.vz * b.until, y = 40 * 0.92 + b.vy * b.until - 23 * b.until ** 2;
+      expect(y).toBeLessThanOrEqual(land.fromCut(x, z) < 0 || Math.hypot(x, z) > 100 ? -44 : Math.max(0, land.heightAt(x, z)) + 0.01);
+    }
   });
 });

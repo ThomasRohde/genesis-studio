@@ -5,6 +5,7 @@ import { forest } from './forest.ts';
 import { sky } from './sky.ts';
 import { dayRing } from './ring.ts';
 import { weather } from './weather.ts';
+import { bombs } from './bombs.ts';
 
 export const land = defineGenerator({
   id: 'world.land', version: '1.0.0', category: 'world',
@@ -24,5 +25,5 @@ export const land = defineGenerator({
   cook: ({ params: q }) => ({ outputs: { land: growLand({ seed: q.seed, cells: q.detail, radius: q.radius, wedge: q.wedge, coast: q.coast, seaDepth: q.seaDepth, peak: q.peak, crater: q.crater, flows: [q.flowA, q.flowB] }) } }),
 });
 
-export { island, forest, sky, dayRing, weather };
-export const worldGenerators: readonly AnyGenerator[] = [land, island, forest, sky, dayRing, weather];
+export { island, forest, sky, dayRing, weather, bombs };
+export const worldGenerators: readonly AnyGenerator[] = [land, island, forest, sky, dayRing, weather, bombs];
