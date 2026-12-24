@@ -1,6 +1,6 @@
 # ADR 0003: Sketches run on origins of their own
 
-Date: 2026-12-24. Status: accepted by the architecture owner. The trial in tiny pictures (decision 5) is proposed, and the lead has not read it yet.
+Date: 2026-12-24. Status: accepted by the architecture owner. The trial in tiny pictures (decision 5) was added and accepted on the same day.
 
 A TSL sketch is JavaScript that runs while somebody is still typing it, and people paste sketches that they found. It needs WebGPU, and Chrome gives none to a frame without an origin. The sandbox of drafts (no origin, no GPU) therefore does not fit.
 
@@ -16,4 +16,5 @@ A TSL sketch is JavaScript that runs while somebody is still typing it, and peop
 ## What this does not cover
 
 - The policy of a page does not govern WebRTC, so a hostile sketch could send out what it knows. It knows its own text, the graphics card and what the person does with the mouse in its picture.
+- Loop limits and trials protect against accidents, not against malice. They run in the same frame as the sketch, so a hostile sketch can ask for the graphics card itself and give it work that nobody measured. That can stop the picture of every program for a moment, but it reads nothing.
 - A shader whose cost jumps from one moment to the next, or that is heavy only in a small part of the picture, can still take too long once. Windows may then reset the graphics driver. We tested up to 80 ms per picture and the limits with lowered numbers, but not a real reset.
