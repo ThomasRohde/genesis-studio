@@ -26,9 +26,12 @@ describe('scenes in the repository', () => {
     }
     for (const t of [0, 9, 20]) expect((await cooker.cook(machine, t)).scene.lights.some((l) => l.name === 'ray')).toBe(false);
   });
-  it('the vertical film differs from the wide one in its cameras only, and closes without a cut', async () => {
-    const parts = (d: SceneDocument) => ({ nodes: d.nodes.filter((n) => !n.id.startsWith('cam-')), tracks: d.tracks!.filter((t) => !t.node.startsWith('cam-')), cuts: d.shots.map((s) => [s.id, s.start, s.end]), output: d.output, grade: d.grade, seed: d.seed });
+  it('the vertical film differs from the wide one in its cameras, its dawn and its dusk only, and closes without a cut', async () => {
+    const parts = (d: SceneDocument) => ({ nodes: d.nodes.filter((n) => !n.id.startsWith('cam-')), tracks: d.tracks!.filter((t) => !/^(cam-|light$)/.test(t.node)), cuts: d.shots.map((s) => [s.id, s.start, s.end]), output: d.output, grade: d.grade, seed: d.seed });
     expect(parts(vertical)).toEqual(parts(machine)); expect(vertical.aspect).toEqual([9, 16]);
+    const middle = (d: SceneDocument) => d.tracks!.filter((t) => t.node === 'light').map((t) => [t.param, t.keys.filter((k) => k.t > 5 && k.t < 20)]);
+    expect(middle(vertical)).toEqual(middle(machine)); expect(middle(vertical).length).toBeGreaterThan(5);
+    for (const t of vertical.tracks!.filter((x) => x.node === 'light')) expect(t.keys.at(-1)!.value, t.param).toBe(t.keys[0].value);
     const c = await new Cooker(library).cook(vertical), first = c.pose(vertical.shots[0], 0), last = c.pose(vertical.shots.at(-1)!, vertical.duration);
     for (const k of ['position', 'target', 'up'] as const) first[k]!.forEach((x, i) => expect(last[k]![i]).toBeCloseTo(x, 6));
     expect([last.focalLength, last.fStop, last.focusDistance]).toEqual([first.focalLength, first.fStop, expect.closeTo(first.focusDistance!, 6)]);
