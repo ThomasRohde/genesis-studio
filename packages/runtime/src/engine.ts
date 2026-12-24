@@ -100,10 +100,24 @@ export class Engine {
     return post.finish(view.grade, seed);
   }
 
+  /** Whoever accumulates samples over several calls checks this first, because the tracer holds one picture. */
+  tracerOwner: unknown = null;
+  /** Compiles shaders and builds acceleration structures without drawing. Reports what the GPU objects to. */
+  async check(cooked: CookedScene): Promise<void> { this.tracerOwner = null; await this.tracer.prepare(cooked.scene); }
+
   /** Small preview of the open document, or of another one that stays closed. */
   thumbnail(o: { time: number; width: number; height: number; shot?: string }, doc?: SceneDocument): Promise<Uint8Array<ArrayBuffer>> {
     return this.exclusive(async () => {
       const cooked = doc ? await this.aside.cook(doc, o.time) : await this.cook(o.time);
+      // The preview cannot draw implicit shapes, so a scene of little else gets a quick traced picture.
+      if (cooked.scene.instances.some((s) => s.shape.kind === 'implicit') && cooked.scene.instances.every((s) => s.shape.kind === 'implicit' || s.count < 4)) {
+        await this.check(cooked);
+        this.tracer.reset(o.width, o.height);
+        const view = this.view(cooked, o);
+        for (let i = 0; i < 24; i++) await this.tracer.sample(view, { seed: 1 });
+        await this.smallPost.resolve(o.width, o.height, this.tracer.accum!, this.tracer.guide!, 24, 2);
+        return this.gpu.readRgba8(await this.smallPost.finish(cooked.document.grade, 1));
+      }
       return this.gpu.readRgba8(await this.preview(this.view(cooked, o), 1, this.smallPost));
     });
   }
@@ -124,7 +138,7 @@ export class Engine {
         const pixels = await this.gpu.readRgba8(await this.preview(view, seed));
         return { width, height, pixels, ms: performance.now() - began, samples: 0 };
       }
-      await this.tracer.prepare(cooked.scene);
+      await this.check(cooked);
       this.tracer.reset(width, height);
       for (let i = 0; i < samples && !options.cancelled?.(); i++) {
         await this.tracer.sample(view, { seed, ...(options.maxBounces !== undefined ? { maxBounces: options.maxBounces } : {}) });

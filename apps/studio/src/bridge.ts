@@ -22,12 +22,13 @@ export function createExecutor(engine: Engine, token: string): (method: string, 
     'scene.history': () => { const h = engine.timeline; return { cursor: h.cursor, steps: h.entries.map((e, i) => ({ step: i, label: e.label, author: e.author, at: new Date(e.at).toISOString() })) }; },
     'scene.validate': async ({ scene }: CommandInput<'scene.validate'>) => engine.exclusive(async () => {
       const cooked = await engine.cook(0, pick(scene));
+      await engine.check(cooked); // compiles every shader of the scene
       const diagnostics = [...cooked.diagnostics, ...checkLoop(cooked), ...engine.gpu.errors];
       return { ok: !diagnostics.some((d) => d.severity === 'error'), diagnostics };
     }),
     'scene.inspect': async ({ scene }: CommandInput<'scene.inspect'>) => engine.exclusive(async () => {
       const cooked = await engine.cook(0, pick(scene));
-      await engine.tracer.prepare(cooked.scene);
+      await engine.check(cooked);
       return {
         nodes: cooked.nodes, lights: cooked.scene.lights.map((l) => l.name), ...engine.stats(),
         instances: cooked.scene.instances.map((s) => ({ name: s.name, count: s.count, trianglesEach: s.shape.kind === 'mesh' ? s.shape.indices.length / 3 : s.shape.kind === 'sphere' ? 'exact sphere' : s.shape.kind, material: s.material.name, moves: s.dynamic })),

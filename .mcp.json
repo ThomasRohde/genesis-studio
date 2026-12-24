@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "genesis-studio": { "command": "node", "args": ["packages/agent/src/mcp.ts"] }
+  }
+}

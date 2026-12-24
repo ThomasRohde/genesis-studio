@@ -62,9 +62,13 @@ export class Session {
     return track ? sampleTrack(track, this.time) : (resolveParams(this.generatorOf(n).params, n.params ?? {}).values as Record<string, ParamValue>)[param];
   }
   /** Sets a value, or the key at the playhead when the parameter is animated. */
-  setParam(n: SceneNode, param: string, value: ParamValue): boolean {
-    const track = this.document.tracks?.find((t) => t.node === n.id && t.param === param);
-    return this.edit([track ? { op: 'set-track', value: { ...track, keys: this.withKey(track.keys, value) } } : { op: 'set-param', node: n.id, param, value }]);
+  setParam(n: SceneNode, param: string, value: ParamValue): boolean { return this.setParams(n, { [param]: value }); }
+  /** Several values as one step in the history. */
+  setParams(n: SceneNode, values: Readonly<Record<string, ParamValue>>, label?: string): boolean {
+    return this.edit(Object.entries(values).map(([param, value]): SceneEdit => {
+      const track = this.document.tracks?.find((t) => t.node === n.id && t.param === param);
+      return track ? { op: 'set-track', value: { ...track, keys: this.withKey(track.keys, value) } } : { op: 'set-param', node: n.id, param, value };
+    }), label);
   }
   private get frameStep(): number { return 1 / this.document.fps; }
   private withKey<K extends { t: number; value: ParamValue }>(keys: readonly K[], value: ParamValue): K[] {
@@ -165,7 +169,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     }
     if (!this.refine || !resting || this.readout.samples >= MAX_SAMPLES) return;
     const { tracer, post } = this.engine;
-    if (this.readout.samples === 0) { await tracer.prepare(cooked.scene); tracer.reset(w, h); }
+    if (this.readout.samples === 0 || this.engine.tracerOwner !== this) { await this.engine.check(cooked); tracer.reset(w, h); this.engine.tracerOwner = this; }
     const began = performance.now();
     await tracer.sample(view, { seed: 1 });
     const n = tracer.samples;

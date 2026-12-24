@@ -115,7 +115,8 @@ const portraits = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
 
 function Library({ session: s }: Props): JSX.Element {
   const [find, setFind] = useState('');
-  const all = s.engine.registry.list().filter((g) => `${g.title} ${g.summary} ${g.id} ${(g.tags ?? []).join(' ')}`.toLowerCase().includes(find.toLowerCase()));
+  const all = s.engine.registry.list().filter((g) => `${g.title} ${g.summary} ${g.id} ${(g.tags ?? []).join(' ')}`.toLowerCase().includes(find.toLowerCase()))
+    .sort((a, b) => Number(a.category === 'camera' || a.category === 'lighting') - Number(b.category === 'camera' || b.category === 'lighting'));
   return <div class="library">
     <input type="search" class="text" placeholder="Find a generator" aria-label="Find a generator" value={find} onInput={(e) => setFind(e.currentTarget.value)} />
     {all.length === 0 && <p class="hint">Nothing matches “{find}”.</p>}
@@ -183,9 +184,7 @@ function Stage({ session: s }: Props): JSX.Element {
       if (m.shiftKey) s.setParam(node, 'targetY', +(ty + (dy * dist) / 2400).toFixed(2));
       else {
         let a = az - dx * 0.25; while (a > 360) a -= 360; while (a < -360) a += 360;
-        const edits = [['azimuth', a], ['elevation', Math.min(89, Math.max(-20, elev + dy * 0.25))]] as const;
-        if (edits.some(([k]) => s.keyAt(node.id, k) !== 'none')) for (const [k, v] of edits) s.setParam(node, k, +v.toFixed(2));
-        else s.edit(edits.map(([param, v]) => ({ op: 'set-param', node: node.id, param, value: +v.toFixed(2) })), `Orbit ${node.label ?? node.id}`);
+        s.setParams(node, { azimuth: +a.toFixed(2), elevation: +Math.min(89, Math.max(-20, elev + dy * 0.25)).toFixed(2) }, `Orbit ${node.label ?? node.id}`);
       }
     };
     const up = (): void => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); };

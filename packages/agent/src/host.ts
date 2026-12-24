@@ -9,7 +9,7 @@ import { build, createServer as createVite } from 'vite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
 import { FROZEN, ROOT, STATE_DIR, STATE_FILE } from './client.ts';
-import { composeSheet, encodePng } from './png.ts';
+import { composeSheet, encodePng, LOOK, shrink } from './png.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 
 /**
@@ -125,6 +125,13 @@ const inside = (path: string): string => {
   mkdirSync(dirname(full), { recursive: true });
   return full;
 };
+/** A picture small enough for an agent to look at. Large renders get a reduced copy next to the host's state. */
+const lookAt = (path: string, width: number, height: number, rgba: Uint8Array): string => {
+  if (Math.max(width, height) <= LOOK) return relative(ROOT, path).replaceAll('\\', '/');
+  const small = shrink(width, height, rgba), out = join(STATE_DIR, 'look.png');
+  writeFileSync(out, encodePng(small.width, small.height, small.rgba));
+  return relative(ROOT, out).replaceAll('\\', '/');
+};
 const stamp = (): string => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 const base = (i: CommandInput<'render.frame'> | CommandInput<'render.sheet'> | CommandInput<'render.video'>): Omit<PageRender, 'upload' | 'time'> =>
@@ -144,7 +151,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const r = await pixels({ ...base(i), time: i.time });
     const out = inside(i.out ?? `out/frames/${i.scene ?? 'open'}-${stamp()}.png`);
     writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }));
-    return { path: relative(ROOT, out).replaceAll('\\', '/'), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
+    return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, r.rgba), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
   },
   'render.sheet': async (i) => {
     type Tile = { label: string; request: Omit<PageRender, 'upload'> };
@@ -161,7 +168,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const sheet = composeSheet(images, i.width, i.height, i.columns ?? Math.ceil(Math.sqrt(tiles.length)));
     const out = inside(i.out ?? `out/sheets/${i.scene ?? 'open'}-${stamp()}.png`);
     writeFileSync(out, encodePng(sheet.width, sheet.height, sheet.rgba));
-    return { path: relative(ROOT, out).replaceAll('\\', '/'), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend };
+    return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, sheet.width, sheet.height, sheet.rgba), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend };
   },
   'render.video': async (i) => {
     const doc = (await ask('page.document', clean({ scene: i.scene, edits: i.edits }))) as SceneDocument;

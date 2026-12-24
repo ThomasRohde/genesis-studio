@@ -29,6 +29,20 @@ export function encodePng(width: number, height: number, rgba: Uint8Array, text:
   ]);
 }
 
+/** Longest side that agents see at full detail. */
+export const LOOK = 1568;
+/** Averages blocks of pixels until the longest side fits. */
+export function shrink(width: number, height: number, rgba: Uint8Array, longest = LOOK): { width: number; height: number; rgba: Uint8Array } {
+  const k = Math.max(width, height) / longest;
+  if (k <= 1) return { width, height, rgba };
+  const w = Math.floor(width / k), h = Math.floor(height / k), out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const x0 = Math.floor(x * k), x1 = Math.max(x0 + 1, Math.floor((x + 1) * k)), y0 = Math.floor(y * k), y1 = Math.max(y0 + 1, Math.floor((y + 1) * k)), n = (x1 - x0) * (y1 - y0);
+    for (let c = 0; c < 4; c++) { let s = 0; for (let v = y0; v < y1; v++) for (let u = x0; u < x1; u++) s += rgba[(v * width + u) * 4 + c]; out[(y * w + x) * 4 + c] = s / n; }
+  }
+  return { width: w, height: h, rgba: out };
+}
+
 /** Copies tiles into one picture, in reading order, with a dark gutter. */
 export function composeSheet(tiles: readonly Uint8Array[], width: number, height: number, columns: number, gutter = 6): { width: number; height: number; rgba: Uint8Array } {
   const rows = Math.ceil(tiles.length / columns), W = columns * (width + gutter) + gutter, H = rows * (height + gutter) + gutter;

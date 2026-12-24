@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+import { readFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { call, connect, ROOT } from './client.ts';
+import { commands, type CommandName } from './protocol.ts';
+
+/**
+ * MCP server over stdio. Every tool comes from the protocol table, so it can do what the CLI can do.
+ * Renders return the picture itself, because an agent has to look at what it made.
+ */
+const READS = /\.(status|list|get|history|validate|inspect|describe)$/;
+const instructions = `Genesis Studio makes pictures and films from code. Work in a loop: edit the scene, validate it, render a small frame, look at it, criticise it, refine it.
+Start with scene_list and generators_list. generators_describe gives the parameters of a generator. scene_open and scene_edit work on the open scene, which a person may be watching in the studio window.
+render_frame with mode "preview" is instant. mode "final" is path traced: 16 to 32 samples for a look, 128 or more for judging. render_sheet compares times, shots, variations or parameter values in one picture.
+Never call a picture good before you have looked at it.`;
+
+async function run(command: CommandName, input: unknown): Promise<CallToolResult> {
+  const reply = await call(await connect(), command, input);
+  if (!reply.ok) return { isError: true, content: [{ type: 'text', text: reply.diagnostics.map((d) => `${d.severity} [${d.code}]${d.path ? ` ${d.path}:` : ''} ${d.message}${d.hint ? `\nhint: ${d.hint}` : ''}`).join('\n') }] };
+  const result = reply.result, look = (result as { look?: string } | null)?.look;
+  const text = { type: 'text' as const, text: JSON.stringify(result, null, 2) };
+  const structured = result !== null && typeof result === 'object' && !Array.isArray(result) ? { structuredContent: result as Record<string, unknown> } : {};
+  if (!look) return { content: [text], ...structured };
+  return { content: [{ type: 'image', mimeType: 'image/png', data: readFileSync(isAbsolute(look) ? look : join(ROOT, look)).toString('base64') }, text], ...structured };
+}
+
+serveStdio(() => {
+  const server = new McpServer({ name: 'genesis-studio', version: '0.1.0' }, { capabilities: { tools: {} }, instructions });
+  for (const [name, c] of Object.entries(commands) as [CommandName, (typeof commands)[CommandName]][]) {
+    server.registerTool(name.replace('.', '_'), {
+      description: c.about, inputSchema: c.input,
+      annotations: { readOnlyHint: READS.test(name), destructiveHint: false, openWorldHint: false },
+    }, async (input: unknown) => {
+      try { return await run(name, input); } catch (e) { return { isError: true, content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }] }; }
+    });
+  }
+  return server;
+});
