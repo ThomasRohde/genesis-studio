@@ -1,8 +1,8 @@
-import { BufferAttribute, BufferGeometry, DoubleSide, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, Scene, SphereGeometry, StorageBufferAttribute, WebGPURenderer, type Node } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, DoubleSide, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, Scene, SphereGeometry, StorageBufferAttribute, Vector2, WebGPURenderer, type Node } from 'three/webgpu';
 import { cameraPosition, float, frontFacing, instanceIndex, normalGeometry, positionGeometry, storage, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
 import { SURFACE_WGSL, type AreaLight, type InstanceSet, type SceneValue, type Shape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
-import type { FrameView } from './frame.ts';
+import { LOOKS, type FrameView } from './frame.ts';
 import { FILM_WGSL } from './film.wgsl.ts';
 import { lightFrame } from './pathtracer.ts';
 import { DEFAULT_ENVIRONMENT } from './pathtracer.wgsl.ts';
@@ -27,6 +27,20 @@ fn lobe_dir(wo: vec3f, ax: f32, ay: f32, u: vec2f) -> vec3f {
   let s = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
   let h = vec3f(s * cos(phi), s * sin(phi), z) + w;
   return reflect(-wo, normalize(vec3f(h.x * ax, h.y * ay, max(h.z, 1e-6))));
+}
+// The looks that show data, in the order of LOOKS. The result is display-encoded.
+fn data_look(look: i32, p: vec3f, n: vec3f, wo: vec3f, base: vec3f, roughness: f32, depth: f32, part: f32) -> vec3f {
+  // Derivatives need uniform control flow, and the caller branches on a uniform.
+  let flat_n = normalize(cross(dpdx(p), dpdy(p)));
+  switch look {
+    case 1: { return vec3f(0.16 + 0.5 * saturate(dot(n, wo)) + 0.2 * (0.5 + 0.5 * n.y)); }
+    case 2: { return vec3f(0.16 + 0.5 * abs(dot(flat_n, wo)) + 0.2 * (0.5 + 0.5 * flat_n.y * sign(dot(flat_n, wo)))); }
+    case 3: { return n * 0.5 + 0.5; }
+    case 4: { return pow(saturate(base), vec3f(1.0 / 2.2)); }
+    case 5: { return vec3f(roughness); }
+    case 6: { return vec3f(saturate(0.5 - 0.5 * log2(max(depth, 1e-6)))); }
+    default: { return (0.35 + 0.65 * saturate(dot(n, wo))) * (0.55 + 0.4 * cos(6.2831853 * (part + vec3f(0.0, 0.33, 0.67)))); }
+  }
 }
 // Light seen along a cone. Its edges are as soft as the cone is wide.
 fn lights_along(lights: ptr<storage, array<vec4f>, read>, count: i32, p: vec3f, d: vec3f, cone: f32) -> vec3f {
@@ -53,7 +67,7 @@ fn lights_along(lights: ptr<storage, array<vec4f>, read>, count: i32, p: vec3f, 
 
 const shade = (finish: string | null): string => /* wgsl */ `
 fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<storage, array<vec4f>, read>, id: u32, op: vec3f, on: vec3f, eye: vec3f,
-                base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool) -> vec4f {
+                base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool, view_look: vec2f, part: f32) -> vec4f {
   let m0 = rows[id * 3u]; let m1 = rows[id * 3u + 1u]; let m2 = rows[id * 3u + 2u];
   let h = vec4f(op, 1.0); let p = vec3f(dot(m0, h), dot(m1, h), dot(m2, h));
   let size = max(1e-6, length(vec3f(m0.x, m1.x, m2.x)));
@@ -69,6 +83,7 @@ fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<
   var t = row_vec(m0, m1, m2, s.tangent); t -= n * dot(n, t);
   if (dot(t, t) < 1e-8) { t = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9); t -= n * dot(n, t); }
   t = normalize(t); let b = cross(n, t);
+  if (view_look.x > 0.5) { return vec4f(data_look(i32(view_look.x), p, n, wo, s.base, s.roughness, dist / view_look.y, fract(part * 0.7548776662 + f32(id) * 0.61803398875)), 1.0); }
   let wl = vec3f(dot(wo, t), dot(wo, b), dot(wo, n));
   // Widen the lobe where a pixel covers many normals, so that small parts do not sparkle.
   let bend = min(0.18, 0.5 * dot(fwidth(n), fwidth(n)));
@@ -118,6 +133,10 @@ export class RasterPreview {
   private readonly camera = new PerspectiveCamera();
   private readonly targets = new Map<string, RenderTarget>();
   private readonly pixel = uniform(0.001);
+  /** Number of the look, and the distance that counts as the middle of the depth look. */
+  private readonly look = uniform(new Vector2(0, 1));
+  /** Differs from mesh to mesh without a pipeline of its own. */
+  private readonly part = uniform(0).onObjectUpdate(({ object }) => object?.id ?? 0);
   private readonly geometries = new Map<Shape, BufferGeometry>();
   /** Least recently used first. The studio switches between the open scene and thumbnails all the time. */
   private readonly stages = new Map<SceneValue, Stage>();
@@ -182,7 +201,7 @@ export class RasterPreview {
       material.fragmentNode = fn(
         lightNode, float(scene.lights.length).toInt(), rows, varying(instanceIndex).toUint(), varying(positionGeometry), varying(normalGeometry), cameraPosition,
         c(m.baseColor, m.metallic), c([m.roughness, m.anisotropy ?? 0, m.coat ?? 0, m.ior ?? 1.5]), c([m.filmThickness ?? 0, m.filmIor ?? 1.5, 0, 0]),
-        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(m.absorption ?? [0, 0, 0], m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, frontFacing,
+        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(m.absorption ?? [0, 0, 0], m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, frontFacing, this.look, this.part,
       ) as never;
       const mesh = new Mesh(geometry, material);
       mesh.count = set.count; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
@@ -219,6 +238,7 @@ export class RasterPreview {
     c.position.set(...pose.position); c.up.set(...(pose.up ?? [0, 1, 0])); c.lookAt(...pose.target);
     c.updateProjectionMatrix(); c.updateMatrixWorld();
     this.pixel.value = 36 / pose.focalLength / w;
+    this.look.value.set(LOOKS.indexOf(view.look ?? 'picture'), d);
     this.renderer.setRenderTarget(target);
     this.renderer.render(stage.scene, c);
     // The one use of Three's internals. The version is pinned for this line.

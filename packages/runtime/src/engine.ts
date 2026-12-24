@@ -93,11 +93,11 @@ export class Engine {
     return { scene: cooked.scene, camera: (t) => cooked.pose(shot, t), time: o.time, shutter: d.shutter / d.fps, width: o.width, height: o.height, metresPerUnit: d.metresPerUnit, grade: d.grade };
   }
 
-  /** Real-time picture through the same grade as the final. Three.js loads on first use. Call it inside `exclusive`. */
+  /** Real-time picture through the same grade as the final. Looks that show data skip the grade. Three.js loads on first use. Call it inside `exclusive`. */
   async preview(view: FrameView, seed = 1, post = this.post): Promise<GPUTexture> {
     this.raster ??= import('@genesis/render/raster').then((m) => m.RasterPreview.create(this.gpu));
     (await this.raster).render(view, post.target(view.width, view.height));
-    return post.finish(view.grade, seed);
+    return view.look && view.look !== 'picture' ? post.hdr : post.finish(view.grade, seed);
   }
 
   /** Whoever accumulates samples over several calls checks this first, because the tracer holds one picture. */

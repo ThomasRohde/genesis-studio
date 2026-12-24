@@ -1,5 +1,9 @@
 import type { CameraPose, Grade, SceneValue } from '@genesis/sdk';
 
+/** Ways to draw the scene. Everything but `picture` shows data, already display-encoded, and skips the grade. */
+export const LOOKS = ['picture', 'clay', 'facets', 'normal', 'albedo', 'roughness', 'depth', 'parts'] as const;
+export type Look = (typeof LOOKS)[number];
+
 /** What every render backend needs to produce one picture. */
 export interface FrameView {
   readonly scene: SceneValue;
@@ -12,6 +16,8 @@ export interface FrameView {
   readonly height: number;
   readonly metresPerUnit: number;
   readonly grade: Grade;
+  /** Only the raster preview draws looks. Defaults to `picture`. */
+  readonly look?: Look;
 }
 
 export interface CameraBasis { position: [number, number, number]; right: [number, number, number]; up: [number, number, number]; forward: [number, number, number]; lensRadius: number; focus: number; pixelAngle: number }
