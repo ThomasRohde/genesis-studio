@@ -125,6 +125,9 @@ importers:
       '@genesis/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@genesis/simulation':
+        specifier: workspace:*
+        version: link:../simulation
 
   packages/render:
     dependencies:
@@ -151,6 +154,16 @@ importers:
         version: link:../sdk
 
   packages/sdk: {}
+
+  packages/simulation:
+    dependencies:
+      '@genesis/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+    devDependencies:
+      '@genesis/gpu':
+        specifier: workspace:*
+        version: link:../gpu
 
 packages:
 
