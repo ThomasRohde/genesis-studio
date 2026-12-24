@@ -11,22 +11,34 @@ Progress is measured in working capability and looked-at pictures, not in files.
 - [x] MCP server
 - [x] Rendered loop
 
-## Milestone 2: independent workstreams
-| Stream | Owns | First result |
-|---|---|---|
-| Implicit architecture | `packages/library/src/implicit`, its scenes | Infinite Cathedral |
-| Simulation | `packages/simulation` (new), its scenes | Emergence, then Liquid Alchemy |
-| Quality and performance | `packages/*/test`, `tools/` | Visual regression on `calibration`, performance budgets |
+## Milestone 2: the flagships
+State on 2026-12-24. "Score" is the average without performance from an independent critic who saw only pictures; critics differ, so small steps say little.
 
-## Milestone 3: after the slice, because they touch its files
-- Optics, in the renderer: beams traced forwards, caustics, dispersion, soap films, gratings, pulses of light. The Light Laboratory uses all of them; four independent critiques are done (`docs/evaluations/light-laboratory.md`), and the final film is next.
-- Grid shape for liquids and smoke, with the simulation stream.
-- Studio depth, done: curve editor, source and shader editor with hot reload, viewport modes, profiling panel, projects.
-- Cinematic production, done: films that continue, camera language, 10-bit, transparent output, 4K (measured with short tests, no full 4K film yet).
-- Perfect Order and World Engine.
+| Scene | State | Last score | Next |
+|---|---|---|---|
+| Perpetual Machine | First film finished | 7.1 | Second version: dark opening, a light that ignites the metal, an ending that is the opening |
+| Infinite Cathedral | Fifth version ready | 7.1, for the fourth | Final film |
+| Emergence | First film finished | 6.5 | Second version, with a new timeline |
+| The Light Laboratory | Fifth version ready | 5.9, for the fourth | Final film |
+| Liquid Alchemy | Scene and simulation work | none yet | Critique, final film |
+| World Engine | First version | none yet | Critique, final film |
+| Perfect Order | First version | none yet | Light, critique, final film |
+
+Perpetual Machine and Emergence also have a vertical version for tall screens.
+
+## Milestone 3: the studio and its tools
+- [x] Renderer: beams traced forwards, caustics, dispersion, soap films, gratings, pulses of light, fog, unlit materials, a denoiser that knows the lens
+- [x] Studio depth: curve editor, source and shader editor with hot reload, viewport modes, profiler, projects
+- [x] Sketches in TSL on origins of their own (`adr/0003-sketch-origin.md`)
+- [x] Cinematic production: films that continue, camera language, 10-bit, transparent output, 4K stills and short tests, reels
+- [x] Quality checks for shaders, physics, optics, transparency, pictures, budgets, lifecycle and playback (`../tools/README.md`)
+- [x] Faster preview: Perpetual Machine and The Light Laboratory shade each pixel once
+- [ ] Sound computed by code, with a view where a person watches and decides. Engine, commands and panels are there. The first soundtrack is a draft
+- [ ] A full film in 4K, and the showreel
 
 ## Known limits
 - The GPU is a laptop RTX 4060 with 8 GB that other programs also use. Two render-heavy streams at once is a sensible ceiling.
+- Scenes whose subject is an implicit or traced shape play as one traced sample at a lower resolution, at 4 to 19 pictures per second (`../tools/README.md`).
 - The preview has no shadows and no reflections between parts. Clear stones look milky in it.
 - The denoiser works on single frames, so low sample counts can shimmer in motion.
 - Glass focuses the light of a `BeamLight`. It only tints the shadows of area lights.
