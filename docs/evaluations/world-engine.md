@@ -16,6 +16,23 @@ Rounds 1 to 5 were my own, on stills, and gave no scores. Rounds 6 and 7 each ha
 
 The average without performance is 6.25 in round 6 and 6.1 in round 7. The corrections after round 6 did not raise the score. Two critics can differ by more than this gap, so it shows no progress and no clear loss.
 
+## Round 8: after the design changes
+
+A third new critic saw 14 stills and four sheets of the whole day, made from the scene of bd9e37b on main 1f2826a. Average without performance: 6.6. Composition 7, lighting and materials 6.5, motion 6 (low certainty), geometric richness 7.5, originality 6.5, complexity 7, technical execution 5.5, emotional impact 6.5. The critic told the story correctly from the pictures, but would not show the film yet, because the lava looks broken where it meets the sea.
+
+A picture without weather shows the lava in one piece: the steam hid its last part. The changes below were seen only in small processor pictures (320 × 180) so far.
+
+| Finding | State |
+|---|---|
+| Lava stops on the slope, a glowing patch floats on the sea | Steam starts seaward of the stream and leans over only higher up. A dark crust near the shore, no glow under water. The last metres are still partly behind steam |
+| Rainbow too thick, white in the middle | Thinner, fainter, with colours that overlap less |
+| Lightning small and without effect | Thicker bolts, more light on cloud and land, a strong strike at 17.05 s |
+| The day sky looks like night, the dawn is dull | Both brighter, the dawn rose |
+| Rain like drapes | Finer threads |
+| A gap between storm and cap of ash | The storm is taller over the mountain |
+| A small cloud beside the conduit | No cloud passes in front of the cut |
+| Sea floor lumps, flat waterfalls, dark hole of the cut, edges at the faults | Unchanged |
+
 ## Round 7: test stills and the whole day
 
 The critic saw 14 stills at 960 × 540 (12 with 32 samples, two with 256) and four sheets with four frames per second of the whole day. The pictures were made from 6547444. The critic would not show the film at a festival yet, because the rainbow at the end looks cut off.

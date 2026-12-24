@@ -66,9 +66,9 @@ export interface Strike { readonly at: number; readonly x: number; readonly z: n
 /** Volcanic lightning. No two strikes come closer than 0.36 s, so the picture never flashes more than three times a second. */
 export const STRIKES: readonly Strike[] = [
   { at: 9.0, x: 5, z: -3, top: 47, power: 0.45, hidden: true }, { at: 11.15, x: -9, z: -7, top: 52, power: 0.6, hidden: true },
-  { at: 12.55, x: 10, z: 4, top: 50, power: 0.7, hidden: true }, { at: 13.55, x: -24, z: -16, top: 46, power: 1, hidden: false }, { at: 14.05, x: 12, z: -18, top: 54, power: 0.7, hidden: true },
-  { at: 14.85, x: 23, z: 3, top: 47, power: 1.15, hidden: false }, { at: 15.6, x: -8, z: -30, top: 50, power: 0.8, hidden: true }, { at: 16.05, x: -31, z: 9, top: 45, power: 1.25, hidden: false },
-  { at: 16.95, x: 15, z: -26, top: 48, power: 0.75, hidden: true }, { at: 17.6, x: 34, z: -14, top: 44, power: 0.8, hidden: false },
+  { at: 12.55, x: 10, z: 4, top: 50, power: 0.7, hidden: true }, { at: 13.55, x: -30, z: -26, top: 46, power: 1, hidden: false }, { at: 14.05, x: 12, z: -18, top: 54, power: 0.7, hidden: true },
+  { at: 14.85, x: 42, z: -22, top: 47, power: 1.15, hidden: false }, { at: 15.6, x: -8, z: -30, top: 50, power: 0.8, hidden: true }, { at: 16.05, x: -46, z: -14, top: 45, power: 1.4, hidden: false },
+  { at: 17.05, x: 46, z: -4, top: 48, power: 1.6, hidden: false }, { at: 17.6, x: 34, z: -14, top: 44, power: 0.8, hidden: false },
 ];
 /** Light of one strike: a hard flash, one weaker return stroke, and an afterglow. */
 export function flash(s: Strike, time: number): number {
