@@ -28,7 +28,7 @@ export class Easel implements Turner {
   private readonly result = monaco.editor.createModel('', WGSL);
   private frame: HTMLIFrameElement | null = null; private box: HTMLElement | null = null;
   state: 'closed' | 'starting' | 'running' | 'stopped' = 'closed'; /** Why nothing runs. */ why = '';
-  playing = true; ms = 0; busy = false;
+  private began = 0; playing = true; ms = 0; busy = false;
   names: readonly string[] = []; methods: readonly string[] = []; notes: readonly Note[] = [];
   private made: readonly Made[] = []; private ran = ''; private shaders = { vertex: EMPTY, fragment: EMPTY }; private list: Listing = { text: '', from: [], margin: [] };
   whole = false; subject: TslSubject | null = null; showing: Showing | null = null; shown: { readonly name: string; readonly mark: string } | null = null;
@@ -44,7 +44,7 @@ export class Easel implements Turner {
     if (!this.all.some((x) => x.id === this.kept.now)) this.kept.now = EXAMPLES[0].id;
     addEventListener('pagehide', () => this.keep());
     addEventListener('message', (e) => { if (this.frame && e.source === this.frame.contentWindow && e.origin === this.origin) this.listen_(e.data as Report); });
-    setInterval(() => { if (this.sent && performance.now() - this.sent.at > PATIENCE && document.visibilityState === 'visible') this.stop('The sketch gave no answer and was stopped. Look for a loop without an end, then run it again.', true); }, 1000);
+    setInterval(() => { if (this.sent && performance.now() - this.sent.at > PATIENCE && document.visibilityState === 'visible') this.stop('The sketch gave no answer and was stopped. Look for a loop without an end, then run it again.', true); else if (this.state === 'starting' && performance.now() - this.began > 25_000) this.stop('The page for sketches did not answer. The studio\'s host is probably older than this editor. Stop it with "host.stop", then open the studio again.'); }, 1000);
     connectTsl((m) => (m === this.model ? { teach: this.teach, made: this.fresh, names: this.names, methods: this.methods, findings: this.notes } : null));
   }
   private get origin(): string { return `http://localhost:${location.port}`; }
@@ -77,7 +77,7 @@ export class Easel implements Turner {
   go(id: string): void {
     if (!this.all.some((x) => x.id === id)) return;
     this.hide(); this.kept.now = id; this.keep(); this.notes = []; this.subject = null; this.made = []; this.ran = '';
-    this.present(); if (this.state === 'stopped') this.open(); else this.run();
+    this.present(); if (this.box && (this.state === 'stopped' || this.kept.hung.includes(id))) this.open(); else this.run();
     this.redraw();
   }
   add(): void {
@@ -110,9 +110,13 @@ export class Easel implements Turner {
     const f = this.box.ownerDocument.createElement('iframe');
     // The origin is another one than that of the studio, so `allow-same-origin` gives the sketch nothing of ours. It needs it for WebGPU.
     f.setAttribute('sandbox', 'allow-scripts allow-same-origin'); f.referrerPolicy = 'no-referrer'; f.title = 'Picture of the sketch'; f.src = `${this.origin}/sketch`;
-    this.frame = f; this.state = 'starting'; this.why = ''; this.box.append(f); this.redraw();
+    this.frame = f; this.began = performance.now(); this.state = 'starting'; this.why = ''; this.box.append(f); this.redraw();
   }
-  stop(why = 'Stopped.', hung = false): void { if (hung) this.hangs(this.kept.now); clearTimeout(this.timers.tried); localStorage.removeItem(TRIED); this.drop(); this.state = 'stopped'; this.why = why; this.redraw(); }
+  stop(why = 'Stopped.', hung = false): void {
+    // Whoever presses Stop because nothing happens means the same.
+    if (hung || (this.sent && performance.now() - this.sent.at > 2500)) this.hangs(this.kept.now);
+    clearTimeout(this.timers.tried); localStorage.removeItem(TRIED); this.drop(); this.state = 'stopped'; this.why = why; this.redraw();
+  }
   play(on: boolean): void { this.playing = on; this.tell({ do: 'play', on }); this.redraw(); }
   private tell(o: Order): void { this.frame?.contentWindow?.postMessage(o, this.origin); }
   private later(): void { clearTimeout(this.timers.run); this.timers.run = window.setTimeout(() => this.run(), 220); }
