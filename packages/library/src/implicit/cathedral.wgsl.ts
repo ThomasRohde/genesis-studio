@@ -71,18 +71,29 @@ fn ${id}_field(p: vec3f, a: vec4f, b: vec4f) -> ${id}_Field {
     let hall = max(side, -q.y);
     let coarse = out.wall / pitch;                                 // distance to what the coarser halls left, walls only
 
-    // Shafts and ribs hug the profile of the hall. They stand between the arcades of the next level.
     let grow = 1.0 - shrink / a.x;
+    let ring = vec2f(rr - a.w, q.y - (h.y + sqrt(h.w * h.w - (a.w * 0.7071 + h.z) * (a.w * 0.7071 + h.z))));
+    let px = abs(q.x - 0.5 + b.z); let pz = abs(q.z - 0.5 + b.z);
+    let o1 = max(side - 0.034 * grow, -coarse - 0.012); let o2 = max(side - 0.017 * grow, -coarse - 0.03);
+    // All ornament lies close to an arch, to a pane or to the rose, and never far out in a coarser hall. Elsewhere this bound will do.
+    var t = max(min(min(abs(ax), abs(az)) - 0.05, min(min(px, pz) - 0.012, max(abs(ring.y), ring.x) - 0.02)), coarse - 0.02);
+    if (t < 0.02) {
+    // Shafts and ribs hug the profile of the hall. They stand between the arcades of the next level.
     let rib = b.y * (1.0 + 0.7 * exp(-pow((q.y - h.y) / 0.014, 2.0)) + 0.9 * exp(-q.y / 0.012)) * grow;
     let mz = abs(q.z - a.x - round((q.z - a.x) * 3.0) / 3.0); let mx = abs(q.x - a.x - round((q.x - a.x) * 3.0) / 3.0);
     let nz = abs(mz - 1.9 * b.y); let nx = abs(mx - 1.9 * b.y);
-    var t = min(length(vec2f(az + rib * 0.6, mz)) - rib, length(vec2f(az + rib * 0.3, nz)) - rib * 0.6);
+    t = min(length(vec2f(az + rib * 0.6, mz)) - rib, length(vec2f(az + rib * 0.3, nz)) - rib * 0.6);
     t = min(t, min(length(vec2f(ax + rib * 0.6, mx)) - rib, length(vec2f(ax + rib * 0.3, nx)) - rib * 0.6));
     // Groin ribs where two halls cross, held by a ring under the lantern.
     let g = ${id}_ogive((q.x + q.z) * 0.5, q.y, h) + shrink; let n = abs(q.x - q.z) * 0.7071;
     t = min(t, length(vec2f(g + rib * 0.5, n)) - rib * 0.9);
-    let ring = vec2f(rr - a.w, q.y - (h.y + sqrt(h.w * h.w - (a.w * 0.7071 + h.z) * (a.w * 0.7071 + h.z))));
     t = min(t, length(ring) - rib * 1.15);
+    // A pierced rose closes the lantern. Its light falls to the floor in separate beams.
+    let m = vec2f(max(q.x, q.z), min(q.x, q.z));
+    let holes = min(min(rr - 0.019, length(m - vec2f(0.0499, 0.0207)) - 0.0165), min(length(m - vec2f(0.077, 0.0)), length(m - vec2f(0.0545, 0.0545))) - 0.0075);
+    t = min(t, max(max(abs(ring.y - 0.012) - 0.004, rr - a.w - 0.004), -holes) + shrink);
+    // Only the eye is open. The petals hold glass.
+    out.glass = min(out.glass, max(max(max(abs(ring.y - 0.012) - 0.003, rr - a.w - 0.004), 0.021 - rr) + shrink, coarse - b.y * 1.5) * pitch);
     // String course at the springing, where a wall stands behind it.
     let sill = q.y - h.y;
     t = min(t, min(max(length(vec2f(q.x - h.x, sill)) - b.y * 0.8, -ax - b.y), max(length(vec2f(q.z - h.x, sill)) - b.y * 0.8, -az - b.y)));
@@ -91,7 +102,6 @@ fn ${id}_field(p: vec3f, a: vec4f, b: vec4f) -> ${id}_Field {
 
     // The mouth of a hall in a coarser wall is a portal: two receding orders, each edged with a roll.
     let roll = 0.0085 * grow;
-    let o1 = max(side - 0.034 * grow, -coarse - 0.012); let o2 = max(side - 0.017 * grow, -coarse - 0.03);
     if (k > first) {
       t = min(t, length(vec2f(side - 0.034 * grow, coarse)) - roll);
       t = min(t, length(vec2f(side - 0.017 * grow, coarse + 0.012)) - roll);
@@ -100,17 +110,19 @@ fn ${id}_field(p: vec3f, a: vec4f, b: vec4f) -> ${id}_Field {
 
     // Upper storeys are glazed just behind their mouths. Halls on the ground stay open under a tympanum of bare tracery.
     let storey = floor(l.y); let glazed = storey - 3.0 * floor(storey / 3.0) > 0.5;
-    let px = abs(q.x - 0.5 + b.z); let pz = abs(q.z - 0.5 + b.z);
     let bed = coarse + b.z * 0.8;                                  // tracery needs a wall around it
     let bar = select(0.0075, 0.0065, glazed) * grow; let foot = select(h.y - q.y, -1.0, glazed);
     let tx = max(${id}_tracery(q.z, q.y, h), foot); let tz = max(${id}_tracery(q.x, q.y, h), foot);
     t = min(t, max(min(max(length(vec2f(tx, px)) - bar, ax), max(length(vec2f(tz, pz)) - bar, az)), bed));
     if (glazed) { out.glass = min(out.glass, min(max(max(ax, px - 0.004), bed), max(max(az, pz - 0.004), bed)) * pitch); }
     else { t = min(t, max(min(max(length(vec2f(sill, px)) - bar * 1.5, ax), max(length(vec2f(sill, pz)) - bar * 1.5, az)), bed)); }
+    }
     t = max(t, 0.02 - shield / pitch);                               // nothing finer grows through a closed web
     out.trim = min(out.trim, max(t, -q.y) * pitch * 0.9);
 
-    let carved = -min(min(hall, lantern), max(min(o1, o2), -q.y)) * pitch;
+    // Under a floor the hall above is near. Without it the distance would jump there, and normals would sample the jump.
+    let under = max(1.0 - q.y, min(q.x, q.z) - a.x);
+    let carved = -min(min(hall, min(lantern, under)), max(min(o1, o2), -q.y)) * pitch;
     out.stone = max(out.stone, carved);
     // A closed web carries each vault. Only the next level may break through it, so no splinters hang from the crown.
     shield = min(shield, max(web, carved)); out.trim = min(out.trim, shield * 0.9);
@@ -150,12 +162,19 @@ fn fin_cathedral_glass(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   let first = i32(ceil(lod - 3.7)); var pitch = pow(3.0, -f32(first));
   for (var k = first; f32(k) < lod + b.x; k++) {
     let l = fin_cathedral_home(fin_cathedral_lattice(p, k, pitch), k); let i = round(l); let q = abs(l - i); let y = l.y - floor(l.y);
+    if (length(q.xz) < a.w + 0.004 && y > a.y && y < 0.9 && abs((*s).n.y) > 0.9) {       // the rose under a lantern
+      let v = l.xz - i.xz; let petal = floor(atan2(v.y, v.x) / 6.2831853 * 8.0 + 8.0); let odd = petal - 2.0 * floor(petal * 0.5);
+      let outer = smoothstep(0.066, 0.068, length(v));
+      (*s).emission = mix(mix(vec3f(0.02, 0.09, 1.0), vec3f(1.0, 0.04, 0.02), odd), vec3f(1.0, 0.45, 0.06), outer) * b.w * 1.2;
+      (*s).base = vec3f(0.02); (*s).roughness = 0.25; return;
+    }
     let storey = floor(l.y);
     if (storey - 3.0 * floor(storey / 3.0) > 0.5) {
       let dx = max(abs(q.x - 0.5 + b.z), max(q.z - a.x, 0.0)) * pitch; let dz = max(abs(q.z - 0.5 + b.z), max(q.x - a.x, 0.0)) * pitch;
       if (dx < best && fin_cathedral_ogive(q.z, y, h) < 0.01) { best = dx; uv = vec2f(l.z - i.z, y); cell = vec3f(i.x * 2.0 + sign(l.x - i.x), storey, i.z * 2.0); level = k; px = pitch; }
       if (dz < best && fin_cathedral_ogive(q.x, y, h) < 0.01) { best = dz; uv = vec2f(l.x - i.x, y); cell = vec3f(i.x * 2.0, storey, i.z * 2.0 + sign(l.z - i.z)); level = k; px = pitch; }
     }
+    if (best < 0.006 * pitch) { break; }                             // the largest window that has a pane here owns it
     pitch /= 3.0;
   }
   let w = clamp((*s).footprint / px, 1e-4, 0.05);       // one pixel in window units
@@ -177,7 +196,9 @@ fn fin_cathedral_glass(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   let came = min(min(abs(m), abs(border)), select(1.0, (0.5 - max(gf.x, gf.y)) * 0.017, m > 0.0 && border > 0.0));
   let lead = smoothstep(0.0009 - w * 0.5, 0.0021 + w * 0.5, came);
   let fill = mix(0.72, lead, smoothstep(0.012, 0.003, w));       // far away the lines average out
-  let glow = select(1.0, 0.05, r.z < 0.25) * (0.75 + 0.5 * r.y);
+  let small = smoothstep(0.6, 2.0, f32(level) - lod);      // the small windows are rooms with a candle, and many are dark
+  c = mix(c, vec3f(1.0, 0.36, 0.07) * (0.5 + 0.5 * dot(c, vec3f(0.5))), small * step(0.15, r.x));
+  let glow = mix(select(1.0, 0.05, r.z < 0.25), select(0.6, 0.02, r.z < 0.82), small) * (0.75 + 0.5 * r.y);
   (*s).emission = c * fill * glow * b.w;
   (*s).base = vec3f(0.02); (*s).roughness = 0.25;
 }
@@ -214,7 +235,7 @@ fn fin_cathedral_stone(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
     for (var k = 0; k < 2; k++) {
       let q = fin_cathedral_unwind(p, i32(base) + k).xz * 36.0; let w = (*s).footprint * pow(3.0, base + f32(k)) * 36.0;
       let g = 0.5 - abs(fract(q) - 0.5); let on = select(1.0 - f, f, k == 1) * smoothstep(0.7, 0.2, w);
-      lean += on * (fin_cathedral_h2(floor(q)) - 0.5) * 0.03;
+      lean += on * (fin_cathedral_h2(floor(q)) - 0.5) * 0.016;
       c *= 1.0 - 0.5 * on * (1.0 - smoothstep(0.008, 0.02 + w, min(g.x, g.y))) * 0.03 / (0.03 + w);
     }
     let turn = fin_cathedral_unwind(vec3f(lean.x, 0.0, lean.y), -i32(base)); (*s).shade_n = normalize(vec3f(turn.x, 0.0, turn.z) / max(length(turn.xz), 1e-6) * length(lean) + n);
@@ -225,7 +246,7 @@ fn fin_cathedral_stone(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   // Vaults are painted: lapis with gilded stars, as in the Sainte-Chapelle.
   let first = i32(ceil(lod - 3.7)); var pitch = pow(3.0, -f32(first)); let h = fin_cathedral_profile(a);
   for (var k = first; k < first + 5 && n.y < -0.12; k++) {
-    let l = fin_cathedral_lattice(p, k, pitch); let q = vec3f(abs(l.x - round(l.x)), l.y - floor(l.y), abs(l.z - round(l.z)));
+    let l = fin_cathedral_home(fin_cathedral_lattice(p, k, pitch), k); let q = vec3f(abs(l.x - round(l.x)), l.y - floor(l.y), abs(l.z - round(l.z)));
     let ax = fin_cathedral_ogive(q.z, q.y, h); let az = fin_cathedral_ogive(q.x, q.y, h);
     if (q.y > ${VAULT} && abs(min(ax, az)) < 0.0012 && length(q.xz) > a.w + 0.012) {
       let v = select(vec2f(l.x, q.y * 1.15), vec2f(l.z, q.y * 1.15), az < ax) * 34.0;

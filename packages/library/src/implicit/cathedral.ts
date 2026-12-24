@@ -15,7 +15,7 @@ export const CATHEDRAL_PATH: readonly { readonly u: number; readonly at: Vec3 }[
 ];
 
 export const cathedral = defineGenerator({
-  id: 'implicit.cathedral', version: '1.0.0', category: 'geometry',
+  id: 'implicit.cathedral', version: '2.0.0', category: 'geometry',
   title: 'Infinite cathedral', summary: 'Gothic halls that pierce a solid at every scale.',
   tags: ['sdf', 'fractal', 'architecture'], temporal: 'static', cost: { cookMs: 1, instances: 1 },
   params: {
@@ -30,7 +30,7 @@ export const cathedral = defineGenerator({
   },
   inputs: {}, outputs: { scene: { type: 'scene' } },
   cook({ params: q }) {
-    const box = { min: [-7, -0.2, -5] as const, max: [7, 6.5, 6] as const, relaxation: 0.9, maxSteps: 260 };
+    const box = { min: [-12, -0.2, -12] as const, max: [12, 6.5, 12] as const, relaxation: 0.9, maxSteps: 260, detail: 1e-4 };
     const profile = [q.halfWidth, q.spring, q.apex, q.lantern] as const, detail = [q.detail, q.rib, GLASS_DEPTH, 0] as const;
     const stone: Material = { name: 'limestone, paint and glass', baseColor: q.stone, metallic: 0, roughness: 0.8, finish: { program: CATHEDRAL_FINISH, a: profile, b: [q.detail, q.rib, GLASS_DEPTH, q.glow] } };
     const instances = [fixed('halls', { kind: 'implicit', program: CATHEDRAL_STONE, ...box, a: profile, b: detail }, stone, [xform()])];
@@ -41,15 +41,17 @@ export const cathedral = defineGenerator({
 export const shapeOf = (q: { halfWidth: number; spring: number; apex: number; lantern: number; detail: number; rib: number }): CathedralShape => ({ halfWidth: q.halfWidth, spring: q.spring, apex: q.apex, lantern: q.lantern, detail: q.detail, rib: q.rib, glassDepth: GLASS_DEPTH });
 
 export const cathedralLight = defineGenerator({
-  id: 'lighting.cathedral', version: '1.0.0', category: 'lighting',
+  id: 'lighting.cathedral', version: '2.0.0', category: 'lighting',
   title: 'Cathedral light', summary: 'Lantern light over the crossings, repeated at every scale.',
   temporal: 'static',
   params: {
-    lantern: p.float(60, { min: 0, max: 1000, group: 'Lantern' }), lanternK: p.float(3600, { min: 1800, max: 12000, unit: 'K', group: 'Lantern' }),
-    shaft: p.float(2000, { min: 0, max: 100000, group: 'Shaft' }), shaftK: p.float(2700, { min: 1800, max: 12000, unit: 'K', group: 'Shaft' }), shaftSize: p.float(0.05, { min: 0.01, max: 3, group: 'Shaft' }),
+    guide: p.float(11000, { min: 0, max: 200000, group: 'Beam' }), guideSpread: p.float(3, { min: 1, max: 60, unit: '°', group: 'Beam' }),
+    beam: p.float(1900, { min: 0, max: 200000, group: 'Beam' }), beamK: p.float(3300, { min: 1800, max: 12000, unit: 'K', group: 'Beam' }), beamSpread: p.float(11, { min: 2, max: 60, unit: '°', group: 'Beam' }),
+    lantern: p.float(30000, { min: 0, max: 2000000, group: 'Lantern' }), lanternK: p.float(3600, { min: 1800, max: 12000, unit: 'K', group: 'Lantern' }),
+    shaft: p.float(1000, { min: 0, max: 100000, group: 'Shaft' }), shaftK: p.float(2700, { min: 1800, max: 12000, unit: 'K', group: 'Shaft' }), shaftSize: p.float(0.05, { min: 0.01, max: 3, group: 'Shaft' }),
     shaftX: p.float(1.3, { min: -5, max: 5, group: 'Shaft' }), shaftY: p.float(1.45, { min: 0, max: 6, group: 'Shaft' }), shaftZ: p.float(-0.25, { min: -5, max: 5, group: 'Shaft' }),
-    dusk: p.float(8, { min: 0, max: 100, group: 'Dusk' }), duskColor: p.color([0.3, 0.52, 1], { group: 'Dusk' }),
-    air: p.float(0.3, { min: 0, max: 5, group: 'Air' }), forward: p.float(0.3, { min: 0, max: 0.95, group: 'Air' }),
+    dusk: p.float(13, { min: 0, max: 100, group: 'Dusk' }), duskColor: p.color([0.3, 0.52, 1], { group: 'Dusk' }),
+    air: p.float(0.24, { min: 0, max: 5, group: 'Air' }), forward: p.float(0.3, { min: 0, max: 0.95, group: 'Air' }),
     levelsUp: p.int(2, { min: 0, max: 4 }), levelsDown: p.int(3, { min: 0, max: 5 }),
   },
   inputs: {}, outputs: { scene: { type: 'scene' } },
@@ -58,24 +60,26 @@ export const cathedralLight = defineGenerator({
     const rel = (v: Vec3): Vec3 => [v[0] - FOCUS[0], v[1] - FOCUS[1], v[2] - FOCUS[2]];
     const lights: AreaLight[] = [];
     for (let n = -q.levelsUp; n <= q.levelsDown; n++) {
-      const s = 3 ** -n, put = (name: string, shape: 'rect' | 'disc', at: Vec3, to: Vec3, w: number, h: number, radiance: Vec3, falloff: number, visible: boolean): void => {
-        lights.push({ name: `${name} ${n}`, shape, position: similarity(rel(at), n), target: similarity(rel(to), n), size: [w * s, h * s], radiance, falloff, visible });
+      const s = 3 ** -n, put = (name: string, shape: 'rect' | 'disc', at: Vec3, to: Vec3, w: number, h: number, radiance: Vec3, visible: boolean, spread = 90): void => {
+        lights.push({ name: `${name} ${n}`, shape, position: similarity(rel(at), n), target: similarity(rel(to), n), size: [w * s, h * s], radiance, visible, spread });
       };
-      put('lantern', 'disc', [0, 0.84, 0], [0, 0, 0], 0.12, 0.12, tint(q.lanternK, q.lantern), 0.2, true);
-      put('shaft', 'disc', [q.shaftX, q.shaftY, q.shaftZ], [0, 0.05, 0.03], q.shaftSize, q.shaftSize, tint(q.shaftK, q.shaft), 0, false);
-      put('dusk', 'disc', [-0.3, 1.6, 3.1], [0, 0.05, 0.1], 1.2, 1.2, [q.duskColor[0] * q.dusk, q.duskColor[1] * q.dusk, q.duskColor[2] * q.dusk], 0, false);
+      put('lantern', 'disc', [0, 0.87, 0], [0, 0, 0], 0.012, 0.012, tint(q.lanternK, q.lantern), true);
+      put('beam', 'disc', [0, 0.614, 0], [0, 0, 0], 0.036, 0.036, tint(q.beamK, q.beam), false, q.beamSpread);
+      put('guide', 'disc', [-0.6, 1.1, 1.2], [0.12, 0, 0.3], 0.05, 0.05, tint(q.beamK, q.guide), false, q.guideSpread);   // falls on the doorway that the camera takes next
+      put('shaft', 'disc', [q.shaftX, q.shaftY, q.shaftZ], [0, 0.05, 0.03], q.shaftSize, q.shaftSize, tint(q.shaftK, q.shaft), false);
+      put('dusk', 'disc', [-0.3, 1.6, 3.1], [0, 0.05, 0.1], 1.2, 1.2, [q.duskColor[0] * q.dusk, q.duskColor[1] * q.dusk, q.duskColor[2] * q.dusk], false);
     }
     return { outputs: { scene: { kind: 'scene', instances: [], lights: lights.filter((l) => Math.max(...l.radiance) > 0), ...(q.air > 0 ? { medium: { program: CATHEDRAL_AIR, a: [q.air, 0, 0, 0] as const, albedo: [0.92, 0.94, 1] as const, anisotropy: q.forward, maxDistance: 20 } } : {}), environment: { wgsl: 'fn environment(d: vec3f) -> vec3f { return vec3f(0.01, 0.018, 0.035); }' } } } };
   },
 });
 
 export const cathedralCamera = defineGenerator({
-  id: 'camera.cathedral-spiral', version: '1.0.0', category: 'camera',
+  id: 'camera.cathedral-spiral', version: '2.0.0', category: 'camera',
   title: 'Spiral into the cathedral', summary: 'Glides through the crossing, turns into an arcade and finds itself in the hall where it began, three times smaller.',
   temporal: 'closed-form',
   params: {
     height: p.float(0.1, { min: 0.02, max: 0.5, live: true }), focalLength: p.float(20, { min: 10, max: 100, unit: 'mm', live: true }),
-    ahead: p.float(0.3, { min: 0.02, max: 1, live: true }), tilt: p.float(0.06, { min: -0.5, max: 0.5, live: true }), offset: p.float(0, { min: -1, max: 1, live: true }),
+    ahead: p.float(0.3, { min: 0.02, max: 1, live: true }), tilt: p.float(0.06, { min: -0.5, max: 0.5, live: true }), rise: p.float(0.27, { min: 0, max: 1, live: true }), offset: p.float(0, { min: -1, max: 1, live: true }),
   },
   inputs: {}, outputs: { camera: { type: 'camera' } },
   cook({ signals: s, context }) {
@@ -83,7 +87,8 @@ export const cathedralCamera = defineGenerator({
     return { outputs: { camera: { kind: 'camera', sample: (t) => {
       const u = (t % context.duration) / context.duration + s.offset(t);
       const at = path(u), look = path(u + s.ahead(t)), k = 3 ** -u;
-      return { position: [at[0], s.height(t) * k, at[2]], target: [look[0], (s.height(t) + s.tilt(t)) * k, look[2]], up: [0, 1, 0], focalLength: s.focalLength(t), fStop: Infinity };
+      const glance = s.tilt(t) + s.rise(t) * (0.5 + 0.5 * Math.cos(2 * Math.PI * (u - 0.04))) ** 4;   // up to the rose before each crossing
+      return { position: [at[0], s.height(t) * k, at[2]], target: [look[0], (s.height(t) + glance) * k, look[2]], up: [0, 1, 0], focalLength: s.focalLength(t), fStop: Infinity };
     } } } };
   },
 });

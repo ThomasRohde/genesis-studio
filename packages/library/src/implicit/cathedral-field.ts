@@ -28,21 +28,28 @@ export function cathedralField(p: Vec3, s: CathedralShape): CathedralField {
     const rib = s.rib * (1 + 0.7 * exp(-(((y - s.spring) / 0.014) ** 2)) + 0.9 * exp(-y / 0.012)) * grow;
     const along = (q: number): number => abs(q - s.halfWidth - round((q - s.halfWidth) * 3) / 3), mz = along(z), mx = along(x);
     const cluster = (a: number, m: number): number => min(hypot(a + rib * 0.6, m) - rib, hypot(a + rib * 0.3, abs(m - 1.9 * s.rib)) - rib * 0.6);
-    let t = min(cluster(az, mz), cluster(ax, mx), hypot(arch((x + z) / 2, y) + shrink + rib * 0.5, abs(x - z) * 0.7071) - rib * 0.9);
-    t = min(t, hypot(rr - s.lantern, y - (s.spring + Math.sqrt(radius ** 2 - (s.lantern * 0.7071 + c) ** 2))) - rib * 1.15);
+    const crown = y - (s.spring + Math.sqrt(radius ** 2 - (s.lantern * 0.7071 + c) ** 2)), px = abs(x - 0.5 + s.glassDepth), pz = abs(z - 0.5 + s.glassDepth);
+    const o1 = max(side - 0.034 * grow, -coarse - 0.012), o2 = max(side - 0.017 * grow, -coarse - 0.03), roll = 0.0085 * grow;
+    let t = max(min(abs(ax) - 0.05, abs(az) - 0.05, px - 0.012, pz - 0.012, max(abs(crown), rr - s.lantern) - 0.02), coarse - 0.02);
+    if (t < 0.02) {
+    t = min(cluster(az, mz), cluster(ax, mx), hypot(arch((x + z) / 2, y) + shrink + rib * 0.5, abs(x - z) * 0.7071) - rib * 0.9);
+    const m0 = max(x, z), m1 = min(x, z);
+    const holes = min(rr - 0.019, hypot(m0 - 0.0499, m1 - 0.0207) - 0.0165, hypot(m0 - 0.077, m1) - 0.0075, hypot(m0 - 0.0545, m1 - 0.0545) - 0.0075);
+    t = min(t, hypot(rr - s.lantern, crown) - rib * 1.15, max(abs(crown - 0.012) - 0.004, rr - s.lantern - 0.004, -holes) + shrink);
+    glass = min(glass, max(max(abs(crown - 0.012) - 0.003, rr - s.lantern - 0.004, 0.021 - rr) + shrink, coarse - s.rib * 1.5) * pitch);
     const sill = y - s.spring;
     t = min(t, max(hypot(x - s.halfWidth, sill) - s.rib * 0.8, -ax - s.rib), max(hypot(z - s.halfWidth, sill) - s.rib * 0.8, -az - s.rib));
     t = max(t, coarse - s.rib * 1.5);
-    const o1 = max(side - 0.034 * grow, -coarse - 0.012), o2 = max(side - 0.017 * grow, -coarse - 0.03), roll = 0.0085 * grow;
     if (k > first) t = min(t, hypot(side - 0.034 * grow, coarse) - roll, hypot(side - 0.017 * grow, coarse + 0.012) - roll, hypot(side, coarse + 0.03) - roll);
-    const glazed = storey - 3 * floor(storey / 3) > 0.5, px = abs(x - 0.5 + s.glassDepth), pz = abs(z - 0.5 + s.glassDepth), bed = coarse + s.glassDepth * 0.8;
+    const glazed = storey - 3 * floor(storey / 3) > 0.5, bed = coarse + s.glassDepth * 0.8;
     const bar = (glazed ? 0.0065 : 0.0075) * grow, foot = glazed ? -1 : s.spring - y;
     t = min(t, max(min(max(hypot(max(tracery(z, y), foot), px) - bar, ax), max(hypot(max(tracery(x, y), foot), pz) - bar, az)), bed));
     if (glazed) glass = min(glass, min(max(ax, px - 0.004, bed), max(az, pz - 0.004, bed)) * pitch);
     else t = min(t, max(min(max(hypot(sill, px) - bar * 1.5, ax), max(hypot(sill, pz) - bar * 1.5, az)), bed));
+    }
     t = max(t, 0.02 - shield / pitch);
     trim = min(trim, max(t, -y) * pitch * 0.9);
-    const carved = -min(hall, lantern, max(min(o1, o2), -y)) * pitch;
+    const carved = -min(hall, lantern, max(1 - y, min(x, z) - s.halfWidth), max(min(o1, o2), -y)) * pitch;
     stone = max(stone, carved);
     shield = min(shield, max(web, carved)); trim = min(trim, shield * 0.9);
     web = max(-side, side - 0.03, VAULT - y, -lantern, coarse) * pitch;
