@@ -1,5 +1,5 @@
 import {
-  contentHash, createRandom, GenesisError, mergeScenes, resolveParams, sampleTrack, toDiagnostics,
+  contentHash, createRandom, GenesisError, MAX_BATCHED_STEPS, mergeScenes, refsOf, resolveParams, sampleTrack, toDiagnostics,
   type AnyGenerator, type CameraPose, type CameraValue, type CookContext, type CookResult, type Diagnostic, type GeneratorRegistry, type NodeRef,
   type ParamValue, type SceneDocument, type SceneNode, type SceneValue, type Shot,
 } from '@genesis/sdk';
@@ -19,7 +19,7 @@ export interface CookedScene {
   outputOf(reference: NodeRef): unknown;
 }
 
-interface Entry { steps: number; key: string; result: CookResult<never>; scope: Scope; live: { params: Record<string, ParamValue>; doc: SceneDocument }; notes: Diagnostic[] }
+interface Entry { steps: number; upstream: readonly string[]; key: string; result: CookResult<never>; scope: Scope; live: { params: Record<string, ParamValue>; doc: SceneDocument }; notes: Diagnostic[] }
 
 /**
  * Pull-based evaluation with content-addressed caching. A node cooks again only when its generator version, cooked
@@ -49,7 +49,7 @@ export class Cooker {
         const cooked = Object.fromEntries(Object.entries(params).filter(([k]) => !g.params[k].live));
         const seed = `${doc.seed}/${node.id}/${node.seed ?? 0}`;
         const upstream = Object.entries(node.inputs ?? {}).map(([k, r]) => [k, (Array.isArray(r) ? r : [r]).map((x: NodeRef) => `${keys.get(x.node)}.${x.output}`)]);
-        const key = contentHash([g.id, g.version, cooked, upstream, seed, doc.duration, doc.loop, sourceId(g)]);
+        const key = contentHash([g.id, g.version, cooked, upstream, seed, doc.duration, doc.loop, doc.fps, doc.shutter, sourceId(g)]);
         keys.set(node.id, key);
         const hit = this.cache.get(node.id);
         if (hit?.key === key) {
@@ -88,27 +88,44 @@ export class Cooker {
 
   /**
    * Brings every simulation to the last step at or before `time`. Returns true when any state changed, which means
-   * that accumulated samples are stale.
+   * that accumulated samples are stale. Steps of different simulations interleave by time, producers first.
    */
   async advance(time: number, onProgress?: (done: number, total: number) => void): Promise<boolean> {
-    let changed = false;
-    for (const e of this.cache.values()) {
-      const sim = e.result.simulation;
-      if (!sim || !this.device) continue;
-      const want = Math.floor(time / sim.timestep + 1e-6) + 1;
-      if (want === e.steps) continue;
-      changed = true;
-      if (e.steps < 0 || want < e.steps) { sim.reset(); e.steps = 0; }
-      const total = want - e.steps;
-      while (e.steps < want) {
-        const encoder = this.device.createCommandEncoder({ label: 'simulation' });
-        for (let k = 0; k < 8 && e.steps < want; k++) sim.step(e.steps++, encoder);
-        this.device.queue.submit([encoder.finish()]);
-        await this.device.queue.onSubmittedWorkDone(); // keeps each submission short and the queue shallow
-        onProgress?.(total - (want - e.steps), total);
-      }
+    if (!this.device) return false;
+    const { device } = this;
+    // The cache is in topological order, so the first of several equally early simulations is the producer.
+    const all = [...this.cache].flatMap(([id, entry]) => (entry.result.simulation ? [{ id, entry, sim: entry.result.simulation, want: Math.floor(time / entry.result.simulation.timestep + 1e-6) + 1 }] : []));
+    const restart = new Set<string>();
+    const replay = (id: string): void => { // a simulation that starts over needs the history of everything it reads
+      if (restart.has(id)) return;
+      restart.add(id);
+      this.cache.get(id)?.upstream.forEach(replay);
+    };
+    for (const s of all) if (s.entry.steps < 0 || s.want < s.entry.steps) replay(s.id);
+    const active = all.filter((s) => restart.has(s.id) || s.want !== s.entry.steps);
+    if (active.length === 0) return false;
+    for (const s of active) if (restart.has(s.id)) { s.sim.reset(); s.entry.steps = 0; }
+    const left = (): number => active.reduce((n, s) => n + s.want - s.entry.steps, 0);
+    const total = left();
+    const submit = async (record: (encoder: GPUCommandEncoder) => void): Promise<void> => {
+      const encoder = device.createCommandEncoder({ label: 'simulation' });
+      record(encoder);
+      device.queue.submit([encoder.finish()]);
+      await device.queue.onSubmittedWorkDone(); // keeps each submission short and the queue shallow
+    };
+    while (left() > 0) {
+      await submit((encoder) => {
+        for (let k = 0; k < MAX_BATCHED_STEPS; k++) {
+          let next: (typeof active)[number] | undefined;
+          for (const s of active) if (s.entry.steps < s.want && (!next || s.entry.steps * s.sim.timestep < next.entry.steps * next.sim.timestep - 1e-9)) next = s;
+          if (!next) break;
+          next.sim.step(next.entry.steps++, encoder);
+        }
+      });
+      onProgress?.(total - left(), total);
     }
-    return changed;
+    if (active.some((s) => s.sim.present)) await submit((encoder) => { for (const s of active) s.sim.present?.(encoder); });
+    return true;
   }
 
   private value(entries: ReadonlyMap<string, Entry>, r: NodeRef): unknown { return (entries.get(r.node)!.result.outputs as Record<string, unknown>)[r.output]; }
@@ -129,7 +146,7 @@ export class Cooker {
       return track && g.params[k].live ? coerce(g, k, sampleTrack(track, t)) : live.params[k];
     }]));
     const context: CookContext = {
-      random: createRandom(seed), duration: doc.duration, loop: doc.loop, device: this.device, scope,
+      random: createRandom(seed), duration: doc.duration, loop: doc.loop, fps: doc.fps, shutterSeconds: doc.shutter / doc.fps, device: this.device, scope,
       report: (severity, code, message) => { notes.push({ severity, code, message, path }); },
     };
     const began = performance.now();
@@ -140,7 +157,7 @@ export class Cooker {
       });
       for (const name of Object.keys(g.outputs)) if (!(result.outputs as Record<string, unknown>)[name]) throw new Error(`${g.id} did not return its output "${name}"`);
       if ((g.temporal === 'stateful') !== (result.simulation !== undefined)) throw new Error(`${g.id} declares "${g.temporal}" but ${result.simulation ? 'returns' : 'does not return'} a simulation`);
-      return { entry: { steps: -1, key, result: result as CookResult<never>, scope, live, notes }, ms: performance.now() - began };
+      return { entry: { steps: -1, upstream: refsOf(node).map((r) => r.node), key, result: result as CookResult<never>, scope, live, notes }, ms: performance.now() - began };
     } catch (e) {
       scope.dispose();
       throw new GenesisError(toDiagnostics(e).map((d) => ({ ...d, path: d.path ? `${path} › ${d.path}` : path, code: d.code === 'internal' ? 'cook.failed' : d.code })));

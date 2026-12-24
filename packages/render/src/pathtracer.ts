@@ -1,4 +1,4 @@
-import { invertAffine, type AreaLight, type ImplicitShape, type InstanceSet, type Material, type SceneValue, type SurfaceProgram, type Vec3 } from '@genesis/sdk';
+import { GenesisError, invertAffine, type AreaLight, type ImplicitShape, type InstanceSet, type Material, type SceneValue, type SurfaceProgram, type TracedShape, type Vec3 } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
 import { buildBlas, BvhBuilder, LEAF, NODE_FLOATS, type Blas } from './bvh.ts';
 import { cameraBasis, type FrameView } from './frame.ts';
@@ -12,6 +12,9 @@ export interface TraceOptions { readonly maxBounces?: number; readonly clampIndi
 
 const UNIFORM_STRIDE = 256;
 const MAX_TILES = 64;
+const FRAME_BYTES = 112;
+/** Storage buffers that the kernel binds for itself, out of the limit per shader stage. */
+const OWN_STORAGE_BUFFERS = 8;
 const radicalInverse = (i: number): number => { let r = 0, f = 0.5, n = i; while (n > 0) { r += f * (n & 1); n >>= 1; f /= 2; } return r; };
 
 /** Collects the distinct surface programs of a scene, in a stable order. */
@@ -39,11 +42,27 @@ export function implicitsOf(scene: SceneValue): SurfaceProgram[] {
   return [...found.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
+/** Distinct traced shapes of a scene, in a stable order. Their buffers are named after the program, so ids are unique. */
+export function tracedOf(scene: SceneValue): TracedShape[] {
+  const found = new Map<string, TracedShape>();
+  for (const { shape } of scene.instances) {
+    if (shape.kind !== 'traced') continue;
+    const before = found.get(shape.program.id);
+    if (before && before !== shape) throw new GenesisError({ severity: 'error', code: 'shape.traced-id', message: `two different traced shapes share the id "${shape.program.id}"`, hint: 'their buffers are named after the id, so derive it from context.random.seed' });
+    found.set(shape.program.id, shape);
+  }
+  return [...found.values()].sort((a, b) => (a.program.id < b.program.id ? -1 : 1));
+}
+
 /** Progressive WGSL path tracer. The scene is posed anew for every sample, so motion blur is exact for any motion. */
 export class PathTracer {
   private readonly gpu: Gpu;
   private readonly layout: GPUBindGroupLayout;
   private readonly pipelineLayout: GPUPipelineLayout;
+  private tracedLayout: GPUBindGroupLayout | null = null;
+  private traced: TracedShape[] = [];
+  private tracedBind: GPUBindGroup | null = null;
+  private tracedBuffers: GPUBuffer[] = [];
   private readonly uniforms: GPUBuffer;
   private pipeline: GPUComputePipeline | null = null;
   private static readonly blasCache = new WeakMap<object, Blas>();
@@ -80,8 +99,16 @@ export class PathTracer {
   /** Compiles shaders and uploads everything that does not move. Unchanged scenes return at once. */
   async prepare(scene: SceneValue): Promise<void> {
     if (scene === this.scene && this.static_) return;
-    const programs = programsOf(scene), implicits = implicitsOf(scene);
-    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, scene.environment ?? DEFAULT_ENVIRONMENT, implicits), this.pipelineLayout);
+    const programs = programsOf(scene), implicits = implicitsOf(scene), traced = tracedOf(scene);
+    const external = traced.reduce((n, s) => n + s.storage.length, 0), limit = this.gpu.device.limits.maxStorageBuffersPerShaderStage;
+    if (OWN_STORAGE_BUFFERS + external > limit) throw new GenesisError({ severity: 'error', code: 'gpu.limit', message: `the scene's traced shapes bind ${external} storage buffers and the path tracer ${OWN_STORAGE_BUFFERS}, but maxStorageBuffersPerShaderStage is ${limit}`, hint: 'merge buffers or use fewer traced shapes' });
+    let layout = this.pipelineLayout, tracedLayout: GPUBindGroupLayout | null = null;
+    if (external > 0) {
+      tracedLayout = this.gpu.device.createBindGroupLayout({ label: 'traced shapes', entries: Array.from({ length: external }, (_, binding) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' as const } })) });
+      layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [this.layout, tracedLayout] });
+    }
+    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, scene.environment ?? DEFAULT_ENVIRONMENT, implicits, traced), layout);
+    this.tracedLayout = tracedLayout; this.traced = traced; this.tracedBind = null;
     const began = performance.now();
 
     const meshes = new Map<string, { blas: Blas; root: number; triBase: number }>();
@@ -110,12 +137,13 @@ export class PathTracer {
     this.sets = [];
     this.count = 0;
     for (const { material } of scene.instances) if (!materials.includes(material)) materials.push(material);
-    const shapes = scene.instances.map((s) => s.shape).filter((s, i, all): s is ImplicitShape => s.kind === 'implicit' && all.indexOf(s) === i);
+    const shapes = scene.instances.map((s) => s.shape).filter((s, i, all): s is ImplicitShape | TracedShape => (s.kind === 'implicit' || s.kind === 'traced') && all.indexOf(s) === i);
     for (const set of scene.instances) {
       if (set.count === 0) continue;
       const material = materials.indexOf(set.material), { shape } = set;
       const mesh = set.shape.kind === 'mesh' ? meshes.get(set.shape.key) : undefined;
-      this.sets.push({ set, first: this.count, root: shape.kind === 'implicit' ? materials.length + shapes.indexOf(shape) : (mesh?.root ?? 0), box: shape.kind === 'implicit' ? new Float32Array([...shape.min, ...shape.max]) : (mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1])), material, flags: (shape.kind === 'sphere' ? 1 : shape.kind === 'implicit' ? 4 : 0) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) });
+      const boxed = shape.kind === 'implicit' || shape.kind === 'traced';
+      this.sets.push({ set, first: this.count, root: boxed ? materials.length + shapes.indexOf(shape) : (mesh?.root ?? 0), box: boxed ? new Float32Array([...shape.min, ...shape.max]) : (mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1])), material, flags: (shape.kind === 'sphere' ? 1 : shape.kind === 'implicit' ? 4 : shape.kind === 'traced' ? 8 : 0) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) });
       this.count += set.count;
     }
     this.world = new Float32Array(this.count * 12);
@@ -128,7 +156,7 @@ export class PathTracer {
     this.releaseScene();
     this.static_ = {
       blas: g.storage('pt blas', nodeData), tris: g.storage('pt triangles', triData),
-      mats: g.storage('pt materials', packMaterials(materials, slots, shapes, implicits)), lights: g.storage('pt lights', packLights(scene.lights)),
+      mats: g.storage('pt materials', packMaterials(materials, slots, shapes, implicits, traced)), lights: g.storage('pt lights', packLights(scene.lights)),
       tlas: g.storage('pt tlas', Math.max(1, this.count) * NODE_FLOATS * 4), insts: g.storage('pt instances', Math.max(1, this.count) * 64),
     };
     this.scene = scene;
@@ -165,7 +193,8 @@ export class PathTracer {
     this.pose(t);
     this.stats_.topLevelMs = performance.now() - began;
 
-    this.bind ??= device.createBindGroup({ label: 'pathtracer', layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.uniforms, size: 96 } }, ...[s.blas, s.tris, s.tlas, s.insts, s.mats, s.lights, accum, guide].map((buffer, i) => ({ binding: i + 1, resource: { buffer } }))] });
+    this.bind ??= device.createBindGroup({ label: 'pathtracer', layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.uniforms, size: FRAME_BYTES } }, ...[s.blas, s.tris, s.tlas, s.insts, s.mats, s.lights, accum, guide].map((buffer, i) => ({ binding: i + 1, resource: { buffer } }))] });
+    this.bindTraced();
     const cam = cameraBasis(view.camera(t), this.width, view.metresPerUnit);
     const rows = Math.max(this.rowsPerTile, Math.ceil(this.height / MAX_TILES / 8) * 8);
     const tiles = Math.ceil(this.height / rows);
@@ -177,7 +206,7 @@ export class PathTracer {
       f.set(cam.up, o + 8); u[o + 11] = options.maxBounces ?? 7;
       f.set(cam.forward, o + 12); u[o + 15] = options.seed ?? 1;
       u.set([this.width, this.height, i * rows, Math.min(rows, this.height - i * rows)], o + 16);
-      f.set([cam.lensRadius, cam.focus, options.clampIndirect ?? 6, cam.pixelAngle], o + 20);
+      f.set([cam.lensRadius, cam.focus, options.clampIndirect ?? 6, cam.pixelAngle, t], o + 20);
     }
     device.queue.writeBuffer(this.uniforms, 0, data);
     const start = performance.now();
@@ -186,6 +215,7 @@ export class PathTracer {
       const pass = e.beginComputePass();
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, this.bind, [i * UNIFORM_STRIDE]);
+      if (this.tracedBind) pass.setBindGroup(1, this.tracedBind);
       pass.dispatchWorkgroups(Math.ceil(this.width / 8), Math.ceil(Math.min(rows, this.height - i * rows) / 8));
       pass.end();
       device.queue.submit([e.finish()]);
@@ -197,6 +227,15 @@ export class PathTracer {
     const next = (rows * 100 * tiles) / Math.max(ms, 1);
     this.rowsPerTile = Math.min(this.height, Math.max(8, Math.floor(Math.min(next, rows * 2) / 8) * 8));
     this.samples++;
+  }
+
+  /** The buffers belong to their generators. This only follows them when a buffer object is replaced. */
+  private bindTraced(): void {
+    if (!this.tracedLayout) return;
+    const now = this.traced.flatMap((s) => s.storage.map((b) => b.buffer));
+    if (this.tracedBind && now.every((b, i) => b === this.tracedBuffers[i])) return;
+    this.tracedBuffers = now;
+    this.tracedBind = this.gpu.device.createBindGroup({ label: 'traced shapes', layout: this.tracedLayout, entries: now.map((buffer, binding) => ({ binding, resource: { buffer } })) });
   }
 
   /** Places every instance at time t and rebuilds the top-level BVH. */
@@ -247,7 +286,7 @@ export class PathTracer {
   }
 }
 
-function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string, number>, shapes: readonly ImplicitShape[], implicits: readonly SurfaceProgram[]): Float32Array<ArrayBuffer> {
+function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string, number>, shapes: readonly (ImplicitShape | TracedShape)[], implicits: readonly SurfaceProgram[], traced: readonly TracedShape[]): Float32Array<ArrayBuffer> {
   const f = new Float32Array(Math.max(1, materials.length + shapes.length) * 28), u = new Uint32Array(f.buffer);
   materials.forEach((m, i) => {
     const o = i * 28;
@@ -262,8 +301,8 @@ function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string
   shapes.forEach((s, i) => { // layout documented next to march() in the kernel
     const o = (materials.length + i) * 28;
     f.set(s.min, o); f.set(s.max, o + 8);
-    f[o + 4] = s.relaxation ?? 1; f[o + 16] = s.maxSteps ?? 192;
-    u[o + 18] = implicits.findIndex((q) => q.id === s.program.id);
+    if (s.kind === 'implicit') { f[o + 4] = s.relaxation ?? 1; f[o + 16] = s.maxSteps ?? 192; }
+    u[o + 18] = s.kind === 'implicit' ? implicits.findIndex((q) => q.id === s.program.id) : traced.indexOf(s);
     f.set(s.a ?? [0, 0, 0, 0], o + 20); f.set(s.b ?? [0, 0, 0, 0], o + 24);
   });
   return f;

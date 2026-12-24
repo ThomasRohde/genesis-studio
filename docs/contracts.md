@@ -1,6 +1,6 @@
 # Shared contracts
 
-Status: **stable at 0.1 (2026-12-24)**. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
+Status: **stable at 0.2 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
 
 The types are the contract. This page says what the types cannot.
 
@@ -17,7 +17,7 @@ The types are the contract. This page says what the types cannot.
 
 1. **Cook once, sample any time.** `cook` runs when parameters change. Whatever moves is a pure function `sample(t)`. The path tracer calls it at a new instant for every sample of the shutter, in no particular order. Never keep state between calls.
 2. **Loops close.** When `context.loop` is true, everything returns to its start after `context.duration`. Express speeds as whole turns per loop. `scene.validate` checks this.
-3. **Simulations are the exception, and they say so.** `temporal: 'stateful'` returns a `Simulation` with a fixed timestep. The runtime steps it to the opening of the shutter and replays from zero to seek backwards. `sample(t)` may then extrapolate with velocities, but it must not step.
+3. **Simulations are the exception, and they say so.** `temporal: 'stateful'` returns a `Simulation` with a fixed timestep. The runtime steps it to the opening of the shutter and replays from zero to seek backwards. `sample(t)` may then extrapolate with velocities, but it must not step. The state can be up to one timestep after the shutter opening, so extrapolation starts at −timestep. Simulations interleave by time, and a producer steps before its consumers. `present` runs once after the last step, for work that only rendering needs.
 4. **Randomness comes from `context.random`**, through named streams. Never use `Math.random` or the clock.
 5. **Ids are permanent.** The same document must give the same picture. If it would not, raise the major version. Scenes pin majors, as in `mechanics.gear@1`.
 6. **Refuse, do not repair.** Impossible parameters throw a `GenesisError` with a code, a path and a hint. Never clamp silently. Use `context.report` for warnings.
@@ -40,8 +40,11 @@ The types are the contract. This page says what the types cannot.
 | `mesh` | Everything with parts and edges. Up to 16.7 million unique triangles per scene | yes |
 | `sphere` | Exact spheres, never tessellated in the path tracer | tessellated |
 | `implicit` | Signed distance functions in WGSL, marched in object space inside a box | not yet |
+| `traced` | Particle clouds, density grids and anything else that lives in GPU buffers and brings its own ray intersection | not yet |
 
-A grid shape for density fields and liquids is planned. It is not in the contract, because nothing implements it yet.
+A traced shape owns its buffers through `context.scope.own`. The path tracer reads them and never destroys them. It binds 8 storage buffers itself and leaves the rest of `maxStorageBuffersPerShaderStage` (16 on the reference GPU) to traced shapes. More than that is refused with `gpu.limit`.
+
+A finish may write `Surface.emission`. Paths that hit such a surface see its light, but it is not sampled as a light. Use it for many small or dim emitters, and an `AreaLight` for anything that has to light the scene.
 
 ## Adding a generator
 

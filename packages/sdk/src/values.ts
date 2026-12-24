@@ -32,7 +32,30 @@ export interface ImplicitShape {
   readonly relaxation?: number;
   readonly maxSteps?: number;
 }
-export type Shape = MeshData | SphereShape | ImplicitShape;
+/**
+ * Geometry that lives in GPU buffers and brings its own ray intersection: particle clouds, density grids, strands.
+ * The generator owns the buffers and a simulation updates them in place, so nothing travels through the CPU.
+ *
+ * The backend declares every entry of `storage` as `var<storage, read> <id>_<name>: array<type>`, and provides
+ * `TracedHit { t: f32, prim: u32 }`, `TracedPoint { n: vec3f, data: vec4f }` and `INF`. The WGSL must define
+ *   fn <id>(o: vec3f, d: vec3f, tmax: f32, time: f32, any_hit: bool, a: vec4f, b: vec4f) -> TracedHit
+ *   fn <id>_at(prim: u32, p: vec3f, time: f32, a: vec4f, b: vec4f) -> TracedPoint
+ * Rays are in object space with `d` not normalised. A miss returns t = INF. `time` is the instant of the sample in
+ * seconds. `_at` runs once, for the hit that won, and its `data` reaches the finish as `Surface.data`. Every loop
+ * needs a step cap. Buffer names belong to the program id, so two shapes in one scene need two ids.
+ */
+export interface TracedShape {
+  readonly kind: 'traced';
+  readonly program: SurfaceProgram;
+  /** Object-space box that holds the shape at all times. */
+  readonly min: Vec3;
+  readonly max: Vec3;
+  /** Read-only for the backend. `type` is the WGSL element type and may name a struct that the program declares. */
+  readonly storage: readonly { readonly name: string; readonly type: string; readonly buffer: GPUBuffer }[];
+  readonly a?: readonly [number, number, number, number];
+  readonly b?: readonly [number, number, number, number];
+}
+export type Shape = MeshData | SphereShape | ImplicitShape | TracedShape;
 
 /**
  * A surface program is the shared material language of every backend. The WGSL must define
@@ -161,6 +184,8 @@ struct Surface {
   coat: f32,
   footprint: f32,    // approximate size of one pixel in object units, for filtering detail
   seed: f32,         // per-instance random number in [0,1)
+  data: vec4f,       // what a traced shape reports about the point, zero for other shapes
+  emission: vec3f,   // radiance, starts as the material's. Paths that hit it see it, but it is not sampled as a light
 }
 `;
 

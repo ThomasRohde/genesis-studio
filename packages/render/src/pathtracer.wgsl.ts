@@ -1,4 +1,4 @@
-import { SURFACE_WGSL, type Environment, type SurfaceProgram } from '@genesis/sdk';
+import { SURFACE_WGSL, type Environment, type SurfaceProgram, type TracedShape } from '@genesis/sdk';
 
 export const DEFAULT_ENVIRONMENT: Environment = {
   wgsl: /* wgsl */ `fn environment(d: vec3f) -> vec3f { return mix(vec3f(0.012, 0.013, 0.016), vec3f(0.05, 0.055, 0.065), smoothstep(-0.2, 1.0, d.y)); }`,
@@ -53,7 +53,30 @@ fn implicit_normal(root: u32, p: vec3f, h: f32) -> vec3f {
     + k.yxy * implicit_distance(m.finish, p + k.yxy * h, m.a, m.b) + k.xxx * implicit_distance(m.finish, p + k.xxx * h, m.a, m.b) + 1e-20);
 }`;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = []): string => /* wgsl */ `
+/** Shapes that bring their own buffers and intersection. Scenes without any compile neither the calls nor the branches. */
+const tracedWgsl = (shapes: readonly TracedShape[]): string => shapes.length === 0 ? '' : /* wgsl */ `
+struct TracedHit { t: f32, prim: u32 }
+struct TracedPoint { n: vec3f, data: vec4f }
+${shapes.flatMap((s) => s.storage.map((b) => ({ ...b, id: s.program.id }))).map((b, i) => `@group(1) @binding(${i}) var<storage, read> ${b.id}_${b.name}: array<${b.type}>;`).join('\n')}
+${shapes.map((s) => s.program.wgsl).join('\n')}
+// The box and the parameters share the row layout of implicit shapes, see march().
+fn traced_hit(root: u32, o: vec3f, d: vec3f, tmax: f32, any_hit: bool) -> TracedHit {
+  let m = mats[root];
+  if (slab(m.base, m.absorption, o, safe_inv(d), tmax) >= INF) { return TracedHit(INF, 0u); }
+  switch m.finish {
+${shapes.map((s, i) => `    case ${i}u: { return ${s.program.id}(o, d, tmax, frame.time, any_hit, m.a, m.b); }`).join('\n')}
+    default: { return TracedHit(INF, 0u); }
+  }
+}
+fn traced_point(root: u32, prim: u32, p: vec3f) -> TracedPoint {
+  let m = mats[root];
+  switch m.finish {
+${shapes.map((s, i) => `    case ${i}u: { return ${s.program.id}_at(prim, p, frame.time, m.a, m.b); }`).join('\n')}
+    default: { return TracedPoint(vec3f(0.0, 1.0, 0.0), vec4f(0.0)); }
+  }
+}`;
+
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = []): string => /* wgsl */ `
 const PI = 3.14159265359;
 const INF = 1e30;
 const LEAF = 0x80000000u;
@@ -65,6 +88,7 @@ struct Frame {
   cam_forward: vec3f, seed: u32,
   size: vec2u, tile: vec2u,            // tile = first row, row count
   lens_radius: f32, focus: f32, clamp_indirect: f32, pixel_angle: f32,
+  time: f32,                           // instant of this sample, seconds
 }
 struct Node { lo0: vec3f, c0: u32, hi0: vec3f, p0: u32, lo1: vec3f, c1: u32, hi1: vec3f, p1: u32 }
 struct Tri { v0: vec3f, n0: u32, e1: vec3f, n1: u32, e2: vec3f, n2: u32 }
@@ -176,6 +200,7 @@ fn hit_blas(root: u32, o: vec3f, d: vec3f, base: u32, inst: u32, any: bool, hit:
 }
 
 ${implicitWgsl(implicits)}
+${tracedWgsl(traced)}
 
 fn to_object_p(i: Inst, p: vec3f) -> vec3f { let q = vec4f(p, 1.0); return vec3f(dot(i.r0, q), dot(i.r1, q), dot(i.r2, q)); }
 fn to_object_d(i: Inst, d: vec3f) -> vec3f { return vec3f(dot(i.r0.xyz, d), dot(i.r1.xyz, d), dot(i.r2.xyz, d)); }
@@ -208,7 +233,10 @@ fn trace(o: vec3f, d: vec3f, tmax: f32) -> Hit {
         } else if ((it.flags & 4u) != 0u) {
           let t = march(it.root, oo, od, hit.t);
           if (t < hit.t) { hit = Hit(t, 0.0, 0.0, 0u, k); }
-        } else { _ = hit_blas(it.root, oo, od, sp, k, false, &hit); }
+        }${traced.length ? ` else if ((it.flags & 8u) != 0u) {
+          let q = traced_hit(it.root, oo, od, hit.t, false);
+          if (q.t < hit.t) { hit = Hit(q.t, 0.0, 0.0, q.prim, k); }
+        }` : ''} else { _ = hit_blas(it.root, oo, od, sp, k, false, &hit); }
       }
     }
     if (sp == 0u) { break; }
@@ -242,6 +270,7 @@ fn visibility(o: vec3f, d: vec3f, tmax: f32) -> vec3f {
         var blocked = false;
         if ((it.flags & 1u) != 0u) { blocked = sphere_hit(oo, od, 0.0) < tmax; }
         else if ((it.flags & 4u) != 0u) { blocked = march(it.root, oo, od, tmax) < tmax; }
+${traced.length ? '        else if ((it.flags & 8u) != 0u) { blocked = traced_hit(it.root, oo, od, tmax, true).t < tmax; }' : ''}
         else { blocked = hit_blas(it.root, oo, od, sp, k, true, &h); }
         if (blocked) {
           if ((it.flags & 2u) == 0u) { return vec3f(0.0); }
@@ -431,19 +460,20 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let it = insts[hit.inst]; let m = mats[it.material];
     travelled += hit.t; 
     let p_obj = to_object_p(it, o) + to_object_d(it, d) * hit.t;
-    var ng: vec3f; var ns: vec3f;
+    var ng: vec3f; var ns: vec3f; var data = vec4f(0.0);
     if ((it.flags & 1u) != 0u) { ng = normalize(p_obj); ns = ng; }
     else if ((it.flags & 4u) != 0u) {
       let size = length(mats[it.root].absorption - mats[it.root].base);
       ng = implicit_normal(it.root, p_obj, max(size * 1e-5, travelled * frame.pixel_angle * length(it.r0.xyz) * 0.5)); ns = ng;
     }
+${traced.length ? '    else if ((it.flags & 8u) != 0u) { let q = traced_point(it.root, hit.tri, p_obj); ng = q.n; ns = ng; data = q.data; }' : ''}
     else {
       let tr = tris[hit.tri];
       ng = normalize(cross(tr.e1, tr.e2));
       ns = normalize(oct(tr.n0) * (1.0 - hit.u - hit.v) + oct(tr.n1) * hit.u + oct(tr.n2) * hit.v);
     }
     let scale = length(it.r0.xyz);
-    var s = Surface(p_obj, ns, ns, vec3f(1.0, 0.0, 0.0), m.base, m.roughness, m.anisotropy, m.film, m.coat, (travelled * frame.pixel_angle + cone) * scale, it.seed);
+    var s = Surface(p_obj, ns, ns, vec3f(1.0, 0.0, 0.0), m.base, m.roughness, m.anisotropy, m.film, m.coat, (travelled * frame.pixel_angle + cone) * scale, it.seed, data, m.emission);
     if (m.finish > 0u) { apply_finish(m.finish, &s, m.a, m.b); }
     var gn = to_world_n(it, ng);
     var n = to_world_n(it, s.shade_n);
@@ -455,7 +485,10 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     if (!guided && (bounce == 0u || specular)) {
       g_albedo = mix(s.base, vec3f(1.0), m.transmission); g_normal = n; g_depth = log2(1.0 + travelled); guided = m.transmission < 0.5;
     }
-    if (any(m.emission > vec3f(0.0)) && entering) { radiance += beta * m.emission; }
+    if (any(s.emission > vec3f(0.0)) && entering) {
+      let c = beta * s.emission;
+      radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
+    }
     // Marched hits stop short of the surface by up to a pixel, so secondary rays start further out.
     let slack = select(0.0, travelled * frame.pixel_angle, (it.flags & 4u) != 0u);
     let eps = slack + 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z)))) * 0.25;

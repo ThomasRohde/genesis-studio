@@ -39,6 +39,9 @@ export interface CookContext {
   /** Loop length in seconds. Closed-form motion must return to its start after this time when the scene loops. */
   readonly duration: number;
   readonly loop: boolean;
+  readonly fps: number;
+  /** How long the shutter stays open. Bounds of moving bodies must cover it. */
+  readonly shutterSeconds: number;
   /**
    * Null when cooking without a GPU, such as in Node. A generator that needs it declares `requires.gpu`,
    * and the runtime then reports a diagnostic instead of calling cook.
@@ -65,6 +68,15 @@ export interface CookResult<O extends Outputs> {
  * Fixed-step simulation. The runtime calls `reset`, then `step(0)`, `step(1)` … up to the last step that starts at or
  * before the shutter opens, and submits the encoder. Seeking backwards replays from zero. Outputs read the current
  * state; inside the shutter they may extrapolate with their own velocities, but they must not step.
+ *
+ * After n steps the state belongs to time n × timestep, which is up to one timestep after the shutter opens. So
+ * extrapolation runs from −timestep to +shutterSeconds.
+ *
+ * Several simulations advance together, ordered by the start time of their next step. On equal times a producer steps
+ * before its consumers, which therefore read its state of the same step.
+ *
+ * Up to MAX_BATCHED_STEPS steps share one submission. `queue.writeBuffer` takes effect before all of them, so
+ * uniforms that differ from step to step need a slot per step.
  */
 export interface Simulation {
   /** Seconds. */
@@ -72,7 +84,10 @@ export interface Simulation {
   /** Must restore the exact initial state. */
   reset(): void;
   step(index: number, encoder: GPUCommandEncoder): void;
+  /** Called once after the last step of an advance. The place for work that only rendering needs, such as a BVH. */
+  present?(encoder: GPUCommandEncoder): void;
 }
+export const MAX_BATCHED_STEPS = 8;
 
 export interface GeneratorDefinition<S extends ParamSchema = ParamSchema, I extends Inputs = Inputs, O extends Outputs = Outputs> {
   /** Dotted, stable id such as `mechanics.epicyclic-train`. */
