@@ -176,7 +176,7 @@ export const waveCam = defineGenerator({
       const g = k <= -1 ? 1 : k < 0 ? 1 + (gain(0) - 1) * (k + 1) : gain(Math.min(rows - 1, k));
       return q.trough - reach + g * read((a * lobes) / TAU - Math.max(0, k + 1) * q.crownLag) - (k > -1 ? Math.min(1, k + 1) * 2 : 0);
     }, lobes * 48, 40);
-    instances.push(moving('wave cam', cam, metals.turned('bronze cam', F0.bronze, 0.24), 1, (t) => xform().rotateY(turn(t))));
+    instances.push(moving('wave cam', cam, metals.turned('bronze cam', F0.bronze, 0.34), 1, (t) => xform().rotateY(turn(t))));
 
     const inlaid = Math.max(0, lobes - q.rubyBalls);
     const ball = (seat: number) => (t: number) => { const j = (seat + q.rubySeat) % lobes; const a = turn(t) + (j / lobes) * TAU; return xform().rotateY(a).translate(R, q.trough + r, 0).rotateX(-(R / r) * a + j * 0.7).scale(r); };

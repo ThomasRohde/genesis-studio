@@ -115,7 +115,7 @@ export class Engine {
         this.tracer.reset(o.width, o.height);
         const view = this.view(cooked, o);
         for (let i = 0; i < 24; i++) await this.tracer.sample(view, { seed: 1 });
-        await this.smallPost.resolve(o.width, o.height, this.tracer.accum!, this.tracer.guide!, 24, 2);
+        await this.smallPost.resolve(o.width, o.height, this.tracer.accum!, this.tracer.guide!, 24, 2.5);
         return this.gpu.readRgba8(await this.smallPost.finish(cooked.document.grade, 1));
       }
       return this.gpu.readRgba8(await this.preview(this.view(cooked, o), 1, this.smallPost));
@@ -127,7 +127,7 @@ export class Engine {
 
   /** Final-quality still. Deterministic for equal document, options and GPU driver. */
   render(options: RenderOptions, doc?: SceneDocument): Promise<RenderedFrame> {
-    const { time = 0, width, height, samples = 64, denoise = 1.5 } = options;
+    const { time = 0, width, height, samples = 64, denoise = 2.5 } = options;
     return this.exclusive(async () => {
       const began = performance.now();
       const cooked = await this.cook(time, doc ?? this.document);

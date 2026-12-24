@@ -32,6 +32,7 @@ export const tourbillon = defineGenerator({
   tags: ['tourbillon', 'balance', 'horology', 'loop'], temporal: 'closed-form', cost: { cookMs: 90, triangles: 70000, instances: 900 },
   params: {
     turns: p.int(3, { min: -12, max: 12, group: 'Motion', locked: true, description: 'Turns of the lyre per loop. Match the shaft below it.' }),
+    phase: p.float(0, { min: -180, max: 180, unit: '°', group: 'Motion', description: 'Where the lyre points when the loop starts. It decides when the gold wheel passes the camera.' }),
     crownTeeth: p.int(80, { min: 40, max: 160, group: 'Teeth' }),
     wheelTeeth: p.int(60, { min: 30, max: 90, group: 'Teeth' }),
     beats: p.int(36, { min: 2, max: 120, group: 'Motion', description: 'Swings per loop.' }),
@@ -48,7 +49,7 @@ export const tourbillon = defineGenerator({
     const s0 = q.seat, crownTop = s0 + 6.3, axis = crownTop + 1.25 * M + Rw;
     const cageR = Rw - 5, h = cageR * 0.44, reach = Rc + 6.4;
 
-    const phi = (t: number): number => (TAU * q.turns * t) / context.duration;
+    const phi = (t: number): number => (q.phase * Math.PI) / 180 + (TAU * q.turns * t) / context.duration;
     const lyreAt = (t: number): ReturnType<typeof xform> => xform().translate(0, axis, 0).rotateY(phi(t));
     // Rolling without slip at the lowest point of the wheel fixes the ratio and its sign.
     const cage = (t: number): ReturnType<typeof xform> => lyreAt(t).rotateX((-phi(t) * Rc) / Rw);

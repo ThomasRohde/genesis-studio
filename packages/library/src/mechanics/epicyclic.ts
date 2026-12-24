@@ -57,7 +57,7 @@ export const epicyclicTrain = defineGenerator({
       moving('planet jewels', jewel, metals.ruby, q.planets, (t, k) => seat(t, k).translate(0, y1 - 0.2, 0)),
       moving('planet chatons', chaton, metals.gold, q.planets, (t, k) => seat(t, k).translate(0, y1 - 0.25, 0)),
       moving('planet screws', screw, metals.bluedSteel, q.planets, (t, k) => seat(t, k).translate(0, y1 + 0.55, 0).rotateY(slots[k])),
-      fixed('ring gear', ringGear, metals.turned('ring gear', F0.platinum, 0.18), [xform()]),
+      fixed('ring gear', ringGear, metals.turned('ring gear', [0.17, 0.168, 0.17], 0.22), [xform()]),
       fixed('ring screws', screw, metals.bluedSteel, Array.from({ length: rimScrews }, (_, i) => xform().rotateY(((i + 0.5) / rimScrews) * TAU).translate(ringR + m * 3.6, y1 + 0.35, 0).rotateY(context.random.range(0, Math.PI)))),
     ];
     return { outputs: { scene: { kind: 'scene', instances, lights: [] } } };

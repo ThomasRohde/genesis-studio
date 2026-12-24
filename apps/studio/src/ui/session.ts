@@ -30,6 +30,8 @@ export class Session {
   private blit: GPURenderPipeline | null = null;
   private drawn = '';
   private touched = 0;
+  /** Share of the full resolution while playing. It follows the measured time per frame. */
+  private speed = 1;
   private last = 0;
   private alive = true;
 
@@ -142,10 +144,17 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       for (const f of this.tickers) f();
     }
   }
+  private slow = 0;
+  /** Steps the resolution down when frames keep missing the scene's rate, and up again when there is ample room. */
+  private pace(ms: number): void {
+    const budget = 1000 / this.document.fps, steps = [0.5, 0.625, 0.75, 1], at = steps.indexOf(this.speed);
+    this.slow = ms > budget * 0.75 ? Math.max(1, this.slow + 1) : ms < budget * 0.3 ? Math.min(-1, this.slow - 1) : 0;
+    if (this.slow > 6 && at > 0) { this.speed = steps[at - 1]; this.slow = 0; } else if (this.slow < -48 && at < steps.length - 1) { this.speed = steps[at + 1]; this.slow = 0; }
+  }
   private async draw(dt: number): Promise<void> {
     const c = this.canvas!;
     // A multiple of 8 fits the compute workgroups, and 1920 is plenty for a window.
-    const scale = Math.min(devicePixelRatio, 1920 / Math.max(1, c.clientWidth)), w = Math.max(64, Math.round((c.clientWidth * scale) / 8) * 8), h = Math.max(64, Math.round((c.clientHeight * scale) / 8) * 8);
+    const scale = Math.min(devicePixelRatio, 1920 / Math.max(1, c.clientWidth)) * (this.playing ? this.speed : 1), w = Math.max(64, Math.round((c.clientWidth * scale) / 8) * 8), h = Math.max(64, Math.round((c.clientHeight * scale) / 8) * 8);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const time = this.playing ? this.time : this.snapped;
     const cooked = await this.engine.cook(time);
@@ -165,6 +174,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       const ms = performance.now() - began;
       this.readout = { fps: this.playing ? this.readout.fps * 0.9 + 0.1 / Math.max(dt, 1e-3) : 0, ms, samples: 0, refining: false };
       this.drawn = key;
+      if (this.playing) this.pace(ms);
       return;
     }
     if (!this.refine || !resting || this.readout.samples >= MAX_SAMPLES) return;
@@ -174,7 +184,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     await tracer.sample(view, { seed: 1 });
     const n = tracer.samples;
     // The preview stays up until the traced picture is better than it.
-    if (n >= 6 && (n < 32 || n % 4 === 0)) { await post.resolve(w, h, tracer.accum!, tracer.guide!, n, 1.5); this.present(await post.finish(cooked.document.grade, 1)); }
+    if (n >= 6 && (n < 32 || n % 4 === 0)) { await post.resolve(w, h, tracer.accum!, tracer.guide!, n, 2.5); this.present(await post.finish(cooked.document.grade, 1)); }
     this.readout = { fps: 0, ms: performance.now() - began, samples: n, refining: true };
   }
 

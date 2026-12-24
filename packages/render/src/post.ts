@@ -18,6 +18,34 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
   dst[i] = vec4f(c.rgb / albedo, variance / pow(lum(albedo), 2.0));
 }`;
 
+// Lens blur and motion make the guides themselves noisy, and dividing by a noisy albedo puts that noise into the picture for good.
+// Where the averaged normal is short, the guides are optically blurred anyway, so they are smoothed before anything relies on them.
+const GUIDES = /* wgsl */ `
+struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32 }
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> src: array<vec4f>;
+@group(0) @binding(2) var<storage, read_write> dst: array<vec4f>;
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
+  if (any(g.xy >= u.size)) { return; }
+  let q = vec2i(g.xy); let i = g.y * u.size.x + g.x; let n = max(1.0, u.samples);
+  let a = src[i * 2u] / n; let m = src[i * 2u + 1u] / n;
+  // Smooth where neighbours differ by no more than sampling noise explains.
+  let blur = (1.0 - pow(clamp(length(m.xyz), 0.0, 1.0), 4.0)) * u.a;
+  var sa = a; var sm = m; var ws = 1.0;
+  if (blur > 0.02) {
+    let noise = 0.02 + u.b * blur / sqrt(n);
+    for (var y = -4; y <= 4; y++) { for (var x = -4; x <= 4; x++) {
+      let p = q + vec2i(x, y);
+      if ((x == 0 && y == 0) || any(p < vec2i(0)) || any(p >= vec2i(u.size))) { continue; }
+      let j = u32(p.y) * u.size.x + u32(p.x); let pa = src[j * 2u] / n; let pm = src[j * 2u + 1u] / n;
+      let da = (pa.rgb - a.rgb) / noise; let dm = (pm.xyz - m.xyz) / (noise * 2.0);
+      let w = exp(-f32(x * x + y * y) / (0.5 + 10.0 * blur) - dot(da, da) - dot(dm, dm));
+      sa += pa * w; sm += pm * w; ws += w;
+    } }
+  }
+  dst[i * 2u] = sa / ws * n; dst[i * 2u + 1u] = sm / ws * n;
+}`;
+
 // Edge-avoiding à-trous wavelet steered by the measured variance of each pixel (after Schied et al. 2017).
 const ATROUS = /* wgsl */ `
 struct U { size: vec2u, samples: f32, step: f32, strength: f32, a: f32, b: f32, c: f32 }
@@ -32,8 +60,9 @@ fn at(q: vec2i) -> u32 { let s = clamp(q, vec2i(0), vec2i(u.size) - 1); return u
   let q = vec2i(g.xy); let i = at(q); let n = max(1.0, u.samples);
   let c = src[i]; let lc = lum(c.rgb);
   let ga = guide[i * 2u] / n; let gn = guide[i * 2u + 1u].xyz / n;
-  var v = 0.0; var vw = 0.0;
-  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let w = f32((2 - abs(x)) * (2 - abs(y))); v += src[at(q + vec2i(x, y))].a * w; vw += w; } }
+  // A pixel that missed the light by chance reports no variance, so its neighbours are asked as well.
+  let r = select(1, i32(u.c), u.step < 1.5); var v = 0.0; var vw = 0.0;
+  for (var y = -r; y <= r; y++) { for (var x = -r; x <= r; x++) { let w = f32((r + 1 - abs(x)) * (r + 1 - abs(y))); v += src[at(q + vec2i(x, y))].a * w; vw += w; } }
   let sigma = u.strength * sqrt(max(v / vw, 0.0)) + 1e-5;
   let dz = max(abs(guide[at(q + vec2i(1, 0)) * 2u].a - guide[at(q - vec2i(1, 0)) * 2u].a), abs(guide[at(q + vec2i(0, 1)) * 2u].a - guide[at(q - vec2i(0, 1)) * 2u].a)) / n * 0.5;
   // The averaged normal shortens where the lens or motion blurs the guides. Trust the guides less there.
@@ -142,6 +171,9 @@ export class PostChain {
   private size = '';
   private ping: GPUBuffer | null = null;
   private pong: GPUBuffer | null = null;
+  private guides: GPUBuffer | null = null;
+  /** Guide smoothing, tolerated guide noise and radius of the variance estimate. Measured with experiments/denoise.mjs. */
+  tune: readonly [number, number, number] = [1, 4, 3];
   private hdr_: GPUTexture | null = null;
   private down: GPUTexture[] = [];
   private up: GPUTexture[] = [];
@@ -151,7 +183,7 @@ export class PostChain {
   constructor(gpu: Gpu) {
     this.gpu = gpu;
     this.sampler = gpu.device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
-    for (let i = 0; i < 9; i++) this.uniforms.push(gpu.buffer(`post uniform ${i}`, 32, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
+    for (let i = 0; i < 10; i++) this.uniforms.push(gpu.buffer(`post uniform ${i}`, 32, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
   }
   /** Linear HDR picture before bloom. */
   get hdr(): GPUTexture { if (!this.hdr_) throw new Error('nothing rendered yet'); return this.hdr_; }
@@ -164,6 +196,7 @@ export class PostChain {
     const g = this.gpu, S = GPUTextureUsage;
     this.ping = g.storage('post ping', w * h * 16);
     this.pong = g.storage('post pong', w * h * 16);
+    this.guides = g.storage('post guides', w * h * 32);
     this.hdr_ = g.texture('post hdr', w, h, 'rgba16float', S.STORAGE_BINDING | S.TEXTURE_BINDING | S.COPY_SRC | S.COPY_DST | S.RENDER_ATTACHMENT);
     this.ldr_ = g.texture('post output', w, h, 'rgba8unorm', S.STORAGE_BINDING | S.TEXTURE_BINDING | S.COPY_SRC);
     for (let i = 0, x = w, y = h; i < 7 && Math.min(x, y) > 8; i++) {
@@ -183,17 +216,19 @@ export class PostChain {
   }
 
   /** Turns path tracer accumulation into the HDR texture. `strength` 0 skips denoising. */
-  async resolve(w: number, h: number, accum: GPUBuffer, guide: GPUBuffer, samples: number, strength: number): Promise<void> {
+  async resolve(w: number, h: number, accum: GPUBuffer, raw: GPUBuffer, samples: number, strength: number): Promise<void> {
     this.allocate(w, h);
-    const g = this.gpu, [resolve, atrous, copy] = await Promise.all([g.compute('resolve', RESOLVE), g.compute('atrous', ATROUS), g.compute('to-texture', TO_TEXTURE)]);
+    const g = this.gpu, [guides, resolve, atrous, copy] = await Promise.all([g.compute('guides', GUIDES), g.compute('resolve', RESOLVE), g.compute('atrous', ATROUS), g.compute('to-texture', TO_TEXTURE)]);
     const encoder = g.device.createCommandEncoder({ label: 'resolve' });
     const uniform = (i: number, step: number): GPUBindingResource => {
       const d = new ArrayBuffer(32);
-      new Uint32Array(d).set([w, h]); new Float32Array(d).set([samples, step, strength], 2);
+      new Uint32Array(d).set([w, h]); new Float32Array(d).set([samples, step, strength, ...this.tune], 2);
       g.device.queue.writeBuffer(this.uniforms[i], 0, d);
       return { buffer: this.uniforms[i] };
     };
     let a = this.ping!, b = this.pong!;
+    const guide = strength > 0 ? this.guides! : raw;
+    if (strength > 0) this.pass(encoder, guides, [uniform(8, 0), { buffer: raw }, { buffer: guide }], w, h);
     this.pass(encoder, resolve, [uniform(0, 0), { buffer: accum }, { buffer: guide }, { buffer: a }], w, h);
     if (strength > 0) for (let i = 0; i < 5; i++) { this.pass(encoder, atrous, [uniform(i + 1, 1 << i), { buffer: a }, { buffer: guide }, { buffer: b }], w, h); [a, b] = [b, a]; }
     this.pass(encoder, copy, [uniform(6, 0), { buffer: a }, { buffer: guide }, this.hdr_!.createView()], w, h);
@@ -218,8 +253,8 @@ export class PostChain {
   }
 
   private release(): void {
-    this.gpu.free(this.ping, this.pong, this.hdr_, this.ldr_, ...this.down, ...this.up);
-    this.down = []; this.up = []; this.ping = this.pong = this.hdr_ = this.ldr_ = null; this.size = '';
+    this.gpu.free(this.ping, this.pong, this.guides, this.hdr_, this.ldr_, ...this.down, ...this.up);
+    this.down = []; this.up = []; this.ping = this.pong = this.guides = this.hdr_ = this.ldr_ = null; this.size = '';
   }
   dispose(): void { this.release(); this.gpu.free(...this.uniforms); }
 }
