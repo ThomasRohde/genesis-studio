@@ -26,7 +26,7 @@ export default recut(machine, {
     }),
     // The azimuth is that of the wide film: at this speed the pins do not strobe.
     cradle: (a, b) => ({
-      nodes: [{ id: 'cam-cradle', label: 'Cradle camera', generator: 'camera.orbit@1', params: { elevation: 24, distance: 275, targetRadius: 112, targetY: 74, focalLength: 90, fStop: 18 } }],
+      nodes: [{ id: 'cam-cradle', label: 'Cradle camera', generator: 'camera.orbit@1', params: { elevation: 18, distance: 275, targetRadius: 112, targetY: 74, focalLength: 90, fStop: 18 } }],
       tracks: [track('cam-cradle', 'azimuth', [[a, -1], [b, 48.5]], 'linear')],
     }),
     heart: (a, b) => ({

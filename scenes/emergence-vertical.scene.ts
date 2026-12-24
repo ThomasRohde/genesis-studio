@@ -31,6 +31,6 @@ export default recut(emergence, {
     veins: drift('veins', 'Veins', { focalLength: 135, fStop: 8 }, 20, { azimuth: -70, elevation: 2, fill: 2, above: 0.05, focus: -0.37 }, { azimuth: -56, elevation: 6, fill: 2.4, above: 0.05, focus: -0.37 }),
     claim: drift('claim', 'Growth', { focalLength: 60, fStop: 8 }, 0, { azimuth: -40, elevation: 34, fill: 1.12, above: 0.08, focus: -0.32 }, { azimuth: -72, elevation: 24, fill: 0.98, above: 0.08, focus: -0.34 }),
     light: drift('light', 'Light', { focalLength: 100, fStop: 7 }, 10, { azimuth: -52, elevation: 4, fill: 1.9, above: 0.05, focus: -0.42 }, { azimuth: -78, elevation: 10, fill: 2.25, above: 0.05, focus: -0.42 }),
-    whole: drift('whole', 'Whole', { focalLength: 85, fStop: 4 }, 0, { azimuth: -96, elevation: 2, fill: 1.15, above: 0.08, focus: -0.41 }, { azimuth: -132, elevation: 14, fill: 0.76, above: 0.1, focus: -0.41 }),
+    whole: drift('whole', 'Whole', { focalLength: 85, fStop: 4 }, 0, { azimuth: -96, elevation: 2, fill: 1.15, above: 0.08, focus: -0.41 }, { azimuth: -132, elevation: 14, fill: 0.84, above: 0.1, focus: -0.41 }),
   },
 });
