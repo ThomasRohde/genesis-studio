@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -13,10 +13,11 @@ import { report, type Report } from './report.ts';
  * project. It always tests the files as they are now, because the command line cannot run from a git revision.
  */
 export async function checkHost(): Promise<Report> {
-  const r = report('host'), box = sandbox(), env = { ...process.env, GENESIS_HOST: 'quality', GENESIS_FROZEN: '1' };
-  const cli = (...args: string[]): Promise<{ code: number; out: string; err: string }> => new Promise((done) => {
-    execFile(process.execPath, [join(box.dir, 'packages/agent/src/cli.ts'), ...args], { cwd: box.dir, env, timeout: 120_000, windowsHide: true, maxBuffer: 64 << 20 }, (e, out, err) => done({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out, err }));
+  const r = report('host'), box = sandbox(), env = { ...process.env, GENESIS_HOST: 'quality', GENESIS_FROZEN: '1' }, { GENESIS_FROZEN: _, ...liveEnv } = env;
+  const run = (e: NodeJS.ProcessEnv, args: string[]): Promise<{ code: number; out: string; err: string }> => new Promise((done) => {
+    execFile(process.execPath, [join(box.dir, 'packages/agent/src/cli.ts'), ...args], { cwd: box.dir, env: e, timeout: 120_000, windowsHide: true, maxBuffer: 64 << 20 }, (x, out, err) => done({ code: x ? (typeof x.code === 'number' ? x.code : 1) : 0, out, err }));
   });
+  const cli = (...args: string[]) => run(env, args);
   const expect = (what: string, ok: boolean, detail = ''): void => { (ok ? r.notes : r.failures).push(ok ? what : `${what}${detail ? `: ${detail.trim().slice(0, 500)}` : ''}`); };
   const ask = async <T = Record<string, unknown>>(...args: string[]): Promise<T> => {
     const x = await cli(...args);
@@ -96,6 +97,24 @@ export async function checkHost(): Promise<Report> {
       const missing = Object.keys(commands).filter((c) => !tools.includes(c.replaceAll('.', '_')));
       expect(`MCP lists ${tools.length} tools`, tools.length > 0 && missing.length === 0, `missing ${missing.join(', ')}`);
     } finally { mcp.kill(); }
+
+    // A library file that does not compile when the page starts. This needs a host that follows its files, unlike the frozen one.
+    await cli('host.stop'); await new Promise((f) => setTimeout(f, 1500));
+    const path = 'packages/library/src/implicit/gyroid.ts', file = join(box.dir, path), source = readFileSync(file, 'utf8');
+    const line = source.slice(0, source.search(/^export /m)).split('\n').length, validate = ['scene.validate', '--scene', 'calibration'];
+    try {
+      writeFileSync(file, source.replace(/^export /m, 'export export '));
+      let start = performance.now();
+      const broken = await run(liveEnv, validate), refused = (performance.now() - start) / 1000;
+      expect('a broken source file is named with its line', broken.code === 1 && broken.err.includes('[page.broken]') && broken.err.includes(`${path}:${line}`), `exit ${broken.code}, wanted ${path}:${line}, ${broken.err || broken.out}`);
+      // The page gives up after 60 s when it hears nothing. Anything near that is the old fault.
+      expect('  and at once', refused < 30, `after ${refused.toFixed(0)} s`);
+      writeFileSync(file, source);
+      start = performance.now();
+      const repaired = await run(liveEnv, validate), recovered = (performance.now() - start) / 1000;
+      expect('the same host works again when the file is repaired', repaired.code === 0 && recovered < 30, `exit ${repaired.code} after ${recovered.toFixed(0)} s, ${repaired.err || repaired.out}`);
+      r.notes.push(`  it refused after ${refused.toFixed(1)} s and recovered after ${recovered.toFixed(1)} s`);
+    } finally { writeFileSync(file, source); await run(liveEnv, ['host.stop']); }
   } catch (e) {
     const log = join(box.dir, '.genesis/quality-frozen/host.log');
     r.failures.push(e instanceof Error ? e.message : String(e), ...(existsSync(log) ? [`host log: ${readFileSync(log, 'utf8').slice(-800)}`] : []));

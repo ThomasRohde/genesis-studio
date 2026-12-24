@@ -21,7 +21,7 @@ Exit code 0 means that every check passed, 1 that one failed, 2 that the argumen
 | `budgets` | Time per sample, triangles, instances, memory, cooking and compiling stay inside `budgets.json`. |
 | `play` | Proves nothing and never fails. It reports how long the studio needs for each frame while it plays, at 1920×1080. Run it on a GPU that nothing else uses. |
 | `lifecycle` | GPU memory does not grow and returns to zero. A dead GPU process is reported, and a new engine works. |
-| `host` | The command line, its errors and access rules, undo, saving, video, recovery and MCP. It uses a throw-away copy of the project with a clean install from the lock file. |
+| `host` | The command line, its errors and access rules, undo, saving, video, recovery, a source file that does not compile, and MCP. It uses a throw-away copy of the project with a clean install from the lock file. |
 
 ## When a picture changed
 Open the difference picture that the check names (`out/quality/visual`): before, after, difference. If the change is wanted, run `visual --accept`, **look at the new pictures** in `baselines/`, and commit them with the change that caused them. Never accept to make a check pass.
