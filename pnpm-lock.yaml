@@ -29,6 +29,9 @@ importers:
       '@genesis/sdk':
         specifier: workspace:*
         version: link:packages/sdk
+      '@genesis/sound':
+        specifier: workspace:*
+        version: link:packages/sound
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
@@ -83,6 +86,9 @@ importers:
       '@genesis/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      '@genesis/sound':
+        specifier: workspace:*
+        version: link:../../packages/sound
       dockview:
         specifier: 8.11.1
         version: 8.11.1
@@ -170,6 +176,12 @@ importers:
       '@genesis/gpu':
         specifier: workspace:*
         version: link:../gpu
+
+  packages/sound:
+    dependencies:
+      '@genesis/sdk':
+        specifier: workspace:*
+        version: link:../sdk
 
 packages:
 

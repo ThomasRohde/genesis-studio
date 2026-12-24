@@ -1,0 +1,17 @@
+import { describe, expect, it } from 'vitest';
+import { createLibrary } from '@genesis/library';
+import { Cooker } from '@genesis/runtime';
+import { measure, mixDown, networkOf, planOf, renderVoice, stageOf } from '../src/index.ts';
+import scene from '../../../scenes/perpetual-machine.scene.ts';
+import track from '../../../scenes/sound/perpetual-machine/index.ts';
+
+describe('the sound of Perpetual Machine', () => {
+  it('comes from events of the scene, and stays below full scale', async () => {
+    const stage = stageOf(await new Cooker(createLibrary()).cook(scene)), t0 = performance.now(), plan = planOf(track, stage), t1 = performance.now();
+    const voices = new Map(plan.voices.map((v) => [v.id, renderVoice(v, plan)])), t2 = performance.now(), all = mixDown(plan, voices), t3 = performance.now();
+    const m = measure(all);
+    if (process.env['SOUND_REPORT']) { console.log({ plan: t1 - t0, voices: t2 - t1, mix: t3 - t2, measure: performance.now() - t3, bytes: JSON.stringify(plan).length }); console.log('mix', m); for (const v of plan.voices) console.log(v.id, measure(mixDown(plan, voices, v.id))); }
+    expect(m.peak).toBeLessThan(-1); expect(m.loudness).toBeGreaterThan(-40);
+    expect(networkOf(track, stage.stream).boxes.every((b) => !b.says.includes('does not have'))).toBe(true);
+  }, 60_000);
+});

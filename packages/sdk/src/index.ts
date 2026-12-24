@@ -8,3 +8,4 @@ export * from './document.ts';
 export * from './time.ts';
 export * from './registry.ts';
 export * from './spectrum.ts';
+export * from './events.ts';

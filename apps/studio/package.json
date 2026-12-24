@@ -10,6 +10,7 @@
     "@genesis/render": "workspace:*",
     "@genesis/runtime": "workspace:*",
     "@genesis/sdk": "workspace:*",
+    "@genesis/sound": "workspace:*",
     "dockview": "8.11.1",
     "monaco-editor": "0.58.0",
     "preact": "11.3.0"

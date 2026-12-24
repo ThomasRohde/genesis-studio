@@ -1,0 +1,107 @@
+import { clamp, createRandom, cross, dot, GenesisError, length, normalize, sub, type CameraPose, type EventsValue, type EventStream, type Vec3 } from '@genesis/sdk';
+import { MATERIALS, type Body, type Heard, type Hit, type Sound, type Soundtrack } from './define.ts';
+import type { ValuesOf } from './values.ts';
+
+/**
+ * Everything the synthesis needs, as plain numbers. It can be stored, compared and sent to a worker, and the same plan
+ * always gives the same samples. The state before a round of work is kept as a plan, so it can still be played when the code has changed.
+ */
+export interface Mode { readonly hz: number; /** Seconds until 60 dB down. */ readonly decay: number; readonly gain: number }
+/** Start, length of the contact, and strength at the left and the right ear. */
+export type Touch = readonly [t: number, contact: number, left: number, right: number];
+export interface Bank { readonly modes: readonly Mode[]; readonly touches: readonly Touch[] }
+/** Travelled distance in grains, and strength at both ears, at even steps of time. */
+export interface Track { readonly grains: number; readonly seed: number; readonly points: readonly (readonly [distance: number, left: number, right: number])[] }
+export interface Voice { readonly id: string; readonly title: string; readonly level: number; readonly banks: readonly Bank[]; readonly tracks: readonly Track[] }
+export interface Plan { readonly version: 1; readonly scene: string; readonly duration: number; readonly loop: boolean; readonly voices: readonly Voice[]; readonly room: ValuesOf<'room'>; readonly level: number }
+
+export interface Stage {
+  readonly duration: number; readonly loop: boolean; readonly seed: number; readonly metresPerUnit: number;
+  /** The camera of the cut at a moment. */
+  readonly pose: (t: number) => CameraPose;
+  /** A stream by the name that sounds use, such as `train.ring`. */
+  readonly stream: (name: string) => EventStream | undefined;
+  readonly names: readonly string[];
+}
+
+/** Ratios of a bar that is free at both ends, and how much of each partial a strike off the middle wakes. */
+const PARTIALS = [1, 2.756, 5.404, 8.933, 13.345], WAKES = [1, 0.72, 0.5, 0.34, 0.22].map((x, _, a) => x / a.reduce((s, y) => s + y, 0));
+export const pitchOf = (b: Body): number => (1.028 * MATERIALS[b.material] * (b.values.thick / 1000)) / (b.values.long / 1000) ** 2;
+export const modesOf = (b: Body, semitones = 0): Mode[] => PARTIALS.map((r, k) => ({ hz: pitchOf(b) * r * 2 ** (semitones / 12), decay: b.values.ring / (1 + 0.5 * k), gain: WAKES[k] })).filter((m) => m.hz < 20000);
+/** Seconds that two surfaces touch, from 2.5 ms for felt to 0.075 ms for hard steel. */
+export const contactTime = (hardness: number): number => 0.0025 * 0.03 ** hardness;
+
+/** Surfaces that meet this fast, in metres per second, count as strength 1. It is the speed of a watch, not of an engine. */
+const USUAL = 0.02, STEP = 0.01;
+const fine = (x: number): number => +x.toPrecision(7);
+
+export function planOf(track: Soundtrack, stage: Stage): Plan {
+  const streams = (s: Sound): EventStream[] => s.on.map((name) => {
+    const found = stage.stream(name), want = s.family === 'roll' ? 'sliding' : 'contacts';
+    if (!found) throw new GenesisError({ severity: 'error', code: 'sound.stream', message: `${s.title} listens to "${name}", which the scene does not have`, path: s.id, hint: `streams: ${stage.names.join(', ') || 'none'}` });
+    if (found.kind !== want) throw new GenesisError({ severity: 'error', code: 'sound.stream', message: `${s.title} needs ${want}, but "${name}" gives ${found.kind}`, path: s.id });
+    return found;
+  });
+  const usual = usualDistance(stage), ears = (at: Vec3, t: number): { left: number; right: number } => hear(stage.pose(t), at, usual, track.mix.values.distance);
+  const force = (speed: number): number => clamp((speed * stage.metresPerUnit) / USUAL, 0, 4);
+  return {
+    version: 1, scene: track.scene, duration: stage.duration, loop: stage.loop, level: track.mix.values.level, room: { ...track.room.values },
+    voices: track.sounds.map((s): Voice => {
+      const random = createRandom(`${stage.seed}/sound/${s.id}`), found = streams(s);
+      if (s.family === 'roll') return { id: s.id, title: s.title, level: s.values.level, banks: [{ modes: modesOf(s.body), touches: [] }], tracks: found.flatMap((st, i) => (st.kind === 'sliding' ? Array.from({ length: st.parts }, (_, part): Track => {
+        const n = Math.round(stage.duration / STEP), at = Array.from({ length: n + 1 }, (_, k) => st.sample((k * stage.duration) / n, part));
+        let way = 0;
+        const ways = at.map((x, k) => (k === 0 ? 0 : (way += ((x.speed + at[k - 1].speed) / 2) * (stage.duration / n))));
+        // A whole number of grains closes the loop.
+        const grains = Math.max(1, Math.round((way * stage.metresPerUnit * 1000) / s.values.grain)), k0 = way > 0 ? grains / way : 0;
+        return { grains, seed: random.stream(`${i}/${part}`).seed, points: at.map((x, k) => { const e = ears(x.at, (k * stage.duration) / n), f = force(x.speed); return [fine(ways[k] * k0), fine(e.left * f), fine(e.right * f)] as const; }) };
+      }) : [])) };
+      const all = found.flatMap((st) => (st.kind === 'contacts' ? st.events() : [])).sort((a, b) => a.t - b.t || a.part - b.part);
+      // Several parts can meet in one moment. A melody plays that moment once.
+      const heard: Heard[] = (s.family === 'melody' ? all.filter((e, i) => i === 0 || e.t - all[i - 1].t > 1e-3).filter((_, i) => i % s.values.every === 0) : all).map((e, index) => ({ ...e, index }));
+      const banks = new Map<number, Touch[]>();
+      for (const e of heard) {
+        const usually: Hit = s.family === 'melody' ? { level: 1, hardness: s.values.hardness, pitch: s.scale[(e.index * s.values.stride) % s.scale.length] } : { level: force(e.speed) * (1 + s.values.uneven * random.range(-0.6, 0.6)), hardness: clamp(s.values.hardness + s.values.uneven * random.range(-0.15, 0.15), 0, 1), pitch: 0 };
+        const own = s.family === 'melody' ? s.play?.(e, s.values) : s.play?.(e, s.values);
+        if (own === null) continue;
+        const hit = { ...usually, ...own }, ear = ears(e.at, e.t);
+        if (![hit.level, hit.hardness, hit.pitch].every(Number.isFinite)) throw new GenesisError({ severity: 'error', code: 'sound.play', message: `play of ${s.title} did not return numbers for contact ${e.index}`, path: s.id });
+        const touches = banks.get(hit.pitch) ?? [];
+        touches.push([fine(e.t), fine(contactTime(clamp(hit.hardness, 0, 1))), fine(ear.left * hit.level), fine(ear.right * hit.level)]);
+        banks.set(hit.pitch, touches);
+      }
+      return { id: s.id, title: s.title, level: s.values.level, tracks: [], banks: [...banks].map(([pitch, touches]) => ({ modes: modesOf(s.body, pitch), touches })) };
+    }),
+  };
+}
+
+/** Middle of the distances at which the film is in focus. A part at this distance is as loud as its sound says. */
+function usualDistance(stage: Stage): number {
+  const all = Array.from({ length: 48 }, (_, i) => { const p = stage.pose(((i + 0.5) / 48) * stage.duration); return length(sub(p.target, p.position)); }).sort((a, b) => a - b);
+  return all[24];
+}
+/** The camera is the ear. Loudness falls with distance, and the place across the frame decides the side. */
+export function hear(p: CameraPose, at: Vec3, usual: number, share: number): { left: number; right: number } {
+  const to = sub(at, p.position), far = Math.max(1e-6, length(to)), forward = normalize(sub(p.target, p.position)), right = normalize(cross(forward, p.up ?? [0, 1, 0]));
+  const gain = Math.min(4, usual / far) ** share, depth = Math.max(far * 0.2, dot(to, forward)), across = clamp((dot(to, right) / depth) * (p.focalLength / 18), -1, 1) * 0.6 * share;
+  const a = ((across + 1) * Math.PI) / 4;
+  return { left: gain * Math.cos(a), right: gain * Math.sin(a) };
+}
+
+/** What a cooked scene offers. The shape is small, so that this package needs nothing of the runtime. */
+export interface CookedLike<S> {
+  readonly document: { readonly duration: number; readonly loop: boolean; readonly seed: number; readonly metresPerUnit: number; readonly nodes: readonly { readonly id: string; readonly generator: string }[] };
+  shotAt(t: number): S;
+  pose(shot: S, t: number): CameraPose;
+  outputOf(r: { readonly node: string; readonly output: string }): unknown;
+}
+/** Collects the events of every node that has some, and the camera of the cut. */
+export function stageOf<S>(cooked: CookedLike<S>): Stage {
+  const d = cooked.document, streams = new Map<string, EventStream>();
+  for (const n of d.nodes) {
+    let events: EventsValue | undefined;
+    try { events = cooked.outputOf({ node: n.id, output: 'events' }) as EventsValue | undefined; } catch { /* A node that is not part of the picture is not cooked. */ }
+    if (events?.kind === 'events') for (const [name, s] of Object.entries(events.streams)) streams.set(`${n.id}.${name}`, s);
+  }
+  return { duration: d.duration, loop: d.loop, seed: d.seed, metresPerUnit: d.metresPerUnit, pose: (t) => cooked.pose(cooked.shotAt(t), t), stream: (n) => streams.get(n), names: [...streams.keys()] };
+}

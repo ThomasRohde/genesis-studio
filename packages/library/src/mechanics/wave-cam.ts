@@ -1,4 +1,4 @@
-import { defineGenerator, GenesisError, p, xform, TAU, type InstanceSet, type MeshData, type Vec3 } from '@genesis/sdk';
+import { contacts, crossings, defineGenerator, GenesisError, p, xform, TAU, type Contact, type EventsValue, type InstanceSet, type MeshData, type Vec3 } from '@genesis/sdk';
 import { MeshBuilder, extrude, circle, lathe } from '@genesis/geometry';
 import { moving, UNIT_SPHERE } from '../instances.ts';
 import { F0, metals } from '../surface/metals.ts';
@@ -100,7 +100,7 @@ export function sculptedRing(inner: number, outer: number, bottom: number, heigh
 }
 
 export const waveCam = defineGenerator({
-  id: 'mechanics.wave-cam', version: '1.0.0', category: 'mechanism',
+  id: 'mechanics.wave-cam', version: '1.1.0', category: 'mechanism',
   title: 'Travelling-wave cam with circulating spheres',
   summary: 'A rotating face cam lifts a ring of tappets in a travelling wave. Spheres rest in its troughs and roll round for ever.',
   notes: 'Ring radius = lobes × ball radius gives exactly one ball turn per lobe, which is what makes the rolling slip-free and the loop exact. The cam turns once per scene duration.',
@@ -123,7 +123,7 @@ export const waveCam = defineGenerator({
     windowAzimuth: p.float(-90, { min: -180, max: 180, unit: '°', group: 'Crown' }),
   },
   inputs: {},
-  outputs: { scene: { type: 'scene' }, drive: { type: 'motion', description: 'Rotation of the cam, for parts that share its shaft.' } },
+  outputs: { scene: { type: 'scene' }, events: { type: 'events', description: 'Rolling of the spheres, and the blades they cross.' }, drive: { type: 'motion', description: 'Rotation of the cam, for parts that share its shaft.' } },
   examples: { 'sixteen fine lobes': { lobes: 16, ballRadius: 7.5, lift: 8 } },
   cook({ params: q, context }) {
     const { lobes, ballRadius: r } = q;
@@ -202,6 +202,14 @@ export const waveCam = defineGenerator({
       };
       instances.push(moving('crown shafts', shaft, metals.darkSteel, pins.length, stand), moving('crown heads', head, metals.polishedSteel, pins.length, stand));
     }
-    return { outputs: { scene: { kind: 'scene', instances, lights: [] }, drive: { kind: 'motion', dynamic: true, sample: (t, out) => xform().rotateY(turn(t)).write(out) } } };
+    // The ball moves with its trough. It runs over one blade after another, at a height that never changes.
+    const ballAngle = (t: number, i: number): number => turn(t) + ((i + q.rubySeat) / lobes) * TAU, under = (a: number): Vec3 => [Math.cos(a) * R, q.trough, -Math.sin(a) * R], pace = (TAU / context.duration) * R, rubies = Math.min(lobes, q.rubyBalls);
+    const over = (from: number, to: number): Contact[] => Array.from({ length: to - from }, (_, n) => from + n).flatMap((i) => crossings((t) => (ballAngle(t, i) * N) / TAU - 0.5, context.duration).map((t) => ({ t, at: under(ballAngle(t, i)), speed: pace, part: i })));
+    const events: EventsValue = { kind: 'events', streams: {
+      rolling: { kind: 'sliding', title: 'Spheres roll', says: 'All spheres roll over the blades', parts: lobes, sample: (t, i) => ({ at: under(ballAngle(t, i)), speed: pace }) },
+      steps: contacts('Spheres cross the blades', 'A sphere rolls onto the next blade', () => over(rubies, lobes)),
+      ...(rubies ? { ruby: contacts('Ruby crosses the blades', 'The ruby rolls onto the next blade', () => over(0, rubies)) } : {}),
+    } };
+    return { outputs: { events, scene: { kind: 'scene', instances, lights: [] }, drive: { kind: 'motion', dynamic: true, sample: (t, out) => xform().rotateY(turn(t)).write(out) } } };
   },
 });

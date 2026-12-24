@@ -1,4 +1,4 @@
-import { defineGenerator, p, xform, TAU, type InstanceSet } from '@genesis/sdk';
+import { contacts, crossings, defineGenerator, p, xform, TAU, type EventsValue, type InstanceSet, type Vec3 } from '@genesis/sdk';
 import { circle, extrude, lathe, spokeWindow, wheelRegion, type Outline } from '@genesis/geometry';
 import { fixed, moving } from '../instances.ts';
 import { F0, metals } from '../surface/metals.ts';
@@ -25,7 +25,7 @@ function lyre(reach: number, axis: number): Outline {
 }
 
 export const tourbillon = defineGenerator({
-  id: 'mechanics.tourbillon', version: '1.0.0', category: 'mechanism',
+  id: 'mechanics.tourbillon', version: '1.1.0', category: 'mechanism',
   title: 'Two-axis flying tourbillon',
   summary: 'A sprung balance in a cage that rolls round a fixed crown wheel. A lyre carries it, so the balance turns about two axes while it swings.',
   notes: 'The cage turns turns × crown ÷ wheel times per loop, which must be whole for a closed loop. `seat` is the top of the shaft that drives the lyre. The balance swings freely: nothing here gates the train, so do not call it an escapement.',
@@ -41,7 +41,7 @@ export const tourbillon = defineGenerator({
     seat: p.float(58.9, { min: 0, max: 200, unit: 'mm', group: 'Placement', locked: true }),
     floor: p.float(8, { min: 0, max: 100, unit: 'mm', group: 'Placement', locked: true, description: 'Where the fixed arbor stands.' }),
   },
-  inputs: {}, outputs: { scene: { type: 'scene' } },
+  inputs: {}, outputs: { scene: { type: 'scene' }, events: { type: 'events', description: 'Tooth contacts and swings of the balance.' } },
   cook({ params: q, context }) {
     const Rc = (q.crownTeeth * M) / 2, Rw = (q.wheelTeeth * M) / 2, cageTurns = (q.turns * q.crownTeeth) / q.wheelTeeth;
     if (context.loop && !Number.isInteger(cageTurns)) context.report('warning', 'gear.loop', `the cage turns ${cageTurns.toFixed(3)} times per loop, which leaves the loop open`);
@@ -102,6 +102,11 @@ export const tourbillon = defineGenerator({
       moving('cage screws', screw, metals.bluedSteel, 8, (t, i) => face(t, i >> 2).rotateY(postAt(i % 4)).translate(cageR - 1.7, h + 1.3, 0).rotateY(0.4 + i * 1.9)),
       ...sprungBalance({ radius: cageR * 0.8, coils: q.coils, beats: q.beats, amplitude: q.amplitude, staff: h, duration: context.duration }, (t) => cage(t).translate(0, -2.6, 0)),
     ];
-    return { outputs: { scene: { kind: 'scene', instances, lights: [] } } };
+    const second = TAU / context.duration, bottom = (t: number): Vec3 => [Math.cos(phi(t)) * Rc, axis - Rw, -Math.sin(phi(t)) * Rc], centre: Vec3 = [0, axis, 0];
+    const events: EventsValue = { kind: 'events', streams: {
+      crown: contacts('Teeth on the crown', 'A tooth of the cage wheel meets the fixed crown', () => crossings((t) => (phi(t) * q.crownTeeth) / TAU, context.duration).map((t) => ({ t, at: bottom(t), speed: Math.abs(second * q.turns) * Rc, part: 0 }))),
+      balance: contacts('Balance swings through', 'The balance passes its middle, where it is fastest', () => crossings((t) => (2 * q.beats * t) / context.duration, context.duration).map((t, i) => ({ t, at: centre, speed: ((q.amplitude * Math.PI) / 180) * second * q.beats * cageR * 0.8, part: i % 2 }))),
+    } };
+    return { outputs: { scene: { kind: 'scene', instances, lights: [] }, events } };
   },
 });

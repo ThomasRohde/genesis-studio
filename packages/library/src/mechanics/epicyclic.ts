@@ -1,10 +1,10 @@
-import { defineGenerator, GenesisError, p, xform, TAU, type InstanceSet } from '@genesis/sdk';
+import { contacts, crossings, defineGenerator, GenesisError, p, xform, TAU, type Contact, type EventsValue, type InstanceSet, type Vec3 } from '@genesis/sdk';
 import { circle, extrude, lathe, meshInternal, pitchRadius, ringRegion, wheelRegion, spokeWindow } from '@genesis/geometry';
 import { fixed, moving } from '../instances.ts';
 import { F0, metals } from '../surface/metals.ts';
 
 export const epicyclicTrain = defineGenerator({
-  id: 'mechanics.epicyclic-train', version: '1.0.0', category: 'mechanism',
+  id: 'mechanics.epicyclic-train', version: '1.1.0', category: 'mechanism',
   title: 'Epicyclic gear train',
   summary: 'Sun, planets, carrier and fixed ring with true involute teeth. Ring teeth follow from sun and planets, and every tooth meshes at every instant.',
   notes: 'The carrier turns once per scene duration. With the ring fixed, the sun turns 1 + ring/sun times. The loop closes exactly when that ratio is a whole number.',
@@ -19,7 +19,7 @@ export const epicyclicTrain = defineGenerator({
     bore: p.float(0, { min: 0, max: 4, unit: 'mm', group: 'Form', locked: true, description: 'Radius of a hole through the sun shaft, for a fixed arbor.' }),
     curve: p.float(0.55, { min: -1.2, max: 1.2, unit: 'rad', group: 'Form', description: 'Sweep of the wheel spokes.' }),
   },
-  inputs: {}, outputs: { scene: { type: 'scene' } },
+  inputs: {}, outputs: { scene: { type: 'scene' }, events: { type: 'events', description: 'Moments at which teeth meet.' } },
   cook({ params: q, context }) {
     const m = q.module, ring = q.sunTeeth + 2 * q.planetTeeth;
     if ((q.sunTeeth + ring) % q.planets !== 0) throw new GenesisError({ severity: 'error', code: 'gear.assembly', message: `${q.planets} equally spaced planets cannot be assembled: (${q.sunTeeth} + ${ring}) / ${q.planets} is not whole`, path: 'params.planets', hint: 'choose a divisor of sun + ring' });
@@ -60,7 +60,15 @@ export const epicyclicTrain = defineGenerator({
       fixed('ring gear', ringGear, metals.turned('ring gear', [0.17, 0.168, 0.17], 0.22), [xform()]),
       fixed('ring screws', screw, metals.bluedSteel, Array.from({ length: rimScrews }, (_, i) => xform().rotateY(((i + 0.5) / rimScrews) * TAU).translate(ringR + m * 3.6, y1 + 0.35, 0).rotateY(context.random.range(0, Math.PI)))),
     ];
-    return { outputs: { scene: { kind: 'scene', instances, lights: [] } } };
+    // Teeth meet where the pitch circles touch. A planet shows its next tooth to the ring, and to the sun on its other side.
+    const sunR = pitchRadius({ teeth: q.sunTeeth, module: m }), turning = TAU / context.duration, all = Array.from({ length: q.planets }, (_, k) => k), high = (y0 + y1) / 2;
+    const place = (a: number, r: number): Vec3 => [Math.cos(a) * r, high, -Math.sin(a) * r];
+    const meet = (r: number, side: number): Contact[] => all.flatMap((k) => crossings((t) => { const { a, spin } = at(t, k); return ((spin - a - side) * q.planetTeeth) / TAU; }, context.duration).map((t) => ({ t, at: place(at(t, k).a, r), speed: turning * ringR, part: k })));
+    const events: EventsValue = { kind: 'events', streams: {
+      ring: contacts('Teeth on the ring', 'A planet tooth meets the fixed ring', () => meet(ringR, 0)),
+      sun: contacts('Teeth on the sun', 'A planet tooth meets the sun wheel', () => meet(sunR, Math.PI)),
+    } };
+    return { outputs: { scene: { kind: 'scene', instances, lights: [] }, events } };
   },
 });
 

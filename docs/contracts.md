@@ -1,6 +1,6 @@
 # Shared contracts
 
-Status: **stable at 0.6 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. 0.5 adds `AreaLight.spread` and `ImplicitShape.detail`. 0.6 adds `SceneValue.beams`, `SceneValue.beamRegion`, `Material.dispersion`, `Material.thin` and `Material.grating`. 0.7 defines what a transparent picture holds. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
+Status: **stable at 0.6 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. 0.5 adds `AreaLight.spread` and `ImplicitShape.detail`. 0.6 adds `SceneValue.beams`, `SceneValue.beamRegion`, `Material.dispersion`, `Material.thin` and `Material.grating`. 0.7 defines what a transparent picture holds. 0.8 adds the value type `events` (thread "Build the Sound view"). Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
 
 The types are the contract. This page says what the types cannot.
 
@@ -87,6 +87,17 @@ A finish may write `Surface.emission`. Paths that hit such a surface see its lig
 - **Edges** cannot match everywhere. An editor mixes display values, and a lens mixes light. They agree where object and background are equally bright. A mid-grey edge over black is up to 38 of 255 too dark.
 - The vignette is left out, because it belongs to the whole picture. Grain stays.
 - The raster preview gives coverage from its four samples per pixel, and skips the same shapes as always.
+
+## Events
+
+A generator may offer an output `events` of type `events`: what its mechanism does over time, for sound and for anything else that answers to it. It holds named streams. `contacts` are moments, such as a tooth that meets another. `sliding` is motion without a break, such as a rolling sphere.
+
+- Find the moments from the same functions that place the parts. Never write a time by hand. `crossings` and `contacts` in the SDK do the work.
+- Compute them when somebody asks, not in `cook`. A person who drags a parameter must not wait for them.
+- The list is sorted by time, lies in [0, duration), and is equal for equal parameters.
+- In a loop the end is the start of the next round. An event at the seam stands at 0 and never at `duration`, so none is missing and none comes twice.
+- `at` is where it happens, in scene units. `speed` is the speed of the parts there, in scene units per second. `part` tells planets or spheres apart.
+- Do not claim more than the mechanism does. The balance of the tourbillon swings freely, so its stream is a swing and not an escapement.
 
 ## Adding a generator
 

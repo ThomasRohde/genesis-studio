@@ -239,6 +239,19 @@ export interface MotionValue {
 export interface ScalarField { readonly kind: 'scalar-field'; readonly id: string; readonly wgsl: string; readonly at: (p: Vec3, t: number) => number }
 export interface VectorField { readonly kind: 'vector-field'; readonly id: string; readonly wgsl: string; readonly at: (p: Vec3, t: number) => Vec3 }
 
+/** Two surfaces that meet, such as a pair of teeth. */
+export interface Contact { readonly t: number; readonly at: Vec3; /** Speed of the parts at that place, in scene units per second. */ readonly speed: number; /** Which part, such as the number of a planet or a ball. */ readonly part: number }
+/**
+ * Moments that one mechanism makes. They are sorted, lie in [0, duration) and are equal for equal parameters. In a loop
+ * the end is the start of the next round, so an event at the seam stands at 0 and never at `duration`.
+ */
+export interface ContactStream { readonly kind: 'contacts'; readonly title: string; readonly says: string; readonly events: () => readonly Contact[] }
+/** Parts that slide or roll without a break. */
+export interface SlidingStream { readonly kind: 'sliding'; readonly title: string; readonly says: string; readonly parts: number; readonly sample: (t: number, part: number) => { readonly at: Vec3; readonly speed: number } }
+export type EventStream = ContactStream | SlidingStream;
+/** What a machine does over time, for sound and for everything else that answers to it. Found only when somebody asks, so a cook costs nothing more. */
+export interface EventsValue { readonly kind: 'events'; readonly streams: Readonly<Record<string, EventStream>> }
+
 /** Extend by declaration merging: `declare module '@genesis/sdk' { interface ValueTypes { smoke: SmokeGrid } }`. */
 export interface ValueTypes {
   scene: SceneValue;
@@ -248,6 +261,7 @@ export interface ValueTypes {
   motion: MotionValue;
   scalarField: ScalarField;
   vectorField: VectorField;
+  events: EventsValue;
 }
 export type ValueTypeName = keyof ValueTypes & string;
 
