@@ -179,6 +179,8 @@ export interface KernelOptions {
   readonly optics?: boolean;
   /** Paths that were turned read the light of beams in haze from the grid of the beam region. */
   readonly glow?: boolean;
+  /** Adds what the photon pass found behind rough surfaces, one plane of the guides that holds the light of this sample. */
+  readonly beams?: boolean;
 }
 const GLOW_STEPS = 40;
 /**
@@ -536,7 +538,7 @@ export const TANGENT_WGSL = /* wgsl */ `
 fn to_world_t(i: Inst, t: vec3f) -> vec3f { return i.r0.xyz * t.x + i.r1.xyz * t.y + i.r2.xyz * t.z; }
 `;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics })}${medium && glow ? glowWgsl(medium) : ''}
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics })}${medium && glow ? glowWgsl(medium) : ''}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let px = vec2u(gid.x, gid.y + frame.tile.x);
@@ -713,7 +715,7 @@ ${optics ? `      let a = s.roughness * s.roughness;
       beta /= q;
     }
   }
-  if (all(radiance < vec3f(INF)) && all(radiance >= vec3f(0.0))) {
+${beams ? '  radiance += clamp_lum(guide[frame.size.x * frame.size.y * 4u + index].rgb, frame.clamp_indirect);\n' : ''}  if (all(radiance < vec3f(INF)) && all(radiance >= vec3f(0.0))) {
     let y = lum(radiance);
     accum[index] += vec4f(radiance, y * y);
     guide[index * 2u] += vec4f(g_albedo, g_depth);

@@ -65,7 +65,7 @@ A finish may write `Surface.emission`. Paths that hit such a surface see its lig
 
 `SceneValue.beams` holds lamps whose light is followed forwards, photon by photon. Use them for shafts that go through mirrors and glass, for focused caustics and for rainbows. The path tracer cannot find such light from the camera. `node tools/quality.ts optics` compares all of this with answers worked out by hand.
 
-- Every point where a photon scatters, in the medium or on a surface, is joined to a random point of the lens, with the shutter moment, the lens and the pixel filter of the path tracer. The result is a picture of its own, added after the denoiser. It is therefore never blurred, and it needs more samples where few photons arrive.
+- Every point where a photon scatters, in the medium or on a surface, is joined to a random point of the lens, with the shutter moment, the lens and the pixel filter of the path tracer. The result is a picture of its own, added after the denoiser. It is therefore never blurred, and it needs more samples where few photons arrive. What a rough surface has scattered before goes through the path tracer's own picture instead, with its denoiser and its limit on indirect light.
 - No light counts twice. Beams light nothing in the path tracer itself, and area lights send no photons.
 - `Material.dispersion`, `thin` and `grating` act only where `transmission` is 1. A path stays white until glass or a grating splits it. Then it follows one wavelength. All wavelengths together average to white again. A grating sends 20% of its light straight on, 60% into order +1, 10% into −1 and 10% into +2.
 - `BeamLight.pulses` lets light travel. A pulse is slower inside glass by the index of its wavelength. The state is a pure function of time.
@@ -73,7 +73,7 @@ A finish may write `Surface.emission`. Paths that hit such a surface see its lig
 - The raster preview draws no beams. It shows the parts and the area lights, so a scene lit by beams alone is black in it.
 - A photon follows at most 12 surfaces. With `maxBounces` 0 or 1 no photons are sent.
 - Light is summed as whole numbers of 1/1024 with a carry, so it cannot overflow. A single contribution above 64 is cut off. Fractions below one step are rounded by chance, which adds noise but no error on average.
-- Scenes with beams need 16 bytes more per pixel. Scenes without them compile the same kernel as before.
+- Scenes with beams need 64 bytes more per pixel. Scenes without them compile the same kernel as before.
 
 ## Adding a generator
 

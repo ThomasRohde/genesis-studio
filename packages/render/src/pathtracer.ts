@@ -129,7 +129,7 @@ export class PathTracer {
       this.glowLayout = this.gpu.device.createBindGroupLayout({ label: 'beam region', entries: [at(0, 'uniform'), at(1, 'read-only-storage')] });
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [this.layout, tracedLayout ?? this.gpu.device.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), this.glowLayout] });
     }
-    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow }), layout);
+    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit }), layout);
     this.lit = lit;
     this.tracedLayout = tracedLayout; this.traced = traced; this.tracedBind = null;
     const began = performance.now();
@@ -191,7 +191,7 @@ export class PathTracer {
   reset(width: number, height: number): void {
     const g = this.gpu;
     this.posedAt = NaN;
-    const guideBytes = width * height * (this.lit ? 64 : this.scene?.medium ? 48 : 32);   // a medium adds one plane for the light it scatters, and beams one more
+    const guideBytes = width * height * (this.lit ? 80 : this.scene?.medium ? 48 : 32);   // a medium adds one plane for the light it scatters, and beams two more
     if (width !== this.width || height !== this.height || !this.accum || this.guide?.size !== guideBytes) {
       g.free(this.accum, this.guide);
       this.accum = g.storage('pt accumulation', width * height * 16, GPUBufferUsage.COPY_SRC);

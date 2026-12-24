@@ -230,7 +230,7 @@ export class PostChain {
   /** Turns path tracer accumulation into the HDR texture. `strength` 0 skips denoising. */
   async resolve(w: number, h: number, accum: GPUBuffer, raw: GPUBuffer, samples: number, strength: number): Promise<void> {
     this.allocate(w, h);
-    const px = w * h, beams = raw.size === px * 64, air = beams || raw.size === px * 48; // 32 bytes of guides per pixel, 16 more for the light of a medium, 16 more for beams
+    const px = w * h, beams = raw.size === px * 80, air = beams || raw.size === px * 48; // 32 bytes of guides per pixel, 16 more for the light of a medium, 32 more for beams
     if (!air && raw.size !== px * 32) throw new Error(`guide buffer of ${raw.size} bytes does not fit ${w}x${h}`);
     const g = this.gpu, tag = air ? ' with air' : '';
     const [guides, resolve, atrous, airAtrous, copy] = await Promise.all([g.compute('guides', GUIDES), g.compute(`resolve${tag}`, resolveWgsl(air)), g.compute('atrous', atrousWgsl(false)), air ? g.compute('atrous air', atrousWgsl(true)) : null, g.compute(`to-texture${tag}${beams ? ' and beams' : ''}`, toTextureWgsl(air, beams))]);

@@ -30,8 +30,9 @@ fn splat_add(at: u32, v: vec3f, limit: f32) {
 export const BEAM_FLOATS = 28;
 export const JOB_BYTES = 64;
 const JOB_WGSL = /* wgsl */ `
-// lo, cell and dims describe the grid of the beam region. Its cells follow the pixels in the buffer of splats.
-struct Job { first: u32, count: u32, total: u32, beam_count: u32, lo: vec3f, cell: f32, dims: vec3u, cells_at: u32, reach: f32, p0: f32, p1: f32, p2: f32 }
+// lo, cell and dims describe the grid of the beam region. Its cells follow the pixels in the buffer of splats, and from
+// soft_at on come the pixels again, for light that a rough surface has scattered before.
+struct Job { first: u32, count: u32, total: u32, beam_count: u32, lo: vec3f, cell: f32, dims: vec3u, cells_at: u32, reach: f32, soft_at: u32, p1: f32, p2: f32 }
 struct Beam { pos: vec3f, half_u: f32, u: vec3f, half_v: f32, v: vec3f, disc: f32, n: vec3f, spread: f32, flux: vec3f, upto: f32, share: f32, falloff: f32, lead: f32, rest: f32, speed: f32, spacing: f32, width: f32, pad: f32 }`;
 
 /** Adds the integers of one pass to the running sums and empties them. The first part is the picture, the rest is the grid. */
@@ -50,6 +51,7 @@ fn take(i: u32) -> vec4f {
   let i = g.x + g.y * n.x * 256u;
   if (i < job.cells_at) { guide[job.cells_at * 3u + i] += take(i); }
 ${region ? '  else if (i < job.cells_at + job.dims.x * job.dims.y * job.dims.z) { cells[i - job.cells_at] += take(i); }' : ''}
+  else if (i >= job.soft_at && i < job.soft_at + job.cells_at) { guide[job.cells_at * 4u + i - job.soft_at] = take(i); }
 }`;
 
 /**
@@ -59,6 +61,7 @@ ${region ? '  else if (i < job.cells_at + job.dims.x * job.dims.y * job.dims.z) 
 export const lightTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[], traced: readonly TracedShape[], medium: Medium | undefined, region: boolean): string => /* wgsl */ `
 // All photons share one sequence, so they fill the beam evenly instead of clumping.
 var<private> photon: u32;
+var<private> soft: bool;
 ${sceneWgsl(programs, environment, implicits, traced, medium, { sampleIndex: 'photon', optics: true })}
 ${JOB_WGSL}
 @group(2) @binding(0) var<uniform> job: Job;
@@ -101,7 +104,7 @@ fn deliver(link: Link, start: vec3f, value: vec3f) {
   if (top < 0.004) { if (rand1() * 0.004 >= top) { return; } v *= 0.004 / top; }
   // What stands behind glass is not reached this way. The grid of the beam region covers it.
   if (visibility(start, link.dir, link.dist * 0.9999).x < 0.999) { return; }
-  splat_add(link.pixel, v, ${SPLAT_LIMIT}.0);
+  splat_add(link.pixel + select(0u, job.soft_at, soft), v, ${SPLAT_LIMIT}.0);
 }
 
 ${medium ? /* wgsl */ `
@@ -225,6 +228,9 @@ ${traced.length ? '    else if ((it.flags & 8u) != 0u) { let h = traced_point(it
       var pdf = 0.0; let f = eval_bsdf(l, wo, wi, &pdf); if (pdf <= 0.0) { break; }
       d = normalize(fr * wi); if (dot(d, gn) <= 0.0) { break; }
       beta *= f / pdf; o = off;
+      // What a rough surface sends on lands anywhere, a few bright photons at a time. The path tracer takes it from here,
+      // so that the denoiser and the limit on indirect light treat it like all other indirect light.
+      if (pdf < 20.0) { soft = true; }
     }
     if (event >= 1u) {
       let keep = clamp(max(beta.x, max(beta.y, beta.z)), 0.0, 1.0);

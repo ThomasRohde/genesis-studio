@@ -90,7 +90,7 @@ export class LightTracer {
 
   /** Forgets the light so far. Call it with the size of the next picture. */
   reset(width: number, height: number): void {
-    const size = (width * height + this.cellCount) * 16;
+    const size = (width * height * 2 + this.cellCount) * 16;
     if (this.splats?.size !== size) { this.gpu.free(this.splats); this.splats = this.gpu.storage('photon splats', size); }
     const e = this.gpu.device.createCommandEncoder();
     e.clearBuffer(this.splats!); if (this.cells) e.clearBuffer(this.cells);
@@ -111,7 +111,7 @@ export class LightTracer {
       const o = i * 64;
       u.set([i * step, Math.min(step, total - i * step), total, this.count], o);
       if (g) { f.set(g.lo, o + 4); f[o + 7] = g.cell; u.set(g.dims, o + 8); }
-      u[o + 11] = pixels; f[o + 12] = this.reach;
+      u[o + 11] = pixels; f[o + 12] = this.reach; u[o + 13] = pixels + this.cellCount;
     }
     gpu.device.queue.writeBuffer(this.job, 0, data);
     const group = gpu.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.job, size: JOB_BYTES } }, { binding: 1, resource: { buffer: beams } }, { binding: 2, resource: { buffer: splats } }] });
@@ -123,7 +123,7 @@ export class LightTracer {
       pass.dispatchWorkgroups(Math.ceil(Math.min(step, total - i * step) / 64));
       pass.end();
       if (i === jobs - 1) {
-        const add = e.beginComputePass({ label: 'photon merge' }), groups = Math.ceil((pixels + this.cellCount) / 256), across = Math.min(groups, 32768);
+        const add = e.beginComputePass({ label: 'photon merge' }), groups = Math.ceil((pixels * 2 + this.cellCount) / 256), across = Math.min(groups, 32768);
         add.setPipeline(merge);
         add.setBindGroup(0, gpu.device.createBindGroup({ layout: merge.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.job, size: JOB_BYTES } }, { binding: 1, resource: { buffer: splats } }, { binding: 2, resource: { buffer: guide } }, ...(this.cells ? [{ binding: 3, resource: { buffer: this.cells } }] : [])] }));
         add.dispatchWorkgroups(across, Math.ceil(groups / across));
