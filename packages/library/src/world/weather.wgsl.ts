@@ -152,10 +152,10 @@ fn fair(p: vec3f) -> f32 {
 }
 // The last shower waits until the sun is so high that the whole bow finds room in the air above the island.
 fn shelf_at() -> f32 { return mix(60.0, 92.0, smoothstep(17.4, 20.4, u.t)); }
-fn shower(p: vec3f) -> f32 { let high = shelf_at() + 7.0 * q_noise(vec3f(p.xz * 0.03, 2.0 + u.t * 0.2)); let w = smoothstep(18.8, 20.6, u.t) * (1.0 - smoothstep(22.4, 23.3, u.t)); if (w <= 0.0) { return 0.0; } let r = length(p.xz); let out = max(abs(r - 60.0) - 14.0, 0.0) / 21.0; let gap = 0.55 + 0.35 * q_noise(vec3f(p.xz * 0.03, 5.0 + u.t * 0.15)) + 0.6 * q_noise(vec3f(p.xz * 0.34, 9.0 + p.y * 0.02 + u.t * 1.3)); return w * gap * exp(-3.0 * out * out) * smoothstep(-0.75, 0.0, dot(p.xz, vec2f(-0.99, 0.14)) / max(r, 1.0)) * smoothstep(high - 4.0, high - 11.0, p.y); }
+fn shower(p: vec3f) -> f32 { let high = shelf_at() + 7.0 * q_noise(vec3f(p.xz * 0.03, 2.0 + u.t * 0.2)); let w = smoothstep(18.8, 20.6, u.t) * (1.0 - smoothstep(21.8, 23.0, u.t)); if (w <= 0.0) { return 0.0; } let r = length(p.xz); let out = max(abs(r - 60.0) - 14.0, 0.0) / 21.0; let gap = 0.55 + 0.35 * q_noise(vec3f(p.xz * 0.03, 5.0 + u.t * 0.15)) + 0.6 * q_noise(vec3f(p.xz * 0.34, 9.0 + p.y * 0.02 + u.t * 1.3)); return w * gap * exp(-3.0 * out * out) * smoothstep(-0.75, 0.0, dot(p.xz, vec2f(-0.99, 0.14)) / max(r, 1.0)) * smoothstep(high - 4.0, high - 11.0, p.y); }
 // The cloud from which it falls.
 fn shelf(p: vec3f) -> f32 {
-  let w = smoothstep(16.8, 18.4, u.t) * (1.0 - smoothstep(22.3, 23.3, u.t)); if (w <= 0.0 || abs(p.y - shelf_at()) > 16.0) { return 0.0; }
+  let w = smoothstep(16.8, 18.4, u.t) * (1.0 - smoothstep(20.7, 22.7, u.t)); if (w <= 0.0 || abs(p.y - shelf_at()) > 16.0) { return 0.0; }
   let high = shelf_at() + 7.0 * q_noise(vec3f(p.xz * 0.03, 2.0 + u.t * 0.2)) + 4.0 * q_noise(vec3f(p.xz * 0.085, 6.0));
   let r = length(p.xz); let out = max(abs(r - 58.0) - 12.0, 0.0) / 24.0; let y = (p.y - high) / mix(5.0, 8.5, 0.5 + 0.9 * q_noise(vec3f(p.xz * 0.04, 8.0)));
   let body = exp(-2.0 * out * out) * smoothstep(-0.7, 0.05, dot(p.xz, vec2f(-0.99, 0.14)) / max(r, 1.0)) * (1.0 - y * y); return w * clamp(2.2 * (body - 1.15 * (1.0 - puff(p * 0.065 + vec3f(u.t * 0.12, 0.0, 0.0)))), 0.0, 0.7);

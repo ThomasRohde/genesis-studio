@@ -16,6 +16,25 @@ Rounds 1 to 5 were my own, on stills, and gave no scores. Rounds 6 and 7 each ha
 
 The average without performance is 6.25 in round 6 and 6.1 in round 7. The corrections after round 6 did not raise the score. Two critics can differ by more than this gap, so it shows no progress and no clear loss.
 
+## Round 9: the last critique before the film
+
+A fourth new critic saw 14 stills and four sheets of the whole day, made from 73669ce. Average without performance: 6.4. Composition 6.5, lighting and materials 6.5, motion 6 (low to moderate certainty), geometric richness 7, originality 6.5, complexity 7, technical execution 5.5, emotional impact 6.
+
+The number is slightly lower than in round 8 (6.6), so four critics lie between 6.1 and 6.6 and show no clear rise. The verdict did change: this critic is the first who would show the film, as "a solid selection, not a prize winner", because the chain from magma to storm to rain is understood without a word. Strongest: 13.6 s and 12.4 s.
+
+| Finding, most important first | State |
+|---|---|
+| The storm cloud over the rainbow is a slab cut off by the frame | It now breaks up and brightens from 20.7 s on. The frame still cuts it |
+| The cut at 22.6 s is a reset, not a circle | Rain and bow fade before the cut. The cut stays |
+| Bolts are evenly thick and start in front of the cloud | They start thin. The place is unchanged |
+| The rainbow is wide and tints a small cloud | Unchanged |
+| Dawn is dull, the light does not belong together | Unchanged |
+| Steam is a soft puff, and trees beside the lava do not burn | Unchanged |
+| Single bright frames at the summit (9.0, 11.3, 12.8 s) | Hidden lightning, now less than half as strong |
+| Pale patch in the strata, reef mounds, flat waterfalls, ring without a purpose | Unchanged |
+
+The changes of this round were seen only in small processor pictures (320 × 180).
+
 ## Round 8: after the design changes
 
 A third new critic saw 14 stills and four sheets of the whole day, made from the scene of bd9e37b on main 1f2826a. Average without performance: 6.6. Composition 7, lighting and materials 6.5, motion 6 (low certainty), geometric richness 7.5, originality 6.5, complexity 7, technical execution 5.5, emotional impact 6.5. The critic told the story correctly from the pictures, but would not show the film yet, because the lava looks broken where it meets the sea.
@@ -91,5 +110,7 @@ RTX 4060 Laptop, shared with other work and held back by heat, so these are not 
 | Still, 960 × 540, 256 samples | 39 s |
 | 60 frames, 480 × 270, 12 samples | 4 min 7 s |
 | 288 frames, 480 × 270, 12 samples, after the renderer began to keep its sorted trees (6547444) | 2.4 min |
+| 14 stills, 960 × 540 (12 with 32 samples, two with 256), 73669ce | 2.1 min |
+| 288 frames, 480 × 270, 12 samples, 73669ce, with another job on the card | 11.6 min |
 
-The soft shadows in the cloud, added after round 7, cost more light rays per step. Their cost on the card is not measured yet.
+The soft shadows in the cloud, added after round 7, cost more light rays per step. Their own cost was not measured apart from the load of other jobs.

@@ -13,7 +13,7 @@ function bolt(r: Random, from: Vec3, to: Vec3, thick: number, depth: number, par
     path = path.flatMap((a, k): Vec3[] => { const b = path[k + 1]; return b ? [a, [(a[0] + b[0]) / 2 + r.gaussian(0, sway * 0.6), (a[1] + b[1]) / 2 + r.gaussian(0, sway * 0.25), (a[2] + b[2]) / 2 + r.gaussian(0, sway * 0.6)]] : [a]; });
     sway *= 0.52;
   }
-  parts.push(tube(path, (u) => thick * (1 - 0.45 * u), 5));
+  parts.push(tube(path, (u) => thick * (0.3 + 0.7 * smoothstep(0, 0.35, u)) * (1 - 0.45 * u), 5));
   if (depth === 0) return;
   for (let i = 0; i < 4 - depth; i++) {
     const k = r.int(8, path.length - 20), a = path[k], l = (path.length - k) / path.length, h = (from[1] - to[1]) * l;
