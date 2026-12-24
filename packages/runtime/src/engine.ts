@@ -2,7 +2,7 @@ import {
   frameCount, frameTime, GenesisError, varyParams, createRandom, resolveParams, type Diagnostic, type GeneratorRegistry, type ParamValue, type SceneDocument, type SceneEdit, type SceneValue,
 } from '@genesis/sdk';
 import { Gpu } from '@genesis/gpu';
-import { PathTracer, PostChain, type FrameView } from '@genesis/render';
+import { needsTracing, PathTracer, PostChain, type FrameView } from '@genesis/render';
 import type { RasterPreview } from '@genesis/render/raster';
 import { checkLoop, Cooker, type CookedScene } from './cook.ts';
 import { applyEdit, describeEdits, History, validateDocument } from './document.ts';
@@ -118,8 +118,7 @@ export class Engine {
   thumbnail(o: { time: number; width: number; height: number; shot?: string }, doc?: SceneDocument): Promise<Uint8Array<ArrayBuffer>> {
     return this.exclusive(async () => {
       const cooked = doc ? await this.aside.cook(doc, o.time) : await this.cook(o.time);
-      // The preview cannot draw implicit shapes, so a scene of little else gets a quick traced picture.
-      if (cooked.scene.instances.some((s) => s.shape.kind === 'implicit') && cooked.scene.instances.every((s) => s.shape.kind === 'implicit' || s.count < 4)) {
+      if (needsTracing(cooked.scene)) {
         await this.check(cooked);
         this.tracer.reset(o.width, o.height);
         const view = this.view(cooked, o);

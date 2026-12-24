@@ -40,6 +40,15 @@ export function cameraBasis(pose: CameraPose, width: number, metresPerUnit: numb
   };
 }
 
+/**
+ * Whether even a moving picture must come from the path tracer, because the raster preview would leave out the subject:
+ * a simulation or a landscape that lives in GPU buffers, or implicit shapes with hardly anything beside them.
+ */
+export function needsTracing(scene: SceneValue): boolean {
+  const all = scene.instances;
+  return all.some((s) => s.shape.kind === 'traced') || (all.some((s) => s.shape.kind === 'implicit') && all.every((s) => s.shape.kind === 'implicit' || s.count < 4));
+}
+
 /** Axes of a light: n is the way it faces, u and v span it. */
 export function lightFrame(l: AreaLight | BeamLight): { n: Vec3; u: Vec3; v: Vec3 } {
   const d = [l.target[0] - l.position[0], l.target[1] - l.position[1], l.target[2] - l.position[2]], dl = Math.hypot(...d);

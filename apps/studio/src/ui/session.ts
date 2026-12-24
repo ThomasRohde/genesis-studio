@@ -2,7 +2,7 @@ import { defineScene, GenesisError, ref, resolveParams, toDiagnostics, sampleTra
 import type { ComponentChild } from 'preact';
 import type { CookedScene, Engine } from '@genesis/runtime';
 import type { RpcResult } from '@genesis/agent';
-import { LOOKS, type FrameView, type Look } from '@genesis/render';
+import { LOOKS, needsTracing, type FrameView, type Look } from '@genesis/render';
 import { brokenScenes, findScene, isSaved, listScenes, onScenes } from '../scenes.ts';
 import { formatOf, nextFormat, ratioOf } from './format.ts';
 import { GuideLook, TRACED_LOOKS } from './guides.ts';
@@ -409,8 +409,8 @@ export class Session {
   }
   /** Implicit and traced shapes are drawn by the path tracer only. */
   get tracedOnly(): boolean { return this.cooked?.scene.instances.some((s) => s.shape.kind === 'implicit' || s.shape.kind === 'traced') ?? false; }
-  /** The fast preview cannot draw implicit shapes. A scene of little else is traced even while it moves, at a lower resolution. */
-  get onlyTraced(): boolean { const all = this.cooked?.scene.instances ?? []; return all.some((s) => s.shape.kind === 'implicit') && all.every((s) => s.shape.kind === 'implicit' || s.count < 4); }
+  /** Such a scene is traced even while it moves, at a lower resolution. */
+  get onlyTraced(): boolean { return !!this.cooked && needsTracing(this.cooked.scene); }
   get looks(): readonly Look[] { return this.tracedOnly ? TRACED_LOOKS : LOOKS; }
 
   // ---------------------------------------------------------------- picture

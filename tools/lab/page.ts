@@ -1,5 +1,6 @@
 import * as library from '@genesis/library';
 import { circle, extrude, lathe } from '@genesis/geometry';
+import * as render from '@genesis/render';
 import { cameraBasis, pathTracerWgsl, programsOf, implicitsOf, surfaceDispatch, DEFAULT_ENVIRONMENT, type FrameView } from '@genesis/render';
 import { applyEdit, Engine } from '@genesis/runtime';
 import {
@@ -208,14 +209,14 @@ const lab = {
   },
 
   /**
-   * Plays consecutive frames of every shot in the way the studio does, and waits for the GPU after each one. A scene of little
-   * but implicit shapes gets one traced sample at 0.4 of the size, as in the studio. Showing the picture in a window is not included.
+   * Plays consecutive frames of every shot in the way the studio does, and waits for the GPU after each one. A scene that
+   * `needsTracing` picks gets one traced sample at 0.4 of the size, as in the studio. Showing the picture in a window is not included.
    */
   async play(s: { scene: string; width: number; height: number; frames: number }) {
     const doc = documentOf(s.scene), shots: { shot: string; traced: boolean; missing: string[]; width: number; height: number; cook: number[]; steps: number[]; total: number[] }[] = [];
     for (const { id, start } of doc.shots) shots.push(await engine.exclusive(async () => {
-      const first = await engine.cook(start, doc), all = first.scene.instances;
-      const traced = all.some((i) => i.shape.kind === 'implicit') && all.every((i) => i.shape.kind === 'implicit' || i.count < 4);
+      const first = await engine.cook(start, doc);
+      const traced = render.needsTracing?.(first.scene) ?? first.scene.instances.some((i) => i.shape.kind === 'implicit'); // older sources lack the rule
       const size = (n: number): number => Math.round((n * (traced ? 0.4 : 1)) / 8) * 8, width = size(s.width), height = size(s.height);
       const cook: number[] = [], steps: number[] = [], total: number[] = [], warm = 8;
       for (let i = 0; i < warm + s.frames; i++) {
