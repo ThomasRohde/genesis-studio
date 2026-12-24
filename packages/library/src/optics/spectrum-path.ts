@@ -26,7 +26,7 @@ export interface PrismSpec {
   readonly middle: number;
 }
 export interface Ray { readonly from: Flat; readonly dir: Flat; /** Optical length from the plane where the light enters the glass. */ readonly optical: number }
-export interface Prism { readonly corners: readonly [Flat, Flat, Flat]; readonly entry: Flat; readonly incoming: Flat; trace(lambda: number): Ray }
+export interface Prism { readonly corners: readonly [Flat, Flat, Flat]; readonly entry: Flat; readonly incoming: Flat; /** Where the light goes that the first face reflects. */ readonly glance: Flat; trace(lambda: number): Ray }
 
 /** A prism in the position of least deviation for `middle`. Light arrives along `incoming` at `entry`. */
 export function placePrism(s: PrismSpec): Prism {
@@ -36,7 +36,7 @@ export function placePrism(s: PrismSpec): Prism {
   const outward = (a: Flat, b: Flat): Flat => { const e = unit(add(b, a, -1)), m: Flat = [e[1], -e[0]]; return dot(m, add(s.at, a, -1)) > 0 ? [-m[0], -m[1]] : m; };
   const n1 = outward(tip, left), n2 = outward(tip, right), entry = add(s.at, inside, -s.depth * Math.tan(s.apex / 2));
   return {
-    corners: [tip, left, right], entry, incoming,
+    corners: [tip, left, right], entry, incoming, glance: add(incoming, n1, -2 * dot(incoming, n1)),
     trace(lambda) {
       const k = refractiveIndex(s.nd, s.abbe, lambda), d = bend(incoming, n1, 1 / k);
       if (!d) throw new RangeError('light cannot enter the prism');

@@ -32,8 +32,8 @@ export const spectrumEngine = defineGenerator({
     spacing: p.float(1200, { min: 200, max: 4000, group: 'Light', locked: true, description: 'Way between two pulses.' }),
     length: p.float(130, { min: 10, max: 900, group: 'Light' }),
     rest: p.float(0.06, { min: 0, max: 1, group: 'Light', description: 'Share of the light that burns between pulses.' }),
-    lead: p.float(100, { min: 0, max: 4000, group: 'Light', description: 'How far the first pulse is on its way when the loop starts.' }),
-    power: p.float(80000, { min: 0, max: 1e6, group: 'Light' }),
+    lead: p.float(316, { min: 0, max: 4000, group: 'Light', description: 'How far the first pulse is on its way when the loop starts.' }),
+    power: p.float(110000, { min: 0, max: 1e6, group: 'Light' }),
     width: p.float(9, { min: 1, max: 14, group: 'Light' }), height: p.float(6, { min: 0.5, max: 12, group: 'Light' }),
     turns: p.int(2, { min: -20, max: 20, group: 'Crystal', locked: true, description: 'Turns per loop, in steps from one facet to the next.' }),
     radius: p.float(21, { min: 8, max: 26, group: 'Crystal' }), sink: p.float(10, { min: -20, max: 20, group: 'Crystal', description: 'How far the middle of the stone lies below the beam. Light above the middle is bent down, onto the white plate.' }), sides: p.int(11, { min: 5, max: 15, step: 2, group: 'Crystal', description: 'Odd, so that no two facets are parallel.' }),
@@ -86,13 +86,15 @@ export const spectrumEngine = defineGenerator({
 
     // ---- beam splitter: a thin coated plate in a frame
     const s = L.splitter, frame = ringFrame(17, 4.5), plate = sheet(circle(17.2, 96)), upright = facing(s[0], BEAM, s[1], L.splitterNormal);
-    const posts: Stand[] = [{ x: centre[0], z: centre[1], top: 33.2, turn: 0.4 }, { x: cx, z: cz, top: depth - 8.6, turn: 0.2 }, { x: s[0], z: s[1], top: BEAM - 21, turn: 0.9 }, { x: lampX - 24, z: rail, top: BEAM - 13, turn: 0.3 }, { x: lampX - 70, z: rail, top: BEAM - 15.5, turn: 0.3 }];
+    // What the prism reflects would cross the table as a second white beam. A trap takes it, as on a real table.
+    const [gx, gz] = L.prism.glance, trap: Flat = [L.prism.entry[0] + gx * 64 + gz * 2.6, L.prism.entry[1] + gz * 64 - gx * 2.6], throat = lathe([[13.4, 0], [16.4, 0], [17, -0.6], [17, -43], [16.2, -44], [0, -44], [0, -41], [13.4, -41], [13.4, 0]], 96, 0.4);
+    const posts: Stand[] = [{ x: trap[0] + gx * 22, z: trap[1] + gz * 22, top: BEAM - 16.5, turn: 2.2 }, { x: centre[0], z: centre[1], top: 33.2, turn: 0.4 }, { x: cx, z: cz, top: depth - 8.6, turn: 0.2 }, { x: s[0], z: s[1], top: BEAM - 21, turn: 0.9 }, { x: lampX - 24, z: rail, top: BEAM - 13, turn: 0.3 }, { x: lampX - 70, z: rail, top: BEAM - 15.5, turn: 0.3 }];
 
     const instances: InstanceSet[] = [
       moving('mirrors', blade, lab.silver, q.mirrors, hinge),
       moving('mirror stems', stem, lab.brass, q.mirrors, hinge),
       fixed('mirror bearings', bearingRing, metals.ruby, line.map((i) => hinge(0, i))),
-      fixed('mirror rail', beamOf(-9.5, 6, 11, 20, 0.9), lab.black, [xform()]), fixed('mirror rail inlay', beamOf(4.2, 5.2, 19.6, 20.25, 0.1), lab.gold, [xform()]),
+      fixed('mirror backing', beamOf(-9, -6.5, 20, BEAM + 15, 0.5), lab.black, [xform()]), fixed('mirror rail', beamOf(-9.5, 6, 11, 20, 0.9), lab.black, [xform()]), fixed('mirror rail inlay', beamOf(4.2, 5.2, 19.6, 20.25, 0.1), lab.gold, [xform()]),
       fixed('rail pillars', pillar, lab.steel, pillars.map(([x, z]) => xform().translate(x, 0, z))),
       fixed('prism', prism, flint, [xform()]),
       fixed('prism stage', stage, lab.black, [xform().translate(centre[0], 0, centre[1])]), fixed('prism dial', dial, lab.brass, [xform().translate(centre[0], 0, centre[1])]),
@@ -100,9 +102,10 @@ export const spectrumEngine = defineGenerator({
       fixed('dial long ticks', longTick, lab.silver, Array.from({ length: 12 }, (_, i) => xform().translate(centre[0], 0, centre[1]).rotateY((i / 12) * TAU))),
       fixed('prism pads', pad, lab.brass, L.prism.corners.map(([x, z]) => xform().translate(centre[0] + (x - centre[0]) * 0.62, 0, centre[1] + (z - centre[1]) * 0.62))),
       moving('crystal', stone, gem, 1, spin), fixed('crystal cup', holder, lab.brass, [xform().translate(cx, 0, cz)]),
-      fixed('white plate', ceramic, { name: 'white ceramic', baseColor: [0.5, 0.495, 0.48], metallic: 0, roughness: 0.5, ior: 1.5 }, [xform().translate(cx, 0, cz)]),
+      fixed('white plate', ceramic, { name: 'white ceramic', baseColor: [0.3, 0.297, 0.29], metallic: 0, roughness: 0.5, ior: 1.5 }, [xform().translate(cx, 0, cz)]),
       fixed('plate marks', mark(83, 89, 0.13), ink, onPlate(3, 15)), fixed('plate long marks', mark(77, 89, 0.2), ink, onPlate(15, 0)),
       fixed('lamp', barrel, lab.black, [along(lampX)]), fixed('lamp fins', fin, lab.black, Array.from({ length: 9 }, (_, i) => along(lampX - 51 - i * 4.6))), lens,
+      fixed('beam trap', throat, lab.black, [facing(trap[0], BEAM, trap[1], yaw([-gx, -gz]))]),
       fixed('splitter frame', frame.body, lab.black, [upright]), fixed('splitter ring', frame.ring, lab.brass, [upright]),
       fixed('splitter plate', plate, { name: 'half mirror', baseColor: [1, 1, 1], metallic: 0, roughness: 0, transmission: 1, thin: true, ior: 4 }, [upright]),
     ];
@@ -114,7 +117,7 @@ export const spectrumEngine = defineGenerator({
       const at = 392, card = extrude({ outer: roundCorners([[-95, -34], [95, -34], [95, 34], [-95, 34]], 4) }, { y0: -3, y1: 0, bevel: 0.5 }), wall = facing(at, BEAM + 2, rail - 42, -Math.PI / 2);
       posts.push({ x, z: rail, top: low, turn: 0.5 }, { x: g, z: rail, top: BEAM - 21.5, turn: 0.5 }, { x: at + 3, z: rail - 82, top: 40, turn: -1.4 }, { x: at + 3, z: rail - 2, top: 40, turn: -1.4 });
       instances.push(
-        fixed('film hoop', film.body, lab.brass, [hoop]), fixed('film hoop ring', film.ring, lab.gold, [hoop]), fixed('soap film', sheet(circle(R - 0.2, 160)), soap, [hoop]),
+        fixed('film hoop', film.body, lab.black, [hoop]), fixed('film hoop ring', film.ring, lab.thread, [hoop]), fixed('soap film', sheet(circle(R - 0.2, 160)), soap, [hoop]),
         fixed('grating frame', small.body, lab.black, [gy]), fixed('grating ring', small.ring, lab.brass, [gy]),
         fixed('grating', sheet(circle(18.2, 96)), { name: 'grating, 300 lines per millimetre', baseColor: [1, 1, 1], metallic: 0, roughness: 0, transmission: 1, thin: true, ior: 1.5, grating: 300 }, [gy]),
         fixed('screen', card, { name: 'white ceramic', baseColor: [0.4, 0.4, 0.39], metallic: 0, roughness: 0.55, ior: 1.5 }, [wall]),
@@ -122,7 +125,7 @@ export const spectrumEngine = defineGenerator({
     }
     instances.push(...stands(posts), ...table([-21, 18], [-15, 11]));
     const E = q.power, colour: Vec3 = [E, E * 0.985, E * 0.95];
-    const beam: BeamLight = { name: 'lamp', shape: 'rect', position: [lampX, BEAM, rail], target: [0, BEAM, rail], size: [q.width, q.height], irradiance: colour, falloff: 0.35, pulses: { speed, spacing: q.spacing, length: q.length, rest: q.rest, lead: q.lead } };
+    const beam: BeamLight = { name: 'lamp', shape: 'rect', position: [lampX, BEAM, rail], target: [0, BEAM, rail], size: [q.width, q.height], irradiance: colour, falloff: 0.8, pulses: { speed, spacing: q.spacing, length: q.length, rest: q.rest, lead: q.lead } };
     const scene: SceneValue = { kind: 'scene', instances, lights: [], beams: [beam], beamRegion: { min: [-470, 0, -345], max: [440, 90, 290] } };
     return { outputs: { scene } };
   },

@@ -15,7 +15,7 @@ export interface Layout {
 
 /** Angle for `rotateY` that turns +Z into a direction in the plane of the table. */
 export const yaw = (d: Flat): number => Math.atan2(d[0], d[1]);
-export const DEFAULT_LAYOUT: LayoutParams = { apex: 57, mirrors: 36, reach: 545, fan: -4, prismX: -225, prismZ: 45, crystalX: 55, crystalZ: 185, rail: -255 };
+export const DEFAULT_LAYOUT: LayoutParams = { apex: 57, mirrors: 48, reach: 545, fan: -4, prismX: -225, prismZ: 45, crystalX: 55, crystalZ: 185, rail: -255 };
 
 /** Places everything that the white beam meets. The lamp shines along +X at z = `rail`. */
 export function layOut(q: LayoutParams): Layout {

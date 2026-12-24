@@ -11,7 +11,7 @@ export const PITCH = 25;
 
 const black = (name: string, roughness: number, tint: Vec3 = [0.0085, 0.0088, 0.0096]): Material => ({ name, baseColor: tint, metallic: 0, roughness, ior: 1.5, finish: { program: ANODISED, a: [roughness, 0, 0, 0] } });
 export const lab = {
-  table: { ...black('table, black anodised', 0.3), coat: 0.7, coatRoughness: 0.13 } satisfies Material,
+  table: { ...black('table, black anodised', 0.3), coat: 0.5, coatRoughness: 0.2 } satisfies Material,
   black: black('black anodised', 0.34),
   steel: metals.turned('turned steel', F0.steel, 0.16),
   bright: metals.polishedSteel,

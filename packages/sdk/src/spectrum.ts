@@ -13,10 +13,16 @@ export const cieXyz = (l: number): [number, number, number] => [
   0.821 * lobe(l, 568.8, 46.9, 40.5) + 0.286 * lobe(l, 530.9, 16.3, 31.1),
   1.217 * lobe(l, 437.0, 11.8, 36.0) + 0.681 * lobe(l, 459.0, 26.0, 13.8),
 ];
-/** Pure colours lie outside Rec.709. What would be negative is cut off, which keeps the hue and loses some saturation. */
+/**
+ * Pure colours lie outside Rec.709. Half of what a channel lacks is added to all three as white, and the rest is cut off.
+ * Cutting off everything would make one flat green of all that lies between 500 and 545 nm.
+ */
+export const SPECTRUM_LIFT = 0.5;
 const cut = (l: number): [number, number, number] => {
   const [x, y, z] = cieXyz(l);
-  return [Math.max(0, 3.2404542 * x - 1.5371385 * y - 0.4985314 * z), Math.max(0, -0.969266 * x + 1.8760108 * y + 0.041556 * z), Math.max(0, 0.0556434 * x - 0.2040259 * y + 1.0572252 * z)];
+  const r = 3.2404542 * x - 1.5371385 * y - 0.4985314 * z, g = -0.969266 * x + 1.8760108 * y + 0.041556 * z, b = 0.0556434 * x - 0.2040259 * y + 1.0572252 * z;
+  const lift = Math.max(0, -Math.min(r, g, b)) * SPECTRUM_LIFT;
+  return [Math.max(0, r + lift), Math.max(0, g + lift), Math.max(0, b + lift)];
 };
 const STEPS = 3000;
 /** One over the mean of each channel, so that equal energy at all wavelengths is white. */

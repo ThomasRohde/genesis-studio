@@ -30,7 +30,7 @@ fn fin_soap(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   var q = (*s).p.xz / a.x; let edge = 1.0 - dot(q, q);
   // Folding the plane a few times gives eddies inside eddies. They fade at the frame.
   var w = q * 1.7 + vec2f(0.3, 1.1); var k = a.w * smoothstep(0.0, 0.35, edge);
-  for (var i = 0; i < 5; i++) { let f = f32(i); w += k * vec2f(sin(w.y * (1.6 + f * 0.9) + f * 1.7 + b.x), cos(w.x * (1.4 + f * 0.8) - f * 2.3 + b.y)) / (1.0 + f * 0.6); }
+  for (var i = 0; i < 7; i++) { let f = f32(i); w += k * vec2f(sin(w.y * (1.6 + f * 0.9) + f * 1.7 + b.x), cos(w.x * (1.4 + f * 0.8) - f * 2.3 + b.y)) / (1.0 + f * 0.6); }
   let drain = clamp(0.5 + 0.5 * (q.y + (w.y - q.y * 1.7 - 1.1) * 0.22), 0.0, 1.0);
   (*s).film = mix(a.y, a.z, pow(drain, 1.35)) * (1.0 + 0.1 * smoothstep(0.12, 0.0, edge));
 }`,
