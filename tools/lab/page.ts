@@ -364,6 +364,17 @@ const lab = {
     return { count: s.count, refused };
   },
 
+  /** The number that a scene gives to a parameter now. */
+  value(s: { scene: string; node: string; param: string }): number {
+    const doc = findScene(s.scene), node = doc.nodes.find((n) => n.id === s.node);
+    if (!node) throw new Error(`${s.scene} has no node ${s.node}`);
+    const g = engine.registry.resolve(node.generator);
+    if (doc.tracks?.some((t) => t.node === s.node && t.param === s.param)) throw new Error(`${s.scene} ${s.node}.${s.param} is animated, so it has no single value`);
+    const v = (resolveParams(g.params, node.params ?? {}).values as Record<string, unknown>)[s.param];
+    if (typeof v !== 'number') throw new Error(`${s.scene} ${s.node}.${s.param} is not a number`);
+    return v;
+  },
+
   defaults: () => Object.fromEntries(engine.registry.list().map((g) => [g.id, resolveParams(g.params, {}).values])),
   /** After the GPU process died: is the loss reported, and does a new engine work in the same page? */
   async recover() {

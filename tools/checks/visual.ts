@@ -67,22 +67,22 @@ export async function checkPictures(lab: LabBrowser, against?: LabBrowser, only 
   return r;
 }
 
-interface Fault { readonly name: string; readonly picture: keyof typeof PICTURES & string; readonly patches?: readonly Patch[]; readonly edits?: PictureSpec['edits']; /** A change that must be accepted. */ readonly harmless?: boolean }
+interface Fault { readonly name: string; readonly picture: keyof typeof PICTURES & string; readonly patches?: readonly Patch[]; readonly edits?: PictureSpec['edits']; /** Multiplies the value that the scene has now, so that the fault keeps its size when the scene changes. */ readonly scale?: { readonly node: string; readonly param: string; readonly by: number }; /** A change that must be accepted. */ readonly harmless?: boolean }
 const kernel = 'packages/render/src/pathtracer.wgsl.ts';
-const param = (node: string, name: string, value: number): PictureSpec['edits'] => [{ op: 'set-param', node, param: name, value }];
+const param = (node: string, name: string, value: number): NonNullable<PictureSpec['edits']> => [{ op: 'set-param', node, param: name, value }];
 /** Small faults of the kind that slip through a review. Each one must be caught, and the harmless ones must not. */
 const FAULTS: readonly Fault[] = [
-  { name: 'key light 2% brighter', picture: 'calibration-still', edits: param('light', 'key', 14.28) },
-  { name: 'gyroid wall 15% thicker', picture: 'calibration-still', edits: param('orb', 'wall', 0.0253) },
+  { name: 'key light 2% brighter', picture: 'calibration-still', scale: { node: 'light', param: 'key', by: 1.02 } },
+  { name: 'gyroid wall 15% thicker', picture: 'calibration-still', scale: { node: 'orb', param: 'wall', by: 1.15 } },
   { name: 'lens half a stop slower', picture: 'calibration-lens', edits: param('camera', 'fStop', 1.7) },
   { name: 'shutter at three quarters', picture: 'calibration-lens', edits: [{ op: 'set-scene', value: { shutter: 0.75 } }] },
   { name: 'no Fresnel rise at grazing angles', picture: 'calibration-still', patches: [{ file: kernel, find: 'var f = l.f0 + (1.0 - l.f0) * pow5(1.0 - c);', replace: 'var f = l.f0;' }] },
   { name: 'oxide film 5% thicker', picture: 'calibration-still', patches: [{ file: 'packages/render/src/film.wgsl.ts', find: 'let opd = 2.0 * eta2 * thickness * cos2;', replace: 'let opd = 2.1 * eta2 * thickness * cos2;' }] },
   { name: 'denoiser three times stronger', picture: 'calibration-discs', patches: [{ file: 'packages/render/src/post.ts', find: 'let sigma = u.strength * sqrt(', replace: 'let sigma = 3.0 * u.strength * sqrt(' }] },
   { name: 'Geneva stripes without their fan', picture: 'calibration-discs', patches: [{ file: 'packages/library/src/surface/finishes.ts', find: 'let t = across * cos(f * 1.1) + along * sin(f * 1.1);', replace: 'let t = across;' }] },
-  { name: 'wave 3% higher', picture: 'machine-heart', edits: param('wave', 'lift', 14.42) },
-  { name: 'fog 10% denser', picture: 'cathedral-fog', edits: param('light', 'air', 0.33) },
-  { name: 'cathedral ribs 10% thicker', picture: 'cathedral-fog', edits: param('halls', 'rib', 0.01155) },
+  { name: 'wave 3% higher', picture: 'machine-heart', scale: { node: 'wave', param: 'lift', by: 1.03 } },
+  { name: 'fog 10% denser', picture: 'cathedral-fog', scale: { node: 'light', param: 'air', by: 1.1 } },
+  { name: 'cathedral ribs 10% thicker', picture: 'cathedral-fog', scale: { node: 'halls', param: 'rib', by: 1.1 } },
   { name: 'light weights that do not add up', picture: 'calibration-still', patches: [{ file: kernel, find: '(pl / (pl * pl + pb * pb))', replace: '(1.0 / (pl + pb))' }] },
   { name: 'other random numbers', harmless: true, picture: 'calibration-still', patches: [{ file: kernel, find: 'dim * 0x9e3779b9u', replace: 'dim * 0x9e3779b1u' }] },
   { name: 'other random numbers in the machine', harmless: true, picture: 'machine-heart', patches: [{ file: kernel, find: 'dim * 0x9e3779b9u', replace: 'dim * 0x9e3779b1u' }] },
@@ -99,7 +99,8 @@ export async function provePictures(clean: LabBrowser, rev?: string, only = ''):
     let lab = clean;
     try {
       if (f.patches) lab = await LabBrowser.open({ ...(rev ? { rev } : {}), patches: f.patches });
-      const v = judge(await reference(f.picture), await study(lab, { ...spec, edits: [...(spec.edits ?? []), ...(f.edits ?? [])] }, 'after'));
+      const scaled = f.scale ? param(f.scale.node, f.scale.param, f.scale.by * (await lab.run('value', { scene: spec.scene, node: f.scale.node, param: f.scale.param }))) : [];
+      const v = judge(await reference(f.picture), await study(lab, { ...spec, edits: [...(spec.edits ?? []), ...(f.edits ?? []), ...scaled] }, 'after'));
       if (v.ok === (f.harmless ?? false)) r.notes.push(`${f.harmless ? 'accepted' : 'caught'}: ${f.name} (${v.kind}, ${v.excess.toFixed(2)} × the limit)`);
       else r.failures.push(`${f.harmless ? 'FALSE ALARM' : 'MISSED'}: ${f.name}. ${describe(v)}`);
     } catch (e) { r.failures.push(`${f.name}: ${e instanceof Error ? e.message : String(e)}`); } finally { if (lab !== clean) await lab.close(); }
