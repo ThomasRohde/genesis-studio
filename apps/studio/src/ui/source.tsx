@@ -12,7 +12,6 @@ import { Dial, Graph, useWindow } from './teach.tsx';
 function useDesk(session: Session): Desk {
   const s = useSession(session), d = deskOf(s), [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => d.listen(() => redraw(undefined as never)), [d]);
-  useEffect(() => { if (d.files.length && s.sourceFor) { const path = d.fileOf(s.sourceFor); s.sourceFor = null; if (path) void d.go(path); } });
   return d;
 }
 const GROUPS: readonly (readonly [string, string])[] = [['scenes/', 'Scenes'], ['packages/library/src/', 'Library'], ['packages/simulation/src/', 'Simulation'], ['packages/', 'Engine, read only']];
@@ -30,7 +29,8 @@ export function Code({ session }: { session: Session }): JSX.Element {
       <label class="inline"><input type="checkbox" class="switch" checked={d.live} onChange={(e) => d.setLive(e.currentTarget.checked)} />Show shader drafts in the picture</label>
       <label class="inline"><input type="checkbox" class="switch" checked={d.teach} onChange={(e) => d.setTeach(e.currentTarget.checked)} />Explanations</label>
     </div>
-    {d.ask && <Ask d={d} />}
+    {d.ask ? <Ask d={d} /> : d.held && <div class="ask held" role="status"><p>The agent is now in {short(d.pathOf(d.held) ?? 'another file')}.</p><button onClick={() => void d.follow(true)}>Go there</button><button onClick={() => d.stay()}>Stay here</button></div>}
+    {!d.ask && !d.held && d.missing && d.missing === x?.path && <div class="ask held" role="status"><p>That passage is not in this file any more.</p><button onClick={() => d.stay()}>Close</button></div>}
     <div class="code" key={move} ref={box} />
     <div class={`code-foot ${first?.severity ?? ''}`} role="status">{first ? <><button class="say" onClick={() => d.jump(first)}><b>{first.line !== undefined && `Line ${first.line}: `}{(d.teach && first.say) || first.message}</b></button>{first.fix && x?.writable && <button onClick={() => d.apply(first.fix!)}>{first.fix.label}</button>}{d.problems.length > 1 && <button onClick={() => d.s.views.show('problems')}>All {d.problems.length}</button>}</> : <span>{d.busy ? 'Checking' : d.status || (x ? '' : 'Choose a file in the Files view.')}</span>}</div>
   </div>;

@@ -8,6 +8,7 @@ import { Profiler } from './profiler.ts';
 import { capLoops } from '../code/loops.ts';
 import { changedIn, checkShader, withPrograms, withValue } from './shader.ts';
 import { ValueLook, type ValueReading } from './value.ts';
+import type { CodeAt, Place } from './place.ts';
 import type { Problem } from './sandbox.ts';
 import { Views } from './views.ts';
 import { fly, freeFrom, orbitParams, poseOf, type FreeCamera } from './view.ts';
@@ -55,8 +56,12 @@ export class Session {
   clean: SceneDocument | null = null;
   /** The GPU gave up during the last visit, so drafts stay out of the picture until the person asks for them. */
   readonly lostBefore: boolean;
-  /** Node whose source the editor should bring to the front next. */
-  sourceFor: string | null = null;
+  /** What the shared editor should show next. The editor takes it when it is there. */
+  wanted: Place | null = null;
+  /** The one way for any view to point the shared editor at code. */
+  reveal(p: Place): void { this.wanted = p; if (p.focus) this.views.show('code'); this.changed(); }
+  /** The line that a person chose in the editor. */
+  codeAt: CodeAt | null = null;
   /** The editor that was used last. The Explain view speaks about it. */
   writing: 'code' | 'sketch' = 'code';
   write(where: 'code' | 'sketch'): void { if (this.writing !== where) { this.writing = where; this.changed(); } }

@@ -8,6 +8,7 @@ import { digitsOf, edited, showValue, turnable, writeNumber, type Digits } from 
 import { subjectAt, type Subject } from '../code/subject.ts';
 import { placeIn, templateAt, templates, toFile } from '../code/templates.ts';
 import { runTrial, type Problem, type TrialBundle } from './sandbox.ts';
+import { linesOf, type Place } from './place.ts';
 import type { Session } from './session.ts';
 import { dragNumbers, type Turner } from './turn.ts';
 import { shadersOf } from './shader.ts';
@@ -19,6 +20,8 @@ export interface Sheet { readonly path: string; readonly writable: boolean; disk
 export interface Finding extends Problem { readonly from: number; readonly to: number; readonly fix?: Fix }
 type Kept = { path: string; base: string; text: string }[];
 const KEPT = 'genesis.drafts', OPEN = 'genesis.open', TEACH = 'genesis.explanations';
+/** After this long without a key, a click or the wheel, the editor follows the agent again. */
+const BUSY = 20_000;
 const said = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message.split('\n')[0]}${d.hint ? `. ${d.hint.replace(/^./, (c) => c.toUpperCase())}` : ''}`).join(' ');
 
 /** Files, drafts and checks of one window. The views only show it, so closing them loses nothing. */
@@ -46,6 +49,16 @@ export class Desk implements Turner {
   /** The number that somebody drags right now. */
   get turned(): number | null { return this.turning?.value ?? null; }
   private showing = 0;
+  /** A place of the agent that waits, because a person works in the editor. */
+  held: Place | null = null;
+  /** The file in which the last place was not found. */
+  missing: string | null = null;
+  /** The marked lines of the last place. */
+  private marked: { readonly sheet: Sheet; readonly ids: string[] } | null = null;
+  /** When a person last used the editor, and a file that only the agent opened. */
+  private touched = -Infinity;
+  private visit: string | null = null;
+  private asked = 0;
   /** The picture does not show the chosen value yet. */
   preparing = false;
   /** The text that the shown value was last made from. */
@@ -71,7 +84,7 @@ export class Desk implements Turner {
     });
     import.meta.hot?.on('vite:afterUpdate', () => void this.refresh());
     connectLanguage((m) => { const x = [...this.sheets.values()].find((y) => y.model === m); return x ? { lens: this.lens, disk: x.disk, teach: this.teach, findings: x === this.now ? this.problems : [] } : null; });
-    s.subscribe(() => { if (this.shown && this.shown.scene !== s.document.name) this.hide(); if (this.seenShaders !== shadersVersion()) { clearTimeout(this.timers.inspect); this.timers.inspect = window.setTimeout(() => void this.inspect(), 300); } });
+    s.subscribe(() => { if (s.wanted && this.editor) void this.follow(); if (this.shown && this.shown.scene !== s.document.name) this.hide(); if (this.seenShaders !== shadersVersion()) { clearTimeout(this.timers.inspect); this.timers.inspect = window.setTimeout(() => void this.inspect(), 300); } });
   }
   listen(f: () => void): () => void { this.hear.add(f); return () => { this.hear.delete(f); }; }
   redraw(): void { this.s.views.count('problems', this.problems.filter((p) => p.severity === 'error').length); for (const f of this.hear) f(); }
@@ -89,9 +102,8 @@ export class Desk implements Turner {
         for (const k of kept) { const x = await this.load(k.path); if (x?.writable) { x.base = k.base; x.model.setValue(k.text); } }
         const exists = (p: string | null): p is string => this.files.some((f) => f.path === p);
         this.tabs = [...new Set([...last.tabs, ...kept.map((k) => k.path)])].filter(exists);
-        const wanted = this.s.sourceFor ? this.fileOf(this.s.sourceFor) : null; this.s.sourceFor = null;
         const look = this.findShaders();
-        let first = wanted ?? (exists(last.now) ? last.now : this.tabs[0] ?? null);
+        let first = this.s.wanted ? this.pathOf(this.s.wanted) : null; first ??= (exists(last.now) ? last.now : this.tabs[0] ?? null);
         // A shader of the picture says more about the studio than the list of its scenes.
         if (!first) { await look; first = this.inPicture()[0] ?? this.fileOf(this.s.selected) ?? this.files[0].path; }
         await this.go(first);
@@ -142,6 +154,43 @@ export class Desk implements Turner {
     if (at && this.editor) { const p = { lineNumber: at.line, column: at.column ?? 1 }; this.editor.setPosition(p); this.editor.revealPositionInCenter(p); this.editor.focus(); }
     this.redraw();
   }
+  pathOf(p: Place): string | null { return p.file ?? (p.node ? this.fileOf(p.node) : null); }
+  /** Shows the place that another view or the agent asked for, or keeps it behind a button. */
+  async follow(anyway = false): Promise<void> {
+    const p = (anyway && this.held) || this.s.wanted;
+    if (!p) return;
+    await this.begin();
+    if (!anyway && this.s.wanted !== p) return;
+    if (!anyway) this.s.wanted = null;
+    const busy = this.turning !== null || this.ask !== null || (this.now?.dirty ?? false) || performance.now() - this.touched < BUSY;
+    if (p.by === 'agent' && !anyway && busy) { this.held = p; this.redraw(); return; }
+    this.held = null; this.missing = null;
+    const path = this.pathOf(p), round = ++this.asked, before = this.now, visited = this.visit;
+    if (!path) { this.redraw(); return; }
+    const known = this.tabs.includes(path);
+    if (!this.files.some((f) => f.path === path)) try { this.files = await this.s.call<FileInfo[]>('source.list', {}); } catch { /* The next line says what is wrong with the file. */ }
+    await this.go(path);
+    const x = this.now;
+    if (round !== this.asked || x?.path !== path) return;
+    let at = linesOf(p, x.model.getValue());
+    // The agent may have written the passage a moment ago.
+    if (!x.dirty && p.find && !x.model.getValue().includes(p.find)) { await this.refresh(); if (round !== this.asked || this.now !== x) return; at = linesOf(p, x.model.getValue()); }
+    this.unmark();
+    if (at) {
+      this.marked = { sheet: x, ids: x.model.deltaDecorations([], [{ range: new monaco.Range(at.from, 1, at.to, 1), options: { isWholeLine: true, className: 'shown-place', linesDecorationsClassName: 'shown-place-edge' } }]) };
+      this.editor?.revealLinesInCenterIfOutsideViewport(at.from, at.to);
+      if (p.by === 'person') this.editor?.setPosition({ lineNumber: at.from, column: x.model.getLineFirstNonWhitespaceColumn(at.from) || 1 });
+    } else if (p.find || p.line !== undefined) this.missing = path;
+    if (p.focus) this.editor?.focus();
+    // Following an agent through many files leaves one tab, not many.
+    if (visited && visited !== path && before?.path === visited && !before.dirty && this.shown?.sheet !== before) await this.close(visited);
+    this.visit = p.by === 'agent' && (!known || visited === path) ? path : null;
+    this.redraw();
+  }
+  stay(): void { this.held = null; this.missing = null; this.redraw(); }
+  private unmark(): void { const m = this.marked; this.marked = null; if (m && !m.sheet.model.isDisposed()) m.sheet.model.deltaDecorations(m.ids, []); }
+  /** A person used the editor. */
+  private touch(): void { this.touched = performance.now(); this.visit = null; }
   async close(path: string, drop = false): Promise<void> {
     const x = this.sheets.get(path);
     if (x?.dirty && !drop) { await this.go(path); this.ask = 'close'; this.redraw(); return; }
@@ -157,11 +206,16 @@ export class Desk implements Turner {
     const e = monaco.editor.create(parent, { ...OPTIONS, model: null });
     this.editor = e;
     e.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void this.save());
-    e.onDidChangeCursorPosition(() => { this.shownWhy = ''; this.point(); });
+    e.onDidChangeCursorPosition((c) => {
+      this.shownWhy = ''; this.point();
+      const file = this.now?.path, { line, file: old } = this.s.codeAt ?? {};
+      if (file && (c.source === 'mouse' || c.source === 'keyboard') && (old !== file || line !== c.position.lineNumber)) { this.s.codeAt = { file, line: c.position.lineNumber }; this.s.changed(); }
+    });
+    for (const k of ['wheel', 'pointerdown', 'keydown'] as const) parent.addEventListener(k, () => this.touch(), { capture: true, passive: true });
     e.onDidFocusEditorText(() => { this.s.write('code'); });
     dragNumbers(e, parent, this);
     this.present();
-    void this.begin().then(() => this.refresh());
+    void this.begin().then(() => this.refresh()).then(() => this.follow());
     return () => { if (this.now) this.now.view = e.saveViewState(); if (this.editor === e) this.editor = null; e.dispose(); };
   }
   private present(): void {

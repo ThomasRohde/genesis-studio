@@ -83,6 +83,8 @@ Two changed copies of a shader can lie over the draft. Both exist in this window
 - **A value in the picture.** `probe.ts` copies the program, notes the chosen value at its place and paints it as the base colour. Everything else gets a colour that means "no value". The path tracer takes one sample of the first surface, so each pixel is a real value, and the number under the mouse is exact. It works for finishes and implicit shapes, not for traced shapes, fog and compute kernels.
 - **A number that somebody drags.** The number becomes `frame.knob`, so the picture follows without a new compile. The text changes at the same time, and the draft takes over at the end of the drag. Whole numbers, constants and the heads of loops only change the text. `source.write` refuses files that read `frame.knob`, because it is 0 in every render outside of the editor.
 
+There is one editor for all views. A view points it at code with `session.reveal({ file, find, by: 'person' })` (`ui/place.ts`), by file or by scene node, and by text or by line. Text is better, because it stays right when lines move. `session.codeAt` is the line that a person chose there, so a view can select what belongs to it. A person always gets to the place that they selected. An agent's place waits behind a button while a person works in the editor or has edits that are not saved.
+
 A frozen host leaves the editor out (`source.frozen.tsx`), because nobody can edit there.
 
 ### TSL sketches

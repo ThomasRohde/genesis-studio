@@ -19,7 +19,7 @@ export function Inspector({ session }: { session: Session }): JSX.Element {
   const groups = new Map<string, [string, ParamDef][]>();
   for (const [k, d] of Object.entries(g.params) as [string, ParamDef][]) { const name = d.group ?? 'Settings'; groups.set(name, [...(groups.get(name) ?? []), [k, d]]); }
   return <div class="inspector">
-    <section><h2>{n.label ?? g.title}</h2><p class="summary">{g.summary}</p>{g.notes && <details><summary>How it works</summary><p>{g.notes}</p></details>}<p class="summary"><code>{g.id} {g.version}</code> <button class="link" onClick={() => { s.sourceFor = n.id; s.views.show('code'); }}>Source</button></p></section>
+    <section><h2>{n.label ?? g.title}</h2><p class="summary">{g.summary}</p>{g.notes && <details><summary>How it works</summary><p>{g.notes}</p></details>}<p class="summary"><code>{g.id} {g.version}</code> <button class="link" onClick={() => s.reveal({ node: n.id, by: 'person', focus: true })}>Source</button></p></section>
     {[...groups].map(([name, list]) => <section key={name}><h3>{name}</h3>{list.map(([k, d]) => {
       const changed = JSON.stringify(values[k]) !== JSON.stringify(d.default), label = labelOf(k, d), key = s.keyAt(n.id, k);
       return <div class={`row${changed ? ' changed' : ''}`} key={k} title={d.description}>
