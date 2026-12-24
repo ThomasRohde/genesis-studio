@@ -10,7 +10,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
 import { FROZEN, ROOT, STATE_DIR, STATE_FILE } from './client.ts';
 import { encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun } from './film.ts';
-import { composeSheet, encodePng, LOOK, shrink } from './png.ts';
+import { composeSheet, encodePng, LOOK, shrink, toScreen } from './png.ts';
 import { Projects } from './project.ts';
 import { isSketch, serveSketch } from './sketch.ts';
 import { bundleTrial, checkSource, listSource, readSource, stopChecker, writeSource } from './source.ts';
@@ -132,7 +132,14 @@ async function pixels(given: Omit<PageRender, 'upload'>): Promise<PageRenderResu
   const request = studio && !given.scene && !given.document ? { ...given, document: (await ask('scene.get', {})) as SceneDocument } : given;
   const upload = randomBytes(16).toString('hex');
   const body = new Promise<Buffer>((r) => uploads.set(upload, r));
-  try { const result = (await ask('page.render', { ...request, upload })) as PageRenderResult; return { ...result, rgba: await body }; } finally { uploads.delete(upload); }
+  try { const result = (await ask('page.render', { ...request, upload })) as PageRenderResult; return { ...result, rgba: sized(await body, given) }; } finally { uploads.delete(upload); }
+}
+
+/** A page from before a source change may not know every option. Its picture must not end up in a file as something else. */
+function sized(rgba: Buffer, i: { width: number; height: number; depth?: 8 | 16 }): Buffer {
+  const want = (i.width * i.height * 4 * (i.depth ?? 8)) / 8;
+  if (rgba.length !== want) throw fail('page.picture', `the page sent ${rgba.length} bytes for a picture of ${want}`, 'stop the host with host.stop and run the command again');
+  return rgba;
 }
 
 // ---------------------------------------------------------------- browser
@@ -200,10 +207,10 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'source.trial': async ({ path, text }) => bundleTrial(path, text),
   'source.write': async ({ path, text, base }) => { const r = writeSource(path, text, base); say('source written', r.path); return r; },
   'render.frame': async (i) => {
-    const r = await pixels({ ...base(i), time: i.time });
+    const r = await pixels({ ...base(i), depth: i.depth, time: i.time });
     const out = inside(i.out ?? `out/frames/${i.scene ?? 'open'}-${stamp()}.png`);
-    writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }));
-    return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, r.rgba), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
+    writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }, { depth: i.depth, alpha: false }));
+    return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, toScreen(r.rgba, i.depth)), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
   },
   'render.sheet': async (i) => {
     type Tile = { label: string; request: Omit<PageRender, 'upload'> };
@@ -227,7 +234,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const fps = i.fps ?? doc.fps, first = Math.round(i.from * fps), last = Math.round((i.to ?? doc.duration) * fps);
     if (last <= first) throw fail('video.range', 'the range holds no frames');
     const out = inside(i.out ?? `out/video/${doc.name}-${stamp()}.${EXTENSION[i.codec]}`);
-    const plan: FilmPlan = { document: doc, fps, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode, ...(i.shot ? { shot: i.shot } : {}) };
+    const plan: FilmPlan = { document: doc, fps, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode, ...(i.shot ? { shot: i.shot } : {}), ...(i.depth === 16 ? { depth: 16 } : {}) };
     const film = Film.open(Film.folder(out), plan);
     try {
       const notes: string[] = [];
@@ -260,7 +267,7 @@ const LOST_IN_A_ROW = 3;
  */
 async function produce(job: Job, i: CommandInput<'render.video'>, film: Film, first: number, last: number, out: string): Promise<void> {
   const { plan } = film, doc = plan.document;
-  const draw = async (frame: number): Promise<Buffer> => (await pixels({ ...base(i), scene: undefined, edits: undefined, document: doc, time: frame / plan.fps })).rgba;
+  const draw = async (frame: number): Promise<Buffer> => (await pixels({ ...base(i), depth: i.depth, scene: undefined, edits: undefined, document: doc, time: frame / plan.fps })).rgba;
   let entry = null as FilmRun | null, before = film.lastRun?.machine, inARow = 0;
   /** The page that has shown that it draws this film as before. Any other page has to show it first. */
   let proved: WebSocket | null = null;

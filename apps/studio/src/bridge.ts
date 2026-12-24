@@ -52,7 +52,7 @@ export function createExecutor(engine: Engine, token: string): (method: string, 
     'page.render': async (i: PageRender): Promise<PageRenderResult> => {
       const from = pick(i.scene, i.edits, i.document as SceneDocument | undefined);
       const doc = i.variation ? engine.variation(i.variation.seed, i.variation.amount, i.variation.nodes, from) : from;
-      const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, mode: i.mode, ...(i.shot ? { shot: i.shot } : {}) }, doc);
+      const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, mode: i.mode, depth: i.depth ?? 8, ...(i.shot ? { shot: i.shot } : {}) }, doc);
       const sent = await fetch(`/genesis/upload/${i.upload}`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: new Blob([f.pixels]) });
       if (!sent.ok) throw new Error(`upload failed with ${sent.status}`);
       return { ms: f.ms, samples: f.samples, ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };

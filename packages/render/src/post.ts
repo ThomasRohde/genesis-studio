@@ -132,13 +132,14 @@ const UP = /* wgsl */ `
   textureStore(dst, g.xy, mix(textureLoad(here, g.xy, 0), c, 0.6));
 }`;
 
-const GRADE = /* wgsl */ `
+/** The deep one writes 16 bits per channel into a buffer. Its dither suits the 10 bits of a video, which is where such a picture ends. */
+const gradeWgsl = (deep: boolean): string => /* wgsl */ `
 struct G { exposure: f32, contrast: f32, saturation: f32, temperature: f32, bloom: f32, vignette: f32, grain: f32, seed: f32 }
 @group(0) @binding(0) var<uniform> g: G;
 @group(0) @binding(1) var hdr: texture_2d<f32>;
 @group(0) @binding(2) var bloom: texture_2d<f32>;
 @group(0) @binding(3) var smp: sampler;
-@group(0) @binding(4) var dst: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(4) var${deep ? '<storage, read_write> dst: array<vec2u>' : ' dst: texture_storage_2d<rgba8unorm, write>'};
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 fn hash(p: vec3u) -> vec3f {
   var v = p * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> vec3u(16u); v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
@@ -156,7 +157,7 @@ fn agx_out(x: vec3f) -> vec3f {
   return m * x;                                            // already display-encoded
 }
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
-  let size = textureDimensions(dst); if (any(id.xy >= size)) { return; }
+  let size = textureDimensions(${deep ? 'hdr' : 'dst'}); if (any(id.xy >= size)) { return; }
   let uv = (vec2f(id.xy) + 0.5) / vec2f(size);
   var c = textureLoad(hdr, id.xy, 0).rgb;
   c = mix(c, textureSampleLevel(bloom, smp, uv, 0.0).rgb, g.bloom);
@@ -169,8 +170,8 @@ fn agx_out(x: vec3f) -> vec3f {
   v = agx_out(v);
   let r = hash(vec3u(id.xy, u32(g.seed))); let r2 = hash(vec3u(id.yx, u32(g.seed) + 7919u));
   v += (r.x + r2.x - 1.0) * g.grain * (1.0 - 0.6 * lum(saturate(v)));    // triangular luminance grain
-  v += (r - 0.5 + r2 - 0.5) / 255.0 * 0.5;                               // breaks up banding
-  textureStore(dst, id.xy, vec4f(saturate(v), 1.0));
+  v += (r - 0.5 + r2 - 0.5) / ${deep ? '1023.0' : '255.0'} * 0.5;                               // breaks up banding
+  ${deep ? 'let o = saturate(v); dst[id.y * size.x + id.x] = vec2u(pack2x16unorm(o.rg), pack2x16unorm(vec2f(o.b, 1.0)))' : 'textureStore(dst, id.xy, vec4f(saturate(v), 1.0))'};
 }`;
 
 /** Denoise, bloom, tone map and grade. Works on any HDR picture, so both backends share one look. */
@@ -188,6 +189,7 @@ export class PostChain {
   private down: GPUTexture[] = [];
   private up: GPUTexture[] = [];
   private ldr_: GPUTexture | null = null;
+  private deep_: GPUBuffer | null = null;
   private readonly uniforms: GPUBuffer[] = [];
 
   constructor(gpu: Gpu) {
@@ -254,23 +256,27 @@ export class PostChain {
   /** Makes the HDR target available to a backend that renders straight into it. */
   target(w: number, h: number): GPUTexture { this.allocate(w, h); return this.hdr_!; }
 
-  async finish(grade: Grade, seed: number): Promise<GPUTexture> {
-    const g = this.gpu, [down, up, final] = await Promise.all([g.compute('bloom down', DOWN), g.compute('bloom up', UP), g.compute('grade', GRADE)]);
+  async finish(grade: Grade, seed: number): Promise<GPUTexture> { await this.develop(grade, seed, false); return this.output; }
+  /** The same picture with 16 bits per channel: RGBA in rows without padding, low byte first. */
+  async finishDeep(grade: Grade, seed: number): Promise<GPUBuffer> { await this.develop(grade, seed, true); return this.deep_!; }
+
+  private async develop(grade: Grade, seed: number, deep: boolean): Promise<void> {
+    const g = this.gpu, [down, up, final] = await Promise.all([g.compute('bloom down', DOWN), g.compute('bloom up', UP), g.compute(deep ? 'grade deep' : 'grade', gradeWgsl(deep))]);
     const encoder = g.device.createCommandEncoder({ label: 'post' });
     let src = this.hdr;
     for (const t of this.down) { this.pass(encoder, down, [src.createView(), this.sampler, t.createView()], t.width, t.height); src = t; }
     let low = src;
     for (let i = this.down.length - 2; i >= 0; i--) { const t = this.up[i]; this.pass(encoder, up, [low.createView(), this.sampler, t.createView(), this.down[i].createView()], t.width, t.height); low = t; }
     g.device.queue.writeBuffer(this.uniforms[7], 0, new Float32Array([grade.exposure, grade.contrast, grade.saturation, grade.temperature, grade.bloom, grade.vignette, grade.grain, seed]));
-    const out = this.output;
-    this.pass(encoder, final, [{ buffer: this.uniforms[7] }, this.hdr.createView(), low.createView(), this.sampler, out.createView()], out.width, out.height);
+    const { width, height } = this.output;
+    if (deep) this.deep_ ??= g.storage('post output deep', width * height * 8, GPUBufferUsage.COPY_SRC);
+    this.pass(encoder, final, [{ buffer: this.uniforms[7] }, this.hdr.createView(), low.createView(), this.sampler, deep ? { buffer: this.deep_! } : this.output.createView()], width, height);
     g.device.queue.submit([encoder.finish()]);
-    return out;
   }
 
   private release(): void {
-    this.gpu.free(this.ping, this.pong, this.guides, ...this.fog, this.hdr_, this.ldr_, ...this.down, ...this.up);
-    this.fog = []; this.down = []; this.up = []; this.ping = this.pong = this.guides = this.hdr_ = this.ldr_ = null; this.size = '';
+    this.gpu.free(this.ping, this.pong, this.guides, ...this.fog, this.hdr_, this.ldr_, this.deep_, ...this.down, ...this.up);
+    this.fog = []; this.down = []; this.up = []; this.ping = this.pong = this.guides = this.hdr_ = this.ldr_ = this.deep_ = null; this.size = '';
   }
   dispose(): void { this.release(); this.gpu.free(...this.uniforms); }
 }

@@ -4,7 +4,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { open, rename } from 'node:fs/promises';
 import { extname, join, relative } from 'node:path';
 import { GenesisError, type SceneDocument } from '@genesis/sdk';
-import { packPng } from './png.ts';
+import { bytesPerPixel, packPng, type Layout } from './png.ts';
 
 /**
  * A film on disk: one picture per finished frame and a film.json that says what they show. The video file is made from
@@ -15,6 +15,8 @@ import { packPng } from './png.ts';
 export interface FilmPlan {
   readonly document: SceneDocument; readonly fps: number; readonly width: number; readonly height: number;
   readonly samples: number; readonly denoise: number; readonly bounces: number; readonly mode: 'final' | 'preview'; readonly shot?: string;
+  /** Absent means 8, so films from before continue. */
+  readonly depth?: 16;
 }
 /** What else can change a pixel. It may change between two runs, and then more frames are compared. */
 export interface FilmMachine { readonly source: string; readonly browser: string; readonly gpu: string; readonly driver: string }
@@ -25,6 +27,8 @@ const MANIFEST = 'film.json', LOCK = 'film.lock', LOCK_BEAT = 5_000, LOCK_STALE 
 const fail = (code: string, message: string, hint?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(hint ? { hint } : {}) });
 const nameOf = (frame: number): string => `f${String(frame).padStart(6, '0')}.png`;
 const gigabytes = (n: number): string => (n < 2 ** 30 ? `${Math.ceil(n / 2 ** 20)} MB` : `${(n / 2 ** 30).toFixed(1)} GB`);
+
+export const layoutOf = (p: FilmPlan): Layout => ({ depth: p.depth ?? 8, alpha: false });
 
 /** Text that a person may change without changing the picture. */
 const visible = (p: FilmPlan): unknown => {
@@ -123,7 +127,7 @@ export class Film {
 
   /** Refuses before the first frame, because a film that fills the disk stops everything else on the computer too. */
   room(frames: number): { readonly needed: string; readonly free: string } {
-    const s = statfsSync(this.dir), free = s.bavail * s.bsize, needed = frames * this.plan.width * this.plan.height * 3;
+    const s = statfsSync(this.dir), free = s.bavail * s.bsize, needed = frames * this.plan.width * this.plan.height * bytesPerPixel(layoutOf(this.plan));
     if (needed + RESERVE > free) throw fail('film.disk', `${frames} frames need up to ${gigabytes(needed)}, and only ${gigabytes(free)} are free`, `${gigabytes(RESERVE)} always stay free. Make room or render a smaller film`);
     return { needed: gigabytes(needed), free: gigabytes(free) };
   }
@@ -132,7 +136,7 @@ export class Film {
   async put(frame: number, rgba: Uint8Array): Promise<void> {
     const { width, height } = this.plan, path = this.path(frame);
     const job: Promise<void> = (async () => {
-      const png = await packPng(width, height, rgba), part = `${path}.part`, file = await open(part, 'w');
+      const png = await packPng(width, height, rgba, layoutOf(this.plan)), part = `${path}.part`, file = await open(part, 'w');
       try { await file.writeFile(png); await file.sync(); } finally { await file.close(); }
       await rename(part, path);
     })().catch((e: unknown) => { this.broken ??= e; }).finally(() => { this.writing.delete(job); });
@@ -154,18 +158,19 @@ export class Film {
 
   /** Compares a frame that was rendered again with the finished one. Null when every pixel is the same. */
   async compare(frame: number, rgba: Uint8Array): Promise<string | null> {
-    const { width, height } = this.plan;
-    const before = await run('ffmpeg', ['-loglevel', 'error', '-i', this.path(frame), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
-    if (before.length !== width * height * 3) throw fail('film.frame', `cannot read ${this.path(frame)} again`);
+    const { width, height } = this.plan, layout = layoutOf(this.plan), channels = layout.alpha ? 4 : 3, top = 2 ** layout.depth - 1;
+    const raw = await run('ffmpeg', ['-loglevel', 'error', '-i', this.path(frame), '-f', 'rawvideo', '-pix_fmt', layout.depth === 16 ? 'rgba64le' : 'rgba', '-']);
+    const whole = (b: Uint8Array): Uint8Array | Uint16Array => (layout.depth === 8 ? b : new Uint16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength))), before = whole(raw), after = whole(rgba);
+    if (before.length !== width * height * 4) throw fail('film.frame', `cannot read ${this.path(frame)} again`);
     let at = -1, count = 0, square = 0;
     for (let i = 0; i < width * height; i++) {
       let off = false;
-      for (let c = 0; c < 3; c++) { const d = before[i * 3 + c] - rgba[i * 4 + c]; if (d) { off = true; square += d * d; } }
+      for (let c = 0; c < channels; c++) { const d = before[i * 4 + c] - after[i * 4 + c]; if (d) { off = true; square += d * d; } }
       if (off) { count++; if (at < 0) at = i; }
     }
     if (at < 0) return null;
-    const px = (a: Uint8Array, o: number): string => `(${a[o]}, ${a[o + 1]}, ${a[o + 2]})`, psnr = 10 * Math.log10((255 * 255 * width * height * 3) / square);
-    return `frame ${frame} comes out differently. The first of ${count} changed pixels is x ${at % width}, y ${Math.floor(at / width)}: ${px(before, at * 3)} before, ${px(rgba, at * 4)} now. The pictures agree to ${psnr.toFixed(1)} dB`;
+    const px = (a: Uint8Array | Uint16Array, o: number): string => `(${[...a.subarray(o, o + channels)].join(', ')})`, psnr = 10 * Math.log10((top * top * width * height * channels) / square);
+    return `frame ${frame} comes out differently. The first of ${count} changed pixels is x ${at % width}, y ${Math.floor(at / width)}: ${px(before, at * 4)} before, ${px(after, at * 4)} now. The pictures agree to ${psnr.toFixed(1)} dB`;
   }
 
   close(): void {
@@ -199,7 +204,7 @@ export async function encodeFilm(film: Film, first: number, count: number, codec
     h264: [...filter('yuv420p'), '-c:v', 'libx264', '-preset', 'slow', '-crf', '15', '-movflags', '+faststart'],
     h265: [...filter('yuv420p10le'), '-c:v', 'libx265', '-preset', 'medium', '-crf', '16', '-tag:v', 'hvc1', '-movflags', '+faststart'],
     prores: [...filter('yuv422p10le'), '-c:v', 'prores_ks', '-profile:v', '3', '-vendor', 'apl0'],
-    ffv1: ['-c:v', 'ffv1', '-level', '3', '-pix_fmt', 'bgr0'],
+    ffv1: ['-c:v', 'ffv1', '-level', '3', '-pix_fmt', film.plan.depth === 16 ? 'gbrp16le' : 'bgr0'],
   };
   const ext = extname(out), part = `${out.slice(0, out.length - ext.length)}.part${ext}`;
   try {

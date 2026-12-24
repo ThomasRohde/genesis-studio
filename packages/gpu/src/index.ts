@@ -149,13 +149,14 @@ export class Gpu {
     this.free(staging);
     return out;
   }
-  async readFloats(buffer: GPUBuffer, bytes = buffer.size, offset = 0): Promise<Float32Array<ArrayBuffer>> {
+  async readFloats(buffer: GPUBuffer, bytes = buffer.size, offset = 0): Promise<Float32Array<ArrayBuffer>> { return new Float32Array(await this.readBytes(buffer, bytes, offset)); }
+  async readBytes(buffer: GPUBuffer, bytes = buffer.size, offset = 0): Promise<ArrayBuffer> {
     const staging = this.buffer('readback', bytes, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
     const encoder = this.device.createCommandEncoder();
     encoder.copyBufferToBuffer(buffer, offset, staging, 0, bytes);
     this.device.queue.submit([encoder.finish()]);
     await staging.mapAsync(GPUMapMode.READ);
-    const out = new Float32Array(staging.getMappedRange().slice(0));
+    const out = staging.getMappedRange().slice(0);
     staging.unmap();
     this.free(staging);
     return out;

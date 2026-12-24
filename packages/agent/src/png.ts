@@ -10,32 +10,46 @@ const chunk = (type: string, data: Uint8Array): Buffer => {
   return out;
 };
 
-/** Rows of RGB with Up filtering, as PNG compresses them. */
-function scanlines(width: number, height: number, rgba: Uint8Array): Buffer {
-  const stride = width * 3, raw = Buffer.alloc((stride + 1) * height);
+/** How the bytes of a picture are laid out. They always arrive as RGBA in rows, and 16 bits have the low byte first. */
+export interface Layout { readonly depth: 8 | 16; readonly alpha: boolean }
+export const PLAIN: Layout = { depth: 8, alpha: false };
+export const bytesPerPixel = (l: Layout): number => ((l.alpha ? 4 : 3) * l.depth) / 8;
+
+/** Rows with Up filtering, as PNG compresses them. PNG has the high byte first, and an opaque picture leaves out its alpha. */
+function scanlines(width: number, height: number, rgba: Uint8Array, layout: Layout): Buffer {
+  const bytes = layout.depth / 8, px = 4 * bytes, n = bytesPerPixel(layout), stride = width * n, raw = Buffer.alloc((stride + 1) * height);
+  const from = Array.from({ length: n }, (_, k) => (bytes === 1 ? k : k ^ 1)), above = width * px;
   for (let y = 0; y < height; y++) {
-    const o = y * (stride + 1);
-    raw[o] = y ? 2 : 0;
-    for (let x = 0; x < width; x++) for (let c = 0; c < 3; c++) {
-      const v = rgba[(y * width + x) * 4 + c];
-      raw[o + 1 + x * 3 + c] = y ? v - rgba[((y - 1) * width + x) * 4 + c] : v;
+    let o = y * (stride + 1), i = y * above;
+    raw[o++] = y ? 2 : 0;
+    for (let x = 0; x < width; x++, i += px) for (let k = 0; k < n; k++) {
+      const at = i + from[k];
+      raw[o++] = y ? rgba[at] - rgba[at - above] : rgba[at];
     }
   }
   return raw;
 }
-function assemble(width: number, height: number, packed: Uint8Array, text: Readonly<Record<string, string>>): Buffer {
+function assemble(width: number, height: number, packed: Uint8Array, text: Readonly<Record<string, string>>, layout: Layout): Buffer {
   const head = Buffer.alloc(13);
-  head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head.set([8, 2, 0, 0, 0], 8);
+  head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head.set([layout.depth, layout.alpha ? 6 : 2, 0, 0, 0], 8);
   return Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('sRGB', new Uint8Array([0])),
     ...Object.entries(text).map(([k, v]) => chunk('tEXt', Buffer.from(`${k}\0${v}`, 'latin1'))),
     chunk('IDAT', packed), chunk('IEND', new Uint8Array(0)),
   ]);
 }
-/** 8-bit sRGB PNG with Up filtering. Metadata travels as text chunks, so a picture knows how it was made. */
-export const encodePng = (width: number, height: number, rgba: Uint8Array, text: Readonly<Record<string, string>> = {}): Buffer => assemble(width, height, deflateSync(scanlines(width, height, rgba), { level: 6 }), text);
+/** sRGB PNG with Up filtering. Metadata travels as text chunks, so a picture knows how it was made. */
+export const encodePng = (width: number, height: number, rgba: Uint8Array, text: Readonly<Record<string, string>> = {}, layout = PLAIN): Buffer => assemble(width, height, deflateSync(scanlines(width, height, rgba, layout), { level: 6 }), text, layout);
 /** The same picture, compressed faster and beside the caller. For the frames of a film. */
-export const packPng = async (width: number, height: number, rgba: Uint8Array): Promise<Buffer> => assemble(width, height, await promisify(deflate)(scanlines(width, height, rgba), { level: 2 }), {});
+export const packPng = async (width: number, height: number, rgba: Uint8Array, layout = PLAIN): Promise<Buffer> => assemble(width, height, await promisify(deflate)(scanlines(width, height, rgba, layout), { level: 2 }), {}, layout);
+
+/** The picture as a screen shows it: 8 bits. */
+export function toScreen(rgba: Uint8Array, depth: 8 | 16): Uint8Array {
+  if (depth === 8) return rgba;
+  const out = new Uint8Array(rgba.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = Math.round((rgba[i * 2] + rgba[i * 2 + 1] * 256) / 257);
+  return out;
+}
 
 /** Longest side that agents see at full detail. */
 export const LOOK = 1568;

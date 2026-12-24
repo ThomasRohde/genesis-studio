@@ -19,11 +19,14 @@ export interface RenderOptions {
   readonly denoise?: number;
   /** `preview` draws one rasterised frame instead of path tracing. */
   readonly mode?: 'final' | 'preview';
+  /** Bits per channel. 16 keeps smooth gradients smooth in 10-bit video and in later grading. */
+  readonly depth?: 8 | 16;
   readonly onProgress?: (done: number, total: number) => void;
   /** Return true to stop early. */
   readonly cancelled?: () => boolean;
 }
-export interface RenderedFrame { readonly width: number; readonly height: number; readonly pixels: Uint8Array<ArrayBuffer>; readonly ms: number; readonly samples: number }
+/** RGBA in rows. With a depth of 16, every channel takes two bytes, low byte first. */
+export interface RenderedFrame { readonly width: number; readonly height: number; readonly depth: 8 | 16; readonly pixels: Uint8Array<ArrayBuffer>; readonly ms: number; readonly samples: number }
 
 /** Owns one device, one open document and the renderers. The studio, the CLI and MCP all drive this class. */
 export class Engine {
@@ -95,9 +98,13 @@ export class Engine {
 
   /** Real-time picture through the same grade as the final. Looks that show data skip the grade. Three.js loads on first use. Call it inside `exclusive`. */
   async preview(view: FrameView, seed = 1, post = this.post): Promise<GPUTexture> {
+    await this.rasterise(view, post);
+    return view.look && view.look !== 'picture' ? post.hdr : post.finish(view.grade, seed);
+  }
+
+  private async rasterise(view: FrameView, post: PostChain): Promise<void> {
     this.raster ??= import('@genesis/render/raster').then((m) => m.RasterPreview.create(this.gpu));
     (await this.raster).render(view, post.target(view.width, view.height));
-    return view.look && view.look !== 'picture' ? post.hdr : post.finish(view.grade, seed);
   }
 
   /** Whoever accumulates samples over several calls checks this first, because the tracer holds one picture. */
@@ -127,16 +134,17 @@ export class Engine {
 
   /** Final-quality still. Deterministic for equal document, options and GPU driver. */
   render(options: RenderOptions, doc?: SceneDocument): Promise<RenderedFrame> {
-    const { time = 0, width, height, samples = 64, denoise = 2.5 } = options;
+    const { time = 0, width, height, samples = 64, denoise = 2.5, depth = 8 } = options;
     return this.exclusive(async () => {
       const began = performance.now();
       const cooked = await this.cook(time, doc ?? this.document);
       await this.cooker.advance(time);
       const view = this.view(cooked, { time, width, height, ...(options.shot ? { shot: options.shot } : {}) });
       const seed = 1 + Math.round(time * cooked.document.fps);
+      const developed = async (): Promise<Uint8Array<ArrayBuffer>> => (depth === 16 ? new Uint8Array(await this.gpu.readBytes(await this.post.finishDeep(view.grade, seed))) : this.gpu.readRgba8(await this.post.finish(view.grade, seed)));
       if (options.mode === 'preview') {
-        const pixels = await this.gpu.readRgba8(await this.preview(view, seed));
-        return { width, height, pixels, ms: performance.now() - began, samples: 0 };
+        await this.rasterise(view, this.post);
+        return { width, height, depth, pixels: await developed(), ms: performance.now() - began, samples: 0 };
       }
       await this.check(cooked);
       this.tracer.reset(width, height);
@@ -146,8 +154,7 @@ export class Engine {
         options.onProgress?.(i + 1, samples);
       }
       await this.post.resolve(width, height, this.tracer.accum!, this.tracer.guide!, this.tracer.samples, denoise);
-      const pixels = await this.gpu.readRgba8(await this.post.finish(cooked.document.grade, seed));
-      return { width, height, pixels, ms: performance.now() - began, samples: this.tracer.samples };
+      return { width, height, depth, pixels: await developed(), ms: performance.now() - began, samples: this.tracer.samples };
     });
   }
 

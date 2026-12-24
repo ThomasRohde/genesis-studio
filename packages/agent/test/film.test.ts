@@ -1,9 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { defineScene, GenesisError, ref, type SceneDocument } from '@genesis/sdk';
-import { Film, firstDifference, reasons, spans, type FilmMachine, type FilmPlan } from '../src/film.ts';
+import { encodeFilm, Film, firstDifference, reasons, spans, type FilmMachine, type FilmPlan } from '../src/film.ts';
 import { decodePng } from '../../../tools/image.ts';
 
 const document = (over: Partial<SceneDocument> = {}): SceneDocument => ({ ...defineScene({
@@ -72,6 +73,32 @@ describe('a film on disk', () => {
     const other = picture(7); other[4 * (8 * 2 + 3) + 1] ^= 1;
     expect(await a.compare(7, other)).toMatch(/frame 7 .* first of 1 changed pixels is x 3, y 2/);
     a.close();
+  });
+});
+
+describe('16 bits per channel', () => {
+  const deep = (f: (i: number) => number): Buffer => { const b = Buffer.alloc(8 * 4 * 8); for (let i = 0; i < b.length / 2; i++) b.writeUInt16LE(i % 4 === 3 ? 65535 : f(i), i * 2); return b; };
+  it('keeps every bit on the way to the disk and back', async () => {
+    const a = Film.open(dir, plan({ depth: 16 })), now = deep((i) => (i * 2027 + 3) % 65536);
+    await a.put(0, now); await a.settled();
+    expect([...readFileSync(a.path(0)).subarray(24, 26)]).toEqual([16, 2]); // bits, and RGB without alpha
+    expect(a.has(0)).toBe(true); expect(await a.compare(0, now)).toBeNull();
+    const off = Buffer.from(now); off.writeUInt16LE(off.readUInt16LE(4) + 1, 4);
+    expect(await a.compare(0, off)).toMatch(/first of 1 changed pixels is x 0, y 0: \(3, 2030, 4057\) before, \(3, 2030, 4058\) now/);
+    a.close();
+  });
+  it('does not mix with frames of 8 bits', () => { Film.open(dir, plan()).close(); expect(() => Film.open(dir, plan({ depth: 16 }))).toThrow(/depth: absent before, 16 now/); });
+  it('gives a video of 10 bits more steps than frames of 8 bits can', async () => {
+    // A faint ramp over 512 pixels: 13 steps of 8 bits, 51 steps of 10 bits.
+    const W = 512, H = 16, ramp = (depth: 8 | 16): Buffer => { const b = Buffer.alloc((W * H * 4 * depth) / 8); for (let i = 0; i < W * H; i++) for (let c = 0; c < 4; c++) { const v = c === 3 ? 1 : 0.1 + (0.05 * (i % W)) / W; if (depth === 16) b.writeUInt16LE(Math.round(v * 65535), (i * 4 + c) * 2); else b[i * 4 + c] = Math.round(v * 255); } return b; };
+    const steps = async (depth: 8 | 16): Promise<number> => {
+      const at = join(home, `d${depth}`), a = Film.open(at, plan({ width: W, height: H, ...(depth === 16 ? { depth } : {}) }));
+      await a.put(0, ramp(depth)); await a.settled(); await encodeFilm(a, 0, 1, 'prores', join(home, `d${depth}.mov`)); a.close();
+      const y = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', join(home, `d${depth}.mov`), '-pix_fmt', 'gray10le', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 24 }), row = new Uint16Array(y.buffer.slice(y.byteOffset, y.byteOffset + W * 2));
+      let widest = 0, run = 0; for (let x = 1; x < W; x++) { run = row[x] === row[x - 1] ? run + 1 : 0; widest = Math.max(widest, run); }
+      return widest;
+    };
+    expect(await steps(16)).toBeLessThan(0.5 * (await steps(8)));
   });
 });
 
