@@ -12,7 +12,7 @@ export async function openScene(page: Page, title: string): Promise<void> {
 }
 /** Some scenes lie under a fold. */
 export async function chooseScene(page: Page, title: string): Promise<void> {
-  const card = page.locator('.welcome .cards button').filter({ has: page.locator('b', { hasText: new RegExp(`^${title}`) }) }).first(), fold = page.locator('.welcome details:not([open])').filter({ has: card });
+  const name = page.locator('.cards b', { hasText: new RegExp(`^${title}`) }), fold = page.locator('.welcome details:not([open])').filter({ has: name });
   if (await fold.count()) await fold.locator('summary').click();
-  await card.click();
+  await page.locator('.welcome .cards button').filter({ has: page.locator('b', { hasText: new RegExp(`^${title}`) }) }).first().click();
 }

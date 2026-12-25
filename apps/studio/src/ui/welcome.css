@@ -5,7 +5,7 @@ dialog.welcome p, dialog.welcome p:last-child { margin: 0; }
 
 /* The first screen ends a little above the edge of the window, so that the scenes below can be seen to be there. */
 .welcome > div > header { position: relative; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 14px; min-height: max(560px, calc(100vh - 132px)); padding: 18px var(--side) 40px; background: #0b0b0c; overflow: clip; isolation: isolate; }
-.living { position: absolute; inset: 0 0 0 auto; width: 88%; container-type: size; overflow: hidden; z-index: -1; mask: linear-gradient(to right, #0000, #0006 22%, #000 48%), linear-gradient(to top, #0000, #000 18%); mask-composite: intersect; }
+.living { position: absolute; inset: 0 0 0 auto; width: 88%; container-type: size; overflow: hidden; z-index: -1; mask: linear-gradient(to right, #0000, #0004 26%, #000 56%), linear-gradient(to top, #0000, #000 18%); mask-composite: intersect; }
 /* The drawn and the live picture cover the same place, so that one can take over from the other. */
 .living > * { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: max(100cqw, calc(100cqh * var(--ratio))); height: auto; aspect-ratio: var(--ratio); object-fit: cover; }
 .living canvas { opacity: 0; } .living canvas.there { opacity: 1; transition: opacity .7s; }
