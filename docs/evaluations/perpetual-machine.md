@@ -20,7 +20,7 @@ Verdict of rounds 1 and 2: not ready for a final render. Verdict of round 3: may
 
 576 frames, 640 × 360, 48 samples. Version 2 starts in the dark, the light swings in and ignites the metal, and the last picture is the first one. Strongest: the gold wheel that blazes against black (22 to 30), the ruby on the wave (280 to 345), the open face of the balance (372 to 402). The loop closes.
 
-The changes below were made after this round and looked at in 38 stills and in a moving test of 12 to 17.5 s, in which the brightness never jumps. They have no score yet.
+The changes below were made after this round and looked at in 38 stills and in a moving test of 12 to 17.5 s, in which the brightness never jumps. They have no score, and get none: round 4 was the last review, and Thomas judges the finished film.
 
 | Finding, most important first | What was done |
 |---|---|

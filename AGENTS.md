@@ -5,6 +5,10 @@ Read [docs/contracts.md](docs/contracts.md) first, then [docs/architecture.md](d
 ## The loop
 Generate → compile → render → **look** → critique → refine. Never report a visual result that you have not opened as a picture.
 
+The app is the product. Films show what it can do, so work on the app goes before another round on a film.
+
+One independent review for each piece of work at most. Correct what it finds, check the result yourself for faults, and hand it to Thomas, who is the final reviewer. Do not order a second review.
+
 ```
 pnpm check                                             # types and tests
 pnpm genesis generators.list
