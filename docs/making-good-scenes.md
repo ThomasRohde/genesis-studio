@@ -42,9 +42,10 @@ Take these before you write your own. They are light, tested, and good with thei
 Say to yourself in one sentence what a person will remember. "The beam finds a ship." "The last petal opens and it lights up." Everything in the picture serves that sentence, and what does not serve it goes. A request leaves much open. Fill it with a decision, never with an average.
 
 ## 3. The picture
-- **Large enough.** The subject fills 50 to 80 % of the height, unless loneliness is the point. Too small is the most common mistake.
+- **Large enough.** A thing as the subject fills 50 to 80 % of the height. Too small is a common mistake. But the subject can also be the light, the space or the silence. Then the things are small and the emptiness is large, on purpose.
 - **Not in the dead middle,** unless it is symmetrical. Leave room in the direction in which it looks or moves.
-- **Three depths:** something near and out of focus, the subject, something far. It gives space at once.
+- **Depth or stillness, choose one.** Something near and out of focus, the subject and something far give space at once. A view straight at a wall, with a level camera and upright lines, gives calm.
+- **Order.** Find the few large lines and masses, and squeeze your eyes shut until only they are left: the picture must still be good. Leave out one thing more than feels right.
 - **Lens:** 24 to 35 mm for places and size, 50 mm for a natural view, 85 to 135 mm for objects and jewels. Low cameras make things grand, high ones make them small.
 - **Sharpness:** `fStop` 1.4 to 4 for small things, 8 or more for landscapes. The subject itself is sharp.
 - **A quiet background.** It is darker or lighter than the outline of the subject, and never a plain grey room, unless the task is about a studio.
@@ -57,17 +58,20 @@ Light decides more than shape. Decide the time and the place first: a grey studi
 - **Metal and glass show what stands around them.** Give them large bright shapes and dark gaps to reflect. Clear glass needs something bright behind it, otherwise it turns grey or black. Thin petals and wings: use `thin` materials.
 - **Air.** A little mist (`medium`) gives distance and lets light beams be seen. Its number is the share of light lost per scene unit, so 0.0005 is a haze over 1000 units.
 - **Lamps in the picture** need both: a body that glows, and an area light in the same place that lights the things around it.
+- **Tones before colours.** Imagine the picture in grey. It needs three or four clear steps, most of it in one of them, and a small place that is the brightest. The eye goes there, so put the idea there. No large area is pure white or pure black.
+- **Shadows have colour,** from the sky or from the walls near by. Greys lean to warm or cool. A dead grey looks like a computer.
+- **Soft edges.** The edge of a shadow gets softer with its distance. Not everything is equally sharp and equally clear.
 - Set the exposure with `set-grade`, bloom 0.05 to 0.15 for things that glow, and not more.
 
 ## 5. Things
 - **Nothing in the world is one colour and one roughness.** The ready materials vary both. For your own, a finish in WGSL that varies them by a few per cent does more than more triangles. Edges are round: give each a small radius.
-- Colours are linear light. Snow is 0.85, paper 0.7, skin about 0.45, grass 0.08, asphalt 0.04. Nothing is 0 or 1. Pick three colours, one of them for a small accent.
+- Colours are linear light. Snow is 0.85, paper 0.7, skin about 0.45, grass 0.08, asphalt 0.04. Nothing is 0 or 1. Pick three colours that belong together, most of them quiet, and one small accent. Strong colour everywhere looks cheap.
 - **Three sizes of detail:** a clear outline, parts, and fine texture. An outline that says at once what it is comes first.
 - Many similar things differ in size, turn, colour and phase. Use `context.random` with a name.
 - Things stand on something, hang on something or fly. Let them sink in a little where they touch, so that no gap shows.
 
 ## 6. Movement
-- Something moves from the first second, also when it is slow. The camera alone is not enough, and a constant turn on a plate is the last choice.
+- Something lives from the first second. In a quiet picture that may be only dust in the light, a curtain, or the patch of sun as it creeps over the floor. A constant turn on a plate is the last choice.
 - **Weight:** large things are slow, small ones quick. Start and stop softly. Parts of one thing follow each other by a tenth of a second or more instead of moving together.
 - **Purpose:** prepare, happen, come to rest. One moment is the highest point.
 - **Loop:** whole turns and whole waves within `context.duration`. Compare the pictures at 0 and at the end.
@@ -79,6 +83,7 @@ Render, and look at the picture before you read your own code. Ask in this order
 2. What is the first thing that the eye finds? Is it the idea?
 3. Is anything floating, cut through, empty, flickering, black or burnt out? Look closely at one place where parts touch, with a second camera or `edits` of `render.frame`.
 4. Is it still good at other times? `render.sheet` with five times over the whole length, and two pictures a tenth of a second apart.
-5. What is the weakest thing in it? Improve that, and look again. Do this at least twice. The first version that works is never the good one.
+5. Would somebody look at it for a minute? What can go, so that the rest gets stronger?
+6. What is the weakest thing in it? Improve that, and look again. Do this at least twice. The first version that works is never the good one.
 
 Then show it. Say honestly what is not as good as you wanted.
