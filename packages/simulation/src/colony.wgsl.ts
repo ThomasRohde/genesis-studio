@@ -190,7 +190,7 @@ ${BODY_WGSL}
   let near = textureSampleLevel(flow, smp, c, 0.0);
   let order = saturate(length(near.xyz) / max(near.a, 1e-3));
   let since = (s.phase - 1.0) / u.period;
-  let light = select(0.0, smoothstep(0.0, 0.05, since) * exp(-max(since, 0.0) * u.flash), s.phase > 0.0);
+  let light = select(0.0, smoothstep(0.0, 0.09, since) * exp(-max(since, 0.0) * u.flash), s.phase > 0.0);
   let rank = fract(s.seed * 91.7);                          // a few bodies are much larger than the rest
   let r = u.body * (0.7 + 0.55 * rank + 1.4 * smoothstep(0.985, 1.0, rank));
   bodies[g.x] = Body(s.p, r, s.h * u.speed * mix(0.65, 1.35, s.seed), pack4x8unorm(vec4f(u.shine * light, order, saturate(textureSampleLevel(chem, smp, c, 0.0).g * 2.0) * smoothstep(0.68, 0.5, length(s.p) / u.radius), rank)));

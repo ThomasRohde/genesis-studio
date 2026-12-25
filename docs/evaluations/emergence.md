@@ -31,22 +31,25 @@ Strongest: the skin that thins, tears and becomes strands (6.5 to 8 s), and the 
 | The outline looks clipped at the side (14 to 19 s, 30 to 32 s) | Probably a dent in the outer shell, not a wall: the field reaches 126 mm, the shell ends at about 103 mm | The new last camera shows a round outline. The shell itself is unchanged |
 | The simple rule is never shown: the film opens on a mass that is already dense | Camera of `dust` | Second version: starts 55 mm in front of single bodies and pulls back in one move. Seen in small frames |
 
-## Rounds 5 to 8: small test films of versions 2 to 5
+## Rounds 5 to 9: small test films of versions 2 to 6
 
-Four test films, 640 × 360 with 16 samples. Each was judged from sheets of pictures by a new critic who saw no code and no earlier verdict. None was approved for the final film. The scores come from drafts and from different critics, so differences of a few tenths mean little.
+Five test films, 640 × 360 with 16 samples. Each was judged from sheets of pictures by a new critic who saw no code and no earlier verdict. None was approved for the final film. The scores come from drafts and from different critics, so differences of a few tenths mean little.
 
 | Version | Average without performance | Main findings | What followed |
 |---|---|---|---|
 | 2 | about 6.1 | The last wave begins as a smiling face, then the whole ball glows flat. Dead time, no ending | The wave starts at the crown and cools faster |
 | 3 | about 6 | The heart switches on like a lamp and fades too soon. The last nine seconds stand still. Wide shots are cropped | The heart wakes from its centre, the camera comes near, new distances |
 | 4 | about 6.3 | From 8 to 9.25 s the shape reads as an animal skull. The ending lights up and then stands still | Another side of the shell at 5 to 9.5 s. The heart sends a ring of light out through the shell while the camera moves back |
-| 5 | about 6.4 | The ring peaks at 33 s, and then there is no final image: a second beat starts as the film stops. The opening shows a surface, not single bodies. The first light looks like a burning cigarette (9.5 to 12.25 s). Wide shots repeat one framing | Open, for version 6 |
+| 5 | about 6.4 | The ring peaks at 33 s, and then there is no final image: a second beat starts as the film stops. The opening shows a surface, not single bodies. The first light looks like a burning cigarette (9.5 to 12.25 s). Wide shots repeat one framing | The light moves through the branches from the start. A new last beat holds a lit heart at the end. Other angles at 5 and 12.5 s |
+| 6 | about 6.6 | From 24 to 36 s nothing new grows: the same shell, with light passing over it. The flood of light at 31.5 s is larger than the ending and flattens the form. From 12.5 to 17.25 s the shape is lopsided and stands left of the centre | Open, for version 7 |
 
-Critics of versions 4 and 5 both name the close view of light in joining branches (about 18.5 to 23.75 s) as a strongest moment.
+The critics of versions 4, 5 and 6 all name the close view of light in joining branches (between 18.5 and 23.75 s) as a strongest moment. The critic of version 6 adds the skin that tears into strands (6 to 8 s).
 
 Scores of version 5: composition 6, lighting and materials 6.5, motion 6, geometric richness 7.5, originality 6.5, complexity 7, technical execution 6.5, emotional impact 5.5.
 
-Two faults outside this scene were found on the way and corrected: a grid at every second pixel in blurred areas (a26604e), and stills that showed an old state of a simulation after an edit (1f2826a). In version 5, the grid check finds nothing in 60 of the 840 frames. `inspectCamera` finds no jolts, after the camera keys went from 2 or 4 per second to 8. It still warns that the picture moves up to 0.33 widths per second at the start and 0.24 at 22.5 s, which can judder at 24 frames per second.
+Scores of version 6: composition 6, lighting and materials 7, motion 6, geometric richness 7.5, originality 6.5, complexity 7, technical execution 6.5, emotional impact 6.
+
+Two faults outside this scene were found on the way and corrected: a grid at every second pixel in blurred areas (a26604e), and stills that showed an old state of a simulation after an edit (1f2826a). In version 5, the grid check finds nothing in 60 of the 840 frames. `inspectCamera` finds no jolts, after the camera keys went from 2 or 4 per second to 8. It still warns that the picture moves up to 0.33 widths per second at the start and 0.24 at 22.5 s, which can judder at 24 frames per second. Version 6 has the same results: no grid in 60 of 912 frames, no jolts, and the same warning (0.33 at the start, 0.27 at 22.5 s).
 
 ## Performance
 
