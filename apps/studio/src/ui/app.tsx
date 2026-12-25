@@ -8,6 +8,7 @@ import { toDiagnostics } from '@genesis/sdk';
 import { listScenes } from '../scenes.ts';
 import { Control, Dialog, Notice, useSession } from './parts.tsx';
 import { formatsFor } from './format.ts';
+import { openOrSay } from './open-or-say.ts';
 import { showRender } from './renders.tsx';
 import type { Session } from './session.ts';
 import { ProjectDialogs, saveOr, type Ask } from './projects.tsx';
@@ -96,7 +97,7 @@ function Bar({ session: s, onExport, onStart, ask }: Props & { onExport: () => v
   const h = s.engine.timeline;
   return <header class="bar">
     <button onClick={onStart} title="All scenes and projects, and how to work with an agent">Start page</button>
-    <select class="scene-name" aria-label="Scene" value={s.document.name} onChange={(e) => { const to = e.currentTarget.value, go = (): void => void s.open(to); e.currentTarget.value = s.document.name; if (s.unsaved) ask({ what: 'leave', then: go }); else go(); }}>
+    <select class="scene-name" aria-label="Scene" value={s.document.name} onChange={(e) => { const to = e.currentTarget.value, go = (): void => void openOrSay(s, to, listScenes().find((x) => x.name === to)?.title ?? to); e.currentTarget.value = s.document.name; if (s.unsaved) ask({ what: 'leave', then: go }); else go(); }}>
       {listScenes().map((x) => <option key={x.name} value={x.name}>{x.title}</option>)}
       {!listScenes().some((x) => x.name === s.document.name) && <option value={s.document.name}>{s.document.title}</option>}
     </select>

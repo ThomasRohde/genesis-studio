@@ -5,6 +5,7 @@ import { listScenes } from '../scenes.ts';
 import { bringing } from './bring-desk.ts';
 import { BringButton } from './bring.tsx';
 import { Dialog, useSession } from './parts.tsx';
+import { openOrSay } from './open-or-say.ts';
 import type { Session } from './session.ts';
 
 export type Ask = { what: 'save-as' } | { what: 'projects' } | { what: 'leave'; then: () => void };
@@ -60,11 +61,11 @@ function Shelf({ session, setAsk }: { session: Session; setAsk: (a: Ask | null) 
     {list?.length === 0 && <p class="hint">No projects yet. Save a scene to keep your own version of it. The scenes in source stay as they are.</p>}
     <ul>{list?.map((p) => <li key={p.name} class={s.project?.name === p.name ? 'on' : ''}>
       <div><b>{p.title}</b><small>Saved {when(p.savedAt)}</small></div>
-      <button onClick={() => leave(() => void s.open(p.name))}>Open</button>
+      <button onClick={() => leave(() => void openOrSay(s, p.name, p.title))}>Open</button>
       <button disabled={p.versions === 0} aria-expanded={open === p.name} onClick={() => show(p.name)}>{p.versions === 1 ? '1 earlier version' : `${p.versions} earlier versions`}</button>
       <button title="To give the project to somebody. Its models and the code it needs go with it." onClick={() => { setAsk(null); void bringing(s).give(p.name, p.title); }}>Save as a file</button>
       {removing === p.name ? <button onClick={() => remove(p.name)}>Yes, remove it</button> : <button onClick={() => setRemoving(p.name)}>Remove</button>}
-      {open === p.name && <ol>{versions.map((v) => <li key={v.version}><span>{when(v.savedAt)}, {v.title}</span><button onClick={() => leave(() => void s.open(p.name, v.version))}>Open this version</button></li>)}</ol>}
+      {open === p.name && <ol>{versions.map((v) => <li key={v.version}><span>{when(v.savedAt)}, {v.title}</span><button onClick={() => leave(() => void openOrSay(s, p.name, v.title, v.version))}>Open this version</button></li>)}</ol>}
     </li>)}</ul>
     {wrong && <p class="error" role="alert">{wrong}</p>}
   </div></Dialog>;

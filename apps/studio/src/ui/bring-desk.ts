@@ -2,6 +2,7 @@ import { unpackFiles } from '@genesis/agent/model-files';
 import { readInfo } from '@genesis/geometry/model';
 import { GenesisError, toDiagnostics, type Diagnostic } from '@genesis/sdk';
 import { isProjectFile, listed, shortName } from './bring-text.ts';
+import { asSentences } from './open-or-say.ts';
 import type { Session } from './session.ts';
 
 /** One file of code in a project from somebody else. `text` is only ever shown. */
@@ -66,7 +67,7 @@ export class BringDesk {
       const missing = code ? await this.loaded(offer.code.flatMap((c) => c.generators.map((g) => g.id))) : [];
       this.set({ busy: null, offer: null });
       if (missing.length) { s.tell({ text: `${title} is in your projects, but its code did not load: ${listed(missing)}.`, action: { label: 'Open the editor', run: () => s.views.show('code') } }); return; }
-      this.leave(() => void s.open(name).then((ok) => s.tell({ text: !ok ? `${title} is in your projects, but it does not open. ${s.problems[0]?.message ?? ''}` : left.length ? `${title} is open without its code. ${left.length === 1 ? 'This part is' : 'These parts are'} missing: ${listed(left)}.` : `${title} is in your projects.${code ? ' From now on its code runs in your studio, with every scene. You can take it out in the Library.' : ''}`, ...(ok && code ? { action: { label: 'Open the Library', run: () => s.views.show('library') } } : {}) })));
+      this.leave(() => void s.open(name).then((ok) => s.tell({ stays: !ok, text: !ok ? `${title} is in your projects, but it does not open. ${asSentences(s.problems[0])}` : left.length ? `${title} is open without its code. ${left.length === 1 ? 'This part is' : 'These parts are'} missing: ${listed(left)}.` : `${title} is in your projects.${code ? ' From now on its code runs in your studio, with every scene. You can take it out in the Library.' : ''}`, ...(ok && code ? { action: { label: 'Open the Library', run: () => s.views.show('library') } } : {}) })));
     } catch (e) {
       this.set({ busy: null, error: inWords(e) });
       // Without a question on the screen the answer has to stand in the notice.
