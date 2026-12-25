@@ -214,6 +214,8 @@ const jobs = new Map<string, Job>();
 const inside = (path: string): string => {
   const full = isAbsolute(path) ? path : resolve(ROOT, path), rel = relative(ROOT, full);
   if (rel.startsWith('..') || isAbsolute(rel)) throw fail('path.outside', `${path} is outside the project`, 'write under out/');
+  // A picture must never take the place of source code, whatever an agent types.
+  if (!/\.(png|mp4|mkv|mov|webm|wav)$/i.test(rel) || /[:\0]/.test(rel)) throw fail('path.kind', `${path} is not the name of a picture, a film or a sound`, 'end it with .png, .mp4, .mkv, .mov, .webm or .wav');
   mkdirSync(dirname(full), { recursive: true });
   return full;
 };
@@ -299,7 +301,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.undo': async ({ scene, step, why }) => sound.undo(scene, step, why),
   'sound.measure': async ({ scene }) => { const r = await sound.measure(scene); return { mix: r.mix, sounds: r.sounds }; },
   'sound.render': async ({ scene, sound: only, before, film, out }) => {
-    const wav = await sound.render(scene, only, before, film), full = inside(out ?? `out/sound/${film ?? scene}-${stamp()}.wav`);
+    const full = inside(out ?? `out/sound/${film ?? scene}-${stamp()}.wav`), wav = await sound.render(scene, only, before, film);
     writeFileSync(full, wav);
     return { path: shown(full), bytes: wav.length };
   },
@@ -314,14 +316,13 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.revert': async ({ scene, step }) => sound.revert(scene, step),
   'sound.decide': async ({ scene, keep }) => sound.decide(scene, keep),
   'render.frame': async (given, who) => {
-    const i = { ...given, ...(await sizeOf(given, 960, who)) };
+    const out = inside(given.out ?? `out/frames/${given.scene ?? 'open'}-${stamp()}.png`), i = { ...given, ...(await sizeOf(given, 960, who)) };
     const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }, who), screen = toScreen(r.rgba, i.depth);
-    const out = inside(i.out ?? `out/frames/${i.scene ?? 'open'}-${stamp()}.png`);
     writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }, { depth: i.depth, alpha: i.transparent }));
     return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, i.transparent ? overBoard(i.width, i.height, screen) : screen, i.transparent), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
   },
   'render.sheet': async (given, who) => {
-    const i = { ...given, ...(await sizeOf(given, 480, who)) };
+    const out = inside(given.out ?? `out/sheets/${given.scene ?? 'open'}-${stamp()}.png`), i = { ...given, ...(await sizeOf(given, 480, who)) };
     type Tile = { label: string; request: Omit<PageRender, 'upload'> };
     const b = { ...base(i), time: i.time };
     const tiles: Tile[] = [
@@ -334,7 +335,6 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const images: Buffer[] = [], legend: object[] = [];
     for (const t of tiles) { const r = await pixels(t.request, who); images.push(r.rgba); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); }
     const sheet = composeSheet(images, i.width, i.height, i.columns ?? Math.ceil(Math.sqrt(tiles.length)));
-    const out = inside(i.out ?? `out/sheets/${i.scene ?? 'open'}-${stamp()}.png`);
     writeFileSync(out, encodePng(sheet.width, sheet.height, sheet.rgba));
     return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, sheet.width, sheet.height, sheet.rgba), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend };
   },

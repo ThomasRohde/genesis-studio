@@ -121,7 +121,7 @@ describe('two windows and two agents at one host', () => {
     await page('render');
   }, 120_000);
   afterEach(async () => { for (const p of pages.filter((x) => x.view)) await shut(p); });
-  afterAll(async () => { for (const p of [...pages]) p.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); }, 30_000);
+  afterAll(async () => { for (const p of [...pages]) p.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); }, 120_000);
 
   it('gives each agent without a window an open scene of its own', async () => {
     await good('a1', 'scene.open', { scene: 'calibration' }); await good('a2', 'scene.open', { scene: 'perpetual-machine' });
@@ -172,6 +172,7 @@ describe('two windows and two agents at one host', () => {
     await good('f1', 'scene.get');
     expect(await code('f1', 'scene.edit', { edits: exposure(0.2) })).toBe('accepted');
   });
+  it('never writes a picture over source code', async () => { expect(await code('p1', 'render.frame', { scene: 'calibration', out: 'packages/agent/src/host.ts' })).toBe('path.kind'); });
   it('counts a scene as saved after an agent saved it', async () => {
     const w = await page('studio', 'calibration');
     await good('g1', 'scene.edit', { edits: exposure(0.9) }); await good('g1', 'scene.save', { name: 'windows-check' });
