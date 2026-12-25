@@ -5,6 +5,7 @@ import { toDiagnostics } from '@genesis/sdk';
 import { listScenes } from '../scenes.ts';
 import { useSession } from './parts.tsx';
 import { ago, clock, frameAt, left, size, timeOf } from './renders-text.ts';
+import { openOrSay } from './open-or-say.ts';
 import type { Session } from './session.ts';
 import './renders.css';
 
@@ -171,7 +172,7 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
   };
   const scene = item?.scene ?? open?.made?.scene ?? open?.scene, known = listScenes().find((x) => x.name === scene), start = film ? item?.time ?? 0 : open?.made?.time ?? item?.time;
   const visit = (): void => {
-    const when = (start ?? 0) + (film ? time.current : 0), run = (): void => { void s.open(scene!).then((ok) => { if (ok) { s.seek(when); s.views.show('picture'); } }); };
+    const when = (start ?? 0) + (film ? time.current : 0), run = (): void => { void openOrSay(s, scene!, known?.title ?? scene!).then((ok) => { if (ok) { s.seek(when); s.views.show('picture'); } }); };
     if (s.document.name === scene) { s.set({ playing: false }); s.seek(when); s.views.show('picture'); } else if (s.unsaved) setNote({ text: `${s.document.title} has changes that are not saved. Opening another scene drops them.`, go: run }); else run();
   };
   const copy = (): void => { void navigator.clipboard.writeText(path).then(() => setNote({ text: 'The path is in the clipboard.' }), () => setNote({ text: 'The browser did not allow a copy.' })); };
