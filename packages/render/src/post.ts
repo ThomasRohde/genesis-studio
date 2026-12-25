@@ -161,7 +161,7 @@ fn hash(p: vec3u) -> vec3f {
   var v = p * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> vec3u(16u); v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
   return vec3f(v) * 2.3283064365386963e-10;
 }
-// AgX by Troy Sobotka, polynomial fit by Benjamin Wrensch.
+// AgX by Troy Sobotka, polynomial fit by Benjamin Wrensch. MIT licence in THIRD_PARTY_NOTICES.md.
 fn agx(x: vec3f) -> vec3f {
   let m = mat3x3f(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104);
   let v = saturate((log2(max(m * x, vec3f(1e-10))) + 12.47393) / 16.5);

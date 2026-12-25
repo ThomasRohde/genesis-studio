@@ -39,7 +39,7 @@ export interface Random {
   readonly seed: number;
 }
 
-/** PCG32-style generator on 32-bit state (mulberry-hardened), period 2^32 per stream. */
+/** The generator mulberry32 by Tommy Ettinger: 32 bits of state, period 2^32 per stream. */
 export function createRandom(seed: number | string): Random {
   const root = typeof seed === 'string' ? hashString(seed) : hashString(`#${seed}`);
   let state = root;

@@ -22,7 +22,7 @@ The types are the contract. This page says what the types cannot.
 5. **Ids are permanent.** The same document must give the same picture. If it would not, raise the major version. Scenes pin majors, as in `mechanics.gear@1`.
 6. **Refuse, do not repair.** Impossible parameters throw a `GenesisError` with a code, a path and a hint. Never clamp silently. Use `context.report` for warnings.
 7. **WGSL is the shared shading language.** A `SurfaceProgram` or an implicit shape is a WGSL function with a globally unique id. Its helpers carry that id as a prefix. Backends compose the functions into their own kernels.
-8. **Nothing is imported, except models that a person brings in.** No textures, HDRIs, trained weights or pictures. Thomas decided the exception on 25 December 2026: "We should allow model import for sure". A model gives its shape and plain material values, only through `context.model(id)` and the generator `model.imported`. The library and the seven flagship scenes stay made by code alone.
+8. **Nothing is imported, except models that a person brings in.** No textures, HDRIs, trained weights or pictures. The owner decided the exception on 25 December 2026. A model gives its shape and plain material values, only through `context.model(id)` and the generator `model.imported`. The library and the seven flagship scenes stay made by code alone.
 9. **Own what you allocate.** GPU memory goes through `context.scope.own(...)`.
 10. **Off means out of the picture.** A node that is switched off (`enabled: false`) shows nothing, also through the nodes that change its scene. A node that takes one scene and gives a scene is such a changer. Switched off, it passes the scene on as it came.
 

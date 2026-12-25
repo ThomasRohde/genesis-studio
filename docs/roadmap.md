@@ -1,6 +1,6 @@
 # Roadmap
 
-Progress is measured in working capability and looked-at pictures, not in files. The app is the product, and the films show what it can do. Each piece of work gets one independent review at most, then Thomas decides.
+Progress is measured in working capability and looked-at pictures, not in files. The app is the product, and the films show what it can do. Each piece of work gets one independent review at most, then the owner decides.
 
 ## Milestone 1: first vertical slice (this thread)
 - [x] SDK, geometry kernel, runtime, path tracer, host and CLI
@@ -16,9 +16,9 @@ State on 2026-12-25. "Score" is the average without performance from an independ
 
 | Scene | State | Last score | Next |
 |---|---|---|---|
-| Perpetual Machine | Film of the second version finished | 7.2, for the draft | Thomas |
-| Infinite Cathedral | Film finished | 7.1, for the fourth version | Thomas |
-| Emergence | Film finished, chosen by Thomas | 6.5, for the first film | Version with sound |
+| Perpetual Machine | Film of the second version finished | 7.2, for the draft | The owner's opinion |
+| Infinite Cathedral | Film finished | 7.1, for the fourth version | The owner's opinion |
+| Emergence | Film finished, chosen by the owner | 6.5, for the first film | Version with sound |
 | The Light Laboratory | Fifth version ready | 5.9, for the fourth | Final film |
 | Liquid Alchemy | Scene and simulation work | none yet | One review, final film |
 | World Engine | Ready for its film | 6.4 | Final film |

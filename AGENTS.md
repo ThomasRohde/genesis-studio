@@ -7,7 +7,7 @@ Generate → compile → render → **look** → critique → refine. Never repo
 
 The app is the product. Films show what it can do, so work on the app goes before another round on a film.
 
-One independent review for each piece of work at most. Correct what it finds, check the result yourself for faults, and hand it to Thomas, who is the final reviewer. Do not order a second review.
+One independent review for each piece of work at most. Correct what it finds, check the result yourself for faults, and hand it to the owner of the project, who is the final reviewer. Do not order a second review.
 
 ```
 pnpm check                                             # types and tests
@@ -30,13 +30,14 @@ The first command starts a render host that stops by itself after 30 idle minute
 - Set `GENESIS_HOST=<your-stream>` so that you get your own browser and queue.
 - Stay inside the folders your stream owns (docs/roadmap.md). Shared contracts change only by agreement.
 - Commit only your own paths. Do not switch branches in a shared folder.
-- `main` is also on GitHub (`origin`, private). After a commit that passes `pnpm check`, run `git push origin main`. Never force a push, and never push films, keys or personal paths. If the push is refused, tell the lead thread instead of merging.
+- `main` is also on GitHub (`origin`). The repository will be public, so everybody can then read each file, each commit message and the whole history, and a push cannot be taken back. Never push keys, private data, names of people, personal paths, texts from a chat, or films. Say "the owner" for the person who decides. What you take from others needs a licence that allows it, and a line in THIRD_PARTY_NOTICES.md.
+- After a commit that passes `pnpm check`, run `git push origin main`. Never force a push. If the push is refused, tell the lead thread instead of merging.
 - `out/` is not in the repository, so films and renders exist only on the computer that made them.
 - Copies of the project for films and tests stay inside `out/`. Never put one in the temp folder, because its files can disappear there. No copy links to project files outside itself (`out/films` above all): whatever empties the copy can follow the link and delete the real files. To remove a link, remove only the link and never what is behind it.
 - Never stop GPU programs that you did not start.
 
 ## Rules that are easy to break
-- No imported assets of any kind, trained weights included, with one exception: a person may bring 3D models into the project. Thomas decided this on 25 December 2026: "We should allow model import for sure".
+- No imported assets of any kind, trained weights included, with one exception: a person may bring 3D models into the project. The owner decided this on 25 December 2026.
   - Only shape and plain material values come in. Textures, HDRIs, trained weights and generated pictures stay out.
   - An agent uses the models that `model.list` shows, through the generator `model.imported`. It never brings one in unless the person asked for that model.
   - The seven flagship scenes stay made by code alone.

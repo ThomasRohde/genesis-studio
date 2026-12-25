@@ -262,7 +262,8 @@ ${surfaceDispatch(programs)}
 ${environment.wgsl}
 
 // ---------------------------------------------------------------- sampling
-// Shuffled, Owen-scrambled Sobol (0,2) points, padded per dimension pair (Burley 2020).
+// Shuffled, Owen-scrambled Sobol (0,2) points, padded per dimension pair. The hash lk is listed in Burley 2020, after Laine and
+// Karras 2011. The hash hash_u is from hash-prospector by Chris Wellons. Links are in THIRD_PARTY_NOTICES.md.
 var<private> px_seed: u32;
 var<private> dim: u32;
 fn hash_u(x: u32) -> u32 { var h = x; h = (h ^ (h >> 16u)) * 0x7feb352du; h = (h ^ (h >> 15u)) * 0x846ca68bu; return h ^ (h >> 16u); }

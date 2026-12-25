@@ -20,7 +20,7 @@ Verdict of rounds 1 and 2: not ready for a final render. Verdict of round 3: may
 
 576 frames, 640 × 360, 48 samples. Version 2 starts in the dark, the light swings in and ignites the metal, and the last picture is the first one. Strongest: the gold wheel that blazes against black (22 to 30), the ruby on the wave (280 to 345), the open face of the balance (372 to 402). The loop closes.
 
-The changes below were made after this round and looked at in 38 stills and in a moving test of 12 to 17.5 s, in which the brightness never jumps. They have no score, and get none: round 4 was the last review, and Thomas judges the finished film.
+The changes below were made after this round and looked at in 38 stills and in a moving test of 12 to 17.5 s, in which the brightness never jumps. They have no score, and get none: round 4 was the last review, and the owner judges the finished film.
 
 Finished film: 576 frames, 1920 × 1080, 128 samples, denoise 2.5, source 10d65fd, rendered in 4 h 37 min on 2026-12-25. Checked by program and by eye: no grid in 60 frames, no frozen frame, no jump in brightness except at the cut at 9 s, and the end meets the start. Polished parts of the balance flash for a single frame when a flat face turns through the light. That is a true reflection, not noise.
 
