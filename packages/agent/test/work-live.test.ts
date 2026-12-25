@@ -1,0 +1,90 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readAcp, readClaude, readCodex, type Reader } from '../src/launch-read.ts';
+import { forStarted, WINDOW_NAME } from '../src/launch.ts';
+import { commands } from '../src/protocol.ts';
+import { fieldsOf, problemIn, Watch, WORDS, type Live } from '../src/work-live.ts';
+
+/** Real streams of the programs, without names, paths and ids. `at` is the time after the start in ms. */
+const recorded = (name: string): { at?: number; line: Record<string, any> }[] => readFileSync(join(import.meta.dirname, 'streams', `${name}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { line: Record<string, any> });
+beforeEach(() => { vi.useFakeTimers({ now: 0 }); });
+afterEach(() => { vi.useRealTimers(); });
+/** Plays a stream and keeps everything that a window would hear. */
+function play(read: Reader, lines: readonly { at?: number; line: Record<string, any> }[], pace = 200): { heard: { at: number; live: Live }[]; watch: Watch } {
+  const heard: { at: number; live: Live }[] = [], watch = new Watch('X', (live) => heard.push({ at: Date.now(), live }));
+  for (const { at, line } of lines) { vi.advanceTimersByTime(at === undefined ? pace : Math.max(0, at - Date.now())); read(line, watch); }
+  vi.advanceTimersByTime(500);
+  return { heard, watch };
+}
+const doing = (l: Live): string[] => l.acts.filter((a) => a.end === null).map((a) => a.text), did = (l: Live): string[] => l.acts.filter((a) => a.end !== null).map((a) => a.text);
+
+describe('Claude', () => {
+  it('shows its code while it types, what it reads, and what failed', () => {
+    const { heard, watch } = play(readClaude(), recorded('claude')), typed = heard.map((h) => h.live.typing).filter((t) => t?.on);
+    expect(typed.length).toBeGreaterThan(20);
+    // Each picture of the code goes on from the one before.
+    expect(typed[5]!.lines).toBeLessThan(typed.at(-1)!.lines);
+    expect(typed.at(-1)!.path).toBe('packages/library/src/made/pebble.ts');
+    expect(heard.flatMap((h) => doing(h.live))).toEqual(expect.arrayContaining(['Writing the code of pebble.ts', 'Checking the code of pebble.ts', 'Looking through the generators']));
+    const end = watch.view();
+    expect(did(end)).toEqual(['Looked through the generators', 'Read how to write a generator', 'Checked the code of pebble.ts', 'Reading what no.such@1 can do']);
+    expect(end.acts.find((a) => a.problem)!.problem).toBe('no generator "no.such"');
+  });
+  it('always has something that goes on', () => { for (const { live } of play(readClaude(), recorded('claude')).heard) expect(doing(live).length).toBeGreaterThan(0); });
+  it('says when the service does not answer', () => {
+    const { watch } = play(readClaude(), [{ line: { type: 'system', subtype: 'init' } }, { line: { type: 'system', subtype: 'api_retry', attempt: 2, max_retries: 10 } }]);
+    expect(doing(watch.view())).toEqual(['The service of Claude does not answer. Trying again, 2 of 10']);
+  });
+});
+
+describe('Antigravity', () => {
+  it('shows thoughts, tools and whole files of code', () => {
+    const { heard, watch } = play(readAcp(WINDOW_NAME), recorded('antigravity')), now = heard.flatMap((h) => doing(h.live));
+    expect(now).toEqual(expect.arrayContaining(['Learning how the tools of the studio work', 'Thinking about the next step', 'Waiting for you', 'Trying the new code of seashell.ts before it goes into the studio', 'Rendering several pictures, to compare them']));
+    expect(heard.some((h) => h.live.words?.includes('seashell'))).toBe(true);
+    expect(heard.some((h) => h.live.typing?.path.endsWith('seashell.ts'))).toBe(true);
+    expect(did(watch.view())).toEqual(expect.arrayContaining(['Wrote the code of seashell.ts', 'Took your task']));
+    for (const { live } of heard) expect(doing(live).length).toBeGreaterThan(0);
+  });
+  it('does not take a tool of another server for one of the studio', () => {
+    const { watch } = play(readAcp(WINDOW_NAME), [{ line: { method: 'session/update', params: { update: { sessionUpdate: 'tool_call', toolCallId: 'a', kind: 'execute', status: 'in_progress', rawInput: { ServerName: 'other', ToolName: 'scene_edit', Arguments: { why: 'x' } } } } } }]);
+    expect(doing(watch.view())).toEqual(['Using a tool of its own']);
+  });
+});
+
+/** From the documentation of `codex exec --json`, because the account had no allowance for a recording. */
+describe('Codex', () => {
+  const tool = (type: string, x: object) => ({ line: { type, item: { id: 'item_1', type: 'mcp_tool_call', server: 'genesis-studio', tool: 'source_write', arguments: { path: 'packages/library/src/made/a.ts', text: 'const a = 1;\n', base: null }, status: 'in_progress', ...x } } });
+  it('shows thoughts, tools and failures', () => {
+    const { heard, watch } = play(readCodex(), [
+      { line: { type: 'thread.started', thread_id: 't' } }, { line: { type: 'turn.started' } }, { line: { type: 'item.completed', item: { id: 'item_0', type: 'reasoning', text: 'A leaf needs veins' } } },
+      tool('item.started', {}), tool('item.completed', { status: 'failed', error: { message: 'error [source.trial] a.ts: the shader does not compile\nhint: x' } }),
+      tool('item.started', { id: 'item_2' }), tool('item.completed', { id: 'item_2', status: 'completed', result: { content: [{ type: 'text', text: '{}' }] } }),
+      { line: { type: 'item.completed', item: { id: 'item_3', type: 'agent_message', text: 'Done.' } } },
+    ]);
+    expect(heard.some((h) => h.live.words === 'A leaf needs veins')).toBe(true);
+    expect(heard.some((h) => h.live.typing?.code === 'const a = 1;\n')).toBe(true);
+    expect(watch.view().acts.map((a) => [a.text, a.problem])).toEqual([['Trying the new code of a.ts before it goes into the studio', 'the shader does not compile'], ['Wrote the code of a.ts', undefined], ['Writing to you', undefined]]);
+  });
+});
+
+describe('the words', () => {
+  it('exist for every command of a started agent', () => expect(Object.entries(commands).filter(([n, c]) => forStarted(n, c) && !(n in WORDS)).map(([n]) => n)).toEqual([]));
+  it('count the same thing in a row once', () => {
+    const w = new Watch('X', () => undefined);
+    for (const id of ['a', 'b', 'c']) { w.run(id, 'scene_get', {}); w.end(id); }
+    expect(w.view().acts[0]).toMatchObject({ text: 'Read the scene', times: 3 });
+  });
+  it('come from JSON that is not complete', () => {
+    const whole = JSON.stringify({ edits: [{ text: 'no' }], path: 'a/b.ts', n: 1, text: 'x = "1";\n// \\ é\u2028' });
+    for (let i = 0; i <= whole.length; i++) { const { text = '', path = '' } = fieldsOf(whole.slice(0, i)); expect('x = "1";\n// \\ é\u2028'.startsWith(text)).toBe(true); expect('a/b.ts'.startsWith(path)).toBe(true); }
+    expect(fieldsOf(whole)).toEqual({ path: 'a/b.ts', text: 'x = "1";\n// \\ é\u2028' });
+  });
+  it('say what was wrong without codes', () => {
+    expect(problemIn('error [scene.param] nodes.a: "size" goes from 1 to 5\nhint: h')).toBe('"size" goes from 1 to 5');
+    expect(problemIn('[{ "severity": "error", "code": "x", "message": "Type \\"a\\" is wrong\\nmore" }]')).toBe('Type "a" is wrong');
+    expect(problemIn('{ "message": "error" }')).toBeUndefined();
+    expect(problemIn('', true)).toBe('It gave no reason.');
+  });
+});

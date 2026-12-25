@@ -16,7 +16,8 @@
     "./share": "./src/share.ts",
     "./sound": "./src/sound.ts",
     "./work": "./src/work.ts",
-    "./work-changes": "./src/work-changes.ts"
+    "./work-changes": "./src/work-changes.ts",
+    "./work-live": "./src/work-live.ts"
   },
   "dependencies": {
     "@genesis/geometry": "workspace:*",

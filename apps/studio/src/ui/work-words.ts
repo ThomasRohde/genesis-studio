@@ -39,3 +39,16 @@ export const linesOf = (x: EditStep, labels: (id: string) => string | undefined,
   const whole = new Set(x.changes.filter((c) => !c.place.startsWith('~') && !c.place.includes('.') && (c.was === null || c.now === null)).map((c) => c.place));
   return x.changes.filter((c) => !whole.has(c.place.split('.')[0]) || !c.place.includes('.')).map((c) => `${placeName(c.place, labels)}: ${changeText(c, usual)}`);
 };
+/** 0:07 and 12:30, for a clock that runs. */
+export const clockOf = (ms: number): string => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+/** For something that is over. */
+export const spent = (ms: number): string => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${clockOf(ms)} min`);
+const PARTS = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|('(?:[^'\\\n]|\\.)*'?|"(?:[^"\\\n]|\\.)*"?)|\b(import|export|from|const|let|return|if|else|for|while|function|new|type|interface|as|of|in|fn|var|struct|true|false|null)\b/g;
+/** Code in pieces with their kind, light enough to run several times a second. The code editor is too heavy for that. */
+export function tint(code: string): (readonly [kind: '' | 'comment' | 'string' | 'keyword', text: string])[] {
+  const out: (readonly ['' | 'comment' | 'string' | 'keyword', string])[] = [];
+  let at = 0;
+  for (const m of code.matchAll(PARTS)) { if (m.index > at) out.push(['', code.slice(at, m.index)]); out.push([m[1] !== undefined ? 'comment' : m[2] !== undefined ? 'string' : 'keyword', m[0]]); at = m.index + m[0].length; }
+  if (at < code.length) out.push(['', code.slice(at)]);
+  return out;
+}

@@ -1,0 +1,47 @@
+import type { JSX } from 'preact';
+import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
+import type { Act, Live, Typing } from '@genesis/agent/work-live';
+import { useDesk } from './agent-start.tsx';
+import type { Session } from './session.ts';
+import { clockOf, spent, tint } from './work-words.ts';
+
+/** Draws again each second, but only while something goes on. */
+function useSeconds(on: boolean): void {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { if (!on) return; const t = setInterval(() => tick(undefined as never), 1000); return () => clearInterval(t); }, [on]);
+}
+/** How long the agent that the studio started has worked, or how long it took. */
+export function AgentClock({ session: s }: { session: Session }): JSX.Element | null {
+  const run = useDesk(s).state?.run ?? null, works = run?.state === 'running';
+  useSeconds(works);
+  return run && works ? <time class="agent-clock" title={`${run.name} has worked for this long`}>{clockOf(Date.now() - run.since)}</time> : null;
+}
+
+const SHOWN = 3;
+/** What the agent does at this moment. The list above it has what the agent changed. This is everything else, and it is gone when the agent is gone. */
+export function AgentNow({ session: s, review }: { session: Session; review: boolean }): JSX.Element | null {
+  const { state } = useDesk(s), [all, setAll] = useState(false), live: Live | null = state?.run?.state === 'running' ? state.live : null, list = useRef<HTMLUListElement>(null);
+  useSeconds(live !== null);
+  const done = live?.acts.filter((a) => a.end !== null) ?? [], now = live?.acts.filter((a) => a.end === null) ?? [], last = done.at(-1);
+  useEffect(() => { const e = list.current; if (e) e.scrollTop = e.scrollHeight; }, [last?.n, last?.times, all]);
+  // The question at the end says it better.
+  if (!live || (review && now.every((a) => a.kind === 'wait'))) return null;
+  return <section class="agent-now" aria-label="What the agent does now">
+    {done.length > 0 && <ul ref={list} class={all ? 'all' : ''}>{(all ? done : done.slice(-SHOWN)).map((a) => <Done key={a.n} a={a} />)}</ul>}
+    {done.length > SHOWN && <button class="link" onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${done.length}`}</button>}
+    {now.map((a) => <p key={a.n} class="now"><i class="lamp on beat" /><span>{a.text}</span><time>{clockOf(Date.now() - a.at)}</time></p>)}
+    {live.words && !live.typing && <p class="words">{live.words.replace(/[`*#]/g, '')}</p>}
+    {live.typing && <Code t={live.typing} />}
+  </section>;
+}
+function Done({ a }: { a: Act }): JSX.Element {
+  const ms = a.end! - a.at;
+  return <li class={a.problem ? 'failed' : ''}><span>{a.text}{a.times ? `, ${a.times} times` : ''}{a.problem && <small>This did not work: {a.problem}</small>}</span>{ms >= 2000 && <time>{spent(ms)}</time>}</li>;
+}
+/** The newest lines of the code, at the pace in which the agent writes them. */
+function Code({ t }: { t: Typing }): JSX.Element {
+  const box = useRef<HTMLPreElement>(null);
+  useEffect(() => { const e = box.current; if (e) e.scrollTop = e.scrollHeight; }, [t.code]);
+  return <figure><pre ref={box} aria-hidden="true">{tint(t.code).map(([kind, text], i) => (kind ? <span key={i} class={kind} children={text} /> : text))}{t.on && <i class="caret" />}</pre>
+    <figcaption>{t.path.split('/').at(-1) || 'New code'}, {t.lines} {t.lines === 1 ? 'line' : 'lines'}</figcaption></figure>;
+}

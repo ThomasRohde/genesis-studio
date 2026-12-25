@@ -1,7 +1,23 @@
 /* The Agent view is read like a log: time on the left edge, words in the middle, and one decision at the bottom. */
 .agent-view { height: 100%; display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
-.lamp { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--track); }
-.lamp.on { background: var(--ink); } .lamp.wait { background: var(--alarm); }
+/* The Sound view has small lamps of the same name in its map, which hide until they sound. */
+.agent-view .lamp, .agent-lamp .lamp { position: static; display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--track); opacity: 1; box-shadow: none; }
+.agent-view .lamp.on, .agent-lamp .lamp.on { background: var(--ink); } .agent-view .lamp.wait, .agent-lamp .lamp.wait { background: var(--alarm); }
+.lamp.beat { animation: beat 1.4s ease-in-out infinite; } @keyframes beat { 50% { opacity: .3; } } @media (prefers-reduced-motion: reduce) { .lamp.beat, .caret { animation: none !important; } }
+.agent-clock, .agent-now time { color: var(--quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+.agent-lamp > span { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-now { flex: none; max-height: 46%; display: flex; flex-direction: column; padding: 8px 12px 10px; border-top: 1px solid var(--line); background: #303030; overflow: hidden; overflow-wrap: anywhere; }
+.agent-now ul { flex: 0 1 auto; min-height: 0; overflow-y: auto; font-size: 12px; color: var(--quiet); } .agent-now li { display: flex; gap: 8px; padding: 2px 0 2px 16px; } .agent-now li > span { flex: 1; }
+.agent-now li small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--alarm); }
+.agent-now > .link { flex: none; align-self: flex-start; height: auto; margin-left: 16px; padding: 0; background: none; color: var(--quiet); font-size: 12px; text-decoration: underline; }
+.agent-now .now { flex: none; display: flex; align-items: baseline; gap: 8px; margin: 6px 0 0; } .agent-now .now span { flex: 1; }
+.agent-now .words { flex: none; margin: 4px 0 0 16px; color: var(--quiet); font-size: 12px; max-height: 4.2em; line-height: 1.4; overflow: hidden; display: flex; align-items: flex-end; white-space: pre-line; }
+.agent-now figure { flex: 1 1 150px; min-height: 90px; max-height: 230px; display: flex; flex-direction: column; margin: 8px 0 0; }
+.agent-now pre { flex: 1; min-height: 0; margin: 0; overflow: hidden; padding: 6px 8px; background: #1d1d1d; font: 11px/1.45 Consolas, "Cascadia Mono", monospace; mask-image: linear-gradient(transparent, #000 34px); }
+.agent-now pre .comment { color: #7d7d7d; font-style: italic; } .agent-now pre .string { color: #a9a9a9; } .agent-now pre .keyword { color: #fff; font-weight: 700; }
+.agent-now figcaption { padding-top: 4px; color: var(--quiet); font-size: 12px; } .caret { display: inline-block; width: 6px; height: 1.1em; vertical-align: text-bottom; background: var(--ink); animation: beat 1s steps(2) infinite; }
+.agent-ideas h3 { margin-bottom: 4px; } .agent-ideas button { display: block; width: 100%; height: auto; min-height: 28px; margin-bottom: 4px; padding: 5px 10px; text-align: left; white-space: normal; } .agent-decide .agent-ideas { margin: 4px 0 10px; }
+.agent-choice { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; } .agent-choice > select { flex: 1; min-width: 110px; } .agent-choice .how { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 8px; } .agent-choice label { flex: 1; min-width: 84px; display: flex; flex-direction: column; gap: 2px; color: var(--quiet); font-size: 12px; }
 .agent-kind { display: flex; gap: 6px; padding: 8px 12px 0; } .agent-kind button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .agent-head { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 8px 12px; } .agent-head p { flex: 1; display: flex; align-items: center; gap: 8px; }
 .agent-empty { padding: 12px; }
@@ -30,7 +46,7 @@ dialog:has(.agent-code, .agent-large) { width: fit-content; }
 .agent-composer { padding: 10px 12px 12px; border-top: 1px solid var(--line); } .agent-composer textarea { display: block; width: 100%; height: auto; min-height: 58px; resize: vertical; padding: 6px 8px; }
 .agent-composer > p button { flex: none; white-space: nowrap; } .agent-composer > p .inline { overflow: hidden; }
 .agent-composer > p { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; } .agent-composer .inline { margin: 0; min-width: 0; }
-.agent-lamp { display: flex; align-items: center; gap: 8px; } .agent-lamp[aria-pressed=true] .lamp.on { background: #1a1a1a; }
+.agent-lamp { display: flex; align-items: center; gap: 8px; } .agent-lamp[aria-pressed=true] .lamp.on {  background: #1a1a1a; }
 .agent-view > .sound-agent { flex: 1; min-height: 0; }
 .agent-start { padding: 10px 12px 0; border-top: 1px solid var(--line); } .agent-start + .agent-composer { border-top: 0; }
 .says > * + * { margin-top: 6px; } .says p { white-space: pre-line; } .says h4 { font-size: inherit; font-weight: 700; margin-top: 12px; } .says ul { padding-left: 18px; margin-bottom: 0; } .says ol { padding-left: 28px; margin-bottom: 0; } .says ul { list-style: disc; } .says ol { list-style: decimal; } .says li { padding: 1px 0; border: 0; }
@@ -38,3 +54,4 @@ dialog:has(.agent-code, .agent-large) { width: fit-content; }
 .says.short { max-height: 176px; overflow: hidden; mask-image: linear-gradient(#000 70%, transparent); }
 .says.large { width: min(720px, 88vw); max-height: 66vh; overflow-y: auto; margin: 6px 18px 12px; line-height: 1.55; font-size: 14px; user-select: text; } dialog:has(.says.large) { width: fit-content; } dialog .says p { margin-left: 0; margin-right: 0; } .says.large + .actions { margin: 0 18px 16px; align-items: center; } .agent-decide > .says + .link { display: block; text-align: left; margin: 2px 0 8px; }
 .animated { color: var(--ruby); }
+.agent-start .row { align-items: start; grid-template-columns: auto minmax(0, 1fr) auto auto; } .agent-start .row > span { padding-top: 6px; } .agent-start .agent-choice { grid-column: 2 / span 2; }

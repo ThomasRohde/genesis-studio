@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EditStep } from '@genesis/agent/work';
-import { fateOf, linesOf, madeOf, statusOf } from '../src/ui/work-words.ts';
+import { clockOf, fateOf, linesOf, madeOf, spent, statusOf, tint } from '../src/ui/work-words.ts';
 
 const now = 10_000_000, round = { at: now - 1000, words: 'x', task: 1, scene: 's', window: 'w' }, base = { round: null, paused: null, status: 'idle' as const, seen: null, listening: 0, tasks: [] };
 describe('what the Agent view says', () => {
@@ -34,4 +34,11 @@ it('names what code makes, not its file', () => {
   const g = (title: string, fresh: boolean) => ({ id: 'made.x', title, new: fresh });
   expect([madeOf({ path: 'a/glass.ts', before: null, generators: [g('Glass jellyfish', true)] }), madeOf({ path: 'a/glass.ts', before: 'x', generators: [g('Glass jellyfish', false)] }), madeOf({ path: 'a/noise.ts', before: 'x' })])
     .toEqual(['New generator: Glass jellyfish', 'New code for Glass jellyfish', 'Changed file: noise.ts']);
+});
+
+it('counts time and marks code', () => {
+  expect([clockOf(7000), clockOf(750_000), spent(400), spent(34_200), spent(75_000)]).toEqual(['0:07', '12:30', '1 s', '34 s', '1:15 min']);
+  const code = "const a = 'x // y'; // end\nlet b = 'open", parts = tint(code);
+  expect(parts.map((p) => p[1]).join('')).toBe(code);
+  expect(parts.filter((p) => p[0])).toEqual([['keyword', 'const'], ['string', "'x // y'"], ['comment', '// end'], ['keyword', 'let'], ['string', "'open"]]);
 });

@@ -1,0 +1,237 @@
+{"at":3541,"line":{"type":"system","subtype":"init"}}
+{"at":3615,"line":{"type":"system","subtype":"status"}}
+{"at":4593,"line":{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null}}
+{"at":4595,"line":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call-1","name":"mcp__genesis-studio__generators_list","input":{}}},"parent_tool_use_id":null}}
+{"at":4596,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":""}},"parent_tool_use_id":null}}
+{"at":4965,"line":{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call-1","name":"mcp__genesis-studio__generators_list","input":{}}]},"parent_tool_use_id":null}}
+{"at":4970,"line":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"at":4975,"line":{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call-2","name":"mcp__genesis-studio__source_guide","input":{}}},"parent_tool_use_id":null}}
+{"at":4997,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":""}},"parent_tool_use_id":null}}
+{"at":5000,"line":{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call-2","name":"mcp__genesis-studio__source_guide","input":{}}]},"parent_tool_use_id":null}}
+{"at":5001,"line":{"type":"stream_event","event":{"type":"content_block_stop","index":1},"parent_tool_use_id":null}}
+{"at":5003,"line":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use"}},"parent_tool_use_id":null}}
+{"at":5006,"line":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"at":5202,"line":{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call-1","content":[{"type":"text","text":"[\n  {\n    \"id\": \"camera.blend\",\n    \"version\": \"1.0.0\",\n    \"category\": \"camera\",\n    \"title\": \"Camera blend\",\n    \"summary\": \"Travels from one camera to another within a given time, so that two shots become a single take.\",\n    \"temporal\": \"closed-form\"\n  },\n  {\n    \"id\": \"camera.cathedral-spiral\","}]}]},"parent_tool_use_id":null}}
+{"at":5242,"line":{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call-2","content":"{\"text\":\"# Writing a generator\\n\\nFor agents. `source.guide` gives you this page. A generator is one TypeScript file that turns parameters into shapes, materials, light, cameras or motion. Write one when no generator makes what the person asked for. `generators.list` shows what exists. Plain bodies "}]},"parent_tool_use_id":null}}
+{"at":5268,"line":{"type":"system","subtype":"status"}}
+{"at":5973,"line":{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null}}
+{"at":5975,"line":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call-3","name":"mcp__genesis-studio__source_check","input":{}}},"parent_tool_use_id":null}}
+{"at":5976,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":""}},"parent_tool_use_id":null}}
+{"at":6459,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\": \"packages"}},"parent_tool_use_id":null}}
+{"at":6461,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"/library/src/made/p"}},"parent_tool_use_id":null}}
+{"at":6462,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ebble.ts"}},"parent_tool_use_id":null}}
+{"at":6463,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\", \"text\": \"import { defineGener"}},"parent_tool_use_id":null}}
+{"at":6463,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ator, p, xform, type"}},"parent_tool_use_id":null}}
+{"at":6464,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" Material, type Surfa"}},"parent_tool_use_id":null}}
+{"at":6465,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ceProgram } from '@"}},"parent_tool_use_id":null}}
+{"at":6466,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"genesis/sdk';"}},"parent_tool_use_id":null}}
+{"at":6490,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\nimport { moving } from '"}},"parent_tool_use_id":null}}
+{"at":6536,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"../instances.ts';"}},"parent_tool_use_id":null}}
+{"at":6948,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n\\n// An ellipsoid"}},"parent_tool_use_id":null}}
+{"at":6949,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" wh"}},"parent_tool_use_id":null}}
+{"at":6950,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ose surface is bent by a"}},"parent_tool_use_id":null}}
+{"at":6951,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" few slow wa"}},"parent_tool_use_id":null}}
+{"at":6952,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ves, so that it looks wor"}},"parent_tool_use_id":null}}
+{"at":6952,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"n by water.\\nconst PE"}},"parent_tool_use_id":null}}
+{"at":6953,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"BBLE: Surf"}},"parent_tool_use_id":null}}
+{"at":6953,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"aceProgram = {"}},"parent_tool_use_id":null}}
+{"at":6964,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n  id: 'made_p"}},"parent_tool_use_id":null}}
+{"at":7012,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ebble',\\n  wgs"}},"parent_tool_use_id":null}}
+{"at":7060,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"l: /* wgsl"}},"parent_tool_use_id":null}}
+{"at":7118,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" */ `\\n// a = ["}},"parent_tool_use_id":null}}
+{"at":7154,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"half length"}},"parent_tool_use_id":null}}
+{"at":7207,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":", half height"}},"parent_tool_use_id":null}}
+{"at":7250,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":", half width, unevenness"}},"parent_tool_use_id":null}}
+{"at":7298,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"], b = [phase x"}},"parent_tool_use_id":null}}
+{"at":7345,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":", phase y, phase z"}},"parent_tool_use_id":null}}
+{"at":7640,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":", 0]\\nfn"}},"parent_tool_use_id":null}}
+{"at":7641,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" made_pebble(q"}},"parent_tool_use_id":null}}
+{"at":7642,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":": vec3f, a"}},"parent_tool_use_id":null}}
+{"at":7642,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":": vec4f, b"}},"parent_tool_use_id":null}}
+{"at":7643,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":": vec4f) -"}},"parent_tool_use_id":null}}
+{"at":7643,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"> f32 {\\n  let"}},"parent_tool_use_id":null}}
+{"at":7668,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" r = a.xyz;"}},"parent_tool_use_id":null}}
+{"at":7724,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n  let n = q / r"}},"parent_tool_use_id":null}}
+{"at":7785,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":";\\n  let k0 ="}},"parent_tool_use_id":null}}
+{"at":7833,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" length(n);\\n  let k"}},"parent_tool_use_id":null}}
+{"at":7869,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"1 = max(length(n"}},"parent_tool_use_id":null}}
+{"at":7920,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" / r), 1e-6"}},"parent_tool_use_id":null}}
+{"at":8138,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":");\\n  let body = select"}},"parent_tool_use_id":null}}
+{"at":8139,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"(k0 * (k"}},"parent_tool_use_id":null}}
+{"at":8139,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"0 - 1.0"}},"parent_tool_use_id":null}}
+{"at":8140,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":") / k1, -min"}},"parent_tool_use_id":null}}
+{"at":8145,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"(r.x, min("}},"parent_tool_use_id":null}}
+{"at":8191,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"r.y, r.z"}},"parent_tool_use_id":null}}
+{"at":8236,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":")), k0 < "}},"parent_tool_use_id":null}}
+{"at":8299,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"1e-3);\\n  let"}},"parent_tool_use_id":null}}
+{"at":8342,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" wave = sin(n."}},"parent_tool_use_id":null}}
+{"at":8398,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"x * 1.9 +"}},"parent_tool_use_id":null}}
+{"at":8448,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" b.x) * sin("}},"parent_tool_use_id":null}}
+{"at":8510,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"n.y * 1.3"}},"parent_tool_use_id":null}}
+{"at":8638,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" + b.y) * s"}},"parent_tool_use_id":null}}
+{"at":8639,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"in(n.z * 1"}},"parent_tool_use_id":null}}
+{"at":8640,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":".7 + b.z);"}},"parent_tool_use_id":null}}
+{"at":8685,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n  return (body - a."}},"parent_tool_use_id":null}}
+{"at":8734,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"w * min(r.x,"}},"parent_tool_use_id":null}}
+{"at":8782,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" min(r.y, r."}},"parent_tool_use_id":null}}
+{"at":8829,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"z)) * wave) *"}},"parent_tool_use_id":null}}
+{"at":8877,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" 0.6;\\n}`"}},"parent_tool_use_id":null}}
+{"at":8927,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":",\\n};\\n\\nconst STONE"}},"parent_tool_use_id":null}}
+{"at":8975,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":": Material = {\\n  name"}},"parent_tool_use_id":null}}
+{"at":9021,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":": 'river stone',"}},"parent_tool_use_id":null}}
+{"at":9076,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n  baseColor: [0"}},"parent_tool_use_id":null}}
+{"at":9127,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":".23, 0.22,"}},"parent_tool_use_id":null}}
+{"at":9164,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" 0.2],\\n  met"}},"parent_tool_use_id":null}}
+{"at":9213,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"allic: 0,\\n  "}},"parent_tool_use_id":null}}
+{"at":9261,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"roughness: 0.55"}},"parent_tool_use_id":null}}
+{"at":9313,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":",\\n};\\n\\nexport const peb"}},"parent_tool_use_id":null}}
+{"at":9356,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ble = defineGenerator"}},"parent_tool_use_id":null}}
+{"at":9410,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"({\\n  id: 'made"}},"parent_tool_use_id":null}}
+{"at":9455,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":".pebble', version: '"}},"parent_tool_use_id":null}}
+{"at":9499,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"1.0.0', category:"}},"parent_tool_use_id":null}}
+{"at":9579,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" 'geometry',\\n  "}},"parent_tool_use_id":null}}
+{"at":9658,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"title: 'Pebble"}},"parent_tool_use_id":null}}
+{"at":9668,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"', summary: 'A sm"}},"parent_tool_use_id":null}}
+{"at":9690,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ooth, slightly u"}},"parent_tool_use_id":null}}
+{"at":9741,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"neven stone, worn"}},"parent_tool_use_id":null}}
+{"at":9787,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" round by water.',\\n  "}},"parent_tool_use_id":null}}
+{"at":9829,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"temporal: 'clos"}},"parent_tool_use_id":null}}
+{"at":9877,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ed-form', cost:"}},"parent_tool_use_id":null}}
+{"at":9930,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" { cookMs: "}},"parent_tool_use_id":null}}
+{"at":9979,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"1, instances: 1"}},"parent_tool_use_id":null}}
+{"at":10025,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" },\\n  params: {"}},"parent_tool_use_id":null}}
+{"at":10073,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n    length: p.float"}},"parent_tool_use_id":null}}
+{"at":10112,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"(60, { min: 1"}},"parent_tool_use_id":null}}
+{"at":10177,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":", max: 1000, group"}},"parent_tool_use_id":null}}
+{"at":10217,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":": 'Form', description:"}},"parent_tool_use_id":null}}
+{"at":10269,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" 'Longest side."}},"parent_tool_use_id":null}}
+{"at":10316,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"' }),\\n    flat"}},"parent_tool_use_id":null}}
+{"at":10359,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ness: p.float(0"}},"parent_tool_use_id":null}}
+{"at":10409,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":".5, { min: "}},"parent_tool_use_id":null}}
+{"at":10460,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"0.2, max: "}},"parent_tool_use_id":null}}
+{"at":10505,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"1, group: '"}},"parent_tool_use_id":null}}
+{"at":10548,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"Form', description: '"}},"parent_tool_use_id":null}}
+{"at":10607,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"Height as a share of the length"}},"parent_tool_use_id":null}}
+{"at":10643,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":".' }),\\n    bre"}},"parent_tool_use_id":null}}
+{"at":10703,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"adth: p.float("}},"parent_tool_use_id":null}}
+{"at":10748,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"0.75, { min:"}},"parent_tool_use_id":null}}
+{"at":10797,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" 0.3, max: "}},"parent_tool_use_id":null}}
+{"at":10839,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"1, group: '"}},"parent_tool_use_id":null}}
+{"at":10896,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"Form', description: "}},"parent_tool_use_id":null}}
+{"at":10930,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"'Width as a share"}},"parent_tool_use_id":null}}
+{"at":10987,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" of the length.' }"}},"parent_tool_use_id":null}}
+{"at":11022,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"),\\n    uneven"}},"parent_tool_use_id":null}}
+{"at":11068,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ness: p.float("}},"parent_tool_use_id":null}}
+{"at":11114,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"0.15, { min"}},"parent_tool_use_id":null}}
+{"at":11160,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":": 0, max:"}},"parent_tool_use_id":null}}
+{"at":11207,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" 0.3, group"}},"parent_tool_use_id":null}}
+{"at":11259,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":": 'Form', description"}},"parent_tool_use_id":null}}
+{"at":11312,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":": 'How far it depart"}},"parent_tool_use_id":null}}
+{"at":11364,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"s from a perfect "}},"parent_tool_use_id":null}}
+{"at":11416,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ellipsoid.' }"}},"parent_tool_use_id":null}}
+{"at":11477,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"),\\n    x: p.float"}},"parent_tool_use_id":null}}
+{"at":11579,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"(0, { min: -2"}},"parent_tool_use_id":null}}
+{"at":11580,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"000, max: 2000,"}},"parent_tool_use_id":null}}
+{"at":11607,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" group: 'Placement'"}},"parent_tool_use_id":null}}
+{"at":11653,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" }),\\n    z: p."}},"parent_tool_use_id":null}}
+{"at":11699,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"float(0, { min: -"}},"parent_tool_use_id":null}}
+{"at":11749,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"2000, max: 2000"}},"parent_tool_use_id":null}}
+{"at":11802,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":", group: 'Placement"}},"parent_tool_use_id":null}}
+{"at":11844,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"' }),\\n    turns:"}},"parent_tool_use_id":null}}
+{"at":11901,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" p.int(0, { min"}},"parent_tool_use_id":null}}
+{"at":11938,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":": -8, max: 8"}},"parent_tool_use_id":null}}
+{"at":11987,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":", group: 'Motion"}},"parent_tool_use_id":null}}
+{"at":12035,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"', description: 'Turns"}},"parent_tool_use_id":null}}
+{"at":12082,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" in one loop.' }),"}},"parent_tool_use_id":null}}
+{"at":12131,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n  },\\n  inputs"}},"parent_tool_use_id":null}}
+{"at":12186,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":": { material: { type: "}},"parent_tool_use_id":null}}
+{"at":12227,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"'material', optional: true }"}},"parent_tool_use_id":null}}
+{"at":12274,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" },\\n  outputs: {"}},"parent_tool_use_id":null}}
+{"at":12326,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" scene: { type: '"}},"parent_tool_use_id":null}}
+{"at":12371,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"scene' } },\\n  c"}},"parent_tool_use_id":null}}
+{"at":12417,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ook({ params: q, in"}},"parent_tool_use_id":null}}
+{"at":12467,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"puts, context }) {"}},"parent_tool_use_id":null}}
+{"at":12513,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n    const rx = q.length"}},"parent_tool_use_id":null}}
+{"at":12563,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" / 2;\\n    const"}},"parent_tool_use_id":null}}
+{"at":12599,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" ry = rx * q"}},"parent_tool_use_id":null}}
+{"at":12647,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":".flatness;\\n    const"}},"parent_tool_use_id":null}}
+{"at":12696,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" rz = rx * q."}},"parent_tool_use_id":null}}
+{"at":12746,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"breadth;\\n    const gr"}},"parent_tool_use_id":null}}
+{"at":12795,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ow = 1 + q."}},"parent_tool_use_id":null}}
+{"at":12843,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"unevenness * 1."}},"parent_tool_use_id":null}}
+{"at":12893,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"5;\\n    const shape ="}},"parent_tool_use_id":null}}
+{"at":12941,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" {\\n      kind: '"}},"parent_tool_use_id":null}}
+{"at":12989,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"implicit' as const,"}},"parent_tool_use_id":null}}
+{"at":13039,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n      program: PEBBL"}},"parent_tool_use_id":null}}
+{"at":13089,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"E,\\n      min: [-"}},"parent_tool_use_id":null}}
+{"at":13137,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"rx * grow, -"}},"parent_tool_use_id":null}}
+{"at":13188,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ry * grow, -"}},"parent_tool_use_id":null}}
+{"at":13224,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"rz * grow] as"}},"parent_tool_use_id":null}}
+{"at":13270,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" const,\\n      max: ["}},"parent_tool_use_id":null}}
+{"at":13316,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"rx * grow, "}},"parent_tool_use_id":null}}
+{"at":13364,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ry * grow, rz"}},"parent_tool_use_id":null}}
+{"at":13467,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" * grow] as const,"}},"parent_tool_use_id":null}}
+{"at":13493,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n      a: [rx,"}},"parent_tool_use_id":null}}
+{"at":13509,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" ry, rz, q."}},"parent_tool_use_id":null}}
+{"at":13560,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"unevenness] as const,"}},"parent_tool_use_id":null}}
+{"at":13619,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n      b: [0.7"}},"parent_tool_use_id":null}}
+{"at":13662,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":", 1.1, 0"}},"parent_tool_use_id":null}}
+{"at":13711,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":".4, 0] as const"}},"parent_tool_use_id":null}}
+{"at":13760,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":",\\n      relaxation:"}},"parent_tool_use_id":null}}
+{"at":13819,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" 0.9,\\n      ma"}},"parent_tool_use_id":null}}
+{"at":13871,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"xSteps: 200,"}},"parent_tool_use_id":null}}
+{"at":13907,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n    };\\n    const place ="}},"parent_tool_use_id":null}}
+{"at":13960,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" (t: number) =>"}},"parent_tool_use_id":null}}
+{"at":13997,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n      xform().translate(q"}},"parent_tool_use_id":null}}
+{"at":14053,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":".x, ry, q."}},"parent_tool_use_id":null}}
+{"at":14099,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"z).rotateY((q"}},"parent_tool_use_id":null}}
+{"at":14166,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":".turns * 2 *"}},"parent_tool_use_id":null}}
+{"at":14190,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" Math.PI * t)"}},"parent_tool_use_id":null}}
+{"at":14258,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" / context.duration);\\n    "}},"parent_tool_use_id":null}}
+{"at":14293,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"return { outputs: { sc"}},"parent_tool_use_id":null}}
+{"at":14335,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ene: { kind: '"}},"parent_tool_use_id":null}}
+{"at":14381,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"scene', lights: [],"}},"parent_tool_use_id":null}}
+{"at":14429,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" instances: [moving('p"}},"parent_tool_use_id":null}}
+{"at":14476,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ebble', shape, input"}},"parent_tool_use_id":null}}
+{"at":14528,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"s.material ?? STON"}},"parent_tool_use_id":null}}
+{"at":14575,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"E, 1, place)]"}},"parent_tool_use_id":null}}
+{"at":14621,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" } } };\\n  },\\n});"}},"parent_tool_use_id":null}}
+{"at":14668,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\n"}},"parent_tool_use_id":null}}
+{"at":14777,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\"}"}},"parent_tool_use_id":null}}
+{"at":14827,"line":{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call-3","name":"mcp__genesis-studio__source_check","input":{"path":"packages/library/src/made/pebble.ts","text":"import { defineGenerator, p, xform, type Material, type SurfaceProgram } from '@genesis/sdk';\nimport { moving } from '../instances.ts';\n\n// An ellipsoid whose surface is bent by a few slow waves, so that it looks worn by water.\nconst PEBBLE: SurfaceProgram = {\n  id: 'made_pebble',\n  wgsl: /* wgsl */ `\n// a = [half length, half height, half width, unevenness], b = [phase x, phase y, phase z, 0]\nfn made_pebble(q: vec3f, a: vec4f, b: vec4f) -> f32 {\n  let r = a.xyz;\n  let n = q / r;\n  let k0 = length(n);\n  let k1 = max(length(n / r), 1e-6);\n  let body = select(k0 * (k0 - 1.0) / k1, -min(r.x, min(r.y, r.z)), k0 < 1e-3);\n  let wave = sin(n.x * 1.9 + b.x) * sin(n.y * 1.3 + b.y) * sin(n.z * 1.7 + b.z);\n  return (body - a.w * min(r.x, min(r.y, r.z)) * wave) * 0.6;\n}`,\n};\n\nconst STONE: Material = {\n  name: 'river stone',\n  baseColor: [0.23, 0.22, 0.2],\n  metallic: 0,\n  roughness: 0.55,\n};\n\nexport const pebble = defineGenerator({\n  id: 'made.pebble', version: '1.0.0', category: 'geometry',\n  title: 'Pebble', summary: 'A smooth, slightly uneven stone, worn round by water.',\n  temporal: 'closed-form', cost: { cookMs: 1, instances: 1 },\n  params: {\n    length: p.float(60, { min: 1, max: 1000, group: 'Form', description: 'Longest side.' }),\n    flatness: p.float(0.5, { min: 0.2, max: 1, group: 'Form', description: 'Height as a share of the length.' }),\n    breadth: p.float(0.75, { min: 0.3, max: 1, group: 'Form', description: 'Width as a share of the length.' }),\n    unevenness: p.float(0.15, { min: 0, max: 0.3, group: 'Form', description: 'How far it departs from a perfect ellipsoid.' }),\n    x: p.float(0, { min: -2000, max: 2000, group: 'Placement' }),\n    z: p.float(0, { min: -2000, max: 2000, group: 'Placement' }),\n    turns: p.int(0, { min: -8, max: 8, group: 'Motion', description: 'Turns in one loop.' }),\n  },\n  inputs: { material: { type: 'material', optional: true } },\n  outputs: { scene: { type: 'scene' } },\n  cook({ params: q, inputs, context }) {\n    const rx = q.length / 2;\n    const ry = rx * q.flatness;\n    const rz = rx * q.breadth;\n    const grow = 1 + q.unevenness * 1.5;\n    const shape = {\n      kind: 'implicit' as const,\n      program: PEBBLE,\n      min: [-rx * grow, -ry * grow, -rz * grow] as const,\n      max: [rx * grow, ry * grow, rz * grow] as const,\n      a: [rx, ry, rz, q.unevenness] as const,\n      b: [0.7, 1.1, 0.4, 0] as const,\n      relaxation: 0.9,\n      maxSteps: 200,\n    };\n    const place = (t: number) =>\n      xform().translate(q.x, ry, q.z).rotateY((q.turns * 2 * Math.PI * t) / context.duration);\n    return { outputs: { scene: { kind: 'scene', lights: [], instances: [moving('pebble', shape, inputs.material ?? STONE, 1, place)] } } };\n  },\n});\n"}}]},"parent_tool_use_id":null}}
+{"at":14831,"line":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"at":14836,"line":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use"}},"parent_tool_use_id":null}}
+{"at":14847,"line":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"at":19835,"line":{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call-3","content":[{"type":"text","text":"[]"}]}]},"parent_tool_use_id":null}}
+{"at":19839,"line":{"type":"system","subtype":"status"}}
+{"at":20999,"line":{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null}}
+{"at":21000,"line":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call-4","name":"mcp__genesis-studio__generators_describe","input":{}}},"parent_tool_use_id":null}}
+{"at":21001,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":""}},"parent_tool_use_id":null}}
+{"at":21267,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"id\": \"no.such@1"}},"parent_tool_use_id":null}}
+{"at":21268,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\"}"}},"parent_tool_use_id":null}}
+{"at":21293,"line":{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call-4","name":"mcp__genesis-studio__generators_describe","input":{"id":"no.such@1"}}]},"parent_tool_use_id":null}}
+{"at":21295,"line":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"at":21302,"line":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use"}},"parent_tool_use_id":null}}
+{"at":21304,"line":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"at":21435,"line":{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call-4","content":"error [generator.unknown] no generator \"no.such\"\nhint: list generators to see what exists","is_error":true}]},"parent_tool_use_id":null}}
+{"at":21439,"line":{"type":"system","subtype":"status"}}
+{"at":22695,"line":{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null}}
+{"at":22697,"line":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},"parent_tool_use_id":null}}
+{"at":22699,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"The studio lists 47 "}},"parent_tool_use_id":null}}
+{"at":22700,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"generators, my draft p"}},"parent_tool_use_id":null}}
+{"at":22702,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ebble gener"}},"parent_tool_use_id":null}}
+{"at":22706,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ator passed the type"}},"parent_tool_use_id":null}}
+{"at":22707,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" check with no probl"}},"parent_tool_use_id":null}}
+{"at":22707,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ems (it"}},"parent_tool_use_id":null}}
+{"at":22708,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" was only checked, not saved"}},"parent_tool_use_id":null}}
+{"at":22709,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" or r"}},"parent_tool_use_id":null}}
+{"at":22709,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"endered), and `no.such"}},"parent_tool_use_id":null}}
+{"at":22710,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"@1` can't be read"}},"parent_tool_use_id":null}}
+{"at":22710,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" because no"}},"parent_tool_use_id":null}}
+{"at":22712,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" generator called"}},"parent_tool_use_id":null}}
+{"at":22712,"line":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" \"no.such\" exists."}},"parent_tool_use_id":null}}
+{"at":22713,"line":{"type":"assistant","message":{"content":[{"type":"text","text":"The studio lists 47 generators, my draft pebble generator passed the type check with no problems (it was only checked, not saved or rendered), and `no.such@1` can't be read because no generator called \"no.such\" exists."}]},"parent_tool_use_id":null}}
+{"at":22714,"line":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"at":22714,"line":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn"}},"parent_tool_use_id":null}}
+{"at":22717,"line":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"at":22761,"line":{"type":"result","subtype":"success","is_error":false}}

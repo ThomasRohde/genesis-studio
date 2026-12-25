@@ -297,7 +297,7 @@ async function withNews(method: string, result: unknown, who: Caller): Promise<u
   if (!at || result === null || typeof result !== 'object' || Array.isArray(result)) return result;
   try { const news = await soon<WindowNews>(at, 'page.news', {}, who, GLANCE_MS); return news.said.length || news.problems.length ? { ...result, window: news } : result; } catch { return result; }
 }
-const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); });
+const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); }, { live: (l) => windows.tell('live', l) });
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
   open: async () => { const w = windows.front; return w ? ((await askWindow(w, 'scene.get', {})) as SceneDocument) : null; },
@@ -409,8 +409,9 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'scene.kept': async ({ id }) => { if (id !== undefined) return kept.read(id); return kept.list().filter((k) => k.from !== 'window' || !windows.byId(k.id.slice(7))); },
   'scene.forget': async ({ id }) => { kept.drop(id); return {}; },
   'agent.list': async () => launcher.state(),
-  'agent.start': async ({ program }, who) => {
-    const s = launcher.start(program);
+  'agent.models': async ({ program }) => launcher.models(program),
+  'agent.start': async ({ program, model, effort }, who) => {
+    const s = launcher.start(program, { model, effort });
     // It works in the window where the person pressed the button, whichever is in front when it makes its first call.
     if (who.person && s.run) windows.use(s.run.agent, windows.idOf(who.window));
     return s;
@@ -488,7 +489,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'work.say': async (i, who) => { agentOf(who); return work.say(clean(i) as typeof i); },
   'work.answer': async ({ note, text }, who) => { agentOf(who); return work.answer(note, text); },
   'work.reject': async ({ step, why }, who) => work.takeBack(step, agentOf(who), why),
-  'work.show': async ({ says }, who) => { agentOf(who); return work.show(says); },
+  'work.show': async ({ says, next }, who) => { agentOf(who); return work.show(says, next); },
   'work.ask': async ({ text, about }) => work.ask(text, about),
   'work.drop': async ({ task }) => work.drop(task),
   'work.note': async ({ text, about }) => work.note(text, about),

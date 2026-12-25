@@ -27,7 +27,8 @@ describe('what may be started', () => {
     expect(programs.map((p) => p.id)).toEqual(['claude', 'codex', 'antigravity']);
     const start = launchCommands['agent.start'].input;
     expect(start.safeParse({ program: 'codex' }).success).toBe(true);
-    for (const bad of [{ program: 'cmd' }, { program: 'claude', args: ['--dangerously-skip-permissions'] }, { program: 'claude', prompt: 'hi' }, {}]) expect(start.safeParse(bad).success).toBe(false);
+    expect(start.safeParse({ program: 'claude', model: 'opus', effort: 'high' }).success).toBe(true);
+    for (const bad of [{ program: 'cmd' }, { program: 'claude', model: '--dangerously-skip-permissions' }, { program: 'claude', model: 'a b' }, { program: 'claude', effort: 'all' }, { program: 'claude', args: ['--dangerously-skip-permissions'] }, { program: 'claude', prompt: 'hi' }, {}]) expect(start.safeParse(bad).success).toBe(false);
     for (const c of Object.values(launchCommands)) expect(c.by).toBe('person');
   });
   it('finds programs by absolute path, and never a command file', () => {
@@ -40,7 +41,7 @@ describe('what may be started', () => {
     expect(find(claude, ['', '.', 'bin'].join(delimiter))).toBeNull();
   });
   it('leaves the permission checks of every program on', () => {
-    for (const p of programs) expect(p.args(server).join(' ')).not.toMatch(/dangerously|bypass|full-access|always-proceed|--yolo/i);
+    for (const p of programs) for (const pick of [{}, { model: 'm-1', effort: 'high' as const }]) expect(p.args(server, pick).join(' ')).not.toMatch(/dangerously|bypass|full-access|always-proceed|--yolo/i);
     const claude = byId('claude').args(server), codex = byId('codex').args(server);
     expect(claude[claude.indexOf('--tools') + 1]).toBe('');
     expect(claude[claude.indexOf('--permission-mode') + 1]).toBe('dontAsk');
@@ -49,6 +50,16 @@ describe('what may be started', () => {
     expect(codex).toContain('--ignore-user-config');
     expect(codex).toContain('mcp_servers.genesis-studio.args=["C:/a b/mcp.ts"]');
     expect(codex).toContain('mcp_servers.genesis-studio.env={GENESIS_AGENT="x-1",GENESIS_STARTED="1"}');
+  });
+  it('hands over the model and the effort that a person chose, and otherwise none', () => {
+    const pick = { model: 'm-1', effort: 'high' as const }, has = (id: string, p = {}): string => byId(id).args(server, p).join(' ');
+    expect(has('claude', pick)).toContain('--model m-1 --effort high'); expect(has('claude')).not.toMatch(/--model|--effort/);
+    expect(has('codex', pick)).toContain('--model m-1'); expect(has('codex', pick)).toContain('model_reasoning_effort="high"'); expect(has('codex')).not.toMatch(/--model|effort/);
+  });
+  it('reads which models a program has', async () => {
+    const models = (id: string, out: string) => byId(id).models(async () => out);
+    expect((await models('codex', JSON.stringify({ models: [{ slug: 'a', display_name: 'A', visibility: 'list' }, { slug: 'b', display_name: 'B', visibility: 'hide' }] }))).models).toEqual([{ id: 'a', name: 'A' }]);
+    expect(await models('antigravity', 'Fetching available models...\nx-high\tX (High)\r\n')).toEqual({ models: [{ id: 'x-high', name: 'X (High)' }], efforts: [] });
   });
   it('gives a started agent the commands with an undo in the studio, and no other that a client would ask about', () => {
     const given = Object.entries(commands).filter(([n, c]) => forStarted(n, c)).map(([n]) => n);
@@ -90,6 +101,16 @@ describe('a run', () => {
     expect(seen.files).toEqual([]);
     expect(seen.cwd).not.toContain('genesis-studio');
     expect(said.map((s) => s.run!.state)).toEqual(['running', 'ended']);
+  });
+  it('tells what the agent does while it runs, and nothing afterwards', async () => {
+    const heard: string[] = [], file = join(dir, 'live.mjs'), line = (x: object): string => `console.log(${JSON.stringify(JSON.stringify(x))});`;
+    writeFileSync(file, `${line({ type: 'system', subtype: 'init' })}${line({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'a', name: 'mcp__genesis-studio__scene_get' } } })} console.log('{"type":"user","message":7}'); setTimeout(() => {}, 1500);`);
+    const launcher = new Launcher(dir, () => undefined, { programs: [{ ...byId('claude'), files: () => [process.execPath], args: () => [file] }], path: dir, live: (l) => heard.push(l.acts.at(-1)!.text) });
+    expect(launcher.start('claude').live!.acts[0].text).toBe('Starting Claude');
+    await until(() => !launcher.running);
+    expect(heard.at(-1)).toBe('Reading the scene');
+    expect(launcher.state()).toMatchObject({ live: null, run: { state: 'ended' } });
+    expect(launcher.state().run!.until).toBeGreaterThan(launcher.state().run!.since);
   });
   it('says why it failed', async () => {
     const { launcher } = fake(`console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in · Please run /login' }));`);

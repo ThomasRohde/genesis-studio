@@ -174,6 +174,11 @@ describe('the rules between a person and an agent, for the picture', () => {
     expect(desk.view().steps).toMatchObject([{ kind: 'look', what: 'frame', path: 'out/a.png', time: 2, copy: true }]);
     expect(Buffer.from(desk.look(1).png, 'base64').toString()).toBe('png');
   });
+  it('keeps the ideas for what comes next with the round, and begins the next round without them', async () => {
+    await begin(); desk.show('Please look', ['Make it slower', 'Make it red']); expect(desk.view().next).toEqual(['Make it slower', 'Make it red']);
+    await desk.decide(true); expect(desk.view().past.at(-1)!.next).toEqual(['Make it slower', 'Make it red']);
+    await begin(); expect(desk.view().next).toEqual([]);
+  });
   it('a note after "look at this" sends the agent on, and an answer closes it', async () => {
     await begin(); desk.show('Please look'); expect(desk.view().status).toBe('review');
     const n = desk.note('Still too bright', null) as { n: number };

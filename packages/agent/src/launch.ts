@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,7 +7,9 @@ import { createInterface } from 'node:readline';
 import { GenesisError } from '@genesis/sdk';
 import { ROOT } from './client.ts';
 import { removeFolder } from './remove.ts';
-import type { ProgramId } from './launch-commands.ts';
+import type { Effort, ProgramId } from './launch-commands.ts';
+import { readAcp, readClaude, readCodex, type Reader } from './launch-read.ts';
+import { Watch, type Live } from './work-live.ts';
 
 /**
  * Starts Claude, Codex or Antigravity when a person presses the button, and stops what it started.
@@ -17,8 +19,12 @@ import type { ProgramId } from './launch-commands.ts';
  * keeps its own permission checks. They allow this one server, and what they would ask about is refused.
  */
 export interface ProgramInfo { readonly id: ProgramId; readonly name: string; readonly installed: boolean; /** Why it cannot be started. */ readonly why?: string }
-export interface Run { readonly program: ProgramId; readonly name: string; /** Signs its steps with this name. */ readonly agent: string; readonly since: number; readonly state: 'running' | 'ended' | 'stopped' | 'failed'; /** In words, when it failed. */ readonly reason?: string }
-export interface LaunchState { readonly programs: readonly ProgramInfo[]; readonly run: Run | null }
+export interface Run { readonly program: ProgramId; readonly name: string; /** Signs its steps with this name. */ readonly agent: string; readonly since: number; /** When it was over. */ readonly until?: number; readonly state: 'running' | 'ended' | 'stopped' | 'failed'; /** In words, when it failed. */ readonly reason?: string }
+export interface LaunchState { readonly programs: readonly ProgramInfo[]; readonly run: Run | null; /** What it does now, while it runs. */ readonly live: Live | null }
+export interface Model { readonly id: string; readonly name: string }
+/** What a person may choose. Without a choice the program takes its own. */
+export interface Models { readonly models: readonly Model[]; /** Empty when the model decides about it. */ readonly efforts: readonly Effort[] }
+export interface Choice { readonly model?: string | undefined; readonly effort?: Effort | undefined }
 
 /** They end the work of somebody else, or open a window that nobody asked for. */
 const NOT_ALONE = new Set(['host.stop', 'job.cancel', 'studio.open']);
@@ -28,10 +34,10 @@ const WITH_UNDO = new Set(['source.write', 'sound.write']);
 export const forStarted = (name: string, spec: object): boolean => !('by' in spec) && (!('destroys' in spec) || WITH_UNDO.has(name)) && !NOT_ALONE.has(name);
 
 export const PROMPT = `You work in Genesis Studio through the tools of the MCP server genesis-studio. A person watches you in the studio window. They cannot answer you here, only through those tools.
-1. Call work_wait and take the waiting task with work_begin. If no task comes after two calls, end.
+1. Call work_wait and take the waiting task with work_begin, the newest one if there are several. If no task comes after two calls, end.
 2. Say with work_say what you do now. Give "why" with each scene_edit, in one short sentence for a person who does not know the names of nodes.
 3. If no generator makes what the person asked for, write one. Read source_guide first, then use source_write. That is what this studio is for, so do not settle for something that only looks a little like it.
-4. Look at a render of your result before you call work_show. Never call it good without that.
+4. Look at a render of your result before you call work_show. Never call it good without that. Give work_show two or three ideas for what the person could ask you next.
 5. After work_show, call work_wait again. Answer each note with work_answer. If the answer is "paused", wait with work_wait and change nothing. Leave alone what the person holds.
 6. End when the person has decided and no task is left, or when work_wait has brought nothing new ten times in a row. Waiting uses up the person's allowance.`;
 
@@ -42,7 +48,11 @@ interface Program {
   readonly files: (folder: string) => readonly string[];
   /** Name of its command in a terminal, for advice. */
   readonly shell: string;
-  readonly args: (server: Server) => string[];
+  readonly args: (server: Server, pick?: Choice) => string[];
+  /** The models of the person's account. `ask` runs the program with these words and gives what it prints. */
+  readonly models: (ask: (...args: string[]) => Promise<string>) => Promise<Models>;
+  /** Follows its stream. Each run needs a new one. */
+  readonly reader: () => Reader;
   /** Speaks the Agent Client Protocol. The others read the prompt from their input and write one JSON object per line. */
   readonly acp?: true;
   /** Reason of a failure in one of those objects. */
@@ -61,25 +71,37 @@ const CODEX_OFF = ['shell_tool', 'unified_exec', 'apps', 'plugins', 'hooks', 'br
 export const programs: readonly Program[] = [
   {
     id: 'claude', name: 'Claude', shell: 'claude', files: (d) => [join(d, `claude${exe}`), ...(win ? [join(d, 'node_modules/@anthropic-ai/claude-code/bin/claude.exe')] : [])],
-    args: (s) => ['-p', '--output-format', 'json', '--restricted', '--tools', '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { [NAME]: { type: 'stdio', ...s } } }), '--allowedTools', `mcp__${NAME}__*`, '--permission-mode', 'dontAsk'],
+    args: (s, pick) => ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...(pick?.model ? ['--model', pick.model] : []), ...(pick?.effort ? ['--effort', pick.effort] : []), '--restricted', '--tools', '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { [NAME]: { type: 'stdio', ...s } } }), '--allowedTools', `mcp__${NAME}__*`, '--permission-mode', 'dontAsk'],
     failure: (m) => (m.type === 'result' && m.is_error ? String(m.result ?? m.subtype ?? '') : undefined),
+    // These short names always mean the newest model of their kind.
+    models: async () => ({ models: ['fable', 'opus', 'sonnet', 'haiku'].map((id) => ({ id, name: `${id[0].toUpperCase()}${id.slice(1)}` })), efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }),
+    reader: readClaude,
   },
   {
     id: 'codex', name: 'Codex', shell: 'codex', files: (d) => [join(d, `codex${exe}`), ...(win ? codexNative(d) : [])],
-    args: (s) => {
+    args: (s, pick) => {
       const at = `mcp_servers.${NAME}`, set: Record<string, string> = {
         approval_policy: toml('never'), [`${at}.command`]: toml(s.command), [`${at}.args`]: toml(s.args), [`${at}.env`]: `{${Object.entries(s.env).map(([k, v]) => `${k}=${toml(v)}`).join(',')}}`,
         // The server offers a started agent only what needs no question.
         [`${at}.default_tools_approval_mode`]: toml('approve'), [`${at}.required`]: 'true', [`${at}.tool_timeout_sec`]: '900',
+        ...(pick?.effort ? { model_reasoning_effort: toml(pick.effort) } : {}),
       };
-      return ['exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '--sandbox', 'read-only', ...CODEX_OFF.flatMap((f) => ['--disable', f]), ...Object.entries(set).flatMap(([k, v]) => ['-c', `${k}=${v}`]), '-'];
+      return ['exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '--sandbox', 'read-only', ...CODEX_OFF.flatMap((f) => ['--disable', f]), ...(pick?.model ? ['--model', pick.model] : []), ...Object.entries(set).flatMap(([k, v]) => ['-c', `${k}=${v}`]), '-'];
     },
     failure: (m) => (m.type === 'turn.failed' ? String(m.error?.message ?? '') : undefined),
+    models: async (ask) => ({ models: (JSON.parse(await ask('debug', 'models')) as { models: { slug: string; display_name: string; visibility: string }[] }).models.filter((m) => m.visibility === 'list').map((m) => ({ id: m.slug, name: m.display_name })), efforts: ['low', 'medium', 'high', 'xhigh'] }),
+    reader: readCodex,
   },
-  { id: 'antigravity', name: 'Antigravity', shell: 'agy', files: (d) => [join(d, `agy${exe}`)], args: () => ['acp', '--stdio'], acp: true },
+  {
+    id: 'antigravity', name: 'Antigravity', shell: 'agy', files: (d) => [join(d, `agy${exe}`)], args: () => ['acp', '--stdio'], acp: true,
+    // Each of its models has its effort in the name.
+    models: async (ask) => ({ models: (await ask('models')).split('\n').map((l) => l.trim().split('\t')).filter((x) => x.length === 2).map(([id, name]) => ({ id, name })), efforts: [] }),
+    reader: () => readAcp(WINDOW_NAME),
+  },
 ];
 
 const fail = (code: string, message: string, hint?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(hint ? { hint } : {}) });
+const missing = (name: string): GenesisError => fail('agent.missing', `${name} is not installed on this computer`, 'agent.list shows what is');
 /** Only absolute folders count. A relative one would mean whatever folder the host stands in. */
 export const find = (p: Program, path = process.env['PATH'] ?? ''): string | null => path.split(delimiter).map((d) => d.replace(/^"|"$/g, '')).filter((d) => d && isAbsolute(d)).flatMap((d) => p.files(d)).find((f) => existsSync(f)) ?? null;
 /**
@@ -104,10 +126,12 @@ function endTree(child: ChildProcess): void {
 /** Nobody wants to find an agent the next morning that has worked all night. */
 const LONGEST_MS = 2 * 60 * 60_000;
 
-export interface LauncherOptions { readonly programs?: readonly Program[]; readonly path?: string; readonly prompt?: string }
+export interface LauncherOptions { /** Hears what the agent does, several times a second. */ readonly live?: (l: Live) => void; readonly programs?: readonly Program[]; readonly path?: string; readonly prompt?: string }
 export class Launcher {
   private run: Run | null = null;
   private child: ChildProcess | null = null;
+  private watch: Watch | null = null;
+  private readonly known = new Map<ProgramId, Promise<Models>>();
   private readonly folder: string;
   private readonly changed: (s: LaunchState) => void;
   private readonly options: LauncherOptions;
@@ -117,30 +141,44 @@ export class Launcher {
   get running(): boolean { return this.run?.state === 'running'; }
   /** Looks for files only. It runs nothing. */
   state(): LaunchState {
-    return { run: this.run, programs: this.all.map((p) => (find(p, this.options.path) ? { id: p.id, name: p.name, installed: true } : { id: p.id, name: p.name, installed: false, why: `${p.name} was not found on this computer. In a terminal its command is ${p.shell}.` })) };
+    return { run: this.run, live: this.watch?.view() ?? null, programs: this.all.map((p) => (find(p, this.options.path) ? { id: p.id, name: p.name, installed: true } : { id: p.id, name: p.name, installed: false, why: `${p.name} was not found on this computer. In a terminal its command is ${p.shell}.` })) };
   }
 
-  start(id: ProgramId): LaunchState {
+  /** Asks the program which models the account has. It asks once, and again only after a failure. */
+  models(id: ProgramId): Promise<Models> {
+    const p = this.all.find((x) => x.id === id), file = p && find(p, this.options.path), had = this.known.get(id);
+    if (!p || !file) throw missing(p?.name ?? id);
+    if (had) return had;
+    const ask = (...args: string[]): Promise<string> => new Promise((yes, no) => { execFile(file, args, { cwd: tmpdir(), env: cleanEnv(process.env), windowsHide: true, timeout: 20_000, maxBuffer: 8 << 20 }, (e, out, err) => (e ? no(fail('agent.models', `${p.name} did not say which models it has: ${reasonOf(p, String(err) || e.message)}`)) : yes(String(out)))); });
+    const asked = p.models(ask);
+    this.known.set(id, asked); asked.catch(() => this.known.delete(id));
+    return asked;
+  }
+
+  start(id: ProgramId, pick: Choice = {}): LaunchState {
     if (this.run?.state === 'running') throw fail('agent.running', `${this.run.name} works already`, 'stop it first. The studio starts one agent at a time');
     const p = this.all.find((x) => x.id === id), file = p && find(p, this.options.path);
-    if (!p || !file) throw fail('agent.missing', `${p?.name ?? id} is not installed on this computer`, 'agent.list shows what is');
+    if (!p || !file) throw missing(p?.name ?? id);
     const agent = `${id}-${randomBytes(3).toString('hex')}`;
     const env: Record<string, string> = { GENESIS_AGENT: agent, GENESIS_STARTED: '1' };
     for (const k of ['GENESIS_HOST', 'GENESIS_FROZEN']) if (process.env[k]) env[k] = process.env[k]!;
     const server: Server = { command: process.execPath, args: [join(ROOT, 'packages/agent/src/mcp.ts')], env };
     // An empty folder outside the project, so that no rules for developers and no project settings apply.
     const cwd = mkdtempSync(join(tmpdir(), 'genesis-agent-'));
-    const child = spawn(file, p.args(server), { cwd, env: cleanEnv(process.env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: false, detached: !win });
+    const child = spawn(file, p.args(server, pick), { cwd, env: cleanEnv(process.env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: false, detached: !win });
     const run: Run = { program: id, name: p.name, agent, since: Date.now(), state: 'running' };
-    this.run = run; this.child = child;
+    const watch = new Watch(p.name, (l) => { if (this.child === child) this.options.live?.(l); }), read = p.reader();
+    this.run = run; this.child = child; this.watch = watch;
+    /** A line that surprises the reader must not end the run. */
+    const follow = (line: Record<string, unknown>): void => { try { read(line, watch); } catch { watch.pulse(); } };
     const log = join(this.folder, 'agent.log');
     let written = 0, errors = '', said = '';
     writeFileSync(log, `${new Date().toISOString()} ${p.name} ${file}\n`);
     const note = (x: string): void => { if (written < 4 << 20) { written += x.length; appendFileSync(log, x.endsWith('\n') ? x : `${x}\n`); } };
     const finish = (state: 'ended' | 'failed', reason?: string): void => {
       if (this.child !== child) return;
-      this.child = null; clearTimeout(limit);
-      this.run = { ...run, state, ...(reason ? { reason } : {}) };
+      this.child = null; clearTimeout(limit); this.quiet();
+      this.run = { ...run, state, until: Date.now(), ...(reason ? { reason } : {}) };
       note(`${state} ${reason ?? ''}`); endTree(child); this.changed(this.state());
     };
     const limit = setTimeout(() => finish('failed', `${p.name} was stopped after two hours.`), LONGEST_MS);
@@ -150,17 +188,18 @@ export class Launcher {
     child.on('error', (e) => finish('failed', `${p.name} could not start: ${plain(e.message)}`));
     child.on('close', (code) => { if (code === 0 && !said) finish('ended'); else finish('failed', reasonOf(p, said || errors)); setTimeout(() => removeFolder(cwd), 1000).unref(); });
     const prompt = this.options.prompt ?? PROMPT;
-    if (p.acp) void converse(child, cwd, server, prompt, note).then((stop) => (stop === 'end_turn' ? finish('ended') : finish('failed', `${p.name} stopped early (${plain(stop)}).`)), (e: Error) => finish('failed', reasonOf(p, e.message)));
+    if (p.acp) void converse(child, cwd, server, prompt, note, follow, pick.model).then((stop) => (stop === 'end_turn' ? finish('ended') : finish('failed', `${p.name} stopped early (${plain(stop)}).`)), (e: Error) => finish('failed', reasonOf(p, e.message)));
     else {
-      createInterface({ input: child.stdout! }).on('line', (line) => { note(line); try { const f = p.failure?.(JSON.parse(line) as Record<string, unknown>); if (f !== undefined) said = f || 'no reason given'; } catch { /* not for us */ } });
+      createInterface({ input: child.stdout! }).on('line', (line) => { note(line); try { const m = JSON.parse(line) as Record<string, unknown>, f = p.failure?.(m); follow(m); if (f !== undefined) said = f || 'no reason given'; } catch { /* not for us */ } });
       child.stdin!.end(prompt);
     }
     const now = this.state(); this.changed(now); return now;
   }
 
+  private quiet(): void { this.watch?.close(); this.watch = null; }
   stop(): LaunchState {
     const child = this.child;
-    if (child && this.run) { this.child = null; this.run = { ...this.run, state: 'stopped' }; endTree(child); this.changed(this.state()); }
+    if (child && this.run) { this.child = null; this.quiet(); this.run = { ...this.run, state: 'stopped', until: Date.now() }; endTree(child); this.changed(this.state()); }
     return this.state();
   }
 }
@@ -172,7 +211,7 @@ const GO_ON = `The person did not refuse your task. A terminal, files and other 
  * belongs to this session only, so nothing is written into the person's settings. Its calls may proceed, and any other question
  * of the program is answered with no.
  */
-async function converse(child: ChildProcess, cwd: string, server: Server, prompt: string, note: (x: string) => void): Promise<string> {
+async function converse(child: ChildProcess, cwd: string, server: Server, prompt: string, note: (x: string) => void, follow: (line: Record<string, unknown>) => void, model?: string): Promise<string> {
   const waiting = new Map<number, { yes: (v: any) => void; no: (e: Error) => void }>();
   let last = 0, refused = false;
   const write = (m: object): void => { child.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`); };
@@ -181,6 +220,7 @@ async function converse(child: ChildProcess, cwd: string, server: Server, prompt
     note(line);
     let m: any;
     try { m = JSON.parse(line); } catch { return; }
+    follow(m);
     if (m.method === 'session/request_permission') { const a = answer(m.params); if (!a.ours) refused = true; write({ id: m.id, result: { outcome: a.outcome } }); }
     else if (m.method !== undefined) { if (m.id !== undefined) write({ id: m.id, error: { code: -32601, message: 'not offered here' } }); }
     else { const w = waiting.get(m.id); waiting.delete(m.id); if (m.error) w?.no(new Error(String(m.error.data?.message ?? m.error.message))); else w?.yes(m.result); }
@@ -189,6 +229,7 @@ async function converse(child: ChildProcess, cwd: string, server: Server, prompt
   const s = await ask('session/new', { cwd, mcpServers: [{ name: WINDOW_NAME, command: server.command, args: server.args, env: Object.entries(server.env).map(([name, value]) => ({ name, value })) }] });
   // The person may have chosen a mode that allows more for work in a terminal.
   if (s.modes?.availableModes?.some((x: { id: string }) => x.id === 'default') && s.modes.currentModeId !== 'default') await ask('session/set_mode', { sessionId: s.sessionId, modeId: 'default' });
+  if (model) await ask('session/set_model', { sessionId: s.sessionId, modelId: model });
   let text = `${prompt.replaceAll(`server ${NAME}`, `server ${WINDOW_NAME}`)}\nCall these tools with call_mcp_tool. You have no terminal and no files here, so do not ask for them.`;
   for (let i = 0; ; i++) {
     refused = false;

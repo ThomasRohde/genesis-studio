@@ -26,12 +26,12 @@ export type Step = EditStep | SourceStep | SceneStep | LookStep;
 export interface Focus { readonly at: number; readonly node?: string; readonly time?: number; readonly shot?: string; readonly file?: string }
 /** Code that did not pass its trial, so nothing was written. */
 export interface Draft { readonly at: number; readonly path: string; readonly tries: number; /** What was wrong, for a person who wants to know. */ readonly problem: string }
-export interface Past { readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Files that could not go back. */ readonly left?: readonly string[] }
+export interface Past { readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
 /** The scene in a window, such as when a round began. */
 export interface Start { readonly document: SceneDocument; readonly project: ProjectRef | null; /** The scene as it was opened or last saved, when that is another one. */ readonly clean: SceneDocument | null; readonly unsaved: boolean }
 export interface ProjectRef { readonly name: string; readonly hash: string }
 export interface WorkState {
-  tasks: Task[]; status: 'idle' | 'working' | 'review'; paused: number | null; says: string | null; focus: Focus | null; /** Since the last step. */ draft: Draft | null;
+  tasks: Task[]; status: 'idle' | 'working' | 'review'; paused: number | null; says: string | null; /** Ideas of the agent for what the person could ask next. */ next: readonly string[]; focus: Focus | null; /** Since the last step. */ draft: Draft | null;
   round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; scene: string; /** Id of the window it happens in. */ window: string } | null;
   steps: Step[]; notes: Note[]; held: Record<string, Held>; past: Past[];
   /** Counts tasks and notes, so that a number never means two things. */
@@ -82,7 +82,7 @@ export class WorkDesk {
 
   // ---------------------------------------------------------------- state
   private load(): WorkState {
-    const s: WorkState = { tasks: [], status: 'idle', paused: null, says: null, focus: null, draft: null, round: null, steps: [], notes: [], held: {}, past: [], count: 0, seen: null, agent: null, news: 0, last: [] }, file = join(this.dir, 'state.json');
+    const s: WorkState = { tasks: [], status: 'idle', paused: null, says: null, next: [], focus: null, draft: null, round: null, steps: [], notes: [], held: {}, past: [], count: 0, seen: null, agent: null, news: 0, last: [] }, file = join(this.dir, 'state.json');
     if (!existsSync(file)) return s;
     // An unreadable file must not silently free what the person holds. It is kept aside, and the pause stays until a person lifts it.
     try { return { ...s, ...(JSON.parse(readFileSync(file, 'utf8')) as WorkState) }; } catch { renameSync(file, join(this.dir, `state-unreadable-${Date.now()}.json`)); return { ...s, paused: Date.now() }; }
@@ -231,7 +231,7 @@ export class WorkDesk {
     // The pictures of the round before are no longer shown anywhere.
     removeFolder(join(this.dir, 'looks'));
     writeFileSync(join(this.dir, 'before.json'), JSON.stringify(start));
-    Object.assign(s, { round: { at: Date.now(), words, task, scene: start.document.name, window }, status: 'working', says: null, focus: null, draft: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), held: {} });
+    Object.assign(s, { round: { at: Date.now(), words, task, scene: start.document.name, window }, status: 'working', says: null, next: [], focus: null, draft: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), held: {} });
     this.alive();
   }
   /** The window of the round and its scene, or nothing when no round is open. */
@@ -265,9 +265,9 @@ export class WorkDesk {
     s.says = says; s.focus = Object.keys(at).length ? { ...at, at: Date.now() } : s.focus; this.alive(); this.save();
     return { news: s.news, paused: s.paused !== null };
   }
-  show(says: string): object {
+  show(says: string, next: readonly string[] = []): object {
     this.needRound(); this.mayChange();
-    this.s.status = 'review'; this.s.says = says; this.alive(); this.save();
+    this.s.status = 'review'; this.s.says = says; this.s.next = next; this.alive(); this.save();
     return { asked: true, news: this.s.news, next: 'work.wait returns when the person answers or decides' };
   }
   answer(n: number, text: string): object {
@@ -384,8 +384,8 @@ export class WorkDesk {
         } catch { left.push(x.path); }
       }
       const { round } = s;
-      s.past = [...s.past, { at: Date.now(), words: round!.words, verdict: keep ? 'kept' as const : 'undone' as const, steps: s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
-      Object.assign(s, { round: null, status: 'idle', says: null, focus: null, draft: null, held: {}, steps: [] });
+      s.past = [...s.past, { at: Date.now(), words: round!.words, verdict: keep ? 'kept' as const : 'undone' as const, steps: s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
+      Object.assign(s, { round: null, status: 'idle', says: null, next: [], focus: null, draft: null, held: {}, steps: [] });
       this.tell(keep ? 'The person kept the round. It is finished.' : 'The person took the whole round back. It is finished.');
       return { verdict: keep ? 'kept' : 'undone', left: [...new Set(left)] };
     });

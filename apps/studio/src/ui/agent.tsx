@@ -2,13 +2,14 @@ import type { JSX } from 'preact';
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import type { About, EditStep, LookStep, Note, SourceStep, Step, WorkView } from '@genesis/agent/work';
 import { Agent as SoundAgent, statusOf as soundStatus, useRoom } from '../sound/panels.tsx';
-import { AgentStart, chosenProgram, hasEnded, nameOfAgent, startChosen } from './agent-start.tsx';
+import { AgentClock, AgentNow } from './agent-now.tsx';
+import { AgentStart, chosenProgram, nameOfAgent, signOf, startChosen, statusHere, useDesk } from './agent-start.tsx';
 import { Says } from './says.tsx';
 import { Dialog, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
 import { showRender } from './renders.tsx';
 import { workOf, type Work } from './work.ts';
-import { fateOf, laterOf, linesOf, madeOf, statusOf, timeOf } from './work-words.ts';
+import { fateOf, laterOf, linesOf, madeOf, timeOf } from './work-words.ts';
 import './agent.css';
 
 type Props = { session: Session };
@@ -43,30 +44,50 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
     return () => { sizes.disconnect(); e.removeEventListener('load', down, true); };
   }, [there]);
   if (!v) return <p class="hint agent-empty">{w.offline ?? 'Asking the host'}</p>;
-  const status = statusOf(v, nameOfAgent(s, v.agent), undefined, hasEnded(s, v.agent)), { round } = v, changed = v.steps.some((x) => x.kind !== 'look');
+  const status = statusHere(s), { round } = v, changed = v.steps.some((x) => x.kind !== 'look');
   return <>
-    <header class="agent-head"><p role="status"><i class={`lamp ${status.tone}`} />{status.text}</p>
+    <header class="agent-head"><p role="status"><i class={`lamp ${status.tone}`} />{status.text}</p><AgentClock session={s} />
       {(round || v.paused !== null || v.listening > 0) && <button disabled={w.busy} onClick={() => void w.act('work.pause', { on: v.paused === null })}>{v.paused === null ? 'Pause' : 'Let it continue'}</button>}</header>
     <div class="agent-log" ref={log} onScroll={(e) => { const t = e.currentTarget, end = t.scrollHeight - t.scrollTop - t.clientHeight < 40; if (end) low.current = true; else if (t.scrollTop < top.current) low.current = false; top.current = t.scrollTop; }}>
       {round && <section class="agent-task"><h3>{round.words ?? 'The agent changes the scene. It has not said why.'}</h3>{v.says && v.status !== 'review' && <p>{v.says}</p>}</section>}
       {!round && <Idle s={s} w={w} v={v} />}
       {round && <ol>{lines(v).map((x) => ('kind' in x ? <StepRow key={`s${x.n}`} s={s} w={w} x={x} /> : <NoteRow key={`n${x.n}`} w={w} n={x} />))}</ol>}
-      {round && v.steps.length === 0 && !v.draft && <p class="hint">Nothing has changed yet.</p>}
+      {round && v.steps.length === 0 && !v.draft && !works(s) && <p class="hint">Nothing has changed yet.</p>}
       {round && v.draft && <p class="hint" title={v.draft.problem}>{v.draft.tries === 1 ? 'The new code did not work yet, so the studio did not take it. The agent sees what is wrong.' : `The new code did not work yet, after ${v.draft.tries} tries. The scene stays as it is.`}</p>}
       <Yours w={w} v={v} />
     </div>
+    <AgentNow session={s} review={v.status === 'review'} />
     {w.message && <p class="agent-message" role="alert">{w.message}</p>}
     {round && (changed || v.status === 'review') && <Decide key={round.at} s={s} w={w} v={v} changed={changed} />}
     <AgentStart session={s} />
     <Composer s={s} w={w} v={v} />
   </>;
 }
+/** While the studio follows the agent, the part below the list says what goes on. */
+const works = (s: Session): boolean => signOf(s) > 0;
+/** Gives words to the agent: a task while nothing is going on, and otherwise a note about the work. */
+async function give(s: Session, w: Work, v: WorkView, text: string, about: About): Promise<boolean> {
+  const program = programFor(s, v);
+  if (!await w.act(v.round ? 'work.note' : 'work.ask', { text, about })) return false;
+  if (program) await startChosen(s);
+  return true;
+}
+/** The program to start with the next words. A word to an agent that the person started elsewhere must not start another one. */
+const programFor = (s: Session, v: WorkView): ReturnType<typeof chosenProgram> => (v.listening === 0 && (!v.round || nameOfAgent(s, v.agent)) ? chosenProgram(s) : null);
+/** What the agent thinks the person could ask next. One press gives it as the next words. */
+function Ideas({ s, w, v, ideas }: { s: Session; w: Work; v: WorkView; ideas: readonly string[] }): JSX.Element | null {
+  useDesk(s);
+  // Without an agent to give them to, buttons would promise too much.
+  if (!ideas.length || (v.listening === 0 && !programFor(s, v))) return null;
+  return <section class="agent-ideas" aria-label="Ideas for what comes next"><h3>What next?</h3>{ideas.map((x) => <button key={x} disabled={w.busy} title="Gives this to the agent" onClick={() => void give(s, w, v, x, { scene: s.document.name })}>{x}</button>)}</section>;
+}
 const lines = (v: WorkView): (Step | Note)[] => [...v.steps, ...v.notes.filter((n) => n.at >= v.round!.at || n.answer === undefined)].sort((a, b) => a.at - b.at);
 
 function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
   return <>
+    {v.tasks.length === 0 && <Ideas s={s} w={w} v={v} ideas={v.past.at(-1)?.verdict === 'kept' ? v.past.at(-1)!.next ?? [] : []} />}
     {v.tasks.length > 0 && <section><h3>Waiting</h3><ul class="agent-tasks">{v.tasks.map((t) => <li key={t.n}><p>{t.text}</p>{t.about?.node && <small>About {w.labels(t.about.node) ?? t.about.node}</small>}<button disabled={w.busy} onClick={() => void w.act('work.drop', { task: t.n })}>Remove</button></li>)}</ul></section>}
-    {v.listening === 0 && <section><h3>{chosenProgram(s) ? 'Give a task' : 'Start an agent'}</h3><p class="hint">{chosenProgram(s) ? `Write what you want below. The studio then starts ${chosenProgram(s)!.name}, and you see here what it does. It can change the scene, write new generators, and render. You can take every change back.` : 'Open your agent in the project folder and say: "Work in Genesis Studio and wait for my tasks." You then see here what it does.'}</p></section>}
+    {v.listening === 0 && !works(s) && <section><h3>{chosenProgram(s) ? 'Give a task' : 'Start an agent'}</h3><p class="hint">{chosenProgram(s) ? `Write what you want below. The studio then starts ${chosenProgram(s)!.name}, and you see here what it does. It can change the scene, write new generators, and render. You can take every change back.` : 'Open your agent in the project folder and say: "Work in Genesis Studio and wait for my tasks." You then see here what it does.'}</p></section>}
     {v.listening > 0 && v.tasks.length === 0 && <p class="hint">Write what you want below. The agent works in the open scene, {s.document.title}. You can watch, stop it and change things yourself at any time.</p>}
     {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small>{p.says && <Says text={p.says} title={p.words ?? 'What the agent said'} closed />}{p.left && <small>These files stay, because they changed again or the scene needs them: {p.left.map((f) => f.split('/').at(-1)).join(', ')}</small>}</li>)}</ul></section>}
   </>;
@@ -134,6 +155,7 @@ function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; change
   const [sure, setSure] = useState(false), review = v.status === 'review', before = s.comparing !== null, code = v.steps.some((x) => x.kind === 'source' && x.state === 'done');
   return <section class={`agent-decide${review ? ' review' : ''}`}>
     {review && v.says && <Says text={v.says} title={v.round?.words ?? 'What the agent says'} />}
+    {review && !sure && <Ideas s={s} w={w} v={v} ideas={v.next} />}
     {sure ? <><p>This takes back every change of the agent in this round. What you changed yourself stays.</p><p class="actions"><button disabled={w.busy} onClick={() => void w.act('work.decide', { keep: false })}>Take everything back</button><button onClick={() => setSure(false)}>Cancel</button></p></>
       : <p class="actions"><button class={review ? 'main' : ''} disabled={w.busy} onClick={() => void w.act('work.decide', { keep: true })}>{changed ? 'Keep' : 'Done'}</button>{changed && <button disabled={w.busy} onClick={() => setSure(true)}>Undo all</button>}
         {w.canCompare && w.changed.size > 0 && <button aria-pressed={before} title={code ? 'Shows the settings from before. Changes in code stay visible.' : 'Shows the scene as it was before this round'} onClick={() => w.compare(!before)}>Before</button>}</p>}
@@ -143,14 +165,13 @@ function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; change
 /** A task while nothing is going on, and otherwise a word to the agent. */
 const DRAFT = 'genesis.agent.words';
 function Composer({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
-  const [text, write] = useState(() => sessionStorage.getItem(DRAFT) ?? ''), [point, setPoint] = useState(false), field = useRef<HTMLTextAreaElement>(null), working = v.round !== null, // A word to an agent that the person started elsewhere must not start another one.
-    program = v.listening === 0 && (!working || nameOfAgent(s, v.agent)) ? chosenProgram(s) : null, node = s.document.nodes.find((n) => n.id === s.selected);
+  const [text, write] = useState(() => sessionStorage.getItem(DRAFT) ?? ''), [point, setPoint] = useState(false), field = useRef<HTMLTextAreaElement>(null), working = v.round !== null, program = programFor(s, v), node = s.document.nodes.find((n) => n.id === s.selected);
   // The page can load again while somebody writes, for example when an agent changes code.
   const setText = (x: string): void => { write(x); sessionStorage.setItem(DRAFT, x); };
   const send = async (): Promise<void> => {
     const words = text.trim(), about: About = { scene: s.document.name, ...(point ? { time: +s.snapped.toFixed(4), shot: s.activeShot.id, ...(node ? { node: node.id } : {}) } : {}) };
     if (words.length < (working ? 1 : 3) || w.busy) return;
-    if (await w.act(working ? 'work.note' : 'work.ask', { text: words, about })) { setText(''); setPoint(false); field.current?.focus(); if (program) await startChosen(s); }
+    if (await give(s, w, v, words, about)) { setText(''); setPoint(false); field.current?.focus(); }
   };
   return <form class="agent-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
     <textarea ref={field} class="text" rows={3} maxLength={2000} aria-label={working ? 'Tell the agent' : 'Task for the agent'} placeholder={working ? 'Tell the agent something' : 'What should the agent do?'} value={text} onInput={(e) => setText(e.currentTarget.value)}
