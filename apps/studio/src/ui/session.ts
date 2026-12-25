@@ -37,7 +37,7 @@ const DRAFT_LIMIT_MS = 2500;
 interface Overlay { /** Programs that read `frame.knob`. */ readonly programs: ReadonlyMap<string, string> | null; readonly shown: ReadonlyMap<string, string> | null; /** Numbers per point of the shown value. */ readonly parts: number; readonly revision: number }
 export interface Project { readonly name: string; readonly hash: string }
 /** What survives a reload of the page. */
-interface Kept { document: SceneDocument | null; scene: string; project: Project | null; clean: SceneDocument | null; time: number; selected: string | null; look: Look; refine: boolean; format: string }
+interface Kept { document: SceneDocument | null; /** The document has no edits. */ whole: boolean; scene: string; project: Project | null; clean: SceneDocument | null; time: number; selected: string | null; look: Look; refine: boolean; format: string }
 const KEPT = 'genesis.session', LOST = 'genesis.lost';
 
 const LOOKED = 'The agent took the picture in the window.';
@@ -300,7 +300,9 @@ export class Session {
 
   // ---------------------------------------------------------------- reload
   private keep(): void {
-    const kept: Kept = { document: this.unsaved ? this.document : null, scene: this.document.name, project: this.project, clean: this.unsaved ? this.clean : null, time: this.time, selected: this.selected, look: this.look, refine: this.refine, format: this.format };
+    // A new scene has no file yet, so only its document can bring it back.
+    const loose = !this.project && !listScenes().some((x) => x.name === this.document.name);
+    const kept: Kept = { document: this.unsaved || loose ? this.document : null, whole: !this.unsaved, scene: this.document.name, project: this.project, clean: this.unsaved ? this.clean : null, time: this.time, selected: this.selected, look: this.look, refine: this.refine, format: this.format };
     sessionStorage.setItem(KEPT, JSON.stringify(kept));
   }
   static lost(): void { sessionStorage.setItem(LOST, '1'); }
@@ -311,10 +313,10 @@ export class Session {
     if (!text) { const last = localStorage.getItem('genesis.scene'); if (last && isSaved(last)) await this.open(last); return; }
     const k = JSON.parse(text) as Kept;
     if (k.document) {
-      try { this.show(k.document, k.project); this.clean = k.clean; if (this.lostBefore) this.notice = { text: 'The GPU stopped and the page started again. Your edits are still here, the undo steps are not.' }; } catch (e) {
+      try { this.show(k.document, k.project); if (!k.whole) this.clean = k.clean; if (this.lostBefore) this.notice = { text: 'The GPU stopped and the page started again. Your edits are still here, the undo steps are not.' }; } catch (e) {
         // The code may have changed so much that the document no longer fits. It waits until the code is right again.
         this.problems = toDiagnostics(e);
-        const again = (): void => { try { this.show(k.document!, k.project); this.clean = k.clean; this.changed(); } catch (x) { this.problems = toDiagnostics(x); this.changed(); } };
+        const again = (): void => { try { this.show(k.document!, k.project); if (!k.whole) this.clean = k.clean; this.changed(); } catch (x) { this.problems = toDiagnostics(x); this.changed(); } };
         this.notice = { text: 'Your edited scene does not fit the current code.', action: { label: 'Try again', run: again } };
       }
     } else if (this.document.name !== k.scene || k.project) await this.open(k.scene);

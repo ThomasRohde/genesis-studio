@@ -157,8 +157,9 @@ fn now(i: u32) -> vec4f {
   }
   var long = 0.0; if (ws > 0.05) { h.slow /= ws; h.quick /= ws; h.more /= ws; long = h.more.x; }
   let cap = 4.0 * max(around / max(many, 1.0), lum(h.quick.rgb)) + 1e-4; let lx = lum(x.rgb); if (lx > cap && (u.flags & 2u) == 0u) { x = vec4f(x.rgb * cap / lx, x.a); }
-  // Smoke rolls and nothing says where it went, so a long memory would smear it. Haze and beams stay where they are.
-  long = min(long + 1.0, select(u.most, 4.0, (u.flags & 2u) != 0u)); let a = 1.0 / long; let l = lum(x.rgb);
+  // Smoke rolls and nothing says where it went, so a memory would smear it, and where it is thick it has little noise to begin with.
+  // Where it is thin only few rays meet it, and each of them would be a speck. Haze and beams stay where they are.
+  long = min(long + 1.0, select(u.most, mix(4.0, 1.5, smoothstep(0.08, 0.4, hits / ((many + 1.0) * u.samples))), (u.flags & 2u) != 0u)); let a = 1.0 / long; let l = lum(x.rgb);
   next[i] = Veil(mix(h.slow, x, a), mix(h.quick, x, max(a, 0.2)), vec4f(long, z, mix(h.more.zw, vec2f(l * l, x.a * x.a), max(a, 0.06))));
 }`;
 
@@ -184,8 +185,8 @@ export const SMOOTH_VEIL = (step: number): string => /* wgsl */ `${COMMON}
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
   if (any(g.xy >= u.size)) { return; }
   let q = vec2i(g.xy); let i = at(q); let c = src[i]; let deep = skin[i].colour.a; let l = lum(c.rgb);
-  var v = vec2f(0.0); for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { v += noise[at(q + vec2i(x, y))] * f32((2 - abs(x)) * (2 - abs(y))) / 16.0; } }
-  let sigma = u.strength * sqrt(v) * ${(1 / Math.sqrt(step)).toFixed(3)} + vec2f(1e-5, 1e-3); var kernel = array<f32, 3>(0.375, 0.25, 0.0625); var sum = vec4f(0.0); var ws = 0.0;
+  var v = vec2f(0.0); var thick = 0.0; for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let j = at(q + vec2i(x, y)); let w = f32((2 - abs(x)) * (2 - abs(y))) / 16.0; v += noise[j] * w; thick += src[j].a * w; } }
+  let sigma = u.strength * select(1.0, mix(1.0, 0.15, smoothstep(0.08, 0.4, thick)), (u.flags & 2u) != 0u) * sqrt(v) * ${(1 / Math.sqrt(step)).toFixed(3)} + vec2f(1e-5, 1e-3); var kernel = array<f32, 3>(0.375, 0.25, 0.0625); var sum = vec4f(0.0); var ws = 0.0;
   let dz = max(abs(skin[at(q + vec2i(1, 0))].colour.a - skin[at(q - vec2i(1, 0))].colour.a), abs(skin[at(q + vec2i(0, 1))].colour.a - skin[at(q - vec2i(0, 1))].colour.a)) * 0.5;
   for (var y = -2; y <= 2; y++) { for (var x = -2; x <= 2; x++) {
     let o = vec2i(x, y) * ${step}; let p = q + o; if (!inside(p, u.size)) { continue; } let j = at(p); let s = src[j]; let d = abs(vec2f(lum(s.rgb) - l, s.a - c.a)) / sigma;
@@ -218,7 +219,7 @@ fn clean(q: vec2i) -> vec3f { return guide[u.size.x * u.size.y * (u.planes + 1u)
   var c = select(vec3f(0.0), light[i].rgb * max(s.colour.rgb, vec3f(0.03)), z > 0.0) + pure;
 ${veiled ? '  let a = air[i]; c = c * saturate(1.0 - a.a) + a.rgb; if (a.a > 0.5) { z = veil[i].more.y; moved = vec3f(0.0); }' : ''}
   if (z == 0.0 && (u.flags & 8u) != 0u) { c += guide[all_ * 3u + i].rgb / u.samples; }
-  dst[i] = vec4f(min(c, vec3f(60000.0)), 0.0); if (s.face.w < 0.0) { light[i] = vec4f(mirrored, 0.0); }   // DRESS hangs it on the sharp outlines
+  dst[i] = vec4f(min(c, vec3f(60000.0)), ${veiled ? 'select(0.0, -1.0, (u.flags & 2u) != 0u && a.a > 0.02)' : '0.0'}); if (s.face.w < 0.0) { light[i] = vec4f(mirrored, 0.0); }   // DRESS hangs it on the sharp outlines
   let b = before(vec2f(q) + 0.5, z, moved); flow[i] = vec4f(placed(b.xy, u.was) - placed(vec2f(q) + 0.5, u.size), select(z, 1e20, z == 0.0), b.w);
 }`;
 
@@ -278,7 +279,7 @@ fn glow_of(v: u32) -> vec3f { return vec3f(vec3u(v, v >> 9u, v >> 18u) & vec3u(5
   } else if (z == 0.0 && (u.flags & 8u) == 0u) { c = glow_of(e.glow); }
   var far = z; var moved = e.moved;
 ${veiled ? `  a /= max(cw, 1e-6); if (ws > 0.0 || (z == 0.0 && (u.flags & 8u) == 0u)) { c = c * saturate(1.0 - a.a) + a.rgb; } if (a.a > 0.5) { far = deep / max(cw, 1e-6); moved = vec3f(0.0); }` : ''}
-  dst[i] = vec4f(min(mix(c, c0, blur), vec3f(60000.0)), max(loose, spread));
+  dst[i] = vec4f(min(mix(c, c0, blur), vec3f(60000.0)), ${veiled ? 'select(max(loose, spread), -1.0, (u.flags & 2u) != 0u && a.a > 0.02)' : 'max(loose, spread)'});
   let b = before(vec2f(q) + 0.5, far, moved); flow[i] = vec4f(placed(b.xy, u.was) - placed(vec2f(q) + 0.5, u.size), select(far, 1e20, far == 0.0), b.w);
 }`;
 
@@ -306,21 +307,22 @@ fn sharp(uv: vec2f) -> vec4f {
   if (any(g.xy >= u.shown)) { return; }
   let uv = (vec2f(g.xy) + 0.5) / vec2f(u.shown); let p = (uv - 0.5) * f32(u.size.x) * vec2f(1.0, f32(u.shown.y) / f32(u.shown.x)) + vec2f(u.size) * 0.5 - u.jitter; let base = vec2i(floor(p)); let ratio = f32(u.shown.x) / f32(u.size.x);
   // The way of the nearest thing around, so that outlines move with what they belong to.
-  var near = 1e30; var go = vec4f(0.0); var m = vec3f(0.0); var mm = vec3f(0.0); var lo = vec3f(1e9); var hi = vec3f(-1e9); var ws = 0.0; var some: array<vec3f, 9>; var gap: array<f32, 9>;
+  var near = 1e30; var go = vec4f(0.0); var m = vec3f(0.0); var mm = vec3f(0.0); var lo = vec3f(1e9); var hi = vec3f(-1e9); var ws = 0.0; var smoke = false; var some: array<vec3f, 9>; var gap: array<f32, 9>;
   for (var k = 0; k < 9; k++) {
     let o = base + vec2i(k % 3, k / 3) - 1; let j = at(o); let f = flow[j]; if (f.z < near) { near = f.z; go = f; }
-    let c = squeeze(src[j].rgb); let d = vec2f(o) + 0.5 - p; let d2 = dot(d, d); let w = exp(-d2 * 1.2); some[k] = c; gap[k] = d2; m += c * w; mm += c * c * w; ws += w; if (d2 < 2.3) { lo = min(lo, c); hi = max(hi, c); }
+    smoke = smoke || src[j].a < 0.0; let c = squeeze(src[j].rgb); let d = vec2f(o) + 0.5 - p; let d2 = dot(d, d); let w = exp(-d2 * 1.2); some[k] = c; gap[k] = d2; m += c * w; mm += c * c * w; ws += w; if (d2 < 2.3) { lo = min(lo, c); hi = max(hi, c); }
   }
   m /= ws; let dev = sqrt(max(mm / ws - m * m, vec3f(0.0)));
   let from_ = uv + go.xy; var h = vec4f(0.0); var long = 0.0;
-  if ((u.flags & 1u) == 0u && go.w > 0.0 && all(from_ > vec2f(0.0)) && all(from_ < vec2f(1.0))) { h = sharp(from_); long = min(h.a, 24.0); }
+  if ((u.flags & 1u) == 0u && go.w > 0.0 && all(from_ > vec2f(0.0)) && all(from_ < vec2f(1.0))) { h = sharp(from_); long = min(h.a, select(24.0, 3.0, smoke)); }   // smoke changes while nothing says how
   // Without a memory the samples around are blended softly. With one, only those count that lie close to this pixel.
   let tight = mix(1.5, 1.1 * ratio * ratio, saturate(long / 6.0)); var c = vec3f(0.0); var cw = 0.0; for (var k = 0; k < 9; k++) { let w = exp(-gap[k] * tight) + 1e-6; c += some[k] * w; cw += w; } c /= cw;
-  var out = c; var weight = min(cw, 1.0); let slack = src[at(base)].a;   // the light is known less exactly than the outlines
+  var out = c; var weight = min(cw, 1.0); let slack = max(src[at(base)].a, 0.0);   // the light is known less exactly than the outlines
   if (long > 0.0) {
-    let speed = length(go.xy * vec2f(u.shown)); let room = dev * mix(2.2, 1.25, saturate(speed * 0.25)) + 0.01 * abs(m) + 0.0004 + slack; let old_ = squeeze(h.rgb);
-    let a = max(lo - 0.0004 - slack, m - room); let b = min(hi + 0.0004 + slack, m + room); let kept = clamp(old_, min(a, b), max(a, b));
-    long *= 1.0 - 0.5 * saturate(length(kept - old_) / (length(room) * 2.0));
+    let speed = length(go.xy * vec2f(u.shown)); let room = dev * mix(2.2, 1.25, saturate(speed * 0.25)) + 0.01 * abs(m) + 0.0001 + slack; let old_ = squeeze(h.rgb);
+    let a = max(lo - 0.0001 - slack, m - room); let b = min(hi + 0.0001 + slack, m + room); let kept = clamp(old_, min(a, b), max(a, b));
+    // Far from anything around here it is the memory of something else that stood in front, and would leave a trail.
+    let odd = length(kept - old_) / length(room); long *= 1.0 - 0.5 * saturate(odd * 0.5) - 0.45 * saturate((odd - 4.0) * 0.125);
     out = mix(kept, c, max(weight / (long + weight), 0.02 * weight)); weight = long + weight;
   }
   let rgb = release(out); textureStore(next, g.xy, vec4f(min(rgb, vec3f(60000.0)), weight)); textureStore(dst, g.xy, vec4f(min(rgb, vec3f(60000.0)), 1.0));

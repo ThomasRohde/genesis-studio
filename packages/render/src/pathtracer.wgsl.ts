@@ -506,7 +506,10 @@ fn trace(o: vec3f, d: vec3f, tmax: f32) -> Hit {
   return hit;
 }
 
-${sheets ? /* wgsl */ `// A sheet of threads looks denser at a slant.
+${sheets && live ? /* wgsl */ `// Which pixels look between the threads: spread evenly over neighbours (after Jimenez 2014) and over time, so few pictures are enough.
+// All paths of a pixel must go the same way, because they share one first surface.
+fn gap_chance(px: vec2u, fold: u32) -> f32 { return fract(52.9829189 * fract(dot(vec2f(px), vec2f(0.06711056, 0.00583715))) + f32(frame.sample_index) * 0.618034 + f32(fold) * 0.754878); }
+` : ''}${sheets ? /* wgsl */ `// A sheet of threads looks denser at a slant.
 fn sheet_gap(open: f32, c: f32) -> f32 { return pow(max(open, 1e-6), 1.0 / max(c, 0.12)); }
 // What the folds of a cloth let straight through, fold by fold.
 fn sheet_through(it: Inst, k: u32, o: vec3f, d: vec3f, tmax: f32, base: u32) -> f32 {
@@ -775,7 +778,7 @@ ${fades ? '    s.sky = clamp(s.sky, 0.0, 1.0); s.emission *= 1.0 - s.sky;\n' : '
     let p = o + d * hit.t;
     let entering = dot(d, gn) < 0.0;
     gn = select(-gn, gn, entering);${sheets ? /* wgsl */ `
-    if ((it.flags & 512u) != 0u && gaps < 12u && rand1() < sheet_gap(m.absorption.y, abs(dot(d, gn)))) {   // between the threads: the same ray goes on
+    if ((it.flags & 512u) != 0u && gaps < 12u && ${live ? 'select(rand1(), gap_chance(px, gaps), bounce == 0u)' : 'rand1()'} < sheet_gap(m.absorption.y, abs(dot(d, gn)))) {   // between the threads: the same ray goes on
       let step = 0.5e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z)))); o = p + d * step; gone += hit.t + step; gaps += 1u; ${live && volumes ? 'turn' : 'bounce'} -= 1u; continue;
     }` : ''}
     if (dot(n, gn) < 0.0) { n = -n; }
@@ -917,7 +920,7 @@ ${medium ? '    let ya = lum(air); guide[frame.size.x * frame.size.y * 2u + inde
 ${TANGENT_WGSL}`;
 
 /** The first surface in every pixel of the full size. It costs one ray per pixel and no light, so outlines and patterns stay sharp however small the light is traced. */
-export const edgesWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, unlit = false, maps = false, holes = false, sheets = false, volumes = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes, live: true, volumes, outlines: true })}
+export const edgesWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, unlit = false, maps = false, holes = false, sheets = false, volumes = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes, sheets, live: true, volumes, outlines: true })}
 ${movedWgsl(traced)}
 const SHARP = ${SHARP};
 fn folded(n: vec3f) -> u32 {
@@ -949,7 +952,16 @@ fn main(@builtin(global_invocation_id) px: vec3u) {
   let index = px.y * frame.size.x + px.x; px_seed = hash_u(index ^ hash_u(frame.seed)); dim = 0u; loose = 2.0;${volumes ? ' only = 2u;' : ''}
   let ndc = (vec2f(px.xy) + 0.5 + frame.live.xy - vec2f(frame.size) * 0.5) / f32(frame.size.x);
   let d = normalize(frame.cam_forward + frame.cam_right * ndc.x * 2.0 - frame.cam_up * ndc.y * 2.0); let o = frame.cam_pos;
-  let hit = trace(o, d, INF); let lh = hit_lights(o, d, hit.t, true);
+  ${sheets ? 'var' : 'let'} hit = trace(o, d, INF);${sheets ? /* wgsl */ `
+  // Of an open cloth some pixels show the threads and the others what stands behind, in new places in each picture. Together they are the cloth.
+  var gone = 0.0;
+  for (var k = 0u; k < 12u && hit.inst != 0xffffffffu; k++) {
+    let cloth = inst_at(hit.inst); if ((cloth.flags & 512u) == 0u) { break; }
+    let tr = tris[hit.tri]; if (gap_chance(px.xy, k) >= sheet_gap(mat_at(cloth.material).absorption.y, abs(dot(d, normalize(to_world_n(cloth, normalize(cross(tr.e1, tr.e2)))))))) { break; }
+    let q = o + d * (gone + hit.t); gone += hit.t + 0.5e-4 * max(1.0, max(abs(q.x), max(abs(q.y), abs(q.z)))); hit = trace(o + d * gone, d, INF);
+  }
+  if (hit.inst != 0xffffffffu) { hit.t += gone; }
+ ` : ''} let lh = hit_lights(o, d, hit.t, true);
   let haze = ${medium ? 'exp(-medium_depth(o, d, min(min(hit.t, lh.t), 1e6)))' : '1.0'};
   if (lh.index != 0xffffffffu) { edges[index] = Edge(0u, 0u, 0.0, light_bits(lh.radiance * haze), vec3f(0.0), 0u); return; }
   if (hit.inst == 0xffffffffu) { edges[index] = Edge(0u, 0u, 0.0, light_bits(surroundings(d, frame.env_a, frame.env_b) * haze), vec3f(0.0), 0u); return; }
@@ -972,6 +984,6 @@ ${traced.length ? '  else if ((it.flags & 8u) != 0u) { let q = traced_point(it.r
   if (m.transmission < 0.5 && m.metallic > 0.5 && s.roughness < 0.35) { shine = lamps(p, reflect(d, n), max(s.roughness * s.roughness, 0.0012)) * mix(s.base, vec3f(1.0), facing) / max(look, vec3f(0.03)); }
   else if (s.coat > 0.5 && mirror) { shine = lamps(p, reflect(d, n), max(m.coat_roughness * m.coat_roughness, 0.0012)) * (0.04 + 0.96 * facing) / max(look, vec3f(0.03)); }
   shine *= haze;
-  edges[index] = Edge(pack4x8unorm(vec4f(sqrt(max(look, vec3f(0.0))), select(1.0, 0.0, ${sheets ? '(m.transmission > 0.5 || (it.flags & 512u) != 0u)' : 'm.transmission > 0.5'}))), folded(n), select(z, -z, mirror), light_bits(glow * haze), moved_since(it, hit, p, p_obj), light_bits(shine));
+  edges[index] = Edge(pack4x8unorm(vec4f(sqrt(max(look, vec3f(0.0))), select(1.0, 0.0, m.transmission > 0.5))), folded(n), select(z, -z, mirror), light_bits(glow * haze), moved_since(it, hit, p, p_obj), light_bits(shine));
 }
 ${TANGENT_WGSL}`;
