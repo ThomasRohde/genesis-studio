@@ -105,7 +105,7 @@ function Bar({ session: s, onExport, onStart, ask }: Props & { onExport: () => v
     <button aria-pressed={s.handles} title="Move lights, objects and the point the camera looks at in the picture" onClick={() => s.set({ handles: !s.handles })}>Handles</button>
     <button aria-pressed={s.guides} onClick={() => s.set({ guides: !s.guides })}>Guides</button>
     <select aria-label="Look" value={s.look} onChange={(e) => s.set({ look: e.currentTarget.value as Look })}>{s.looks.map((x) => <option key={x} value={x}>{LOOK_NAMES[x]}</option>)}</select>
-    <label class="inline"><input type="checkbox" class="switch" checked={s.refine} onChange={(e) => s.set({ refine: e.currentTarget.checked })} />Path trace when still</label>
+    <label class="inline" title="Traces the paths of light while nothing moves, for a picture without shortcuts"><input type="checkbox" class="switch" checked={s.refine} onChange={(e) => s.set({ refine: e.currentTarget.checked })} />Path trace</label>
     <select aria-label="Picture format" value={s.format} onChange={(e) => s.set({ format: e.currentTarget.value })}>{formatsFor(s.document).map((f) => <option key={f}>{f}</option>)}</select>
     <button onClick={() => void present(s, true)} title="F">Present</button>
     <button class="main" onClick={onExport}>Render</button>

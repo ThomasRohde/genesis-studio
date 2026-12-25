@@ -8,16 +8,16 @@ export const QUIET_MS = 180_000;
 const NEAR_MS = 60_000;
 export const timeOf = (at: number): string => new Date(at).toTimeString().slice(0, 5);
 export const span = (ms: number): string => { const m = Math.max(1, Math.round(ms / 60_000)), h = Math.round(m / 60); return m < 60 ? `${m} ${m === 1 ? 'minute' : 'minutes'}` : `${h} ${h === 1 ? 'hour' : 'hours'}`; };
-export interface Status { readonly text: string; readonly tone: 'off' | 'on' | 'wait' }
+export interface Status { readonly text: string; /** For the bar, where there is little room. */ readonly short: string; readonly tone: 'off' | 'on' | 'wait' }
 export function statusOf(v: Pick<WorkView, 'round' | 'paused' | 'status' | 'seen' | 'listening' | 'tasks'> | null, name: string | null = null, now = Date.now(), ended = false): Status {
-  if (!v) return { text: 'No connection to the host', tone: 'off' };
-  if (v.paused !== null) return { text: `Paused by you at ${timeOf(v.paused)}`, tone: 'wait' };
+  if (!v) return { text: 'No connection to the host', short: 'Agent', tone: 'off' };
+  if (v.paused !== null) return { text: `Paused by you at ${timeOf(v.paused)}`, short: 'Agent paused', tone: 'wait' };
   const the = name ?? 'The agent', near = v.listening > 0 || (!ended && v.seen !== null && now - v.seen < NEAR_MS);
-  if (!v.round) return near ? { text: v.tasks.length ? `${the} is about to take your task` : `${name ?? 'An agent'} waits for a task`, tone: 'on' } : { text: v.tasks.length ? 'Your task waits for an agent' : 'No agent is connected', tone: v.tasks.length ? 'wait' : 'off' };
-  if (v.status === 'review') return { text: `${the} asks you to look`, tone: 'wait' };
-  if (ended) return { text: `${the} has ended its work`, tone: 'wait' };
+  if (!v.round) return near ? { text: v.tasks.length ? `${the} is about to take your task` : `${name ?? 'An agent'} waits for a task`, short: v.tasks.length ? 'Agent starts' : 'Agent ready', tone: 'on' } : { text: v.tasks.length ? 'Your task waits for an agent' : 'No agent is connected', short: v.tasks.length ? 'Task waits' : 'Agent', tone: v.tasks.length ? 'wait' : 'off' };
+  if (v.status === 'review') return { text: `${the} asks you to look`, short: 'Please look', tone: 'wait' };
+  if (ended) return { text: `${the} has ended its work`, short: 'Agent ended', tone: 'wait' };
   const quiet = now - Math.max(v.seen ?? 0, v.round.at);
-  return quiet > QUIET_MS && v.listening === 0 ? { text: `No sign of ${name ?? 'the agent'} for ${span(quiet)}`, tone: 'wait' } : { text: `${the} works`, tone: 'on' };
+  return quiet > QUIET_MS && v.listening === 0 ? { text: `No sign of ${name ?? 'the agent'} for ${span(quiet)}`, short: 'Agent is quiet', tone: 'wait' } : { text: `${the} works`, short: 'Agent works', tone: 'on' };
 }
 /** What a change of code made, such as "New generator: Glass jellyfish". The name of a file says little to a person. */
 export function madeOf(x: Pick<SourceStep, 'generators' | 'before' | 'path'>): string {

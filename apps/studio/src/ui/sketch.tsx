@@ -4,7 +4,7 @@ import { tidy } from '../code/graph.ts';
 import { neat, tslHeadline, TYPES } from '../code/tsl-language.ts';
 import { easelOf, type Easel } from './easel.ts';
 import { EXAMPLES } from '../sketch/examples.ts';
-import { useSession } from './parts.tsx';
+import { useSession, useTyped } from './parts.tsx';
 import type { Session } from './session.ts';
 import { Dial, Graph, useWindow } from './teach.tsx';
 
@@ -16,14 +16,14 @@ function useEasel(session: Session): Easel {
 
 /** The text of a sketch. It runs by itself while somebody types. */
 export function Sketch({ session }: { session: Session }): JSX.Element {
-  const e = useEasel(session), box = useRef<HTMLDivElement>(null), move = useWindow(session, box), first = e.notes.find((n) => n.severity === 'error') ?? e.notes[0], [naming, setNaming] = useState(false);
+  const e = useEasel(session), box = useRef<HTMLDivElement>(null), move = useWindow(session, box), first = e.notes.find((n) => n.severity === 'error') ?? e.notes[0], [naming, setNaming] = useState(false), name = useTyped(e.now.name, (x) => e.rename(x));
   useEffect(() => e.mount(box.current!), [e, move]);
   // Only once, because the view is drawn again while somebody types the name.
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (naming) field.current?.select(); }, [naming]);
   return <div class="code-view">
     <div class="code-tools">
-      {naming ? <input class="name" aria-label="Name of the sketch" value={e.now.name} ref={field} onKeyDown={(k) => { k.stopPropagation(); if (k.key === 'Enter') k.currentTarget.blur(); if (k.key === 'Escape') { k.currentTarget.value = e.now.name; k.currentTarget.blur(); } }} onBlur={(x) => { e.rename(x.currentTarget.value); setNaming(false); }} />
+      {naming ? <input class="name" aria-label="Name of the sketch" ref={field} {...name} onBlur={() => { name.onBlur(); setNaming(false); }} />
         : <select aria-label="Sketch" value={e.now.id} onChange={(x) => e.go(x.currentTarget.value)}><optgroup label="Examples">{EXAMPLES.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>{e.mine.length > 0 && <optgroup label="My sketches">{e.mine.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>}</select>}
       <button onClick={() => e.add()}>New</button>{e.own && <><button onClick={() => setNaming(true)}>Rename</button><Remove e={e} key={e.now.id} /></>}{e.edited && <button onClick={() => e.reset()}>Back to the original</button>}<span class="gap" />
       <label class="inline"><input type="checkbox" class="switch" checked={e.teach} onChange={(x) => e.setTeach(x.currentTarget.checked)} />Explanations</label>

@@ -10,5 +10,5 @@ import './agent.css';
 export function AgentLamp({ session }: { session: Session }): JSX.Element | null {
   const s = useSession(session), v = workOf(s).view, status = statusOf(v, nameOfAgent(s, v?.agent ?? null), undefined, hasEnded(s, v?.agent ?? null));
   if (!v || (status.tone === 'off' && s.views.shown.has('agent'))) return null;
-  return <button class="agent-lamp" aria-pressed={s.views.shown.has('agent')} onClick={() => s.views.show('agent')}><i class={`lamp ${status.tone}`} />{status.tone === 'off' ? 'Agent' : status.text}</button>;
+  return <button class="agent-lamp" title={status.text} aria-pressed={s.views.shown.has('agent')} onClick={() => s.views.show('agent')}><i class={`lamp ${status.tone}`} />{status.short}</button>;
 }

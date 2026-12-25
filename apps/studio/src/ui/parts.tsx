@@ -25,16 +25,31 @@ const toHex = (c: readonly number[]): string => `#${c.map((x) => Math.round(255 
 const fromHex = (h: string): [number, number, number] => [1, 3, 5].map((i) => toLinear(parseInt(h.slice(i, i + 2), 16) / 255)) as [number, number, number];
 const tidy = (v: number): string => String(+v.toPrecision(5));
 
-export function NumberField(props: { value: number; min: number; max: number; int?: boolean; onChange: (v: number) => void; label: string }): JSX.Element {
-  const commit = (e: Event): void => {
-    const input = e.currentTarget as HTMLInputElement, v = Number(input.value);
-    if (input.value.trim() === '' || !Number.isFinite(v)) { input.value = tidy(props.value); return; }
-    const next = Math.min(props.max, Math.max(props.min, props.int ? Math.round(v) : v));
-    input.value = tidy(next);
-    if (next !== props.value) props.onChange(next);
+type Field = { currentTarget: HTMLInputElement };
+interface Typed { value: string; onInput: (e: Field) => void; onBlur: () => void; onKeyDown: (e: KeyboardEvent & Field) => void }
+/**
+ * Properties of a text field that keeps what a person types until they press Enter or leave it. The panels draw again at any
+ * moment, for example when an agent works, and that must not put the old value back. Escape does.
+ */
+export function useTyped(shown: string, commit: (text: string) => void): Typed {
+  const [typed, setTyped] = useState<string | null>(null), now = useRef<string | null>(null), put = (t: string | null): void => { now.current = t; setTyped(t); };
+  return {
+    value: typed ?? shown,
+    onInput: (e) => put(e.currentTarget.value),
+    onBlur: () => { const text = now.current; if (text === null) return; put(null); if (text !== shown) commit(text); },
+    onKeyDown: (e) => { e.stopPropagation(); if (e.key === 'Escape') put(null); if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); },
   };
-  return <input class="number" inputMode="decimal" aria-label={props.label} title={`${tidy(props.min)} to ${tidy(props.max)}`} value={tidy(props.value)} onChange={commit} onKeyDown={(e) => { if (e.key === 'Enter') (e.currentTarget as HTMLElement).blur(); e.stopPropagation(); }} />;
 }
+/** The number that a person typed, inside its limits. Null when it is no number. */
+export function numberFrom(text: string, min: number, max: number, whole = false): number | null {
+  const v = Number(text);
+  return text.trim() === '' || !Number.isFinite(v) ? null : Math.min(max, Math.max(min, whole ? Math.round(v) : v));
+}
+export function NumberField(props: { value: number; min: number; max: number; int?: boolean; onChange: (v: number) => void; label: string }): JSX.Element {
+  const typed = useTyped(tidy(props.value), (text) => { const v = numberFrom(text, props.min, props.max, props.int); if (v !== null && v !== props.value) props.onChange(v); });
+  return <input class="number" inputMode="decimal" aria-label={props.label} title={`${tidy(props.min)} to ${tidy(props.max)}`} {...typed} />;
+}
+function TextField(props: { value: string; onChange: (v: string) => void; label: string }): JSX.Element { return <input class="text" aria-label={props.label} {...useTyped(props.value, props.onChange)} />; }
 
 export function Control(props: { def: ParamDef; value: ParamValue; label: string; onChange: (v: ParamValue) => void }): JSX.Element {
   const { def: d, value: v, label, onChange } = props;
@@ -52,7 +67,7 @@ export function Control(props: { def: ParamDef; value: ParamValue; label: string
     case 'enum': return <select aria-label={label} value={v as string} onChange={(e) => onChange(e.currentTarget.value)}>{d.options.map((o) => <option key={o} value={o}>{o}</option>)}</select>;
     case 'color': return <input type="color" aria-label={label} value={toHex(v as readonly number[])} onInput={(e) => onChange(fromHex(e.currentTarget.value))} />;
     case 'vec3': return <span class="triple">{(v as readonly number[]).map((x, i) => <NumberField key={i} label={`${label} ${'xyz'[i]}`} value={x} min={d.min} max={d.max} onChange={(n) => onChange((v as readonly number[]).map((o, j) => (j === i ? n : o)) as unknown as ParamValue)} />)}</span>;
-    case 'text': return <input class="text" aria-label={label} value={v as string} onKeyDown={(e) => e.stopPropagation()} onChange={(e) => onChange(e.currentTarget.value)} />;
+    case 'text': return <TextField label={label} value={v as string} onChange={onChange} />;
   }
 }
 

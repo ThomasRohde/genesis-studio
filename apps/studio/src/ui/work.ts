@@ -56,7 +56,8 @@ export class Work {
   private went(): void {
     const v = this.view!, last = v.steps.at(-1), at: Focus | null = v.focus && v.focus.at > this.focused ? v.focus : null, node = last && last.at > this.stepped && last.kind === 'edit' ? last.changes.map((c) => c.place.split('.')[0]).find((id) => this.s.document.nodes.some((n) => n.id === id)) : undefined;
     this.focused = v.focus?.at ?? 0; this.stepped = last?.at ?? 0;
-    if (!this.follow || this.s.presenting || performance.now() - this.touched < REST_MS) return;
+    // A number that somebody types belongs to the selected node, so the selection must not move away under it.
+    if (!this.follow || this.s.presenting || performance.now() - this.touched < REST_MS || document.activeElement?.matches('.inspector input:not([type])')) return;
     if (at) this.go(at, 'agent'); else if (node) this.s.set({ selected: node });
   }
   /** Shows what words are about. */

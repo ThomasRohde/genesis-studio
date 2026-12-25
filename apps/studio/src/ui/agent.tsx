@@ -129,9 +129,12 @@ function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; change
 }
 
 /** A task while nothing is going on, and otherwise a word to the agent. */
+const DRAFT = 'genesis.agent.words';
 function Composer({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
-  const [text, setText] = useState(''), [point, setPoint] = useState(false), field = useRef<HTMLTextAreaElement>(null), working = v.round !== null, // A word to an agent that the person started elsewhere must not start another one.
+  const [text, write] = useState(() => sessionStorage.getItem(DRAFT) ?? ''), [point, setPoint] = useState(false), field = useRef<HTMLTextAreaElement>(null), working = v.round !== null, // A word to an agent that the person started elsewhere must not start another one.
     program = v.listening === 0 && (!working || nameOfAgent(s, v.agent)) ? chosenProgram(s) : null, node = s.document.nodes.find((n) => n.id === s.selected);
+  // The page can load again while somebody writes, for example when an agent changes code.
+  const setText = (x: string): void => { write(x); sessionStorage.setItem(DRAFT, x); };
   const send = async (): Promise<void> => {
     const words = text.trim(), about: About = { scene: s.document.name, ...(point ? { time: +s.snapped.toFixed(4), shot: s.activeShot.id, ...(node ? { node: node.id } : {}) } : {}) };
     if (words.length < (working ? 1 : 3) || w.busy) return;

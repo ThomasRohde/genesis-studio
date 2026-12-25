@@ -25,7 +25,7 @@ describe('what the Agent view says', () => {
 
 it('says when an agent of the studio is gone', () => {
   const v = { round: { at: 0, words: null, task: null, scene: 'a', window: 'w' }, paused: null, status: 'working' as const, seen: 1000, listening: 0, tasks: [] };
-  expect(statusOf(v, 'Claude', 2000, true)).toEqual({ text: 'Claude has ended its work', tone: 'wait' });
+  expect(statusOf(v, 'Claude', 2000, true)).toMatchObject({ text: 'Claude has ended its work', tone: 'wait' });
   expect(statusOf({ ...v, round: null, status: 'idle' }, 'Claude', 2000, true).tone).toBe('off');
   expect(statusOf({ ...v, round: null, status: 'idle' }, 'Claude', 2000).tone).toBe('on');
 });
