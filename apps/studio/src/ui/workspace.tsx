@@ -6,6 +6,7 @@ import { Curves } from './curves.tsx';
 import { Inspector } from './inspector.tsx';
 import { Performance } from './performance.tsx';
 import type { Session } from './session.ts';
+import { Renders } from './renders.tsx';
 import { Library, Steps, Tree, Variations } from './shelf.tsx';
 import { Stage } from './stage.tsx';
 import { Film } from './timeline.tsx';
@@ -22,7 +23,7 @@ function later(load: () => Promise<Panel>): Panel {
   };
 }
 const PANELS: Record<ViewName, Panel> = {
-  picture: Stage, scene: Tree, library: Library, variations: Variations, history: Steps, settings: Inspector, film: Film, curves: Curves, performance: Performance,
+  picture: Stage, scene: Tree, library: Library, variations: Variations, history: Steps, settings: Inspector, film: Film, curves: Curves, performance: Performance, renders: Renders,
   files: later(async () => (await import('./source.tsx')).Files), code: later(async () => (await import('./source.tsx')).Code), problems: later(async () => (await import('./source.tsx')).Problems), explain: later(async () => (await import('./source.tsx')).Explain),
   sketch: later(async () => (await import('./source.tsx')).Sketch), 'sketch-picture': later(async () => (await import('./source.tsx')).SketchPicture), 'sketch-wgsl': later(async () => (await import('./source.tsx')).SketchWgsl),
   agent: later(async () => (await import('../sound/panels.tsx')).Agent), network: later(async () => (await import('../sound/panels.tsx')).Network), score: later(async () => (await import('../sound/panels.tsx')).Score),
@@ -31,7 +32,7 @@ const PANELS: Record<ViewName, Panel> = {
 /** Where a closed view comes back when nothing is left of the group it was in. */
 interface Home { with: readonly ViewName[]; side: 'left' | 'right' | 'above' | 'below'; size: number }
 const HOME: Record<ViewName, Home> = {
-  picture: { with: [], side: 'right', size: 640 },
+  picture: { with: ['renders'], side: 'right', size: 640 }, renders: { with: ['picture'], side: 'right', size: 640 },
   scene: { with: ['library', 'variations', 'history', 'files'], side: 'left', size: 252 }, library: { with: ['scene', 'variations', 'history', 'files'], side: 'left', size: 252 },
   variations: { with: ['library', 'scene', 'history', 'files'], side: 'left', size: 300 }, history: { with: ['scene', 'library', 'variations', 'files'], side: 'left', size: 252 },
   settings: { with: ['explain'], side: 'right', size: 304 },
@@ -45,13 +46,13 @@ const HOME: Record<ViewName, Home> = {
 interface Place { views: readonly ViewName[]; at?: ViewName; side?: Home['side']; w?: number; h?: number }
 function starting(name: LayoutName, w: number, h: number): readonly Place[] {
   // A narrow window has room for one column.
-  if (w < 900) return name === 'picture' ? [{ views: ['picture'] }, { views: ['settings', 'scene', 'film', 'library'], side: 'below', h: Math.round(h * 0.45) }]
+  if (w < 900) return name === 'picture' ? [{ views: ['picture', 'renders'] }, { views: ['settings', 'scene', 'film', 'library'], side: 'below', h: Math.round(h * 0.45) }]
     : name === 'code' ? [{ views: ['code', 'files'] }, { views: ['picture', 'explain', 'problems', 'settings'], side: 'below', h: Math.round(h * 0.4) }]
       : name === 'sound' ? [{ views: ['agent', 'network', 'code'] }, { views: ['score', 'picture'], side: 'below', h: Math.round(h * 0.4) }]
         : [{ views: ['sketch', 'sketch-wgsl'] }, { views: ['sketch-picture', 'explain'], side: 'below', h: Math.round(h * 0.4) }];
   const side = Math.round(Math.min(560, w * 0.3));
   if (name === 'picture') return [
-    { views: ['picture'] }, { views: ['film', 'curves', 'performance'], side: 'below', h: 200 },
+    { views: ['picture', 'renders'] }, { views: ['film', 'curves', 'performance'], side: 'below', h: 200 },
     { views: ['scene', 'library', 'variations', 'history'], at: 'picture', side: 'left', w: 272 }, { views: ['settings'], at: 'picture', side: 'right', w: 304 },
   ];
   if (name === 'code') return [

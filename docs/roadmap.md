@@ -34,6 +34,7 @@ Perpetual Machine and Emergence also have a vertical version for tall screens.
 - [x] Quality checks for shaders, physics, optics, transparency, pictures, budgets, lifecycle and playback (`../tools/README.md`)
 - [x] Faster preview: Perpetual Machine and The Light Laboratory shade each pixel once
 - [ ] Sound computed by code, with a view where a person watches and decides. Engine, commands and panels are there. The first soundtrack is a draft
+- [x] Renders view: running films of every host, finished pictures, contact sheets and films with a player
 - [ ] A full film in 4K, and the showreel
 
 ## Known limits

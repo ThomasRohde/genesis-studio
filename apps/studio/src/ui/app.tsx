@@ -1,9 +1,11 @@
 import type { JSX } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { Look } from '@genesis/render';
+import { toDiagnostics } from '@genesis/sdk';
 import { listScenes } from '../scenes.ts';
 import { Control, Dialog, useSession } from './parts.tsx';
 import { formatsFor } from './format.ts';
+import { showRender } from './renders.tsx';
 import type { Session } from './session.ts';
 import { ProjectDialogs, saveOr, type Ask } from './projects.tsx';
 import { Transport } from './transport.tsx';
@@ -109,33 +111,27 @@ function Bar({ session: s, onExport, onStart, ask }: Props & { onExport: () => v
 }
 
 // -------------------------------------------------------------------- render dialog
-interface JobView { id: string; state: string; done: number; total: number; out: string; secondsLeft: number }
 const SIZES = { '720': 720, '1080': 1080, '1440': 1440, '2160 (4K)': 2160 } as const;
 function Export({ session: s, onClose }: Props & { onClose: () => void }): JSX.Element {
   const [what, setWhat] = useState<'still' | 'video'>('still'), [size, setSize] = useState<keyof typeof SIZES>('1080'), [samples, setSamples] = useState(256), [codec, setCodec] = useState('h264');
-  const [state, setState] = useState<{ busy?: boolean; text?: string; bad?: boolean }>({}), [job, setJob] = useState<JobView | null>(null);
+  const [state, setState] = useState<{ busy?: boolean; text?: string }>({});
   const ratio = s.ratio, short = SIZES[size], even = (x: number): number => Math.round(x / 2) * 2;
   const width = ratio >= 1 ? even(short * ratio) : short, height = ratio >= 1 ? short : even(short / ratio);
-  useEffect(() => {
-    if (!job || job.state !== 'running') return;
-    const t = setTimeout(() => void s.call<JobView>('job.status', { id: job.id }).then(setJob, (e: Error) => setState({ text: e.message, bad: true })), 1500);
-    return () => clearTimeout(t);
-  }, [job]);
+  /** The Renders view follows the work from here on, so the dialog can go. */
   const go = async (): Promise<void> => {
-    setState({ busy: true, text: what === 'still' ? 'Rendering' : 'Starting' });
-    try {
-      if (what === 'still') { const r = await s.call<{ path: string; seconds: number }>('render.frame', { time: s.snapped, shot: s.activeShot.id, width, height, samples }); setState({ text: `Saved ${r.path} in ${Math.round(r.seconds)} s` }); }
-      else { setJob(await s.call<JobView>('render.video', { width, height, samples, codec, ...(s.shot ? { shot: s.shot } : {}) })); setState({}); }
-    } catch (e) { setState({ text: (e as Error).message, bad: true }); }
+    if (what === 'still') {
+      s.call('render.frame', { time: s.snapped, shot: s.activeShot.id, width, height, samples }).catch((e: unknown) => s.tell({ text: `The picture failed. ${toDiagnostics(e)[0].message}` }));
+      onClose(); showRender(s); return;
+    }
+    setState({ busy: true, text: 'Starting' });
+    try { await s.call('render.video', { width, height, samples, codec, ...(s.shot ? { shot: s.shot } : {}) }); onClose(); showRender(s); } catch (e) { setState({ text: toDiagnostics(e).map((d) => `${d.message}${d.hint ? `. ${d.hint}` : ''}`).join(' ') }); }
   };
   return <Dialog title="Render" onClose={onClose}>
     <div class="row"><span>Make</span><select value={what} onChange={(e) => setWhat(e.currentTarget.value as 'still')}><option value="still">A still of this moment</option><option value="video">A video of the whole scene</option></select></div>
     <div class="row"><span>Size</span><select value={size} onChange={(e) => setSize(e.currentTarget.value as '1080')}>{Object.keys(SIZES).map((k) => <option key={k}>{k}</option>)}</select><small>{width} × {height}</small></div>
     <div class="row"><span>Samples</span><Control def={{ type: 'int', default: 256, min: 8, max: 4096, scale: 'log' }} value={samples} label="Samples" onChange={(v) => setSamples(v as number)} /></div>
     {what === 'video' && <div class="row"><span>Format</span><select value={codec} onChange={(e) => setCodec(e.currentTarget.value)}><option value="h264">H.264, plays everywhere</option><option value="h265">H.265, 10 bit</option><option value="prores">ProRes 422 HQ, for editing</option><option value="ffv1">FFV1, lossless</option></select></div>}
-    <p class="actions"><button class="main" disabled={state.busy || job?.state === 'running'} onClick={() => void go()}>{what === 'still' ? 'Render still' : 'Render video'}</button>
-      {job?.state === 'running' && <button onClick={() => void s.call<JobView>('job.cancel', { id: job.id }).then(setJob)}>Stop</button>}</p>
-    {state.text && <p class={state.bad ? 'error' : 'hint'} role="status">{state.text}</p>}
-    {job && <p class="hint" role="status"><progress value={job.done} max={job.total} />{job.state === 'running' ? `${job.done} of ${job.total} frames${job.done > 1 ? `, about ${Math.ceil(job.secondsLeft / 60)} min left` : ''}` : job.state === 'done' ? `Saved ${job.out}` : job.state === 'cancelled' ? `Stopped. The first ${job.done} frames are in ${job.out}` : 'The video failed. The host log says why.'}</p>}
+    <p class="actions"><button class="main" disabled={state.busy} onClick={() => void go()}>{what === 'still' ? 'Render still' : 'Render video'}</button></p>
+    {state.text && <p class={state.busy ? 'hint' : 'error'} role="status">{state.text}</p>}
   </Dialog>;
 }

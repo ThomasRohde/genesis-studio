@@ -1,0 +1,268 @@
+import type { JSX } from 'preact';
+import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
+import type { MediaInfo, RenderItem, RenderJob } from '@genesis/agent';
+import { toDiagnostics } from '@genesis/sdk';
+import { listScenes } from '../scenes.ts';
+import { useSession } from './parts.tsx';
+import { ago, clock, frameAt, left, size, timeOf } from './renders-text.ts';
+import type { Session } from './session.ts';
+import './renders.css';
+
+type Job = RenderJob & { thumb?: string };
+type Item = RenderItem & { thumb: string };
+interface List { running: Job[]; stopped: Job[]; items: Item[]; total: number }
+interface Opened extends MediaInfo { path: string; address: string; playable: boolean; cuts: { label: string; at: number }[]; scene?: string; made: { scene?: string; time?: number; shot?: string; samples?: number; tiles?: string[] } | null }
+const KINDS = { all: 'All', film: 'Films', still: 'Pictures', sheet: 'Contact sheets' } as const;
+type Kind = keyof typeof KINDS;
+const said = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message}${d.hint ? `. ${d.hint}` : ''}`).join(' ');
+const PAGE = 60, CHOICE = 'genesis.renders';
+
+/** What the Renders view shows. One for each window, so that the view keeps its place when it is closed or moved. */
+class RenderDesk {
+  list: List | null = null;
+  kind: Kind = ((k) => (k in KINDS ? (k as Kind) : 'all'))(localStorage.getItem(CHOICE) ?? 'all');
+  text = ''; limit = PAGE; path: string | null = null; wrong = '';
+  /** Why the last press of a button did nothing. It stays until the next one. */
+  trouble = '';
+  private readonly s: Session;
+  private readonly listeners = new Set<() => void>();
+  private asked = 0;
+  constructor(s: Session) { this.s = s; }
+  subscribe(f: () => void): () => void { this.listeners.add(f); return () => { this.listeners.delete(f); }; }
+  set(p: Partial<Pick<RenderDesk, 'kind' | 'text' | 'limit' | 'path' | 'trouble'>>): void {
+    Object.assign(this, p);
+    if (p.kind) localStorage.setItem(CHOICE, p.kind);
+    if (p.kind !== undefined || p.text !== undefined) this.limit = PAGE;
+    for (const f of this.listeners) f();
+    if (p.kind !== undefined || p.text !== undefined || p.limit !== undefined) void this.load();
+  }
+  /** `whole` also asks for the finished renders. A view behind another tab only needs to know what runs. */
+  async load(whole = true): Promise<void> {
+    const n = ++this.asked;
+    try {
+      const l = await this.s.call<List>('renders.list', { kind: this.kind, text: this.text, limit: whole ? this.limit : 0 });
+      if (n !== this.asked) return; // a newer question is on its way
+      const before = this.list?.running ?? [];
+      this.list = whole || !this.list ? l : { ...this.list, running: l.running, stopped: l.stopped };
+      this.wrong = '';
+      this.s.views.count('renders', l.running.length);
+      for (const j of before) if (!l.running.some((x) => x.id === j.id)) this.ended(j, l.stopped.find((x) => x.id === j.id));
+    } catch (e) { if (n === this.asked) this.wrong = said(e); }
+    for (const f of this.listeners) f();
+  }
+  /** Says that a film ended, but only when the person cannot see it here. */
+  private ended(j: Job, bad: Job | undefined): void {
+    if ((j.kind !== 'film' && j.by !== 'person') || this.s.notice || this.s.views.shown.has('renders')) return;
+    if (bad) this.s.tell({ text: `${j.title} stopped after ${bad.done} of ${bad.total} frames.`, action: { label: 'See why', run: () => { this.set({ path: null }); this.s.views.show('renders'); } } });
+    else if (j.host) this.s.tell({ text: `${j.title} is finished.`, action: { label: j.kind === 'film' ? 'Watch it' : 'Look at it', run: () => showRender(this.s, j.out) } });
+  }
+}
+const desks = new WeakMap<Session, RenderDesk>();
+const deskOf = (s: Session): RenderDesk => { let d = desks.get(s); if (!d) desks.set(s, (d = new RenderDesk(s))); return d; };
+/** Opens the Renders view, at one render when a path is given. */
+export function showRender(s: Session, path: string | null = null): void { deskOf(s).set({ path }); s.views.show('renders'); }
+
+const who = (by: 'person' | 'agent'): string => (by === 'person' ? 'You' : 'An agent');
+const KIND: Record<RenderItem['kind'], string> = { still: 'Picture', sheet: 'Contact sheet', film: 'Film', reel: 'Reel' };
+
+export function Renders({ session }: { session: Session }): JSX.Element {
+  const s = useSession(session), d = deskOf(s), [, tick] = useReducer((n: number) => n + 1, 0), shown = s.views.shown.has('renders'), busy = (d.list?.running.length ?? 0) > 0;
+  useEffect(() => d.subscribe(() => tick(undefined as never)), [d]);
+  useEffect(() => s.onHost((event) => { if (event === 'renders' || event === 'ready') void d.load(s.views.shown.has('renders')); }), [s]);
+  useEffect(() => {
+    void d.load(shown);
+    const t = setInterval(() => { if (!document.hidden) void d.load(shown); }, shown ? (busy ? 2000 : 5000) : 20_000);
+    return () => clearInterval(t);
+  }, [shown, busy]);
+  if (d.path !== null) return <Detail key={d.path} session={s} desk={d} path={d.path} />;
+  const l = d.list;
+  return <div class="renders">
+    <div class="renders-bar">
+      <span class="renders-kinds" role="group" aria-label="Kind">{(Object.keys(KINDS) as Kind[]).map((k) => <button key={k} aria-pressed={d.kind === k} onClick={() => d.set({ kind: k })}>{KINDS[k]}</button>)}</span>
+      <input class="text" type="search" placeholder="Search by name or folder" aria-label="Search renders" value={d.text} onInput={(e) => d.set({ text: e.currentTarget.value })} />
+      <small role="status">{l ? `${l.total} ${l.total === 1 ? 'render' : 'renders'}` : ''}</small>
+    </div>
+    {(d.wrong || d.trouble) && <p class="error" role="alert">{d.wrong || d.trouble}</p>}
+    {l && l.running.length > 0 && <section aria-label="Running"><h3>Running</h3><ul class="jobs">{l.running.map((j) => <Running key={j.id} session={s} desk={d} job={j} />)}</ul></section>}
+    {l && l.stopped.length > 0 && <Stopped session={s} desk={d} jobs={l.stopped} />}
+    {l && (l.items.length > 0 ? <section aria-label="Finished">{(l.running.length > 0 || l.stopped.length > 0) && <h3>Finished</h3>}
+      <ul class="shots">{l.items.map((x) => <li key={x.id}><button onClick={() => d.set({ path: x.files[0].path })} title={x.files.map((f) => f.path).join('\n')}>
+        <Thumb src={x.thumb} film={x.kind === 'film' || x.kind === 'reel'} /><b>{x.name}</b><small>{KIND[x.kind]}, {ago(x.at)}{x.by ? `, by ${x.by === 'person' ? 'you' : 'an agent'}` : ''}</small></button></li>)}</ul>
+      {l.items.length < l.total && <p class="more"><button onClick={() => d.set({ limit: Math.min(600, d.limit + PAGE) })} disabled={d.limit >= 600}>{d.limit >= 600 ? 'Search to find older renders' : 'Show more'}</button></p>}
+    </section> : <p class="hint empty">{d.text || d.kind !== 'all' ? 'Nothing fits this search.' : 'Nothing is rendered yet. The Render button at the top makes a picture or a film of this scene.'}</p>)}
+    {!l && !d.wrong && <p class="hint empty">Looking through the renders</p>}
+  </div>;
+}
+
+/**
+ * Small pictures take turns. A browser opens six connections to a host, and a page of new pictures would hold all of them
+ * while the host makes them small, so that no button and no film would get an answer.
+ */
+const turns = { free: 3, waiting: [] as (() => void)[] };
+const takeTurn = (go: () => void): (() => void) => {
+  let state: 'waits' | 'has' | 'over' = 'waits';
+  const start = (): void => { state = 'has'; go(); };
+  if (turns.free > 0) { turns.free--; start(); } else turns.waiting.push(start);
+  return () => {
+    if (state === 'waits') turns.waiting.splice(turns.waiting.indexOf(start), 1);
+    if (state === 'has') { const next = turns.waiting.shift(); if (next) next(); else turns.free++; }
+    state = 'over';
+  };
+};
+function Thumb({ src, film }: { src: string | undefined; film: boolean }): JSX.Element {
+  const box = useRef<HTMLSpanElement>(null), img = useRef<HTMLImageElement>(null), [bad, setBad] = useState(false);
+  useEffect(() => {
+    if (!src) return;
+    let done: (() => void) | null = null;
+    // The last picture stays until the next one is there, so a running film does not flicker.
+    const load = (): void => { done = takeTurn(() => {
+      const next = new Image(), over = (ok: boolean): void => { next.onload = next.onerror = null; if (ok && img.current) img.current.src = src; setBad(!ok); done?.(); };
+      loading = next; next.onload = () => over(true); next.onerror = () => over(false); next.src = src;
+    }); };
+    let loading: HTMLImageElement | null = null;
+    const near = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { near.disconnect(); load(); } }, { rootMargin: '200px' });
+    near.observe(box.current!);
+    return () => { near.disconnect(); if (loading) { loading.onload = loading.onerror = null; if (!loading.complete) loading.src = ''; } done?.(); };
+  }, [src]);
+  return <span class={film ? 'thumb moving' : 'thumb'} ref={box}><img ref={img} alt="" hidden={bad} />{bad && <small>No preview</small>}</span>;
+}
+
+function Running({ session: s, desk: d, job: j }: { session: Session; desk: RenderDesk; job: Job }): JSX.Element {
+  const [stopping, setStopping] = useState(false), what = j.kind === 'sheet' ? 'pictures' : 'frames', whole = j.kind === 'still' || j.kind === 'reel';
+  const stop = (): void => { setStopping(true); d.set({ trouble: '' }); s.call('renders.stop', { id: j.id }).then(() => d.load(), (e: unknown) => { setStopping(false); d.set({ trouble: said(e) }); }); };
+  return <li>
+    <Thumb src={j.thumb} film={j.kind === 'film'} />
+    <div class="about">
+      <p><b>{j.title}</b> <small>{KIND[j.kind]}{j.width ? `, ${j.width} × ${j.height}` : ''}{j.mode === 'preview' ? ', preview' : j.samples ? `, ${j.samples} samples` : ''}</small></p>
+      <progress {...(whole ? {} : { value: j.done, max: j.total })} aria-label={`Progress of ${j.title}`} />
+      <p>{whole ? (j.kind === 'reel' ? 'Joining the clips' : 'Rendering') : `${j.done} of ${j.total} ${what}`}{j.secondsLeft !== null && j.done < j.total ? `, ${left(j.secondsLeft)}` : ''}{!whole && j.done >= j.total ? ', writing the file' : ''}</p>
+      <small>{j.by ? `${who(j.by)} started it ${ago(j.startedAt)}` : `Started ${ago(j.startedAt)}`}{j.copy ? `, in ${j.copy}` : ''}</small>
+    </div>
+    {j.kind === 'film' && j.by && <button disabled={stopping} onClick={stop} title="The finished frames are kept, and the film can continue later.">{stopping ? 'Stopping' : 'Stop'}</button>}
+  </li>;
+}
+
+function Stopped({ session: s, desk: d, jobs }: { session: Session; desk: RenderDesk; jobs: Job[] }): JSX.Element {
+  const [all, setAll] = useState(false), [waiting, setWaiting] = useState<string | null>(null);
+  const act = (command: string, id: string): void => { setWaiting(id); d.set({ trouble: '' }); s.call(command, { id }).then(() => d.load(), (e: unknown) => d.set({ trouble: said(e) })).finally(() => setWaiting(null)); };
+  const why = (j: Job): string => (j.state === 'cancelled' ? 'Stopped' : j.state === 'failed' ? 'Failed' : 'Its render host ended');
+  return <section aria-label="Stopped"><h3>Not finished</h3><ul class="jobs">{(all ? jobs : jobs.slice(0, 3)).map((j) => <li key={j.id}>
+    <div class="about">
+      <p><b>{j.title}</b> <small>{j.out}</small></p>
+      <p>{why(j)} {ago(j.endedAt ?? j.startedAt)}{j.kind === 'film' ? ` after ${j.done} of ${j.total} frames` : ''}{j.by ? `. ${who(j.by)} started it` : ''}.</p>
+      {j.error && <p class="error">{j.error}</p>}
+    </div>
+    {j.kind === 'film' && !j.copy && <button class="main" disabled={waiting === j.id} onClick={() => act('renders.continue', j.id)} title="Renders the missing frames of the same film, even when the scene has changed since.">Continue</button>}
+    <button disabled={waiting === j.id} onClick={() => act('renders.dismiss', j.id)} title="The files stay where they are.">Take off the list</button>
+  </li>)}</ul>{jobs.length > 3 && <p class="more"><button onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${jobs.length}`}</button></p>}</section>;
+}
+
+// -------------------------------------------------------------------- one render
+function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderDesk; path: string }): JSX.Element {
+  const [open, setOpen] = useState<Opened | null>(null), [wrong, setWrong] = useState(''), [note, setNote] = useState<{ text: string; go?: () => void } | null>(null), box = useRef<HTMLDivElement>(null), time = useRef(0);
+  const items = d.list?.items ?? [], at = items.findIndex((x) => x.files.some((f) => f.path === path)), item = at < 0 ? undefined : items[at], film = open !== null && open.seconds !== null;
+  useEffect(() => { let live = true; s.call<Opened>('renders.open', { path }).then((o) => { if (live) setOpen(o); }, (e: unknown) => { if (live) setWrong(said(e)); }); box.current?.focus({ preventScroll: true }); return () => { live = false; }; }, []);
+  const go = (n: number): void => { const next = items[at + n]; if (at >= 0 && next) d.set({ path: next.files[0].path }); };
+  /** Keys belong to this render while it has the focus, and not to the scene in the picture. */
+  const keys = (e: KeyboardEvent): void => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape') { if (!box.current!.ownerDocument.fullscreenElement) { d.set({ path: null }); e.preventDefault(); } } else if (!film && e.key === 'ArrowRight') { go(1); e.preventDefault(); } else if (!film && e.key === 'ArrowLeft') { go(-1); e.preventDefault(); }
+    e.stopPropagation();
+  };
+  const scene = item?.scene ?? open?.made?.scene ?? open?.scene, known = listScenes().find((x) => x.name === scene), start = film ? item?.time ?? 0 : open?.made?.time ?? item?.time;
+  const visit = (): void => {
+    const when = (start ?? 0) + (film ? time.current : 0), run = (): void => { void s.open(scene!).then((ok) => { if (ok) { s.seek(when); s.views.show('picture'); } }); };
+    if (s.document.name === scene) { s.set({ playing: false }); s.seek(when); s.views.show('picture'); } else if (s.unsaved) setNote({ text: `${s.document.title} has changes that are not saved. Opening another scene drops them.`, go: run }); else run();
+  };
+  const copy = (): void => { void navigator.clipboard.writeText(path).then(() => setNote({ text: 'The path is in the clipboard.' }), () => setNote({ text: 'The browser did not allow a copy.' })); };
+  return <div class="render-detail" ref={box} tabIndex={-1} onKeyDown={keys}>
+    <div class="renders-bar"><button onClick={() => d.set({ path: null })} title="Escape">All renders</button><b class="render-name">{item?.name ?? path.slice(path.lastIndexOf('/') + 1)}</b>
+      <button disabled={at <= 0} onClick={() => go(-1)}>Newer</button><button disabled={at < 0 || at >= items.length - 1} onClick={() => go(1)}>Older</button></div>
+    <div class="render-body">
+      {wrong ? <p class="error" role="alert">{wrong}</p> : !open ? <p class="hint empty">Opening</p> : film ? <Player session={s} open={open} time={time} /> : <Still open={open} />}
+      <aside>
+        <p class="actions">{known && start !== undefined && <button onClick={visit}>{film ? 'Go to this moment in the scene' : 'Go to this moment'}</button>}<button onClick={() => void s.call('renders.reveal', { path }).catch((e: unknown) => setNote({ text: said(e) }))}>Show in folder</button><button onClick={copy}>Copy path</button></p>
+        {note && <p class="note" role="status">{note.text}{note.go && <button onClick={() => { setNote(null); note.go!(); }}>Drop the changes and go there</button>}</p>}
+        {open && <dl>
+          {scene && <><dt>Scene</dt><dd>{known?.title ?? item?.title ?? scene}</dd></>}
+          {!film && start !== undefined && !open.made?.tiles && <><dt>Moment</dt><dd>{timeOf(start)}</dd></>}
+          {open.made?.shot && <><dt>Shot</dt><dd>{open.made.shot}</dd></>}
+          <dt>Size</dt><dd>{open.width} × {open.height}</dd>
+          {film && <><dt>Length</dt><dd>{timeOf(open.seconds!)}{open.fps ? `, ${+open.fps.toFixed(2)} frames per second` : ''}</dd><dt>Format</dt><dd>{open.codec}, {/1[026]/.test(open.pixels.replace(/yuv\d+p?|gbra?p/, '')) ? 'more than 8 bit' : '8 bit'}{open.sound ? ', with sound' : ', no sound'}</dd></>}
+          {open.made?.samples !== undefined && <><dt>Samples</dt><dd>{open.made.samples}</dd></>}
+          {item && <><dt>Made</dt><dd>{new Date(item.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</dd></>}
+          {item?.by && <><dt>Started by</dt><dd>{who(item.by)}</dd></>}
+        </dl>}
+        {item && <><h3>{item.files.length > 1 ? 'Files' : 'File'}</h3><ul class="files-of">{item.files.map((f) => <li key={f.path}><span>{f.path}</span><small>{size(f.bytes)}</small></li>)}</ul></>}
+        {open?.made?.tiles && <><h3>Pictures, left to right</h3><ol class="tiles">{open.made.tiles.map((t, i) => <li key={i}>{t}</li>)}</ol></>}
+      </aside>
+    </div>
+  </div>;
+}
+
+/** Fits the view, and shows every pixel as it is after a click. */
+function Still({ open }: { open: Opened }): JSX.Element {
+  const [whole, setWhole] = useState(true), box = useRef<HTMLDivElement>(null), aim = useRef<[number, number]>([0.5, 0.5]);
+  useEffect(() => { const b = box.current; if (!whole && b) { b.scrollLeft = aim.current[0] * b.scrollWidth - b.clientWidth / 2; b.scrollTop = aim.current[1] * b.scrollHeight - b.clientHeight / 2; } }, [whole]);
+  const click = (e: MouseEvent): void => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); aim.current = e.detail ? [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] : [0.5, 0.5]; setWhole(!whole); };
+  return <div class={whole ? 'still whole' : 'still'} ref={box}><button onClick={click} title={whole ? 'Click to see every pixel' : 'Click to see the whole picture'}><img src={open.address} width={open.width} height={open.height} alt="The render" style={whole ? undefined : { width: `${open.width / devicePixelRatio}px` }} /></button></div>;
+}
+
+const SPEEDS = [0.25, 0.5, 1, 2] as const;
+function Player({ session: s, open, time }: { session: Session; open: Opened; time: { current: number } }): JSX.Element {
+  const video = useRef<HTMLVideoElement>(null), box = useRef<HTMLDivElement>(null), slider = useRef<HTMLInputElement>(null), readout = useRef<HTMLOutputElement>(null);
+  const [src, setSrc] = useState(open.playable ? open.address : ''), [state, setState] = useState(open.playable ? '' : 'copy'), [playing, setPlaying] = useState(false), [loop, setLoop] = useState(true), [quiet, setQuiet] = useState(false), [speed, setSpeed] = useState(1);
+  const fps = open.fps ?? 24, seconds = open.seconds!, frames = Math.max(1, Math.round(seconds * fps));
+  const copied = useRef(false), gone = useRef(false), [done, setDone] = useState(0);
+  const prepare = (): void => {
+    if (copied.current) { setState('This film cannot be played here.'); return; }
+    copied.current = true; setSrc(''); setState('copy');
+    const ask = (): void => { s.call<{ address?: string; done: number }>('renders.play', { path: open.path }).then((r) => { if (gone.current) return; setDone(r.done); if (r.address) { setSrc(r.address); setState(''); } else ask(); }, (e: unknown) => setState(said(e))); };
+    ask();
+  };
+  useEffect(() => { if (!open.playable) prepare(); return () => { gone.current = true; }; }, []);
+  /** Direct writes, because this runs for every frame. */
+  const show = (): void => {
+    const t = video.current?.currentTime ?? 0, f = frameAt(t, fps, frames);
+    time.current = f / fps;
+    if (slider.current) { slider.current.value = String(f); slider.current.style.setProperty('--at', `${(f / Math.max(1, frames - 1)) * 100}%`); slider.current.setAttribute('aria-valuetext', timeOf(f / fps)); }
+    if (readout.current) readout.current.textContent = `${clock(f / fps)} of ${clock(seconds)}, frame ${f}`;
+  };
+  useEffect(() => {
+    show();
+    if (!playing) return;
+    const w = box.current!.ownerDocument.defaultView!;
+    let id = w.requestAnimationFrame(function next() { show(); id = w.requestAnimationFrame(next); });
+    return () => w.cancelAnimationFrame(id);
+  }, [playing, src]);
+  useEffect(() => { const v = video.current; if (v) { v.playbackRate = speed; v.muted = quiet; } }, [speed, quiet, src]);
+  /** The middle of a frame, so that rounding never shows its neighbour. */
+  const seek = (f: number): void => { const v = video.current; if (!v || !src) return; const n = Math.min(frames - 1, Math.max(0, f)); v.currentTime = (n + 0.5) / fps; };
+  const step = (n: number): void => { const v = video.current; if (!v) return; v.pause(); seek(frameAt(v.currentTime, fps, frames) + n); };
+  const toggle = (): void => { const v = video.current; if (!v || !src) return; if (v.paused) { s.set({ playing: false }); void v.play().catch(() => undefined); } else v.pause(); };
+  const full = (): void => { const doc = box.current!.ownerDocument; void (doc.fullscreenElement ? doc.exitFullscreen() : box.current!.requestFullscreen()).catch(() => undefined); };
+  const keys = (e: KeyboardEvent): void => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const button = (e.target as HTMLElement).matches('button, select');
+    if (e.key === ' ' && !button) toggle(); else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1); else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1); else if (e.key === 'Home') seek(0); else if (e.key.toLowerCase() === 'f') full(); else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+  useEffect(() => { box.current?.focus({ preventScroll: true }); }, []);
+  return <div class="player" ref={box} tabIndex={-1} onKeyDown={keys}>
+    <div class="screen">
+      {src && <video ref={video} src={src} loop={loop} playsInline preload="auto" onClick={toggle} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onSeeked={show} onLoadedData={show} onError={prepare} />}
+      {state && <div class="wait">{state === 'copy' ? <><p class="hint">The browser cannot play this format, so the studio makes a copy, which can take a few minutes. It is kept for the next time, and the film itself stays as it is.</p><progress value={done} max={1} aria-label="Progress of the copy" /></> : <p class="error" role="alert">{state}</p>}</div>}
+    </div>
+    <div class="player-bar">
+      <button class="main" disabled={!src} onClick={toggle} title="Space">{playing ? 'Pause' : 'Play'}</button>
+      <button disabled={!src} onClick={() => step(-1)} aria-label="One frame back" title="Left arrow">−1</button><button disabled={!src} onClick={() => step(1)} aria-label="One frame on" title="Right arrow">+1</button>
+      <span class="player-time"><input ref={slider} type="range" aria-label="Time" min={0} max={frames - 1} step={1} disabled={!src} onInput={(e) => seek(Number(e.currentTarget.value))} />
+        {open.cuts.filter((c) => c.at > 0 && c.at < seconds).map((c) => <i key={c.at} style={{ left: `${(c.at / seconds) * 100}%` }} title={c.label} />)}</span>
+      <output ref={readout} />
+      <button aria-pressed={loop} onClick={() => setLoop(!loop)}>Loop</button>
+      {open.sound && <button aria-pressed={!quiet} onClick={() => setQuiet(!quiet)}>Sound</button>}
+      <select aria-label="Speed" value={String(speed)} onChange={(e) => setSpeed(Number(e.currentTarget.value))}>{SPEEDS.map((x) => <option key={x} value={String(x)}>{x} ×</option>)}</select>
+      <button onClick={full} title="F">Full screen</button>
+    </div>
+  </div>;
+}

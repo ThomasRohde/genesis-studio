@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import { launchCommands } from './launch-commands.ts';
+import { renderCommands } from './render-commands.ts';
 import { soundCommands } from './sound-commands.ts';
 
 /**
@@ -114,11 +115,14 @@ export const commands = {
     }),
   },
   'job.status': { on: 'host', about: 'Progress of a job.', input: z.object({ id: z.string() }) },
+  ...renderCommands,
   ...soundCommands,
   ...launchCommands,
   'job.cancel': { on: 'host', about: 'Stops a job after the frame at hand. The finished frames are kept, and the video holds the first of them.', input: z.object({ id: z.string() }) },
 } as const satisfies Record<string, CommandSpec>;
 
+export type { RenderFile, RenderItem, RenderJob } from './renders.ts';
+export type { MediaInfo } from './media.ts';
 export type CommandName = keyof typeof commands;
 export type CommandInput<N extends CommandName> = z.output<(typeof commands)[N]['input']>;
 

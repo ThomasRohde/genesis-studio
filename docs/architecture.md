@@ -49,6 +49,17 @@ scenes/*.scene.ts ──► SceneDocument ──► Cooker ──► SceneValue 
 
 The command ends with exit code 1 unless every frame is in the video.
 
+## Renders
+The view `renders` shows what runs, what stopped halfway and everything that is finished, whoever started it.
+
+- **One list for all hosts.** Each host writes a small file per render to `.genesis/.renders` (`packages/agent/src/renders.ts`): scene, size, progress, and whether a person or an agent started it. The file beats every 5 s, so a render whose host went away shows as not finished after 30 s. Hosts in copies of the project under `out/` count too. A film of an older host has no such file, and its frames folder with the lock stands in.
+- **Finished files** are found by a walk through `out/`, which takes about a second for 5000 files and happens at most every ten seconds. The formats of a film are one entry. Rows of 24 or more numbered pictures are frames of something and stay out.
+- **Addresses.** A video element cannot send the token of the studio, so `/genesis/media/` has signed addresses. Each is good for one file in one form while the host runs (`media.ts`). It serves only pictures and films below `out/`.
+- **Small pictures and copies** are made by ffmpeg at low priority and kept in `.genesis/.thumbs` and `.genesis/.copies`. A browser plays neither FFV1 nor ProRes, so such a film gets a copy the first time that it is opened, unless an mp4 of the same name is there. FFV1 with 16 bits decodes at about 4 frames per second, so the copy of a long film takes minutes.
+- **Continue** takes the plan from `film.json` and not from the scene, so it is the same film even after the scene has changed. The comparison of frames above still applies. Films of a copy continue only from there.
+- **Agents** read the same list with `renders.list`, for example to see whether another film holds the graphics card. Opening, stopping and continuing from the list belongs to the person. An agent stops its own film with `job.cancel`.
+- Code opens the view at a render with `showRender(session, path)` from `ui/renders.tsx`.
+
 ## Cameras
 A camera is a node like any other: a pure function of time that returns a pose. Two kinds place it, and four change or join what they get, so moves stack.
 

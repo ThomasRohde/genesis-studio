@@ -4,14 +4,16 @@ import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { build, createServer as createVite, type Plugin } from 'vite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
-import { FROZEN, readState, ROOT, STATE_DIR, STATE_FILE } from './client.ts';
-import { assertCodec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
+import { call, FROZEN, readState, ROOT, STATE_DIR, STATE_FILE, type HostState } from './client.ts';
+import { assertCodec, type Codec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
 import { Launcher } from './launch.ts';
+import { madeWith, Media, reveal } from './media.ts';
 import { makeReel, readReel } from './reel.ts';
+import { playsHere, Renders, type RenderEntry, type RenderItem, type RenderJob } from './renders.ts';
 import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './png.ts';
 import { Projects } from './project.ts';
 import { isSketch, serveSketch } from './sketch.ts';
@@ -209,6 +211,8 @@ interface Job {
   id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; done: number; total: number; out: string; startedAt: number; msPerFrame: number; error?: unknown; stop: boolean;
   /** Folder of the finished frames, and what the job has to say about them. */
   frames: string; reused: number; lostPages: number; notes: string[];
+  /** What the Renders view of every window sees of it. */
+  entry: RenderEntry;
 }
 const jobs = new Map<string, Job>();
 const inside = (path: string): string => {
@@ -236,7 +240,7 @@ async function sizeOf(i: { scene?: string | undefined; edits?: unknown[] | undef
   const { aspect } = doc ?? ((await ask('page.document', clean({ scene: i.scene, edits: i.edits }), who)) as SceneDocument);
   return fitSize(aspect, long, i.width, i.height);
 }
-const base = (i: (CommandInput<'render.frame'> | CommandInput<'render.sheet'> | CommandInput<'render.video'>) & Size): Omit<PageRender, 'upload' | 'time'> =>
+const base = (i: (CommandInput<'render.frame'> | CommandInput<'render.sheet'>) & Size): Omit<PageRender, 'upload' | 'time'> =>
   clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode }) as Omit<PageRender, 'upload' | 'time'>;
 
 const projects = new Projects();
@@ -244,6 +248,22 @@ const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.r
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
   open: async () => { const w = windows.front; return w ? ((await askWindow(w, 'scene.get', {})) as SceneDocument) : null; },
+});
+const renders = new Renders(ROOT, basename(STATE_DIR), () => { renders.forget(); windows.tell('renders', null); }), media = new Media(ROOT);
+const why = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message}${d.hint ? `. ${d.hint}` : ''}`).join('. ');
+const by = (who: Caller): 'person' | 'agent' => (who.person ? 'person' : 'agent');
+/** The scene of a render in words. A render must not fail because its name is not known. */
+async function called(i: { scene?: string | undefined; edits?: unknown[] | undefined }, who: Caller): Promise<{ scene: string; title: string }> {
+  try { const d = (await ask('page.document', clean({ scene: i.scene, edits: i.edits }), who)) as SceneDocument; return { scene: d.name, title: d.title }; } catch { return { scene: i.scene ?? 'open', title: i.scene ?? 'Open scene' }; }
+}
+/** Runs a render that has no job of its own, and keeps its record. */
+async function recorded<T extends { path: string }>(entry: RenderEntry, work: () => Promise<T>): Promise<T> {
+  try { const r = await work(); entry.end('done', { done: entry.record.total, out: r.path }); return r; } catch (e) { entry.end('failed', { error: why(e) }); throw e; }
+}
+const jobFor = async (id: string): Promise<RenderJob> => { const j = await renders.job(id); if (!j) throw fail('job.unknown', `there is no render ${id}`); return j; };
+/** Addresses only for a person's window. An agent opens the file by its path. */
+const withPictures = (list: { running: RenderJob[]; stopped: RenderJob[]; items: RenderItem[]; total: number }): object => ({
+  ...list, running: list.running.map((j) => ({ ...j, ...(j.newest ? { thumb: media.address('thumb', j.newest) } : {}) })), items: list.items.map((x) => ({ ...x, thumb: media.address('thumb', x.files[0].path) })),
 });
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
   'host.status': async () => ({ name: process.env['GENESIS_HOST'] ?? 'dev', origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: windows.size > 0, windows: windows.list(), jobs: [...jobs.values()].map(report) }),
@@ -315,11 +335,45 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.note': async ({ scene, part, text }) => sound.note(scene, part, text),
   'sound.revert': async ({ scene, step }) => sound.revert(scene, step),
   'sound.decide': async ({ scene, keep }) => sound.decide(scene, keep),
+  'renders.list': async (i, who) => { const l = await renders.list(i); return who.person ? withPictures(l) : l; },
+  'renders.open': async ({ path }) => {
+    const full = media.locate(path), film = extname(path).toLowerCase() !== '.png', frames = join(ROOT, Film.folder(path), 'film.json');
+    // Another format of the same film spares the wait for a copy.
+    const plays = playsHere(path) ? path : ['.mp4', '.webm'].map((x) => path.slice(0, -extname(path).length) + x).find((p) => film && existsSync(join(ROOT, p)));
+    const plan = film && existsSync(frames) ? (JSON.parse(readFileSync(frames, 'utf8')) as { plan: FilmPlan }).plan : null, from = plan ? ((await renders.of(path))?.first ?? 0) / plan.fps : 0;
+    const cuts = plan?.document.shots.map((s) => ({ label: s.label ?? s.id, at: s.start - from })) ?? [];
+    return { path, address: media.address('file', plays ?? path), playable: !film || plays !== undefined, ...(await media.info(path)), ...(plan ? { scene: plan.document.name } : {}), cuts, made: film ? null : madeWith(full) };
+  },
+  'renders.play': async ({ path }) => { const done = await media.copy(path); return { done, ...(done === 1 ? { address: media.address('copy', path) } : {}) }; },
+  'renders.reveal': async ({ path }) => { reveal(media.locate(path)); return { shown: path }; },
+  'renders.stop': async ({ id }) => {
+    const j = await jobFor(id);
+    if (j.state !== 'running') throw fail('job.ended', 'this render has ended already');
+    if (jobs.has(id)) { jobs.get(id)!.stop = true; return { stopping: id }; }
+    if (j.kind !== 'film') throw fail('job.stop', 'only a film can be stopped');
+    let there: HostState;
+    try { there = JSON.parse(readFileSync(Renders.stateOf(ROOT, j), 'utf8')) as HostState; } catch { throw fail('job.host', 'the host of this film is gone'); }
+    const reply = await call(there, 'job.cancel', { id });
+    if (!reply.ok) throw new GenesisError(reply.diagnostics as never);
+    return { stopping: id };
+  },
+  'renders.continue': async ({ id }) => {
+    const j = await jobFor(id);
+    if (j.kind !== 'film' || j.first === undefined || !j.codec) throw fail('job.continue', 'only a film can continue');
+    if (j.state === 'running') throw fail('film.busy', 'this film is running');
+    if (j.copy) throw fail('job.copy', `this film belongs to the copy of the project in ${j.copy}, whose code may differ`, 'continue it from there');
+    const out = inside(j.out), { plan } = JSON.parse(readFileSync(join(Film.folder(out), 'film.json'), 'utf8')) as { plan: FilmPlan };
+    return startFilm(plan, j.codec as Codec, j.first, j.first + j.total, out, 'person');
+  },
+  'renders.dismiss': async ({ id }) => { renders.dismiss(await jobFor(id)); return { dismissed: id }; },
   'render.frame': async (given, who) => {
     const out = inside(given.out ?? `out/frames/${given.scene ?? 'open'}-${stamp()}.png`), i = { ...given, ...(await sizeOf(given, 960, who)) };
-    const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }, who), screen = toScreen(r.rgba, i.depth);
-    writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }, { depth: i.depth, alpha: i.transparent }));
-    return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, i.transparent ? overBoard(i.width, i.height, screen) : screen, i.transparent), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
+    const entry = renders.begin({ kind: 'still', by: by(who), ...(await called(i, who)), ...sizeAndLook(i), total: 1, time: i.time, ...(i.shot ? { shot: i.shot } : {}), out: shown(out) });
+    return recorded(entry, async () => {
+      const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }, who), screen = toScreen(r.rgba, i.depth);
+      writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }, { depth: i.depth, alpha: i.transparent }));
+      return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, i.transparent ? overBoard(i.width, i.height, screen) : screen, i.transparent), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
+    });
   },
   'render.sheet': async (given, who) => {
     const out = inside(given.out ?? `out/sheets/${given.scene ?? 'open'}-${stamp()}.png`), i = { ...given, ...(await sizeOf(given, 480, who)) };
@@ -333,10 +387,13 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     ];
     if (tiles.length === 0 || tiles.length > 64) throw fail('sheet.size', `a sheet needs 1 to 64 pictures, got ${tiles.length}`, 'give times, shots, variations or sweep');
     const images: Buffer[] = [], legend: object[] = [];
-    for (const t of tiles) { const r = await pixels(t.request, who); images.push(r.rgba); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); }
-    const sheet = composeSheet(images, i.width, i.height, i.columns ?? Math.ceil(Math.sqrt(tiles.length)));
-    writeFileSync(out, encodePng(sheet.width, sheet.height, sheet.rgba));
-    return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, sheet.width, sheet.height, sheet.rgba), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend };
+    const entry = renders.begin({ kind: 'sheet', by: by(who), ...(await called(i, who)), ...sizeAndLook(i), total: tiles.length, time: i.time, out: shown(out) });
+    return recorded(entry, async () => {
+      for (const t of tiles) { const r = await pixels(t.request, who); images.push(r.rgba); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); entry.update({ done: images.length }); }
+      const sheet = composeSheet(images, i.width, i.height, i.columns ?? Math.ceil(Math.sqrt(tiles.length)));
+      writeFileSync(out, encodePng(sheet.width, sheet.height, sheet.rgba, { Software: 'Genesis Studio', Genesis: latin({ ...i, out: undefined, tiles: tiles.map((t) => t.label) }) }));
+      return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, sheet.width, sheet.height, sheet.rgba), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend };
+    });
   },
   'render.video': async (given, who) => {
     assertCodec(given.codec, given.transparent);
@@ -345,28 +402,40 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (last <= first) throw fail('video.range', 'the range holds no frames');
     const out = inside(i.out ?? `out/video/${doc.name}-${stamp()}.${EXTENSION[i.codec]}`);
     const plan: FilmPlan = { document: doc, fps, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode, ...(i.shot ? { shot: i.shot } : {}), ...(i.depth === 16 ? { depth: 16 } : {}), ...(i.transparent ? { transparent: true } : {}) };
-    const film = Film.open(Film.folder(out), plan);
-    try {
-      const notes: string[] = [];
-      if (i.redoFrom !== undefined) { const n = film.setAside(Math.round(i.redoFrom * fps), stamp()); if (n) notes.push(`${n} finished frames from ${i.redoFrom} s on were set aside and are rendered again`); }
-      const have = film.finished(first, last).length, room = film.room(last - first - have);
-      notes.push(`needs up to ${room.needed} for frames, ${room.free} are free`);
-      const job: Job = { id: randomBytes(4).toString('hex'), state: 'running', done: have, total: last - first, out: shown(out), startedAt: Date.now(), msPerFrame: 0, stop: false, frames: shown(film.dir), reused: have, lostPages: 0, notes };
-      jobs.set(job.id, job);
-      void produce(job, i, film, first, last, out).catch((e: unknown) => { job.state = 'failed'; job.error = toDiagnostics(e); say('job failed', e); }).finally(() => film.close());
-      return report(job);
-    } catch (e) { film.close(); throw e; }
+    return startFilm(plan, i.codec, first, last, out, by(who), i.redoFrom);
   },
-  'film.reel': async (i) => {
+  'film.reel': async (i, who) => {
     const file = `reels/${i.name}.reel.json`, reel = readReel(join(ROOT, file)), clips = i.draft ? reel.clips.filter((c) => existsSync(resolve(ROOT, c.film))) : reel.clips;
     if (clips.length === 0) throw fail('reel.empty', `none of the films of ${file} is there yet`);
-    const made = await makeReel({ ...reel, clips, ...(i.sound === undefined ? {} : { sound: i.sound }) }, i.codec, inside(i.out ?? `out/reels/${i.name}.${EXTENSION[i.codec]}`), ROOT);
+    const out = inside(i.out ?? `out/reels/${i.name}.${EXTENSION[i.codec]}`), entry = renders.begin({ kind: 'reel', by: by(who), scene: i.name, title: i.name, width: 0, height: 0, samples: 0, mode: 'final', codec: i.codec, total: 1, out: shown(out) });
+    const made = await recorded(entry, async () => ({ ...(await makeReel({ ...reel, clips, ...(i.sound === undefined ? {} : { sound: i.sound }) }, i.codec, out, ROOT)), path: shown(out) }));
     const left = reel.clips.filter((c) => !clips.includes(c)).map((c) => `left out, because its film is not there yet: ${c.film}`);
     return { ...made, out: shown(made.out), cues: shown(made.cues), notes: [...left, ...made.notes] };
   },
   'job.status': async ({ id }) => report(jobOf(id)),
   'job.cancel': async ({ id }) => { jobOf(id).stop = true; return report(jobOf(id)); },
 };
+const sizeAndLook = (i: Size & { samples: number; mode: 'final' | 'preview' }): Size & { samples: number; mode: 'final' | 'preview' } => ({ width: i.width, height: i.height, samples: i.samples, mode: i.mode });
+/** JSON for the text of a PNG, which knows only Latin-1. */
+const latin = (o: object): string => JSON.stringify(o).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+/** Starts a film, or goes on with the frames that an earlier run of the same film left. */
+function startFilm(plan: FilmPlan, codec: Codec, first: number, last: number, out: string, who: 'person' | 'agent', redoFrom?: number): object {
+  const film = Film.open(Film.folder(out), plan);
+  try {
+    const notes: string[] = [], doc = plan.document;
+    if (redoFrom !== undefined) { const n = film.setAside(Math.round(redoFrom * plan.fps), stamp()); if (n) notes.push(`${n} finished frames from ${redoFrom} s on were set aside and are rendered again`); }
+    const have = film.finished(first, last).length, room = film.room(last - first - have), id = randomBytes(4).toString('hex'), total = last - first;
+    notes.push(`needs up to ${room.needed} for frames, ${room.free} are free`);
+    const entry = renders.begin({ id, kind: 'film', by: who, scene: doc.name, title: doc.title, ...sizeAndLook(plan), first, fps: plan.fps, codec, ...(plan.shot ? { shot: plan.shot } : {}), done: have, total, out: shown(out), frames: shown(film.dir), notes });
+    const job: Job = { id, state: 'running', done: have, total, out: shown(out), startedAt: Date.now(), msPerFrame: 0, stop: false, frames: shown(film.dir), reused: have, lostPages: 0, notes, entry };
+    jobs.set(id, job);
+    void produce(job, codec, film, first, last, out).catch((e: unknown) => { job.state = 'failed'; job.error = toDiagnostics(e); say('job failed', e); }).finally(() => {
+      try { film.close(); } finally { entry.end(job.state === 'running' ? 'failed' : job.state, { done: job.done, notes: job.notes, ...(job.error ? { error: why(new GenesisError(job.error as never)) } : {}) }); }
+    });
+    return report(job);
+  } catch (e) { film.close(); throw e; }
+}
 const jobOf = (id: string): Job => { const j = jobs.get(id); if (!j) throw fail('job.unknown', `there is no job ${id}`); return j; };
 const report = (j: Job): object => ({ id: j.id, state: j.state, done: j.done, total: j.total, out: j.out, secondsPerFrame: +(j.msPerFrame / 1000).toFixed(2), secondsLeft: Math.round((j.msPerFrame * (j.total - j.done)) / 1000), frames: j.frames, ...(j.reused ? { reused: j.reused } : {}), ...(j.lostPages ? { lostPages: j.lostPages } : {}), notes: j.notes, ...(j.error ? { error: j.error } : {}) });
 
@@ -384,9 +453,9 @@ const FILMS: Caller = { person: false, agent: 'film' };
  * or goes on in a new page, it renders finished ones again. They must come out the same to the last bit, so that a film
  * can never change its look or jump in the middle.
  */
-async function produce(job: Job, i: CommandInput<'render.video'> & Size, film: Film, first: number, last: number, out: string): Promise<void> {
+async function produce(job: Job, codec: Codec, film: Film, first: number, last: number, out: string): Promise<void> {
   const { plan } = film, doc = plan.document;
-  const draw = async (frame: number): Promise<Buffer> => (await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, scene: undefined, edits: undefined, document: doc, time: frame / plan.fps }, FILMS)).rgba;
+  const draw = async (frame: number): Promise<Buffer> => (await pixels(clean({ shot: plan.shot, width: plan.width, height: plan.height, samples: plan.samples, denoise: plan.denoise, bounces: plan.bounces, mode: plan.mode, depth: plan.depth ?? 8, transparent: plan.transparent ?? false, document: doc, time: frame / plan.fps }) as Omit<PageRender, 'upload'>, FILMS)).rgba;
   let entry = null as FilmRun | null, before = film.lastRun?.machine, inARow = 0;
   /** The page that has shown that it draws this film as before. Any other page has to show it first. */
   let proved: WebSocket | null = null;
@@ -427,13 +496,14 @@ async function produce(job: Job, i: CommandInput<'render.video'> & Size, film: F
     if (entry) entry.rendered++;
     const ms = Date.now() - began;
     job.msPerFrame = job.msPerFrame ? job.msPerFrame * 0.9 + ms * 0.1 : ms;
+    job.entry.update({ done: job.done, msPerFrame: job.msPerFrame });
     touch();
   }
   await film.settled();
   let count = 0;
   while (first + count < last && film.has(first + count)) count++;
   if (count === 0) { job.state = 'cancelled'; job.notes.push('no frame was finished, so there is no video'); return; }
-  await encodeFilm(film, first, count, i.codec, out);
+  await encodeFilm(film, first, count, codec, out);
   job.state = count === last - first ? 'done' : 'cancelled';
   if (job.state === 'cancelled') job.notes.push(`the video holds the first ${count} frames. Run the same command with --out ${job.out} to continue`);
 }
@@ -479,6 +549,7 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
       r.setHeader('content-security-policy', `frame-src http://*.localhost:${port}`); r.setHeader('referrer-policy', 'no-referrer');
       servePage(q, r); return;
     }
+    if (url.pathname.startsWith('/genesis/media/')) { await media.serve(q, r); return; }
     if (!sameToken(q.headers.authorization?.replace(/^Bearer /, ''))) { send(401, { error: 'missing or wrong token' }); return; }
     touch();
     if (url.pathname === '/genesis/ping') { send(200, { ok: true }); return; }

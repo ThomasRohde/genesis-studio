@@ -4,6 +4,7 @@ export const VIEWS = {
   film: 'Film', curves: 'Curves', performance: 'Performance',
   files: 'Files', code: 'Code', problems: 'Problems', explain: 'Explain',
   sketch: 'TSL sketch', 'sketch-picture': 'Sketch picture', 'sketch-wgsl': 'Sketch as WGSL',
+  renders: 'Renders',
   agent: 'Agent', network: 'Network', score: 'Score',
 } as const;
 export type ViewName = keyof typeof VIEWS;
