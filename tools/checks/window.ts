@@ -5,6 +5,7 @@ import type { Page } from 'playwright-core';
 import type { SceneDocument } from '../../packages/sdk/src/index.ts';
 import { launchChrome, sandbox } from '../lab.ts';
 import { checkForeign } from './foreign.ts';
+import { menu, openScene } from './menus.ts';
 import { report, type Report } from './report.ts';
 
 /** Pictures of the window on its way, to look at. */
@@ -71,11 +72,15 @@ export async function checkWindow(): Promise<Report> {
     s = await until(page, (x) => x.key === 22, 10);
     expect('  the person changes the same value', s?.key === 22 && s.authors.at(-1) === 'you', s);
     expect('  the agent cannot undo the step of the person', (await cli('scene.undo')).code === 1 && (await see(page))?.key === 22);
-    await page.getByRole('button', { name: 'Undo', exact: true }).click(); await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await menu(page, 'Edit', 'Undo'); await menu(page, 'Edit', 'Undo');
     s = await until(page, (x) => x.key === undefined, 10);
     expect('  the person takes back both steps', s?.key === undefined, s);
-    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await page.keyboard.press('Alt+e'); await page.keyboard.press('r'); await page.keyboard.press('Enter');
     s = await until(page, (x) => x.key === 30, 10);
+    expect('  and brings one again with the keyboard alone, in the menu Edit', s?.key === 30, s);
+    await page.getByRole('menuitem', { name: 'File', exact: true }).click(); await pictureOf(page, '1b-menu'); await page.keyboard.press('Escape');
+    const bar = await page.locator('.bar button:visible, .bar [role=menuitem]:visible').allInnerTexts();
+    expect('  no command of the menus is a button too', !bar.some((x) => /^(Undo|Redo|Save|Projects|Start page)/.test(x)), bar);
 
     // The same with a task from the Agent view. The test plays the agent, so nothing starts a real one.
     await page.evaluate(() => (window as unknown as { genesis: { views: { show(v: string): void } } }).genesis.views.show('agent'));
@@ -175,7 +180,7 @@ export async function checkWindow(): Promise<Report> {
     }
 
     // A project from somebody else.
-    await page.locator('select.scene-name').selectOption('calibration'); await page.getByRole('button', { name: 'Drop the changes' }).click();
+    await openScene(page, 'Calibration'); await page.getByRole('button', { name: 'Drop the changes' }).click();
     s = await until(page, (x) => x.name === 'calibration' && !x.waiting);
     expect('another scene opens after a question about the edits', s?.name === 'calibration' && !s.unsaved, s);
     await checkForeign(page, box.dir, await page.evaluate(async () => (await import('/src/scenes.ts' as string) as { findScene(n: string): SceneDocument }).findScene('calibration')), expect, (name) => pictureOf(page, name));

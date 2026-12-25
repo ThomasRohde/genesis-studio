@@ -86,7 +86,8 @@ export function Welcome({ session, leave, onClose }: { session: Session; leave: 
       <p class="hint">Write what you want in the Agent view, watch each step the agent takes, and keep or undo the result.</p>
       <button onClick={() => { s.views.show('agent'); close(); }}>Give an agent a task</button>
       <details><summary>Use an agent in your own terminal</summary>
-      <p class="hint">{inApp(host) ? 'First connect it: the menu Agents of this window copies the command, and you need it only once. Then give your agent this text.' : 'Start it in the project folder and give it this text.'} In the Agent view, choose "I start it myself".</p>
+      <p class="hint">{inApp(host) ? 'First connect it with a command that you need only once. The menu Agents of the studio has it too. Then give your agent the text below.' : 'Start it in the project folder and give it this text.'} In the Agent view, choose "I start it myself".</p>
+      {window.genesisApp && <p class="connect"><button onClick={() => window.genesisApp?.do('agents.claude')}>Command for Claude Code</button> <button onClick={() => window.genesisApp?.do('agents.codex')}>Command for Codex</button></p>}
       <pre>{text}</pre>
       <button onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => setWrong('The text could not be copied. Select it and press Ctrl+C.'))}>{copied ? 'Copied' : 'Copy the text'}</button></details>
     </aside>

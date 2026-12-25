@@ -26,7 +26,7 @@ button.main:disabled { background: var(--track); color: #999; }
 .workspace { min-width: 0; min-height: 0; overflow: hidden; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 42px; padding: 5px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .bar .gap { flex: 1; }
-.scene-name { font-size: 15px; font-weight: 600; background: none; padding: 0 4px; margin-right: 8px; max-width: 300px; }
+.scene-name { display: flex; align-items: baseline; gap: 10px; margin: 0 10px; min-width: 0; max-width: 420px; white-space: nowrap; } .scene-name b { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .inline { display: flex; align-items: center; gap: 8px; margin-right: 10px; }
 
 /* The dock. Tabs look like the rest of the interface: a white line marks the one in front. */
@@ -48,9 +48,14 @@ button.main:disabled { background: var(--track); color: #999; }
 .view-film { padding: 6px 12px 0; } .view-curves, .view-performance { padding: 4px 12px 10px; }
 .opening, .watermark { padding: 14px; } .watermark { height: 100%; display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--quiet); }
 .menu { position: fixed; inset: auto; margin: 0; min-width: 220px; max-height: 80vh; overflow-y: auto; border: 1px solid #444; border-radius: 4px; padding: 5px; background: #303030; color: var(--ink); box-shadow: 0 14px 50px #000a; }
-.view-button { anchor-name: --view-button; } #view-menu { position-anchor: --view-button; top: calc(anchor(bottom) + 4px); left: anchor(left); }
+.menus { display: flex; margin-left: -8px; } .menus > span { anchor-scope: --menu; } .menus > span > button { anchor-name: --menu; background: none; } .menus > span > button:is(:hover, [aria-expanded=true]) { background: #464646; }
+.menus .menu { position-anchor: --menu; top: calc(anchor(bottom) + 4px); left: anchor(left); } .menu > div + div { border-top: 1px solid #444; margin-top: 5px; padding-top: 5px; }
+.menu.wide:popover-open { display: grid; grid-template: auto 1fr / 230px 270px; column-gap: 6px; } .menu.wide > div:last-child { grid-area: 1 / 2 / 3 / 3; border: 0; margin: 0; padding: 0; }
+/* Names on the left, keys on the right. */
 .menu p { color: var(--quiet); font-size: 12px; padding: 7px 10px 3px 28px; }
-.menu button { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; width: 100%; background: none; text-align: left; padding: 0 10px 0 28px; line-height: 26px; position: relative; } .menu button:hover, .menu button:focus-visible { background: #4a4a4a; outline: none; }
+.menu button { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; width: 100%; background: none; text-align: left; padding: 0 10px 0 28px; line-height: 26px; position: relative; } .menu button:is(:hover, :focus):not(:disabled) { background: #4a4a4a; outline: none; } .menu button:disabled { color: #777; }
+.menu button span { flex: 1; white-space: nowrap; } .menu button small { line-height: 1; max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .menu kbd, .keys dt { font: inherit; color: var(--quiet); white-space: nowrap; }
+.keys { margin: 10px 18px 18px; } .keys div { display: grid; grid-template-columns: 130px 1fr; padding: 5px 0; } .keys dd { margin: 0; }
 .menu [aria-checked=true]::before { content: ""; position: absolute; left: 11px; top: 8px; width: 5px; height: 9px; border: solid var(--ink); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
 
 .tree li { display: flex; align-items: center; padding-right: 10px; }

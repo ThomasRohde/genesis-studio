@@ -5,15 +5,13 @@ import type { JSX } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { Look } from '@genesis/render';
 import { toDiagnostics } from '@genesis/sdk';
-import { listScenes } from '../scenes.ts';
 import { Control, Dialog, Notice, useSession } from './parts.tsx';
 import { formatsFor } from './format.ts';
-import { openOrSay } from './open-or-say.ts';
+import { MenuBar } from './menu-bar.tsx';
 import { showRender } from './renders.tsx';
 import type { Session } from './session.ts';
 import { ProjectDialogs, saveOr, type Ask } from './projects.tsx';
 import { Transport } from './transport.tsx';
-import { LAYOUTS, VIEW_NAMES, VIEWS, type LayoutName } from './views.ts';
 import { startsHere, Welcome } from './welcome.tsx';
 import { Workspace } from './workspace.tsx';
 
@@ -49,7 +47,7 @@ export function App({ session }: Props): JSX.Element {
   useEffect(() => listen(window), [listen]); useEffect(() => watchDrops(document, s), [s]);
   const leave = (then: () => void): void => { if (s.unsaved) setAsk({ what: 'leave', then }); else then(); };
   return <div class="studio">
-    <Bar session={s} onExport={() => setExporting(true)} ask={setAsk} onStart={() => setStart(true)} />
+    <Bar session={s} onExport={() => setExporting(true)} ask={setAsk} leave={leave} onStart={() => setStart(true)} />
     {worked.current ? <Workspace session={s} onWindow={listen} /> : <div class="workspace" />}
     <Transport session={s} />
     {!start && !s.presenting && <Notice session={s} />}
@@ -68,43 +66,13 @@ async function present(s: Session, on: boolean): Promise<void> {
   try { if (on) await d.documentElement.requestFullscreen(); else if (d.fullscreenElement) await d.exitFullscreen(); } catch { /* stays in the window */ }
 }
 
-/** Every view with a mark when it is open, and the layouts to start from. */
-function ViewMenu({ session: s }: Props): JSX.Element {
-  const menu = useRef<HTMLDivElement>(null), close = (): void => menu.current!.hidePopover();
-  const move = (e: KeyboardEvent): void => {
-    const all = [...menu.current!.querySelectorAll('button')], at = all.indexOf(document.activeElement as HTMLButtonElement), to = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : null;
-    if (to === null) return;
-    e.preventDefault(); e.stopPropagation(); all[(to + all.length) % all.length].focus();
-  };
-  return <>
-    <button popovertarget="view-menu" aria-haspopup="menu" class="view-button">View</button>
-    <div id="view-menu" class="menu" popover="auto" role="menu" ref={menu} onKeyDown={move} onToggle={(e) => { if ((e as ToggleEvent).newState === 'open') menu.current!.querySelector('button')!.focus(); }}>
-      <p>Layouts</p>
-      {(Object.keys(LAYOUTS) as LayoutName[]).map((l) => <button key={l} role="menuitemradio" aria-checked={s.views.layout === l} onClick={() => { close(); s.views.use(l); }}>{LAYOUTS[l]}</button>)}
-      <button role="menuitem" onClick={() => { close(); s.views.reset(); }}>Reset this layout</button>
-      <p>Views</p>
-      {VIEW_NAMES.map((v) => {
-        const open = s.views.open.has(v), behind = open && !s.views.shown.has(v);
-        return <button key={v} role="menuitemcheckbox" aria-checked={open} title={open && !behind ? 'Close this view' : 'Bring this view to the front'} onClick={() => { if (open && !behind) s.views.close(v); else { close(); s.views.show(v); } }}>{VIEWS[v]}{behind && <small>behind another tab</small>}</button>;
-      })}
-    </div>
-  </>;
-}
-
 const LOOK_NAMES: Record<Look, string> = { picture: 'Picture', clay: 'Clay', facets: 'Facets', normal: 'Normals', albedo: 'Base colour', roughness: 'Roughness', depth: 'Depth', parts: 'Parts' };
 
-function Bar({ session: s, onExport, onStart, ask }: Props & { onExport: () => void; onStart: () => void; ask: (a: Ask) => void }): JSX.Element {
-  const h = s.engine.timeline;
+function Bar({ session: s, onExport, onStart, ask, leave }: Props & { onExport: () => void; onStart: () => void; ask: (a: Ask) => void; leave: (then: () => void) => void }): JSX.Element {
   return <header class="bar">
-    <button onClick={onStart} title="All scenes and projects, and how to work with an agent">Start page</button>
-    <select class="scene-name" aria-label="Scene" value={s.document.name} onChange={(e) => { const to = e.currentTarget.value, go = (): void => void openOrSay(s, to, listScenes().find((x) => x.name === to)?.title ?? to); e.currentTarget.value = s.document.name; if (s.unsaved) ask({ what: 'leave', then: go }); else go(); }}>
-      {listScenes().map((x) => <option key={x.name} value={x.name}>{x.title}</option>)}
-      {!listScenes().some((x) => x.name === s.document.name) && <option value={s.document.name}>{s.document.title}</option>}
-    </select>
-    <button onClick={() => ask({ what: 'projects' })}>Projects</button><button disabled={!s.unsaved} onClick={() => void saveOr(s, ask)} title="Ctrl+S">{s.unsaved ? 'Save' : 'Saved'}</button>
-    <ViewMenu session={s} /><AgentLamp session={s} />
-    <button disabled={h.cursor === 0} onClick={() => s.undo()} title="Ctrl+Z">Undo</button>
-    <button disabled={h.cursor >= h.entries.length - 1} onClick={() => s.redo()} title="Ctrl+Y">Redo</button>
+    <MenuBar session={s} ask={ask} start={onStart} leave={leave} save={() => void saveOr(s, ask)} />
+    <p class="scene-name" title={s.document.title}><b>{s.document.title}</b>{s.unsaved && <small>not saved</small>}</p>
+    <AgentLamp session={s} />
     <span class="gap" />
     {s.free && <><button onClick={() => s.shotFromView()} title="Cuts to this view at the playhead. At the start of a shot it takes the place of that shot.">New shot from here</button>{s.orbit && <button onClick={() => s.placeShotCamera()}>Put the shot camera here</button>}</>}
     <button aria-pressed={s.free !== null} onClick={() => (s.free ? s.set({ free: null }) : s.lookAround())} title="Leaves the shots as they are. Escape goes back.">Look around</button>

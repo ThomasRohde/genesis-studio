@@ -38,7 +38,7 @@ pnpm check                   # types and tests, without the graphics card, in ab
 pnpm studio                  # opens the studio in its own window
 ```
 
-The studio begins with a start page. It has all scenes, your projects and "New scene", a short guide to the window, and the way to an agent: you write what you want in the Agent view, watch each step, and keep or undo the result. The button "Start page" brings you back to it. The first time, the pictures of the scenes appear one after the other.
+The studio begins with a start page. It has all scenes, your projects and "New scene", a short guide to the window, and the way to an agent: you write what you want in the Agent view, watch each step, and keep or undo the result. **File → Start page** brings you back to it. The first time, the pictures of the scenes appear one after the other.
 
 To use a 3D model of your own, open the Library and press "Bring in a model", or drop the file on the picture. The studio reads .glb, .gltf, .obj and .stl files with up to 500,000 triangles and 256 MB. It takes the shape and the materials with their images (PNG, JPEG and WebP). When the images lie beside the model, choose them together with it. Large images are made smaller. Movement, cameras and lights of the file stay out, and the studio tells you so. The model is then in the folder `models/`, so take that folder along when you move the project.
 

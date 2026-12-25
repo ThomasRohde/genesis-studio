@@ -125,7 +125,7 @@ The view App settings (`ui/app-settings.tsx`) has the settings of the app itself
 
 ## The studio window
 
-Everything between the bar and the play controls is a view in a dockview layout: it can move, float, open in a window of its own (`popout.html`) or close. `ui/views.ts` lists the views and is all that the rest of the studio knows about them, so a test or an agent can open one with `genesis.views.show('code')`. The View menu brings closed views back. Each starting layout keeps its own arrangement in this browser.
+Everything between the bar and the play controls is a view in a dockview layout: it can move, float, open in a window of its own (`popout.html`) or close. `ui/views.ts` lists the views and is all that the rest of the studio knows about them, so a test or an agent can open one with `genesis.views.show('code')`. The View menu brings closed views back. `ui/menus.ts` lists the commands of the one menu bar, in a browser and in the desktop app alike. What only the app can do stands there too and shows when the app gives the page `genesisApp`. A command is in a menu or a button in the bar, never both. Each starting layout keeps its own arrangement in this browser.
 
 A WebGPU canvas cannot change its document, so the picture gets a new canvas when it moves to another window. Time runs on without a picture.
 

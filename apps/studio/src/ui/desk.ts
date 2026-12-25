@@ -76,11 +76,14 @@ export class Desk implements Turner {
   private running: { from: object | null; size: number; files: readonly string[] } = { from: null, size: -1, files: [] };
   private readonly hear = new Set<() => void>();
   private started: Promise<void> | null = null;
+  /** The drafts of the last visit are back. Until then they stay where they are, also when the window loads again. */
+  private restored = false;
 
   constructor(s: Session) {
     this.s = s; this.live = !s.lostBefore;
     this.lens = new Lens(createCheck(() => s.engine.gpu.device), shaders, shadersVersion, SURFACE_WGSL);
     addEventListener('pagehide', () => {
+      if (!this.restored) return;
       sessionStorage.setItem(KEPT, JSON.stringify([...this.sheets.values()].filter((x) => x.dirty).map((x) => ({ path: x.path, base: x.base, text: x.model.getValue() })) satisfies Kept));
       sessionStorage.setItem(OPEN, JSON.stringify({ tabs: this.tabs, now: this.now?.path ?? null }));
     });
@@ -100,10 +103,10 @@ export class Desk implements Turner {
       try {
         this.files = await this.s.call<FileInfo[]>('source.list', {});
         const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? '[]') as Kept, last = JSON.parse(sessionStorage.getItem(OPEN) ?? '{"tabs":[],"now":null}') as { tabs: string[]; now: string | null };
-        sessionStorage.removeItem(KEPT);
         for (const k of kept) { const x = await this.load(k.path); if (x?.writable) { x.base = k.base; x.model.setValue(k.text); } }
         const exists = (p: string | null): p is string => this.files.some((f) => f.path === p);
         this.tabs = [...new Set([...last.tabs, ...kept.map((k) => k.path)])].filter(exists);
+        sessionStorage.removeItem(KEPT); this.restored = true;
         const look = this.findShaders();
         let first = this.s.wanted ? this.pathOf(this.s.wanted) : null; first ??= (exists(last.now) ? last.now : this.tabs[0] ?? null);
         // A shader of the picture says more about the studio than the list of its scenes.

@@ -3,10 +3,11 @@ import { join } from 'node:path';
 import type { Page } from 'playwright-core';
 import { packFiles, unpackFiles } from '../../packages/agent/src/model-files.ts';
 import type { SceneDocument } from '../../packages/sdk/src/index.ts';
+import { menu, openScene } from './menus.ts';
 
 type Expect = (what: string, ok: boolean, detail?: unknown) => boolean;
 interface Inside { genesis: { document: SceneDocument; waiting: boolean; views: { show(v: string): void } } }
-const PART = 'made.rippled-drop', PICK = 'input[aria-label="File of a project"]';
+const PART = 'made.rippled-drop';
 
 /** A person gets a project with code from somebody else, says no, says yes, gives it on, and takes the code out again. `root` is a disposable copy. */
 export async function checkForeign(page: Page, root: string, plain: SceneDocument, expect: Expect, look: (name: string) => Promise<void>): Promise<void> {
@@ -17,8 +18,7 @@ export async function checkForeign(page: Page, root: string, plain: SceneDocumen
   const drawn = (): Promise<unknown> => page.waitForFunction(() => (window as unknown as Partial<Inside>).genesis?.waiting === false, null, { timeout: 240_000 });
   const says = async (text: RegExp, seconds = 60): Promise<string> => { const x = page.locator('.notice, [role=status], [role=alert]').filter({ hasText: text }).first(); await x.waitFor({ timeout: seconds * 1000 }).catch(() => undefined); return (await x.count()) ? x.innerText() : ''; };
   const question = page.locator('dialog[open]').filter({ hasText: 'This project brings its own code' }), run = question.getByRole('button', { name: 'Run the code and open' });
-  const projects = async (): Promise<void> => { if (!(await page.locator(PICK).count())) await page.getByRole('button', { name: 'Projects', exact: true }).click(); await page.locator(PICK).first().waitFor({ state: 'attached' }); };
-  const bring = async (text: string): Promise<void> => { await projects(); await page.locator(PICK).first().setInputFiles({ name: 'gift.genesis', mimeType: 'application/octet-stream', buffer: Buffer.from(packFiles([{ name: 'genesis-project-1.json', bytes: bytes(JSON.stringify(gift)) }, { name: 'code/rippled-drop.ts', bytes: bytes(text) }])) }); };
+  const bring = async (text: string): Promise<void> => { const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menu(page, 'File', 'Bring in a project')]); await chooser.setFiles({ name: 'gift.genesis', mimeType: 'application/octet-stream', buffer: Buffer.from(packFiles([{ name: 'genesis-project-1.json', bytes: bytes(JSON.stringify(gift)) }, { name: 'code/rippled-drop.ts', bytes: bytes(text) }])) }); };
 
   await bring(`${'['.repeat(200_000)}${']'.repeat(200_000)}`);
   const refusal = await says(/did not come in/);
@@ -43,7 +43,7 @@ export async function checkForeign(page: Page, root: string, plain: SceneDocumen
   await look('6-code-runs');
 
   // The project goes on to somebody else.
-  await projects();
+  await menu(page, 'File', 'Projects');
   await page.locator('.projects li.on').getByRole('button', { name: 'Save as a file' }).click();
   const out = page.locator('dialog[open]').filter({ hasText: 'Whoever gets this file' }); await out.waitFor(); await look('7-goes-out');
   const list = await out.innerText(), [down] = await Promise.all([page.waitForEvent('download'), out.getByRole('button', { name: 'Save the file' }).click()]);
@@ -56,7 +56,7 @@ export async function checkForeign(page: Page, root: string, plain: SceneDocumen
   await start.click(); await yes.click(); await group.getByText('The open scene shows').waitFor({ timeout: 20_000 }).catch(() => undefined);
   expect('  the code stays while the open scene shows it', (await group.innerText()).includes('The drop') && made().length === 1, await group.innerText());
   await group.getByRole('button', { name: 'Cancel' }).click();
-  await page.locator('select.scene-name').selectOption('calibration'); await page.waitForFunction(() => (window as unknown as Inside).genesis.document.name === 'calibration'); await drawn();
+  await openScene(page, 'Calibration'); await page.waitForFunction(() => (window as unknown as Inside).genesis.document.name === 'calibration'); await drawn();
   await start.click(); await yes.click(); await all.waitFor({ timeout: 30_000 }).catch(() => undefined);
   expect('  a project that needs it is named first', (await all.count()) === 1 && made().length === 1, await group.innerText());
   await look('8-taken-out'); await all.click();
