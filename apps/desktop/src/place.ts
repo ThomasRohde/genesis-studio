@@ -16,6 +16,8 @@ export function placesOf(resources: string, env: NodeJS.ProcessEnv = process.env
   const local = env['LOCALAPPDATA'] ?? (process.platform === 'darwin' ? join(homedir(), 'Library/Application Support') : env['XDG_DATA_HOME'] ?? join(homedir(), '.local/share'));
   return { program: join(resources, 'studio'), data: env['GENESIS_APP_DATA'] ?? join(local, 'Genesis Studio'), person: env['GENESIS_APP_FOLDER'] ?? join(homedir(), 'Genesis Studio') };
 }
+/** A test keeps its downloads in its own folder. */
+export const downloadsOf = (usual: string, env: NodeJS.ProcessEnv = process.env): string => (env['GENESIS_APP_FOLDER'] ? join(env['GENESIS_APP_FOLDER'], 'Downloads') : usual);
 export const studioOf = (p: Places): string => join(p.data, 'studio');
 const exe = process.platform === 'win32' ? '.exe' : '';
 /** The Node that agents use too. It is a copy outside the program folder, so that a waiting agent does not block an update. */

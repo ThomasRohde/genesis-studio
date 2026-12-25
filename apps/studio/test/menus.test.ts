@@ -14,7 +14,7 @@ const item = (m: readonly Menu[], menu: string, name: string): Item => items(m.f
 
 describe('the menus', () => {
   it('have no command twice, and a letter of their own', () => {
-    for (const app of [undefined, { do: vi.fn() }]) for (const s of [session(), session({ project: { name: 'a' } })]) {
+    for (const app of [undefined, { do: vi.fn(), onSaved: vi.fn() }]) for (const s of [session(), session({ project: { name: 'a' } })]) {
       const menus = menusOf(s, around({ app })), names = items(menus).filter((i) => !i.mark).map((i) => i.name);
       expect(new Set(names).size).toBe(names.length);
       expect(new Set(menus.map((m) => m.letter)).size).toBe(menus.length);
@@ -22,7 +22,7 @@ describe('the menus', () => {
     }
   });
   it('show what only the app can do in the app alone, and ask it at once', () => {
-    const done: Order[] = [], here = menusOf(session(), around()), there = menusOf(session(), around({ app: { do: (o) => done.push(o) } }));
+    const done: Order[] = [], here = menusOf(session(), around()), there = menusOf(session(), around({ app: { do: (o) => done.push(o), onSaved: () => undefined } }));
     const known = new Set(items(here).map((i) => i.name)), more = items(there).filter((i) => !known.has(i.name));
     for (const i of more) i.run();
     expect(done.sort()).toEqual(['about', 'agents.claude', 'agents.codex', 'agents.json', 'devtools', 'folder.open', 'fullscreen', 'licences.open', 'quit', 'updates.search', 'window.new', 'zoom.in', 'zoom.out', 'zoom.reset']);

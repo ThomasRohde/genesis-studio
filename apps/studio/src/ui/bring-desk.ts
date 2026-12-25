@@ -3,6 +3,7 @@ import { readInfo } from '@genesis/geometry/model';
 import { GenesisError, toDiagnostics, type Diagnostic } from '@genesis/sdk';
 import type { WebPage } from '@genesis/agent';
 import { isProjectFile, listed, shortName, slug } from './bring-text.ts';
+import type { Saved } from './menus.ts';
 import { asSentences } from './open-or-say.ts';
 import type { Session } from './session.ts';
 
@@ -112,13 +113,30 @@ export class BringDesk {
       this.set({ busy: null, gift: { name: slug(title) || 'scene', title, file: new Blob([result.page], { type: 'text/html' }), models: result.models, code: result.code, behind: false, page: { sound: result.sound } } });
     } catch (e) { this.set({ busy: null }); s.tell({ stays: true, text: `${title} could not become a web page. ${inWords(e)}` }); }
   }
-  /** Writes the file, as the browser writes any download. */
+  /** Files on their way to the disk, in the app. Only the app hears when one is there. */
+  private readonly leaving = new Map<string, boolean>();
+  private listens = false;
+  private saved(x: Saved): void {
+    const page = this.leaving.get(x.url), { s } = this;
+    if (page === undefined) return; // a scene saved something of its own
+    this.leaving.delete(x.url); URL.revokeObjectURL(x.url);
+    if (x.state === 'saved') s.tell({ brief: true, text: `${x.name} is ${x.downloads ? 'in your downloads' : 'saved'}.${page ? ' Open it with a double click, or send it to somebody.' : ''}`, action: { label: 'Show the file', run: () => window.genesisApp?.do('download.show') } });
+    else if (x.state === 'cancelled') s.tell({ text: 'Nothing was saved.' });
+    else s.tell({ stays: true, text: `${x.name} could not be saved. Look whether the disk is full, then try again.` });
+  }
+  /** Writes the file, as the browser writes any download. A browser does not tell the page what became of it. */
   download(): void {
     const { gift } = this;
     if (!gift) return;
     const file = `${gift.name}.${gift.page ? 'html' : 'genesis'}`, url = URL.createObjectURL(gift.file), a = Object.assign(document.createElement('a'), { href: url, download: file });
-    a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    this.set({ gift: null }); this.s.tell({ text: `${file} is in your downloads.${gift.page ? ' Open it with a double click, or send it to somebody.' : ''}` });
+    const app = window.genesisApp, page = gift.page !== undefined;
+    if (app && !this.listens) { this.listens = true; app.onSaved((x) => this.saved(x)); }
+    if (app) this.leaving.set(url, page);
+    this.set({ gift: null });
+    a.click();
+    if (app) return;
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    this.s.tell({ text: `Your browser saves ${file} now, or asks you where.${page ? ' Then open it with a double click, or send it to somebody.' : ''}` });
   }
   keepHere(): void { if (this.gift) this.set({ gift: null }); }
 }

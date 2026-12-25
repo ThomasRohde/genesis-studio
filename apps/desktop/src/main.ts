@@ -2,11 +2,12 @@ import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, session, shel
 import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { belongs, guardPage, guardSession, PAGE, takePress } from './guard.ts';
+import { lastSaved, takeDownloads } from './downloads.ts';
 import { Host } from './host.ts';
 import { clashes, settle, WATCHED } from './keep.ts';
 import { build, cleanOf, finish, isCurrent, keepUp, leave, recordOf, shippedIn, tools } from './layout.ts';
 import { isOrder, type Order } from './orders.ts';
-import { launcherOf, nodeOf, placesOf, studioOf } from './place.ts';
+import { downloadsOf, launcherOf, nodeOf, placesOf, studioOf } from './place.ts';
 import { signIn, SIGNINS, type Agent } from './signin.ts';
 import { Updater } from './updater.ts';
 import { waiting, type Step } from './waiting.ts';
@@ -148,6 +149,7 @@ function studio(): void {
       if (!at) throw new Error('the host gave no address');
       address = s.studio; origin = at.origin;
       await guardSession(session.defaultSession, rules);
+      takeDownloads(session.defaultSession, downloadsOf(app.getPath('downloads')), rules.origin, takePress, (c, x) => c.send('saved', x));
       main = open();
       main.once('show', () => { wait.close(); rest = finish(places, stop.signal).catch((e: unknown) => { if (!stop.signal.aborted) console.error('the rest was not unpacked', e); }); });
       for (const f of WATCHED) watch(join(studioOf(places), f), { recursive: true }, soon).on('error', (e) => console.error('watching stopped', f, e));
@@ -172,6 +174,7 @@ function studio(): void {
     const zoom = (level: number): void => { c.zoomLevel = Math.max(-4, Math.min(4, level)); };
     switch (order) {
       case 'window.new': main = open(); break;
+      case 'download.show': { const at = lastSaved(c); if (at) shell.showItemInFolder(at); break; }
       case 'folder.open': void shell.openPath(places.person); break;
       case 'quit': app.quit(); break;
       case 'zoom.in': zoom(c.zoomLevel + 0.5); break;

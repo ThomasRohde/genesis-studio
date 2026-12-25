@@ -4,9 +4,15 @@ import type { Session } from './session.ts';
 import { LAYOUTS, VIEW_NAMES, VIEWS, type LayoutName } from './views.ts';
 
 /** What only the desktop app can do. The app gives the page this one function, see apps/desktop. */
-export type Order = 'window.new' | 'folder.open' | 'quit' | 'zoom.in' | 'zoom.out' | 'zoom.reset' | 'fullscreen' | 'devtools' | 'agents.claude' | 'agents.codex' | 'agents.json' | `agents.signin.${'claude' | 'codex' | 'antigravity'}` | 'updates.search' | 'licences.open' | 'about';
-/** Nothing comes back. An order counts only right after a press of the person, so `do` belongs directly into the handler. */
-export interface App { do(name: Order): void }
+export type Order = 'window.new' | 'folder.open' | 'download.show' | 'quit' | 'zoom.in' | 'zoom.out' | 'zoom.reset' | 'fullscreen' | 'devtools' | 'agents.claude' | 'agents.codex' | 'agents.json' | `agents.signin.${'claude' | 'codex' | 'antigravity'}` | 'updates.search' | 'licences.open' | 'about';
+/** What became of a file that the page saved. `url` is the address that it was saved from. */
+export interface Saved { readonly url: string; readonly name: string; readonly state: 'saved' | 'cancelled' | 'failed'; /** It is in the Downloads folder. */ readonly downloads: boolean }
+export interface App {
+  /** Nothing comes back. An order counts only right after a press of the person, so `do` belongs directly into the handler. */
+  do(name: Order): void;
+  /** Hears of every file from now on. */
+  onSaved(hear: (x: Saved) => void): void;
+}
 declare global { interface Window { readonly genesisApp?: App } }
 
 export interface Item {
