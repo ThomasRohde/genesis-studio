@@ -7,9 +7,12 @@ export const DEFAULT_ENVIRONMENT: Environment = {
   wgsl: /* wgsl */ `fn environment(d: vec3f) -> vec3f { return mix(vec3f(0.012, 0.013, 0.016), vec3f(0.05, 0.055, 0.065), smoothstep(-0.2, 1.0, d.y)); }`,
 };
 
+/** Whether a scene also tells how its surroundings look to rough surfaces and to fog. */
+export const hasSoft = (e: Environment): boolean => /\bfn\s+environment_soft\s*\(/.test(e.wgsl);
 /** Shared by all backends: `surroundings` calls the scene's `environment`, which may or may not take its numbers. */
 export const environmentWgsl = (e: Environment): string => `${e.wgsl}
-fn surroundings(d: vec3f, a: vec4f, b: vec4f) -> vec3f { return environment(d${/\bfn\s+environment\s*\([^)]*,\s*\w/.test(e.wgsl) ? ', a, b' : ''}); }`;
+fn surroundings(d: vec3f, a: vec4f, b: vec4f) -> vec3f { return environment(d${/\bfn\s+environment\s*\([^)]*,\s*\w/.test(e.wgsl) ? ', a, b' : ''}); }${hasSoft(e) ? `
+fn surroundings_soft(d: vec3f, a: vec4f, b: vec4f) -> vec3f { return environment_soft(d${/\bfn\s+environment_soft\s*\([^)]*,\s*\w/.test(e.wgsl) ? ', a, b' : ''}); }` : ''}`;
 
 /** Whether a finish lets the surroundings show through. Scenes without one keep their shaders as they were. */
 export const dissolves = (q: SurfaceProgram): boolean => /\.sky\b/.test(q.wgsl);
@@ -123,7 +126,7 @@ const MEDIUM_SHADOW_STEPS = 5;
  * reach. Optical depth is marched in a few jittered steps, so transmittance carries a small bias where the density
  * changes quickly. Each segment scatters light once, from one light, with one shadow ray.
  */
-const mediumWgsl = (medium: Medium, maps: boolean): string => /* wgsl */ `
+const mediumWgsl = (medium: Medium, maps: boolean, soft: boolean): string => /* wgsl */ `
 ${medium.program.wgsl}
 struct Segment { through: f32, light: vec3f }
 fn medium_row() -> Mat { return mat_row(frame.lights_at - ${matRows(maps)}u); }
@@ -150,7 +153,15 @@ fn medium_segment(o: vec3f, d: vec3f, t_hit: f32, scatter: bool) -> Segment {
   for (var i = 0; i < ${MEDIUM_STEPS}; i++) { sigma[i] = max(${medium.program.id}(o + d * (f32(i) + j) * step, m.a, m.b), 0.0); total += sigma[i] * step; }
   let through = exp(-total); var out = Segment(through, vec3f(0.0));
   if (!scatter || total < 1e-5) { return out; }
-
+${medium.sky ? /* wgsl */ `
+  // Light of the surroundings, met at one point and from one direction, which follows the phase function. Thick haze hands light on
+  // many times, and this ray counts only the first. So the haze on its way takes less of it, the more so the whiter it is.
+  { let u = rand2(); let v = rand2(); let goal = -log(1.0 - u.x * (1.0 - through)); var tau = 0.0; var t = t1;
+    for (var i = 0; i < ${MEDIUM_STEPS}; i++) { let more = sigma[i] * step; if (tau + more >= goal && more > 0.0) { t = (f32(i) + (goal - tau) / more) * step; break; } tau += more; }
+    let g = m.metallic; var c = 2.0 * u.y - 1.0; if (abs(g) > 1e-3) { let q = (1.0 - g * g) / (1.0 + g * c); c = (1.0 + g * g - q * q) / (2.0 * g); }
+    let s = sqrt(max(0.0, 1.0 - c * c)); let wi = basis(d, vec3f(0.0)) * vec3f(s * cos(2.0 * PI * v.x), s * sin(2.0 * PI * v.x), c); let p = o + d * t;
+    out.light = m.base * ((1.0 - through) * exp(-medium_depth(p, wi, INF) * (1.0 - 0.8 * min(lum(m.base), 1.0)))) * surroundings${soft ? '_soft' : ''}(wi, frame.env_a, frame.env_b) * visibility(p, wi, INF); }
+` : ''}
   // Pick a light by what it could send to the segment at most: power times the integral of 1 / distance².
   var chosen = 0xffffffffu; var chosen_w = 0.0; var sum = 0.0;
   for (var i = 0u; i < frame.light_count; i++) {
@@ -190,7 +201,7 @@ fn medium_segment(o: vec3f, d: vec3f, t_hit: f32, scatter: bool) -> Segment {
   let phase = (1.0 - g * g) / (4.0 * PI * f * sqrt(f));
   let e = light_radiance(l, q.x, q.y) * light_grid(l, cl) * (cl * light_area(l) / d2) * exp(-medium_depth(p, wi, dist));
   let value = m.base * (s * tr * phase / pdf * (sum / chosen_w)) * e;
-  if (max(value.x, max(value.y, value.z)) > 1e-6) { out.light = value * visibility(p, wi, dist * 0.9999); }
+  if (max(value.x, max(value.y, value.z)) > 1e-6) { out.light ${medium.sky ? '+=' : '='} value * visibility(p, wi, dist * 0.9999); }
   return out;
 }`;
 
@@ -341,7 +352,8 @@ fn light_at(i: u32) -> Light {
 
 ${SURFACE_WGSL}
 ${surfaceDispatch(programs)}
-${environmentWgsl(environment)}
+${environmentWgsl(environment)}${hasSoft(environment) ? `
+fn surroundings_for(d: vec3f, rough: bool) -> vec3f { if (rough) { return surroundings_soft(d, frame.env_a, frame.env_b); } return surroundings(d, frame.env_a, frame.env_b); }` : ''}
 
 // ---------------------------------------------------------------- sampling
 // Shuffled, Owen-scrambled Sobol (0,2) points, padded per dimension pair. The hash lk is listed in Burley 2020, after Laine and
@@ -602,7 +614,7 @@ fn hit_lights(o: vec3f, d: vec3f, tmax: f32, camera: bool) -> LightHit {
   }
   return best;
 }
-${medium ? mediumWgsl(medium, maps) : ''}
+${medium ? mediumWgsl(medium, maps, hasSoft(environment)) : ''}
 fn basis(n: vec3f, t: vec3f) -> mat3x3f {
   var x = t - n * dot(n, t);
   if (dot(x, x) < 1e-8) { x = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9); x -= n * dot(n, x); }
@@ -695,7 +707,7 @@ ${live && volumes ? `    if (veil && hit.inst == 0xffffffffu) { continue; }
     }
     if (hit.inst == 0xffffffffu) {
 ${transparent ? `      if (bounce == 0u) { cover = ${medium ? '1.0 - haze' : '0.0'}; break; }   // seen directly, the surroundings are what the picture leaves out
-` : ''}      let c = beta * surroundings(d, frame.env_a, frame.env_b);
+` : ''}      let c = beta * surroundings${hasSoft(environment) ? '_for(d, !specular && pdf_prev < 2.0)' : '(d, frame.env_a, frame.env_b)'};
 ${live ? '      if (bounce == 0u && frame.live.z > 0.5) { l_clean = c; break; }\n' : ''}      radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
       break;
     }

@@ -1,8 +1,8 @@
-import { BackSide, BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, Scene, SphereGeometry, StorageBufferAttribute, Vector2, Vector4, WebGPURenderer, type Node } from 'three/webgpu';
+import { BackSide, BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, Scene, SphereGeometry, StorageBufferAttribute, Vector2, Vector3, Vector4, WebGPURenderer, type Node } from 'three/webgpu';
 import { attribute as meshData, bool, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, context, frontFacing, instanceIndex, normalGeometry, positionGeometry, storage, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
 import { SURFACE_WGSL, type AreaLight, type InstanceSet, type SceneValue, type Shape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
-import { LOOKS, type FrameView } from './frame.ts';
+import { LOOKS, surroundingsAt, type FrameView } from './frame.ts';
 import { FILM_WGSL } from './film.wgsl.ts';
 import { lightFrame, packSpread } from './pathtracer.ts';
 import { lend, type ThreeStore } from './lend.ts';
@@ -10,14 +10,14 @@ import { mapFlags, mapped, MapStore, type Atlas } from './maps.ts';
 import { MAPS_WGSL } from './maps.wgsl.ts';
 import { unlitOf } from './unlit.ts';
 import { sameSet } from './alike.ts';
-import { CONE_WGSL, DEFAULT_ENVIRONMENT, dissolves, environmentWgsl } from './pathtracer.wgsl.ts';
+import { CONE_WGSL, DEFAULT_ENVIRONMENT, dissolves, environmentWgsl, hasSoft } from './pathtracer.wgsl.ts';
 
 /**
  * Real-time preview with Three.js, TSL and WGSL on the device that the path tracer uses.
  *
  * It keeps what makes metal look like metal: the same surface programs, the same anisotropic lobes and mirror images of
  * the real area lights, found analytically. It leaves out what needs rays between objects: shadows, and objects that
- * mirror each other. An implicit shape is marched inside its box, with the same function as in the tracer. Traced shapes are not drawn, and
+ * mirror each other. The surroundings are seen behind everything, as in the tracer. An implicit shape is marched inside its box, with the same function as in the tracer. Traced shapes are not drawn, and
  * `skipped` names them. `needsTracing` is true for every scene that has one, and whoever shows a picture traces it then.
  */
 const COMMON = /* wgsl */ `
@@ -63,7 +63,7 @@ fn lights_along(lights: ptr<storage, array<vec4f>, read>, count: i32, p: vec3f, 
     let a = vec2f(dot(q, u.xyz) / u.w, dot(q, v.xyz) / v.w);
     let soft = vec2f(cone * t) / vec2f(u.w, v.w) + 0.01;
     var k = 0.0;
-    if (c.w > 0.5) { k = 1.0 - smoothstep(1.0 - soft.x, 1.0 + soft.x, length(a)); }
+    if (c.w > 0.5) { k = (1.0 - smoothstep(1.0 - soft.x, 1.0 + soft.x, length(a))) * min(1.0, 5.0 / (soft.x * soft.x)); }
     else { let m = 1.0 - smoothstep(max(vec2f(0.0), 1.0 - soft), 1.0 + soft, abs(a)); k = m.x * m.y * min(1.0, 1.0 / soft.x) * min(1.0, 1.0 / soft.y); }
     let r = select(max(abs(a.x), abs(a.y)), length(a), c.w > 0.5);
     sum += e.rgb * k * cone_share(c.w, facing) * mix(1.0, 0.12 + 0.88 * (1.0 - smoothstep(0.15, 1.0, r)), e.w);
@@ -98,7 +98,14 @@ const DRESS = /* wgsl */ `
     if (map.z > 0.0) { s.n = map_turn(s.n, map_frame(s.n, ox, oy, dx, dy), map_seen(maps, u32(map.z), uv, dx, dy, false).xyz, hold.x); s.shade_n = s.n; } }`;
 
 const behind = (fades: boolean, light: string): string => (fades ? `mix(${light}, surroundings(-wo, env_a, env_b), clamp(s.sky, 0.0, 1.0))` : light);
-const shade = (finish: string | null, unlit = false, maps = false, fades = false): string => /* wgsl */ `
+/** What is seen past everything: one triangle over the whole picture, at the far end. */
+const BEHIND = /* wgsl */ `
+fn raster_behind(at: vec2f, right: vec3f, up: vec3f, ahead: vec3f, env_a: vec4f, env_b: vec4f, view_look: vec2f) -> vec4f {
+  if (view_look.x > 0.5) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+  return vec4f(min(surroundings(normalize(ahead + right * at.x + up * at.y), env_a, env_b), vec3f(200.0)), 1.0);
+}`;
+
+const shade = (finish: string | null, unlit = false, maps = false, soft = false, fades = false): string => /* wgsl */ `
 fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<storage, array<vec4f>, read>, id: u32, op: vec3f, on: vec3f, eye: vec3f,
                 base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool, view_look: vec2f, part: f32, env_a: vec4f, env_b: vec4f${maps ? ',\n                maps: ptr<storage, array<u32>, read>, map: vec4f, hold: vec4f, uv: vec2f' : ''}) -> vec4f {
   let m0 = rows[id * 3u]; let m1 = rows[id * 3u + 1u]; let m2 = rows[id * 3u + 2u];
@@ -135,7 +142,7 @@ ${unlit ? `  return vec4f(min(${behind(fades, 's.emission')}, vec3f(200.0)), 1.0
     if (s.film > 0.0) { f = film_fresnel(c, s.film, film.y, f0); }
     // Below the horizon a reflection meets other parts, not the studio. They are mostly dark and a little warm.
     let open = smoothstep(-0.35, 0.25, d.y);
-    spec += f * (lights_along(lights, count, p, d, 0.02 + 1.1 * ay) * open + surroundings(d, env_a, env_b) + mix(vec3f(0.055, 0.047, 0.04), vec3f(0.0), open));
+    spec += f * (lights_along(lights, count, p, d, 0.02 + 1.1 * ay) * open + ${soft ? 'around(d, ay, env_a, env_b)' : 'surroundings(d, env_a, env_b)'} + mix(vec3f(0.055, 0.047, 0.04), vec3f(0.0), open));
   }
   spec /= f32(taps);
   var body = vec3f(0.0);
@@ -149,7 +156,7 @@ ${unlit ? `  return vec4f(min(${behind(fades, 's.emission')}, vec3f(200.0)), 1.0
         let u = fract(vec2f(0.5) + f32(i + 1) * vec2f(0.7548776662, 0.5698402910)); let r = sqrt(u.x); let a = 2.0 * PI * u.y;
         body += lights_along(lights, count, p, normalize(t * r * cos(a) + b * r * sin(a) + n * sqrt(1.0 - u.x)), 0.45);
       }
-      body = s.base * (body / 6.0 + surroundings(n, env_a, env_b));
+      body = s.base * (body / 6.0 + surroundings${soft ? '_soft' : ''}(n, env_a, env_b));
     }
   }
   return vec4f(min(${behind(fades, 'spec + body + s.emission')}, vec3f(200.0)), 1.0);`}
@@ -202,16 +209,18 @@ interface Stage {
   readonly lights: StorageBufferAttribute; readonly count: { value: number };
   /** Numbers of the surroundings. */
   readonly around: { readonly a: { value: Vector4 }; readonly b: { value: Vector4 } };
+  readonly behind: Mesh;
   readonly atlas: Atlas | null; giveBack(): void;
 }
 /** Lamps that move or change colour make a new scene value in every frame. Everything else in it is still the same. */
 const fits = (s: Stage, scene: SceneValue): boolean => s.value === scene || (environmentOf(s.value) === environmentOf(scene) && scene.lights.length * 16 <= s.lights.array.length
   && s.value.instances.length === scene.instances.length && scene.instances.every((set, i) => sameSet(set, s.value.instances[i])));
 const environmentOf = (scene: SceneValue): string => (scene.environment ?? DEFAULT_ENVIRONMENT).wgsl;
-const setSurroundings = ({ a, b }: Stage['around'], scene: SceneValue): void => { a.value.set(...(scene.environment?.a ?? NONE)); b.value.set(...(scene.environment?.b ?? NONE)); };
-const NONE = [0, 0, 0, 0] as const;
+const setSurroundings = ({ a, b }: Stage['around'], scene: SceneValue, t: number): void => { const [x, y] = surroundingsAt(scene, t); a.value.set(...x); b.value.set(...y); };
 /** Both passes must land on exactly the same depth. */
 const SAME_POSITION = context({ invariant: true }) as never;
+/** A triangle that covers the picture. */
+const FULL = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
 const KEPT_STAGES = 3, KEPT_SIZES = 3;
 /** A use of Three's internals, for which its version is pinned: the texture behind a target. The other use is in `lend.ts`. */
 interface Native extends ThreeStore { get(t: unknown): { texture: GPUTexture; buffer?: unknown } }
@@ -225,6 +234,8 @@ export class RasterPreview {
   private readonly pixel = uniform(0.001);
   /** Number of the look, and the distance that counts as the middle of the depth look. */
   private readonly look = uniform(new Vector2(0, 1));
+  /** Axes of the camera, as long as half the picture is wide and high at a distance of 1. */
+  private readonly right = uniform(new Vector3()); private readonly up = uniform(new Vector3()); private readonly ahead = uniform(new Vector3());
   /** Differs from mesh to mesh without a pipeline of its own. */
   private readonly part = uniform(0).onObjectUpdate(({ object }) => object?.id ?? 0);
   private readonly geometries = new Map<Shape, BufferGeometry>();
@@ -290,7 +301,7 @@ export class RasterPreview {
     const known = this.stages.find((s) => s.value === scene) ?? this.stages.find((s) => fits(s, scene));
     if (known) {
       this.stages = [...this.stages.filter((s) => s !== known), known];
-      if (known.value !== scene) { (known.lights.array as Float32Array).set(packLights(scene.lights)); known.lights.needsUpdate = true; known.count.value = scene.lights.length; setSurroundings(known.around, scene); known.value = scene; }
+      if (known.value !== scene) { (known.lights.array as Float32Array).set(packLights(scene.lights)); known.lights.needsUpdate = true; known.count.value = scene.lights.length; known.value = scene; }
       return known;
     }
     this.roomFor(scene);
@@ -299,10 +310,14 @@ export class RasterPreview {
     const room = new Float32Array(16 * 2 ** Math.ceil(Math.log2(Math.max(16, scene.lights.length))));
     room.set(packLights(scene.lights));
     const lights = new StorageBufferAttribute(room, 4), count = uniform(scene.lights.length, 'int'), around = { a: uniform(new Vector4()), b: uniform(new Vector4()) };
-    setSurroundings(around, scene);
-    const stage: Stage = { value: scene, scene: new Scene(), sets: [], shapes: new Set(), skipped: [], lights, count, around, atlas, giveBack: () => { lent?.takeBack(); atlas?.release(); } };
+    const environment = scene.environment ?? DEFAULT_ENVIRONMENT, soft = hasSoft(environment);
+    const common = wgsl(`${COMMON}\n${environmentWgsl(environment)}${soft ? '\nfn around(d: vec3f, rough: f32, a: vec4f, b: vec4f) -> vec3f { if (rough > 0.1) { return surroundings_soft(d, a, b); } return surroundings(d, a, b); }' : ''}`);
+    const behind = new Mesh(FULL, new NodeMaterial());
+    behind.material.vertexNode = vec4(positionGeometry.xy as never, 1, 1) as never; behind.material.depthWrite = false; behind.material.side = DoubleSide; behind.frustumCulled = false; behind.renderOrder = 1;
+    behind.material.fragmentNode = (wgslFn(BEHIND, [common]) as unknown as (...a: unknown[]) => Node)(varying(positionGeometry.xy as never), this.right, this.up, this.ahead, around.a, around.b, this.look) as never;
+    const stage: Stage = { value: scene, behind, scene: new Scene(), sets: [], shapes: new Set(), skipped: [], lights, count, around, atlas, giveBack: () => { lent?.takeBack(); atlas?.release(); } };
     const lightNode = storage(lights, 'vec4').toReadOnly();
-    const common = wgsl(`${COMMON}\n${environmentWgsl(scene.environment ?? DEFAULT_ENVIRONMENT)}`);
+    stage.scene.add(behind);
     const programs = new Map<string, unknown>(), once = (key: string, make: () => unknown): ((...a: unknown[]) => Node) => { if (!programs.has(key)) programs.set(key, make()); return programs.get(key) as (...a: unknown[]) => Node; };
     for (const set of scene.instances) {
       const geometry = this.geometryOf(set.shape);
@@ -313,7 +328,7 @@ export class RasterPreview {
       set.sample(0, data, 0);
       const attribute = new StorageBufferAttribute(data, 4), rows = storage(attribute, 'vec4').toReadOnly();
       const m = set.material, f = m.finish, id = f?.program.id ?? '', unlit = unlitOf(m), flags = mapped(set) ? mapFlags(m, atlas) : 0, key = `${id}${unlit ? ' unlit' : ''}${flags ? ' maps' : ''}`;
-      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0, f ? dissolves(f.program) : false), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
+      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0, soft, f ? dissolves(f.program) : false), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
       const at = instanceIndex.mul(3), h = vec4(positionGeometry, 1);
       const material = new NodeMaterial();
       let mirrored = false;
@@ -377,6 +392,10 @@ export class RasterPreview {
     c.position.set(...pose.position); c.up.set(...(pose.up ?? [0, 1, 0])); c.lookAt(...pose.target);
     c.updateProjectionMatrix(); c.updateMatrixWorld();
     this.pixel.value = 36 / pose.focalLength / w;
+    const half = Math.tan((c.fov * Math.PI) / 360);
+    c.matrixWorld.extractBasis(this.right.value, this.up.value, this.ahead.value);
+    this.right.value.multiplyScalar(half * c.aspect); this.up.value.multiplyScalar(half); this.ahead.value.negate();
+    setSurroundings(stage.around, stage.value, time); stage.behind.visible = !transparent;
     this.look.value.set(LOOKS.indexOf(view.look ?? 'picture'), d);
     this.renderer.setClearColor(0x000000, transparent ? 0 : 1);
     this.renderer.setRenderTarget(target);

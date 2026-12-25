@@ -1,4 +1,4 @@
-import type { AreaLight, BeamLight, CameraPose, Grade, SceneValue, Vec3 } from '@genesis/sdk';
+import type { AreaLight, BeamLight, CameraPose, Environment, FourNumbers, Grade, SceneValue, Vec3 } from '@genesis/sdk';
 
 /** Ways to draw the scene. Everything but `picture` shows data, already display-encoded, and skips the grade. */
 export const LOOKS = ['picture', 'clay', 'facets', 'normal', 'albedo', 'roughness', 'depth', 'parts'] as const;
@@ -38,6 +38,13 @@ export function cameraBasis(pose: CameraPose, width: number, metresPerUnit: numb
     lensRadius: Number.isFinite(pose.fStop) ? pose.focalLength / 1000 / pose.fStop / 2 / metresPerUnit : 0,
     focus: pose.focusDistance ?? dist, pixelAngle: (2 * half) / width,
   };
+}
+
+const NONE: FourNumbers = [0, 0, 0, 0];
+/** The numbers a and b of the surroundings at a time in seconds. */
+export function surroundingsAt(scene: SceneValue, t: number): readonly [a: FourNumbers, b: FourNumbers] {
+  const at = (x: Environment['a']): FourNumbers => (typeof x === 'function' ? x(t) : (x ?? NONE));
+  return [at(scene.environment?.a), at(scene.environment?.b)];
 }
 
 /**

@@ -1,7 +1,7 @@
 import { GenesisError, invertAffine, type AreaLight, type ImplicitShape, type InstanceSet, type Material, type Medium, type SceneValue, type SurfaceProgram, type TracedShape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
 import { buildBlas, BvhBuilder, graft, joinRoots, NODE_FLOATS, type Blas, type Bvh } from './bvh.ts';
-import { cameraBasis, lightFrame, type CameraBasis, type FrameView } from './frame.ts';
+import { cameraBasis, lightFrame, surroundingsAt, type CameraBasis, type FrameView } from './frame.ts';
 import { mapFlags, mapped, MapStore, trianglePlaces, type Atlas } from './maps.ts';
 import { LightTracer } from './lighttracer.ts';
 export { lightFrame };
@@ -29,7 +29,6 @@ export interface LiveSample {
 const UNIFORM_STRIDE = 256;
 const MAX_TILES = 64;
 const FRAME_BYTES = 144, LIVE_BYTES = 176;
-const NONE = [0, 0, 0, 0] as const;
 /** Storage buffers that the kernel binds for itself, out of the limit per shader stage. */
 const OWN_STORAGE_BUFFERS = 5, MAP_STORAGE_BUFFERS = 2;
 const radicalInverse = (i: number): number => { let r = 0, f = 0.5, n = i; while (n > 0) { r += f * (n & 1); n >>= 1; f /= 2; } return r; };
@@ -322,7 +321,7 @@ export class PathTracer {
     // A moving picture is small, and its cost is known from the one before. Waiting for each part would take longer than drawing it.
     const rows = live ? Math.ceil(this.height / 16) * 8 : Math.max(this.rowsPerTile, Math.ceil(this.height / MAX_TILES / 8) * 8);
     const tiles = Math.ceil(this.height / rows);
-    const data = new ArrayBuffer(UNIFORM_STRIDE * tiles), f = new Float32Array(data), u = new Uint32Array(data);
+    const around = surroundingsAt(scene, t).flat(), data = new ArrayBuffer(UNIFORM_STRIDE * tiles), f = new Float32Array(data), u = new Uint32Array(data);
     for (let i = 0; i < tiles; i++) {
       const o = (i * UNIFORM_STRIDE) / 4;
       f.set(cam.position, o); u[o + 3] = this.samples;
@@ -332,7 +331,7 @@ export class PathTracer {
       u.set([this.width, this.height, i * rows, Math.min(rows, this.height - i * rows)], o + 16);
       f.set([cam.lensRadius, cam.focus, options.clampIndirect ?? 6, cam.pixelAngle, t, options.knob ?? 0], o + 20);
       u[o + 26] = this.matsAt; u[o + 27] = this.lightsAt;
-      f.set([...(scene.environment?.a ?? NONE), ...(scene.environment?.b ?? NONE)], o + 28);
+      f.set(around, o + 28);
       if (live) { u[o + 3] = live.index; f.set([...live.jitter, 1, live.sparse ? 1 : 0, live.dt, this.samples + 1], o + 36); }
     }
     device.queue.writeBuffer(this.uniforms, 0, data);

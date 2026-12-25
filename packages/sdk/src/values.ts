@@ -248,13 +248,18 @@ export interface BeamLight {
 /**
  * Smooth procedural sky or studio dome. `wgsl` defines `fn environment(d: vec3f) -> vec3f`, or
  * `fn environment(d: vec3f, a: vec4f, b: vec4f) -> vec3f` to read the numbers `a` and `b`. Whatever moves belongs in them:
- * a number inside the text makes a new shader, and compiling one takes longer than drawing a picture.
+ * a number inside the text makes a new shader, and compiling one takes longer than drawing a picture. A function of the time
+ * in seconds moves them without cooking anything again, such as clouds that drift.
+ *
+ * The text may also define `environment_soft` with the same arguments: the same light without fine detail. Rough and matt
+ * surfaces and fog see that one, which costs less and makes less noise.
  */
 export interface Environment {
   readonly wgsl: string;
-  readonly a?: readonly [number, number, number, number];
-  readonly b?: readonly [number, number, number, number];
+  readonly a?: FourNumbers | ((t: number) => FourNumbers);
+  readonly b?: FourNumbers | ((t: number) => FourNumbers);
 }
+export type FourNumbers = readonly [number, number, number, number];
 
 /**
  * Fog, dust or haze that fills the scene. The WGSL must define `fn <id>(p: vec3f, a: vec4f, b: vec4f) -> f32`, the
@@ -270,6 +275,8 @@ export interface Medium {
   readonly anisotropy?: number;
   /** Scene units. Beyond this distance along a segment the medium is taken as empty. */
   readonly maxDistance?: number;
+  /** Also scatters the light of the environment. Without it, haze shows lamps only and is black under a grey sky. */
+  readonly sky?: boolean;
 }
 
 export interface SceneValue {
