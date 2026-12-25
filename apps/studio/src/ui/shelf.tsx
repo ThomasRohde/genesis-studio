@@ -30,7 +30,7 @@ export function Tree({ session }: Props): JSX.Element {
 async function portrait(s: Session, g: AnyGenerator, w: number, h: number): Promise<Uint8Array<ArrayBuffer>> {
   const output = Object.entries(g.outputs).find(([, o]) => o.type === 'scene')![0];
   const alone = (extra: SceneNode[], outputs: SceneDocument['output']): SceneDocument => defineScene({ name: 'portrait', title: g.title, seed: 1, duration: 8, fps: 24, loop: false, metresPerUnit: 0.001, nodes: [{ id: 'it', generator: g.id }, ...extra], output: [ref('it', output), ...outputs], shots: [{ id: 'a', start: 0, end: 8, camera: ref('cam', 'camera') }] });
-  const measured = await s.engine.exclusive(() => s.engine.cookAside(alone([{ id: 'cam', generator: 'camera.orbit' }], [])));
+  const measured = await s.engine.exclusive(() => s.engine.cookAside(alone([{ id: 'cam', generator: 'camera.orbit' }], [])), true);
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const set of measured.scene.instances) {
     const m = new Float32Array(set.count * 12); set.sample(0, m, 0);

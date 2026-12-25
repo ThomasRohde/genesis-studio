@@ -1,0 +1,28 @@
+type Job = () => Promise<void>;
+
+/**
+ * Runs jobs for the GPU one at a time. Those that somebody waits for go first, in call order. Small pictures beside the work go
+ * `later`: one of them starts only when nothing else waits, so a long row of them cannot hold up the picture of the open scene.
+ */
+export class Lane {
+  private readonly first: Job[] = [];
+  private readonly later: Job[] = [];
+  private busy = false;
+
+  run<T>(job: () => Promise<T>, later = false): Promise<T> {
+    return new Promise<T>((yes, no) => {
+      (later ? this.later : this.first).push(async () => { try { yes(await job()); } catch (e) { no(e as Error); } });
+      if (!this.busy) { this.busy = true; void this.work(); }
+    });
+  }
+  private async work(): Promise<void> {
+    await Promise.resolve(); // whoever asks in the same moment still counts
+    for (let job = this.next(); job; job = this.next()) {
+      await job();
+      // A view that draws again and again asks for its next turn a moment after the last one, and would otherwise always lose to the row.
+      if (!this.first.length && this.later.length) await new Promise((r) => setTimeout(r, 0));
+    }
+    this.busy = false;
+  }
+  private next(): Job | undefined { return this.first.shift() ?? this.later.shift(); }
+}

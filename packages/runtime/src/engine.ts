@@ -2,6 +2,7 @@ import {
   frameCount, frameTime, GenesisError, varyParams, createRandom, resolveParams, type Diagnostic, type GeneratorRegistry, type ParamValue, type SceneDocument, type SceneEdit, type SceneValue,
 } from '@genesis/sdk';
 import { Gpu } from '@genesis/gpu';
+import { Lane } from './lane.ts';
 import { needsTracing, PathTracer, PostChain, type FrameView } from '@genesis/render';
 import type { RasterPreview } from '@genesis/render/raster';
 import { checkLoop, Cooker, type CookedScene } from './cook.ts';
@@ -43,7 +44,7 @@ export class Engine {
   private readonly smallPost: PostChain;
   private history: History | null = null;
   private readonly listeners = new Set<() => void>();
-  private lane: Promise<unknown> = Promise.resolve();
+  private readonly lane = new Lane();
 
   private constructor(gpu: Gpu, registry: GeneratorRegistry) {
     this.gpu = gpu; this.registry = registry;
@@ -54,12 +55,8 @@ export class Engine {
     return new Engine(await Gpu.request(onLost), registry);
   }
 
-  /** Runs GPU jobs one at a time, in call order. */
-  exclusive<T>(job: () => Promise<T>): Promise<T> {
-    const run = this.lane.then(job, job);
-    this.lane = run.catch(() => undefined);
-    return run;
-  }
+  /** Runs GPU jobs one at a time. `later` is for small pictures beside the work, which wait until nothing else does. */
+  exclusive<T>(job: () => Promise<T>, later = false): Promise<T> { return this.lane.run(job, later); }
 
   subscribe(f: () => void): () => void { this.listeners.add(f); return () => this.listeners.delete(f); }
   private emit(): void { for (const f of this.listeners) f(); }
@@ -130,10 +127,10 @@ export class Engine {
         return this.gpu.readRgba8(await this.smallPost.finish(cooked.document.grade, 1));
       }
       return this.gpu.readRgba8(await this.preview(this.view(cooked, o), 1, this.smallPost));
-    });
+    }, true);
   }
   /** Runs the simulations of a document that stays closed on to `time`. A thumbnail at that time then shows them. Short steps let other work in between. */
-  runAside(doc: SceneDocument, time: number): Promise<void> { return this.exclusive(async () => { await this.aside.cook(doc, time); await this.aside.advance(time, undefined, true); }); }
+  runAside(doc: SceneDocument, time: number): Promise<void> { return this.exclusive(async () => { await this.aside.cook(doc, time); await this.aside.advance(time, undefined, true); }, true); }
   /** Cooks a document that stays closed. */
   cookAside(doc: SceneDocument, time = 0): Promise<CookedScene> { return this.aside.cook(doc, time); }
   async notDrawnInPreview(scene: SceneValue): Promise<readonly string[]> { return (await this.raster)?.skipped(scene) ?? []; }
