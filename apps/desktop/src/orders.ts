@@ -2,7 +2,7 @@
  * The few things that the menu of the studio cannot do itself. The page asks for them by name, see src/preload.cjs. Scenes run in the
  * same page and can ask too, so a name is all that is passed, nothing comes back, and an order needs a real click or key press.
  */
-export const ORDERS = ['window.new', 'folder.open', 'quit', 'zoom.in', 'zoom.out', 'zoom.reset', 'fullscreen', 'devtools', 'agents.claude', 'agents.codex', 'agents.json', 'updates.search', 'licences.open', 'about'] as const;
+export const ORDERS = ['window.new', 'folder.open', 'quit', 'zoom.in', 'zoom.out', 'zoom.reset', 'fullscreen', 'devtools', 'agents.claude', 'agents.codex', 'agents.json', 'agents.signin.claude', 'agents.signin.codex', 'agents.signin.antigravity', 'updates.search', 'licences.open', 'about'] as const;
 export type Order = (typeof ORDERS)[number];
 export const isOrder = (x: unknown): x is Order => (ORDERS as readonly unknown[]).includes(x);
 

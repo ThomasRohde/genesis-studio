@@ -1,12 +1,13 @@
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, session, shell, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { belongs, guardPage, guardSession, PAGE } from './guard.ts';
+import { belongs, guardPage, guardSession, PAGE, takePress } from './guard.ts';
 import { Host } from './host.ts';
 import { clashes, settle, WATCHED } from './keep.ts';
-import { build, isCurrent, keepUp, leave, recordOf, shippedIn, tools } from './layout.ts';
-import { isOrder, Presses, type Order } from './orders.ts';
+import { build, cleanOf, isCurrent, keepUp, leave, recordOf, shippedIn, tools } from './layout.ts';
+import { isOrder, type Order } from './orders.ts';
 import { launcherOf, nodeOf, placesOf, studioOf } from './place.ts';
+import { signIn, SIGNINS, type Agent } from './signin.ts';
 import { Updater } from './updater.ts';
 import { carry } from './wish.ts';
 
@@ -57,9 +58,8 @@ function studio(): void {
   const soon = (): void => { clearTimeout(timer); timer = setTimeout(keep, 400); };
 
   function open(): BrowserWindow {
-    const w = new BrowserWindow({ width: 1600, height: 1000, show: false, backgroundColor: '#0b0b0b', title: 'Genesis Studio', webPreferences: { ...PAGE, preload: join(import.meta.dirname, 'preload.cjs') } }), presses = new Presses();
-    w.webContents.on('input-event', (_e, i) => presses.see(i, Date.now()));
-    w.webContents.ipc.on('order', (e, name: unknown) => { if (e.senderFrame === w.webContents.mainFrame && belongs(e.senderFrame.url, origin, false) && isOrder(name) && presses.take(Date.now())) carryOut(name, w); });
+    const w = new BrowserWindow({ width: 1600, height: 1000, show: false, backgroundColor: '#0b0b0b', title: 'Genesis Studio', webPreferences: { ...PAGE, preload: join(import.meta.dirname, 'preload.cjs') } });
+    w.webContents.ipc.on('order', (e, name: unknown) => { if (e.senderFrame === w.webContents.mainFrame && belongs(e.senderFrame.url, origin, false) && isOrder(name) && takePress(w.webContents)) carryOut(name, w); });
     w.once('ready-to-show', () => { w.maximize(); w.show(); });
     w.on('focus', soon);
     w.on('close', (e) => { if (sure.has(w)) return; e.preventDefault(); void mayLose([w]).then((yes) => { if (yes && !w.isDestroyed()) { sure.add(w); w.close(); } }); });
@@ -155,6 +155,11 @@ function studio(): void {
     }
   });
 
+  function enter(agent: Agent, w: BrowserWindow): void {
+    if (signIn(agent, cleanOf(process.env))) return;
+    const { name, page } = SIGNINS[agent];
+    void dialog.showMessageBox(w, { type: 'info', message: `${name} is not on this computer yet.`, detail: 'Install it first. Its page says how. You do not need to restart Genesis Studio after that.', buttons: ['How to install it', 'Not now'], defaultId: 0, cancelId: 1, noLink: true }).then((a) => { if (a.response === 0) void shell.openExternal(page); });
+  }
   /** The person asked for this in window `w`. Each one is harmless when a scene asks instead, see src/orders.ts. */
   function carryOut(order: Order, w: BrowserWindow): void {
     const server = { command: nodeOf(places), args: [launcherOf(places)] }, c = w.webContents;
@@ -173,6 +178,7 @@ function studio(): void {
       case 'agents.claude': copy(`claude mcp add --scope user genesis-studio -- "${server.command}" "${server.args[0]}"`); break;
       case 'agents.codex': copy(`codex mcp add genesis-studio -- "${server.command}" "${server.args[0]}"`); break;
       case 'agents.json': copy(JSON.stringify({ mcpServers: { 'genesis-studio': server } }, null, 2)); break;
+      case 'agents.signin.claude': case 'agents.signin.codex': case 'agents.signin.antigravity': enter(order.slice('agents.signin.'.length) as Agent, w); break;
       case 'updates.search': void updater.check(true); break;
       case 'licences.open': void shell.openPath(join(places.program, 'licences')); break;
       case 'about': say(`Genesis Studio ${app.getVersion()}`, `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}\n\nThis program is not signed with a Windows certificate.`); break;

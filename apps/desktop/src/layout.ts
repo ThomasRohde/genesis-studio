@@ -3,6 +3,7 @@ import { dirname, join, relative } from 'node:path';
 import { hashOf, isWhole, relist, sync, type Kinds, type Report, type Shipped } from './keep.ts';
 import { unpack, unpackOne } from './pack.ts';
 import { launcherOf, nodeOf, studioOf, type Places } from './place.ts';
+import { withAgents } from './signin.ts';
 
 /** Builds the working copy from the program folder and the person's folder. See place.ts and keep.ts. */
 const DONE = '.complete.json';
@@ -89,8 +90,9 @@ export function tools(p: Places): void {
 export function hostEnv(p: Places, app: string, from: NodeJS.ProcessEnv | null): Record<string, string> {
   const own = { GENESIS_HOST: 'app', GENESIS_CHROME: app, ...(process.env['GENESIS_APP_DATA'] ? { GENESIS_APP_DATA: p.data, GENESIS_APP_FOLDER: p.person } : {}) };
   if (!from) return own;
-  // An app that was started by a tool must not hand its settings to the host.
-  const kept = Object.fromEntries(Object.entries(from).filter((x): x is [string, string] => x[1] !== undefined && !/^(GENESIS_|ELECTRON_|NODE_OPTIONS$)/i.test(x[0])));
+  const kept = cleanOf(from);
   const name = Object.keys(kept).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
-  return { ...kept, [name]: `${join(p.program, 'ffmpeg')}${process.platform === 'win32' ? ';' : ':'}${kept[name] ?? ''}`, ...own };
+  return { ...kept, [name]: `${join(p.program, 'ffmpeg')}${process.platform === 'win32' ? ';' : ':'}${withAgents(kept[name] ?? '', kept)}`, ...own };
 }
+/** An app that was started by a tool must not hand the settings of that tool to others. */
+export const cleanOf = (from: NodeJS.ProcessEnv): Record<string, string> => Object.fromEntries(Object.entries(from).filter((x): x is [string, string] => x[1] !== undefined && !/^(GENESIS_|ELECTRON_|NODE_OPTIONS$)/i.test(x[0])));

@@ -121,7 +121,7 @@ if (bare.length) say(`without a licence text: ${bare.join(', ')}`);
 
 // The uninstaller cannot read the archive of the app.
 mkdirSync(join(STUDIO, 'app'));
-for (const f of ['clean.ts', 'layout.ts', 'keep.ts', 'pack.ts', 'place.ts']) copyFileSync(join(import.meta.dirname, '../src', f), join(STUDIO, 'app', f));
+for (const f of ['clean.ts', 'layout.ts', 'keep.ts', 'pack.ts', 'place.ts', 'signin.ts']) copyFileSync(join(import.meta.dirname, '../src', f), join(STUDIO, 'app', f));
 
 // ---------------------------------------------------------------- no secrets
 // Whatever way a private key came here, it must not go to other people.

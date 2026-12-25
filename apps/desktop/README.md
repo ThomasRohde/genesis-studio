@@ -17,7 +17,7 @@ The first build downloads Node and FFmpeg from the addresses in `build/runtime.j
 `GENESIS_APP_DATA` and `GENESIS_APP_FOLDER` lead the program to other folders. Set both for a test, so that it stays away from your own files.
 
 ## The menu
-The page draws the only menu bar, the same as in a browser. What the page cannot do itself it asks for with `window.genesisApp.do(name)`, and the names are in `src/orders.ts`. Scenes run in the same page and can ask too. So a new name must be harmless when a scene uses it: it takes nothing from the page, gives nothing back, and works only right after a real click or key press. The program itself keeps the keys of the window, such as F11 and Ctrl+Plus.
+The page draws the only menu bar, the same as in a browser. What the page cannot do itself it asks for with `window.genesisApp.do(name)`, and the names are in `src/orders.ts`. Scenes run in the same page and can ask too. So a new name must be harmless when a scene uses it: it takes nothing from the page, gives nothing back, and works only right after a real click or key press. The program itself keeps the keys of the window, such as F11 and Ctrl+Plus. `agents.signin.*` opens a terminal with the fixed words from `src/signin.ts`, and the page learns nothing from it. The pages in `OWN_LINKS` of `src/guard.ts` open without a question. Every other address is shown to the person first.
 
 ## The release key
 Without a key the program only says that there is a new version and opens its page. With a key it can also install it. The owner does this once:
