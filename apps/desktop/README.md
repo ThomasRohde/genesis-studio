@@ -24,17 +24,17 @@ Without a key the program only says that there is a new version and opens its pa
 Without the private half nobody can make updates that the program accepts, not even the owner. People then have to install the next version by hand. If somebody else gets it, they still need the GitHub account to reach anyone. In both cases make a new pair and tell people to install by hand once.
 
 ## A release
-1. Look at `build/runtime.json`. BtbN deletes its daily builds of FFmpeg after some weeks and keeps the last one of a month for longer, so choose that one, with its hash. Take the newest Node of the same line.
+1. Look at `build/runtime.json`. BtbN deletes its daily builds of FFmpeg after some weeks and keeps the last one of a month for longer, so choose that one, with its hash. Take the newest Node of the same line. Then run `node apps/desktop/build/sources.ts list`.
 2. Raise `version` in `package.json`, and build the installer.
 3. Run `node apps/desktop/build/sign.ts release "What is new, in one or two sentences"`.
-4. Make a release on GitHub with the tag `v<version>` and upload the installer, `update.json`, `update.json.sig` and the source of FFmpeg, see below. The program looks at the newest full release, so a pre-release reaches nobody.
+4. Make a release on GitHub with the tag `v<version>` and upload the installer, `update.json`, `update.json.sig` and the files that `node apps/desktop/build/sources.ts get` puts into `out/installer/release/source`, see below. The program looks at the newest full release, so a pre-release reaches nobody.
 
 ## What others ask of us
 The program brings the licences in `resources/studio/licences`, and Electron's in `LICENSE.electron.txt` and `LICENSES.chromium.html` next to the program.
 
 | Part | Licence | What we do |
 |---|---|---|
-| FFmpeg with x264 and x265 | GPL 3 | It stays a program of its own that the studio starts, so the studio does not come under the GPL. We bring the licence, name the exact build, and put the matching source of FFmpeg, x264 and x265 beside the installer in the same release. A build with `--enable-nonfree` must not be given to anybody, and `build/stage.ts` refuses it |
+| FFmpeg with x264 and x265 | GPL 3 | It stays a program of its own that the studio starts, so the studio does not come under the GPL. We bring the licence, name the exact build, and put the source of FFmpeg, x264 and x265 and the build scripts beside the installer in the same release. The build has about 100 more libraries in it. `build/ffmpeg-sources.json` names the address and the exact version of each, and the program carries this list with the licence. The GPL allows a source on another server, but we have to look after it: when an address stops working, put that source beside the installer too. A build with `--enable-nonfree` must not be given to anybody, and `build/stage.ts` refuses it |
 | lightningcss, DOMPurify | MPL 2.0 | Not changed. We bring the licence and the address of the source |
 | Node, Electron, Chromium, Three.js, Monaco and the other packages | MIT, BSD, Apache and similar | We bring their notices |
 
