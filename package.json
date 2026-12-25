@@ -9,6 +9,7 @@
   },
   "packageManager": "pnpm@11.24.0",
   "scripts": {
+    "studio": "node packages/agent/src/cli.ts studio.open",
     "genesis": "node packages/agent/src/cli.ts",
     "typecheck": "tsc",
     "test": "vitest run",

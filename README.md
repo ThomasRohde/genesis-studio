@@ -16,15 +16,17 @@ git clone https://github.com/ThomasRohde/genesis-studio.git
 cd genesis-studio
 pnpm install
 pnpm check                   # types and tests, without the graphics card, in about a minute
-pnpm genesis studio.open     # opens the studio in its own window
+pnpm studio                  # opens the studio in its own window
 ```
 
-Render a picture. It is saved in `out/`, which is not part of the repository:
+The studio begins with a start page. It has all scenes, your projects and "New scene", a short guide to the window, and a text that you give to your coding agent so that it works on the scene in your window. The button "Start page" brings you back to it. The first time, the pictures of the scenes appear one after the other.
+
+You can also work without the window. This renders a picture. It is saved in `out/`, which is not part of the repository:
 ```
 pnpm genesis render.frame --scene perpetual-machine --samples 128 --out out/hero.png
 ```
 
-The first `pnpm genesis` command that needs it starts a render host in the background. The host stops by itself after 30 idle minutes, but never while a studio window is open. `pnpm genesis host.stop` stops it at once, and with an open window it needs `--force`. If something does not start, look in `.genesis/dev/host.log`.
+The first command that needs it starts a render host in the background. The host stops by itself after 30 idle minutes, but never while a studio window is open. `pnpm genesis host.stop` stops it at once, and with an open window it needs `--force`. If something does not start, look in `.genesis/dev/host.log`.
 
 ## Find your way
 - `pnpm genesis --help` lists all commands, and `pnpm genesis <command> --help` shows the arguments of one.

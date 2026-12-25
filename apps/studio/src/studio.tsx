@@ -31,8 +31,9 @@ try {
   root.innerHTML = '';
   const box = document.createElement('div');
   box.className = 'fatal';
-  box.innerHTML = '<h1>Genesis Studio needs WebGPU</h1><p></p><p>Use a current Chrome or Edge with hardware acceleration on. Genesis never falls back to WebGL.</p>';
-  box.querySelector('p')!.textContent = e instanceof Error ? e.message : String(e);
+  const message = e instanceof Error ? e.message : String(e), gpu = !('gpu' in navigator) || /webgpu|adapter/i.test(message);
+  box.innerHTML = gpu ? '<h1>Genesis Studio needs WebGPU</h1><p></p><p>Use a current Chrome or Edge with hardware acceleration on. Genesis never falls back to WebGL.</p>' : '<h1>The studio did not start</h1><p></p><p>The console of this window says more. Load the window again after a repair.</p>';
+  box.querySelector('p')!.textContent = message;
   root.append(box);
 }
 // New generator code takes the place of the old in the running window. Everything else about the window stays.

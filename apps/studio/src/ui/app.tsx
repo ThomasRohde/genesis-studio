@@ -8,12 +8,13 @@ import type { Session } from './session.ts';
 import { ProjectDialogs, saveOr, type Ask } from './projects.tsx';
 import { Transport } from './transport.tsx';
 import { LAYOUTS, VIEW_NAMES, VIEWS, type LayoutName } from './views.ts';
+import { startsHere, Welcome } from './welcome.tsx';
 import { Workspace } from './workspace.tsx';
 
 type Props = { session: Session };
 
 export function App({ session }: Props): JSX.Element {
-  const s = useSession(session), [exporting, setExporting] = useState(false), [ask, setAsk] = useState<Ask | null>(null);
+  const s = useSession(session), [exporting, setExporting] = useState(false), [ask, setAsk] = useState<Ask | null>(null), [start, setStart] = useState(startsHere), worked = useRef(!start);
   /** The same keys work in every window of the studio. */
   const listen = useCallback((w: Window): (() => void) => {
     const keys = (e: KeyboardEvent): void => {
@@ -41,9 +42,10 @@ export function App({ session }: Props): JSX.Element {
   }, [s]);
   useEffect(() => listen(window), [listen]);
   return <div class="studio">
-    <Bar session={s} onExport={() => setExporting(true)} ask={setAsk} />
-    <Workspace session={s} onWindow={listen} />
+    <Bar session={s} onExport={() => setExporting(true)} ask={setAsk} onStart={() => setStart(true)} />
+    {worked.current ? <Workspace session={s} onWindow={listen} /> : <div class="workspace" />}
     <Transport session={s} />
+    {start && <Welcome session={s} leave={(then) => { if (s.unsaved) setAsk({ what: 'leave', then }); else then(); }} onClose={() => { worked.current = true; setStart(false); }} />}
     {ask && <ProjectDialogs key={ask.what} session={s} ask={ask} setAsk={setAsk} />}
     {exporting && <Export session={s} onClose={() => setExporting(false)} />}
   </div>;
@@ -82,9 +84,10 @@ function ViewMenu({ session: s }: Props): JSX.Element {
 
 const LOOK_NAMES: Record<Look, string> = { picture: 'Picture', clay: 'Clay', facets: 'Facets', normal: 'Normals', albedo: 'Base colour', roughness: 'Roughness', depth: 'Depth', parts: 'Parts' };
 
-function Bar({ session: s, onExport, ask }: Props & { onExport: () => void; ask: (a: Ask) => void }): JSX.Element {
+function Bar({ session: s, onExport, onStart, ask }: Props & { onExport: () => void; onStart: () => void; ask: (a: Ask) => void }): JSX.Element {
   const h = s.engine.timeline;
   return <header class="bar">
+    <button onClick={onStart} title="All scenes and projects, and how to work with an agent">Start page</button>
     <select class="scene-name" aria-label="Scene" value={s.document.name} onChange={(e) => { const to = e.currentTarget.value, go = (): void => void s.open(to); e.currentTarget.value = s.document.name; if (s.unsaved) ask({ what: 'leave', then: go }); else go(); }}>
       {listScenes().map((x) => <option key={x.name} value={x.name}>{x.title}</option>)}
       {!listScenes().some((x) => x.name === s.document.name) && <option value={s.document.name}>{s.document.title}</option>}

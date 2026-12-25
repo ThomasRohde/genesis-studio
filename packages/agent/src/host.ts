@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -30,8 +30,10 @@ const fail = (code: string, message: string, hint?: string): GenesisError => new
 const say = (...a: unknown[]): void => console.log(new Date().toISOString(), ...a);
 
 const http = createServer((q, r) => void handle(q, r));
-http.listen(Number(process.env['GENESIS_PORT'] ?? 0), '127.0.0.1');
-await once(http, 'listening');
+/** The port of last time, because the browser keeps the layout of the studio and its pictures by address. Another one when it is taken. */
+const PORT_FILE = join(STATE_DIR, 'port'), lastPort = existsSync(PORT_FILE) ? Number(readFileSync(PORT_FILE, 'utf8')) : 0;
+const listen = async (p: number): Promise<void> => { http.listen(p, '127.0.0.1'); await once(http, 'listening'); };
+if (process.env['GENESIS_PORT']) await listen(Number(process.env['GENESIS_PORT'])); else try { await listen(lastPort > 1023 && lastPort < 65536 ? lastPort : 0); } catch { await listen(0); }
 const port = (http.address() as AddressInfo).port;
 const origin = `http://127.0.0.1:${port}`;
 /** Code of the pictures. A frozen host keeps the code it started with, so the hash is taken once, before the snapshot. */
@@ -240,7 +242,7 @@ const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
   open: async () => { const w = windows.front; return w ? ((await askWindow(w, 'scene.get', {})) as SceneDocument) : null; },
 });
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
-  'host.status': async () => ({ origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: windows.size > 0, windows: windows.list(), jobs: [...jobs.values()].map(report) }),
+  'host.status': async () => ({ name: process.env['GENESIS_HOST'] ?? 'dev', origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: windows.size > 0, windows: windows.list(), jobs: [...jobs.values()].map(report) }),
   'studio.open': async () => { spawn(browser(), [`--app=${origin}/#${token}`, '--start-maximized'], { detached: true, stdio: 'ignore' }).unref(); return { opened: `${origin}/` }; },
   'host.stop': async ({ force }, who) => {
     if (windows.size > 0 && !force && !who.person) throw fail('host.in-use', `${windows.size === 1 ? 'a studio window is' : `${windows.size} studio windows are`} open, and a person may be working there`, 'close the window first, or add --force. Unsaved edits are kept and offered in the next window');
@@ -498,6 +500,7 @@ process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
 process.on('unhandledRejection', (e) => say('unhandled', e));
 
 mkdirSync(STATE_DIR, { recursive: true });
+writeFileSync(PORT_FILE, String(port));
 writeFileSync(STATE_FILE, JSON.stringify({ port, token, pid: process.pid }), { mode: 0o600 });
 say(`Genesis host ready at ${origin}/`);
 ensureChrome();
