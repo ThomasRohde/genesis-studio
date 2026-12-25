@@ -7,7 +7,8 @@ import type { Pages } from '../src/drafts.ts';
 /** These tests write into the library, so they work in a disposable copy of the project. Other tests and open windows never see it. */
 const box = await vi.hoisted(async () => (await import('../../../tools/lab.ts')).sandbox());
 vi.mock('../src/client.ts', async (actual) => ({ ...await actual<object>(), ROOT: box.dir }));
-const { outside, writeTried } = await import('../src/drafts.ts');
+const { writeTried } = await import('../src/drafts.ts');
+const { outside } = await import('../src/code-read.ts');
 const { bundleTrial, generatorsOf, hashOf, listSource, locate, MADE, madeList, putAside, readSource, removeMade, stopChecker, writeSource } = await import('../src/source.ts');
 
 const ROOT = box.dir, NAME = 'zz-test-drop', FILE = `${MADE}/${NAME}.ts`, LIST = join(ROOT, MADE, 'index.ts');

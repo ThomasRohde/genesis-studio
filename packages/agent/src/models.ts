@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MODEL_ID, MODEL_LIMITS, readInfo, type ModelInfo } from '@genesis/geometry/model';
 import { GenesisError, toDiagnostics, type Diagnostic } from '@genesis/sdk';
@@ -68,10 +68,12 @@ export class Models {
     return next;
   }
   /** Puts in a file that is a model already, from a project that somebody shared. Its content was checked. */
-  keep(id: string, bytes: Uint8Array): void {
+  keep(id: string, bytes: Uint8Array): () => void {
     if (hashOf(bytes) !== id.slice(-12)) throw fail('model.damaged', `the file of the model "${id}" is not the one that it says`);
-    const file = this.file(id);
-    if (!existsSync(file) || hashOf(readFileSync(file)) !== id.slice(-12)) { mkdirSync(this.root, { recursive: true }); const half = join(this.root, `.${randomBytes(6).toString('hex')}.part`); writeFileSync(half, bytes); renameSync(half, file); }
+    const file = this.file(id), there = existsSync(file), half = join(this.root, `.${randomBytes(6).toString('hex')}.part`);
+    if (there && hashOf(readFileSync(file)) === id.slice(-12)) return () => undefined;
+    mkdirSync(this.root, { recursive: true }); writeFileSync(half, bytes); renameSync(half, file);
+    return () => { if (!there) rmSync(file, { force: true }); };
   }
   /** Moves the file aside. */
   remove(id: string, anyway: boolean): { readonly movedTo: string } {

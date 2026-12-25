@@ -10,6 +10,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument } from '@genesis/sdk';
 import { call, FROZEN, readState, ROOT, STATE_DIR, STATE_FILE, type HostState } from './client.ts';
 import { assertCodec, type Codec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
+import { readCode } from './code-apart.ts';
 import { guide, writeTried, type Pages } from './drafts.ts';
 import { Launcher } from './launch.ts';
 import { madeWith, Media, reveal } from './media.ts';
@@ -21,7 +22,7 @@ import { Projects } from './project.ts';
 import { Share, type Known, type Window as ShareWindow } from './share.ts';
 import { isSketch, serveSketch } from './sketch.ts';
 import { isSoundPath, runSound, SoundDesk } from './sound.ts';
-import { bundleTrial, checkSource, generatorsIn, listSource, locate, MADE, putAside, readSource, removeMade, stopChecker, writeSource } from './source.ts';
+import { bundleTrial, checkSource, listSource, locate, MADE, putAside, readSource, removeMade, stopChecker, writeSource } from './source.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 import { Kept } from './kept.ts';
 import { WorkDesk, type Start } from './work.ts';
@@ -254,7 +255,7 @@ const projects = new Projects(), models = new Models();
 const madeText = (path: string): string | null => { try { return readSource(path).text; } catch (e) { if (codeOf(e) === 'source.missing') return null; throw e; } };
 /** Projects as files, to give to somebody and to get from somebody. */
 const share = new Share({
-  made: MADE, text: madeText, generators: () => listSource().flatMap((f) => f.generators.map((id) => ({ id, path: f.path }))), generatorsIn,
+  made: MADE, text: madeText, generators: () => listSource().flatMap((f) => f.generators.map((id) => ({ id, path: f.path }))), read: readCode,
   model: (id) => models.read(id), addModel: (id, bytes) => models.keep(id, bytes), scene: (name) => projects.read(name).document, save: (wanted, document) => projects.add(wanted, document),
 });
 const shareWindow = (who: Caller): ShareWindow => {

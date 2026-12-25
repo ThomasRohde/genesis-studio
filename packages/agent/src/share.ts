@@ -4,7 +4,8 @@ import * as z from 'zod';
 import { decodeModel, MODEL_ID } from '@genesis/geometry/model';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
 import { packFiles, unpackFiles } from './model-files.ts';
-import { outside, type Written } from './drafts.ts';
+import type { CodeFile, CodeRead } from './code-apart.ts';
+import type { Written } from './drafts.ts';
 
 /**
  * A project as one file, to give to somebody: the saved scene, its models, and the generators from `made/` that it uses.
@@ -20,13 +21,24 @@ const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f
 const DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)\.ts$/;
 /** Words that the studio shows as its own text. A stranger wrote them, so they stay on one line and hide nothing. */
 const words = (most: number) => z.string().max(most).transform((x) => x.replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim());
-const reference = z.object({ node: z.string().max(200), output: z.string().max(200) });
+const nodeId = z.string().max(200).regex(/^[a-z][a-z0-9-]*$/), reference = z.object({ node: nodeId, output: z.string().max(200) });
+const value = z.union([z.number(), z.boolean(), z.string().max(100_000), z.tuple([z.number(), z.number(), z.number()])]);
+/** No honest scene is deeper. It looks without calling itself, because a deep one would end that. */
+function isShallow(x: unknown): boolean {
+  let row: unknown[] = [x];
+  for (let deep = 0; row.length > 0; deep++) { if (deep > 12) return false; row = row.flatMap((v) => (typeof v === 'object' && v !== null ? Object.values(v) : [])); }
+  return true;
+}
 /** Only what the host and the first look at the scene rely on. The studio checks the rest against its generators. */
 const scene = z.looseObject({
   genesis: z.literal(1), name: z.string().max(200), title: words(200).transform((x) => x || 'Without a title'), description: words(4000).optional(),
-  nodes: z.array(z.looseObject({ id: z.string().max(200), generator: z.string().max(200), label: words(400).optional(), params: z.record(z.string(), z.unknown()).optional(), inputs: z.record(z.string(), z.union([reference, z.array(reference)])).optional() })).max(5000),
+  nodes: z.array(z.looseObject({ id: nodeId, generator: z.string().max(200), label: words(400).optional(), params: z.record(z.string(), value).optional(), inputs: z.record(z.string(), z.union([reference, z.array(reference)])).optional() })).max(5000),
   output: z.array(reference).max(5000), shots: z.array(z.looseObject({ id: z.string().max(200), label: words(400).optional(), start: z.number(), end: z.number(), camera: reference })).max(1000),
-  tracks: z.array(z.looseObject({ node: z.string(), param: z.string(), keys: z.array(z.unknown()) })).max(5000).optional(),
+  tracks: z.array(z.looseObject({ node: nodeId, param: z.string().max(200), keys: z.array(z.looseObject({ t: z.number(), value })).max(100_000) })).max(5000).optional(),
+}).superRefine((d, no) => {
+  const ids = new Set(d.nodes.map((n) => n.id)), used = [...d.output, ...d.shots.map((s) => s.camera), ...(d.tracks ?? []), ...d.nodes.flatMap((n) => Object.values(n.inputs ?? {}).flat())];
+  if (ids.size !== d.nodes.length) no.addIssue({ code: 'custom', message: 'twice', path: ['nodes'] });
+  if (used.some((r) => !ids.has(r.node))) no.addIssue({ code: 'custom', message: 'unknown', path: ['connections'] });
 });
 
 export interface Code {
@@ -46,9 +58,11 @@ export interface Studio {
   text(path: string): string | null;
   /** Every generator of the studio with its file. */
   generators(): readonly { readonly id: string; readonly path: string }[];
-  generatorsIn(text: string): readonly { readonly id: string; readonly title: string }[];
+  /** Looks into code from outside, in a process of its own. */
+  read(files: readonly CodeFile[]): Promise<CodeRead[]>;
   model(id: string): Uint8Array | null;
-  addModel(id: string, bytes: Uint8Array): void;
+  /** Adds a model that is not there yet, and gives the way back. */
+  addModel(id: string, bytes: Uint8Array): () => void;
   scene(name: string): SceneDocument;
   /** Saves under a name that nothing has yet. */
   save(wanted: string, document: SceneDocument): string;
@@ -82,7 +96,7 @@ export class Share {
   async offer(body: Uint8Array, window: Pick<Window, 'known'>): Promise<Offer> {
     Share.roomFor(body.length);
     // A copy, because the parts point into it and nobody else may change it later.
-    const bytes = new Uint8Array(body), id = createHash('sha256').update(bytes).digest('hex'), given = this.read(bytes), known = await window.known(given.document, idsOf(given.code));
+    const bytes = new Uint8Array(body), id = createHash('sha256').update(bytes).digest('hex'), given = await this.read(bytes), known = await window.known(given.document, idsOf(given.code));
     this.tidy();
     this.waiting.delete(id); this.waiting.set(id, { given, until: this.now() + WAITS_MS, busy: false });
     while (this.waiting.size > 1 && (this.waiting.size > MOST.waiting || [...this.waiting.values()].reduce((n, w) => n + w.given.size, 0) > MOST.memory)) this.waiting.delete([...this.waiting].find(([, w]) => !w.busy)?.[0] ?? this.waiting.keys().next().value!);
@@ -96,7 +110,7 @@ export class Share {
     const w = this.waiting.get(id);
     if (!w || w.busy) throw fail('share.gone', w ? 'the studio brings this project in already' : 'the studio does not have this file any more', w ? undefined : 'choose the file again');
     w.busy = true;
-    const { document, models, code: files } = w.given, written: { path: string; hash: string }[] = [];
+    const { document, models, code: files } = w.given, written: { path: string; hash: string }[] = [], undo: (() => void)[] = [];
     try {
       if (code) {
         const never = files.find((f) => f.notes.length > 0);
@@ -107,14 +121,16 @@ export class Share {
       // Without its code a part is missing, also when the studio has another one of that name. That one would show something else.
       const known = await window.known(document, code ? [] : idsOf(files));
       if (!known.document) throw fail('share.empty', code ? 'this project shows nothing in this studio, also with its code' : 'without its code nothing of this project can be shown');
-      for (const m of models) this.studio.addModel(m.id, m.bytes);
+      for (const m of models) undo.push(this.studio.addModel(m.id, m.bytes));
       const name = this.studio.save(document.name, known.document);
       this.waiting.delete(id);
       return { name, title: document.title, left: known.left };
     } catch (e) {
       w.busy = false;
+      for (const f of undo) f();
       // The last one first, because it may import the others.
-      for (const f of written.reverse()) try { window.takeBack(f.path, f.hash); } catch { /* somebody changed it meanwhile, so it is theirs */ }
+      const stays = written.reverse().filter((f) => { try { window.takeBack(f.path, f.hash); return false; } catch { return true; } });
+      if (stays.length) throw new GenesisError([...toDiagnostics(e), { severity: 'error', code: 'share.stays', message: `${stays.map((f) => f.path).join(', ')} could not be taken back and still runs in your studio`, hint: 'take it out of the studio by hand' }]);
       throw e;
     }
   }
@@ -128,7 +144,7 @@ export class Share {
       if (own) throw fail('share.clash', `your studio has another generator "${own.id}" already`, 'open the project without its code. That part is then missing');
     }
   }
-  private read(bytes: Uint8Array<ArrayBuffer>): Package {
+  private async read(bytes: Uint8Array<ArrayBuffer>): Promise<Package> {
     const files = unpackFiles(bytes, 1 + MOST.models + MOST.code), utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
     if (!files) throw damaged('its parts do not fit together');
     if (new Set(files.map((f) => f.name)).size !== files.length) throw damaged('a part is there twice');
@@ -136,9 +152,10 @@ export class Share {
     if (first.name !== SCENE || first.bytes.length > MOST.scene) throw damaged('it does not start with a scene');
     let json: unknown;
     try { json = JSON.parse(textOf(first.bytes)); } catch (e) { throw e instanceof GenesisError ? e : damaged('its scene cannot be read'); }
+    if (!isShallow(json)) throw damaged('its scene is nested too deeply');
     const parsed = scene.safeParse(json);
     if (!parsed.success) throw damaged(`its scene is wrong at ${parsed.error.issues[0].path.join('.') || 'the start'}`);
-    const models: { id: string; bytes: Uint8Array<ArrayBuffer> }[] = [], code: Code[] = [];
+    const models: { id: string; bytes: Uint8Array<ArrayBuffer> }[] = [], texts: CodeFile[] = [];
     for (const f of rest) {
       const model = /^models\/([a-z0-9-]{1,80})\.model$/.exec(f.name)?.[1], file = /^code\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*\.ts)$/.exec(f.name)?.[1];
       if (model !== undefined && MODEL_ID.test(model)) {
@@ -151,10 +168,11 @@ export class Share {
         if (f.bytes.length > MOST.text) throw fail('share.size', `${file} is larger than ${MOST.text >> 10} kB`);
         if (HIDDEN.test(text)) throw fail('share.hidden', `${file} holds invisible characters, so it may do something else than it shows`, 'do not trust this file. Ask the person who sent it');
         // What the studio has already, letter by letter, brings nothing new.
-        if (this.studio.text(path) !== text) code.push({ path, text, generators: this.studio.generatorsIn(text), notes: outside(path, text).map((d) => `line ${d.path!.split(':')[1]}: ${d.message}`).slice(0, 20) });
+        if (this.studio.text(path) !== text) texts.push({ path, text });
       } else throw damaged('it holds a part that the studio does not know');
     }
-    if (models.length > MOST.models || code.length > MOST.code) throw fail('share.size', `a project may bring ${MOST.models} models and ${MOST.code} files of code`);
+    if (models.length > MOST.models || texts.length > MOST.code) throw fail('share.size', `a project may bring ${MOST.models} models and ${MOST.code} files of code`);
+    const read = await this.studio.read(texts), code = texts.map((f, i): Code => ({ ...f, generators: read[i].generators, notes: read[i].notes.map((d) => `line ${d.path!.split(':')[1]}: ${d.message}`) }));
     return { size: bytes.length, document: parsed.data as unknown as SceneDocument, models, code };
   }
 }

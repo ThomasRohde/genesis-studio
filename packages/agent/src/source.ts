@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { build, type Plugin } from 'vite';
 import { GenesisError, toDiagnostics, type Diagnostic } from '@genesis/sdk';
 import { ROOT } from './client.ts';
+import { generatorsIn, idsIn } from './code-read.ts';
 
 /**
  * Source access for the studio's editor. Source is code that the host's machine will run, so every rule here fails
@@ -30,13 +31,8 @@ export function madeList(...drafts: readonly string[]): string {
   return `// The studio writes this list when a file of this folder comes or goes. Do not edit it.\n${names.map((f) => `export * as ${f.slice(0, -3).replaceAll('-', '_')} from './${f}';\n`).join('') || 'export {};\n'}`;
 }
 const relist = (): void => { const full = join(HOME, MADE_LIST), text = madeList(); if (!existsSync(full) || readFileSync(full, 'utf8') !== text) writeFileSync(full, text); };
-/** Ids of the generators in a text. */
-const idsIn = (text: string): string[] => [...new Set([...text.matchAll(/^\s*id: '([a-z0-9-]+(?:\.[a-z0-9-]+)+)'/gm)].map((m) => m[1]))];
 /** The generators that a file defines, with their titles. */
 export const generatorsOf = (path: string): { readonly id: string; readonly title: string }[] => generatorsIn(readSource(path).text);
-export function generatorsIn(text: string): { readonly id: string; readonly title: string }[] {
-  return idsIn(text).map((id) => ({ id, title: /\btitle: '((?:[^'\\]|\\.)+)'/.exec(text.slice(text.indexOf(`id: '${id}'`)))?.[1].replaceAll("\\'", "'") ?? id }));
-}
 export const hashOf = (text: string): string => createHash('sha256').update(text).digest('hex');
 const plain = (path: string): boolean => /^[A-Za-z0-9_][A-Za-z0-9_.-]*(\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*\.ts$/.test(path) && !path.includes('..');
 const editable = (path: string): boolean => within(WRITABLE, path) && !/\.(test|config|d)\.ts$/.test(path);

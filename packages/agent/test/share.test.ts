@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { encodeModel, type RawModel } from '@genesis/geometry/model';
 import { createLibrary } from '@genesis/library';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
@@ -12,7 +12,8 @@ import { findScene } from '../../../apps/studio/src/scenes.ts';
 import { sandbox } from '../../../tools/lab.ts';
 import { packFiles, unpackFiles, type NamedBytes } from '../src/model-files.ts';
 import { Share, type Offer, type Studio, type Taken, type Window } from '../src/share.ts';
-import { generatorsIn } from '../src/source.ts';
+import { readCode } from '../src/code-apart.ts';
+import { generatorsIn, outside } from '../src/code-read.ts';
 
 const MADE = 'packages/library/src/made', utf8 = new TextEncoder(), library = createLibrary();
 const guide = readFileSync('docs/writing-generators.md', 'utf8'), DROP = /```ts\n(import \{ defineGenerator[\s\S]*?)```/.exec(guide)![1];
@@ -26,8 +27,8 @@ const codeOf = async (f: () => unknown): Promise<string> => { try { await f(); r
 /** A studio in memory. */
 function studio(files: Record<string, string> = {}, models: Record<string, Uint8Array> = {}, scenes: Record<string, SceneDocument> = {}) {
   const s: Studio = {
-    made: MADE, text: (p) => files[p] ?? null, generators: () => [...library.list().map((g) => ({ id: g.id, path: 'packages/library/src/index.ts' })), ...Object.entries(files).flatMap(([path, t]) => generatorsIn(t).map(({ id }) => ({ id, path })))], generatorsIn,
-    model: (id) => models[id] ?? null, addModel: (id, b) => { models[id] = b; }, scene: (n) => scenes[n], save: (wanted, d) => { const name = scenes[wanted] ? `${wanted}-2` : wanted; scenes[name] = d; return name; },
+    made: MADE, text: (p) => files[p] ?? null, generators: () => [...library.list().map((g) => ({ id: g.id, path: 'packages/library/src/index.ts' })), ...Object.entries(files).flatMap(([path, t]) => generatorsIn(t).map(({ id }) => ({ id, path })))], read: async (all) => all.map((f) => ({ generators: generatorsIn(f.text), notes: outside(f.path, f.text) })),
+    model: (id) => models[id] ?? null, addModel: (id, b) => { models[id] = b; return () => { delete models[id]; }; }, scene: (n) => scenes[n], save: (wanted, d) => { const name = scenes[wanted] ? `${wanted}-2` : wanted; scenes[name] = d; return name; },
   };
   const known: Window['known'] = async (d, except) => {
     const made = Object.values(files).flatMap((t) => generatorsIn(t).map((g) => g.id)), stands = library.list().find((g) => g.outputs['scene'] && Object.values(g.inputs).every((i) => i.optional || i.many))!;
@@ -113,6 +114,50 @@ describe('a project from somebody else', () => {
     const there = studio(), o = await there.share.offer(body, there.w);
     expect(o.models).toBe(1); await there.share.accept(o.id, true, there.w);
     expect(there.models[STONE]).toEqual(stone); expect(there.scenes['gift']).toEqual(scene);
+  });
+});
+
+/** What a hostile file can do before the person has answered. Each of these once stopped the host or the window. */
+describe('a file that wants to do harm by its size or shape', () => {
+  const K = 1024, quick = async (ms: number, f: () => unknown): Promise<unknown> => { const t = performance.now(), r = await f(); expect(performance.now() - t).toBeLessThan(ms); return r; };
+  const needy = library.list().map((g) => library.resolve(g.id)).find((g) => { const all = Object.values(g.inputs); return all.length === 1 && !all[0].optional && !all[0].many; })!, port = Object.keys(needy.inputs)[0], out = Object.keys(needy.outputs)[0];
+  const chain = (n: number): SceneDocument => ({ ...plain, nodes: [...plain.nodes, { id: 'n0', generator: 'nobody.has-this' }, ...Array.from({ length: n }, (_, i) => ({ id: `n${i + 1}`, generator: needy.id, inputs: { [port]: { node: `n${i}`, output: out } } }))] });
+
+  it.each([['brackets', '['.repeat(200 * K) + ']'.repeat(200 * K)], ['signs', `const a = ${'!'.repeat(400 * K)}1;`], ['functions', `const a = ${'a=>'.repeat(130 * K)}1;`]])('nested %s end only the process that reads them', async (_, text) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await codeOf(() => readCode([{ path: `${MADE}/a.ts`, text }]))).toBe('source.unreadable'); log.mockRestore();
+    expect(await readCode([{ path: `${MADE}/a.ts`, text: `${DROP}\nvoid fetch('x');` }])).toEqual([{ generators: [{ id: 'made.rippled-drop', title: 'Rippled drop' }], notes: [expect.objectContaining({ code: 'source.outside-name', path: `${MADE}/a.ts:33:6` })] }]);
+  });
+  it('a reader that takes too long is stopped', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await codeOf(() => readCode([{ path: 'a.ts', text: DROP }], 1))).toBe('source.unreadable'); log.mockRestore();
+  });
+  it('searches a large text in a short time', async () => {
+    await quick(1000, () => { expect(generatorsIn('\n'.repeat(512 * K - 1))).toEqual([]); expect(generatorsIn(`${' '.repeat(80)}\n`.repeat(6 * K))).toEqual([]); });
+    await quick(1000, () => { expect(generatorsIn(Array.from({ length: 24_000 }, (_, i) => `id: 'a.b${i.toString(36)}'`).join('\n'))).toHaveLength(200); });
+    const found = (await quick(8000, () => outside('p.ts', 'open;\n'.repeat(80_000)))) as { path: string }[];
+    expect(found).toHaveLength(20); expect(found[19].path).toBe('p.ts:20:1');
+  });
+  it('takes a long chain of parts off in one walk', async () => {
+    const r = (await quick(3000, () => knownPart(chain(4900), library))) as ReturnType<typeof knownPart>;
+    expect(r.left).toHaveLength(4901); expect(r.document!.nodes.map((n) => n.id)).toEqual(plain.nodes.map((n) => n.id));
+  });
+  it('never turns in a circle over a part without its input or with an odd name', () => {
+    for (const id of ['a.b', '', 'a']) expect(() => knownPart({ ...plain, nodes: [...plain.nodes, { id, generator: needy.id }] }, library)).toThrow(GenesisError);
+    const round = { ...plain, nodes: [...plain.nodes, ...['a', 'b'].map((id) => ({ id, generator: needy.id, inputs: { [port]: { node: id === 'a' ? 'b' : 'a', output: out } } }))] };
+    try { knownPart(round, library); } catch (e) { expect(e).toBeInstanceOf(GenesisError); }
+  });
+  it('refuses odd or double names, open connections and deep values before the window sees them', async () => {
+    const { share, w } = studio(), said = (scene: unknown) => codeOf(() => share.offer(pack(scene), w)), more = (...nodes: unknown[]): unknown => ({ ...plain, nodes: [...plain.nodes, ...nodes] }), first = plain.nodes[0];
+    for (const scene of [more({ id: 'a.b', generator: 'x.y' }), more({ id: '', generator: 'x.y' }), more(first), { ...plain, output: [{ node: 'nobody', output: 'scene' }] }, more({ id: 'a', generator: 'x.y', inputs: { in: { node: 'nobody', output: 'scene' } } }), more({ id: 'a', generator: 'x.y', params: { p: { a: 1 } } })]) expect(await said(scene)).toBe('share.file');
+    const deep = `${'['.repeat(100_000)}${']'.repeat(100_000)}`, text = JSON.stringify({ ...plain, odd: 'HERE' }).replace('"HERE"', deep);
+    expect(await said(text)).toBe('share.file');
+  });
+  it('names a file that could not be taken back, and takes models back', async () => {
+    const s = studio(), scene = { ...withDrop, nodes: [...withDrop.nodes, { id: 'stone', generator: 'model.imported', params: { model: STONE } }] }, o = await s.share.offer(pack(scene, [`models/${STONE}.model`, stone], ['code/rippled-drop.ts', DROP]), s.w);
+    (s.share as unknown as { studio: { save: () => string } }).studio.save = () => { throw new Error('the disk is full'); };
+    const e = (await s.share.accept(o.id, true, { ...s.w, takeBack: () => { throw new Error('changed'); } }).catch((x: unknown) => x)) as GenesisError;
+    expect(e.diagnostics.at(-1)).toMatchObject({ code: 'share.stays', message: expect.stringContaining('rippled-drop.ts') }); expect(s.models).toEqual({});
   });
 });
 

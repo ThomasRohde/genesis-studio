@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseAst } from 'vite';
 import { GenesisError, type Diagnostic } from '@genesis/sdk';
 import { ROOT } from './client.ts';
+import { readCode } from './code-apart.ts';
 import { bundleTrial, checkSource, generatorsOf, listSource, locate, MADE, readSource, removeMade, writeSource, type SourceProblem, type TrialBundle } from './source.ts';
 
 /**
@@ -31,42 +31,6 @@ const errorsIn = (list: readonly Diagnostic[]): Diagnostic[] => list.filter((d) 
 /** The first errors usually cause the others. */
 const refuse = (list: readonly Diagnostic[]): GenesisError => new GenesisError([{ severity: 'error', code: 'source.trial', message: `the code does not work yet, so nothing was written${list.length > 12 ? `. These are the first 12 of ${list.length} errors` : ''}`, hint: 'correct the text and send it again' }, ...list.slice(0, 12)]);
 
-/** What reaches out of a picture: the page, the network, storage, and code made from text. No generator needs any of it. */
-const OUTSIDE = new Set(['window', 'document', 'globalThis', 'self', 'top', 'parent', 'frames', 'opener', 'location', 'history', 'navigator', 'localStorage', 'sessionStorage', 'indexedDB', 'caches', 'cookieStore', 'fetch', 'XMLHttpRequest', 'WebSocket', 'WebTransport', 'EventSource', 'RTCPeerConnection', 'Worker', 'SharedWorker', 'BroadcastChannel', 'MessageChannel', 'postMessage', 'open', 'eval', 'Function', 'setTimeout', 'setInterval', 'requestAnimationFrame', 'process', 'require', 'Image', 'Audio', 'Date', 'performance', 'crypto']);
-interface Node { readonly type: string; readonly start: number; readonly [key: string]: unknown }
-/**
- * Saved code runs in the studio's own page, so an agent's code may not name what leads out of it. This stops what is written
- * by mistake or on a bad idea. It is no wall against somebody who hides a name on purpose. A name that the file itself declares is its own.
- */
-export function outside(path: string, text: string): Diagnostic[] {
-  const found: { name: string; at: number }[] = [], own = new Set<string>();
-  const names = (x: unknown): void => { const n = x as Node | null; if (!n || typeof n !== 'object') return; if (n.type === 'Identifier') own.add(n['name'] as string); else if (n.type === 'ObjectPattern') for (const p of n['properties'] as Node[]) names(p['value'] ?? p['argument']); else if (n.type === 'ArrayPattern') for (const e of n['elements'] as unknown[]) names(e); else if (n.type === 'AssignmentPattern') names(n['left']); else if (n.type === 'RestElement') names(n['argument']); };
-  const walk = (x: unknown, parent: Node | null, key: string): void => {
-    if (Array.isArray(x)) { for (const y of x) walk(y, parent, key); return; }
-    if (typeof x !== 'object' || x === null || typeof (x as Node).type !== 'string') return;
-    const n = x as Node;
-    // Types never run.
-    if (n.type.startsWith('TS') && !['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression', 'TSEnumDeclaration', 'TSEnumBody', 'TSEnumMember'].includes(n.type)) return;
-    if (n.type === 'VariableDeclarator') names(n['id']);
-    if (n.type.includes('Function')) { names(n['id']); for (const p of n['params'] as unknown[]) names(p); }
-    if (n.type === 'ImportExpression') found.push({ name: 'import()', at: n.start });
-    if (n.type === 'Identifier') {
-      const label = (key === 'property' && parent?.type === 'MemberExpression' && !parent['computed']) || (key === 'key' && !parent?.['computed']), name = n['name'] as string;
-      if (label ? name === 'constructor' && parent?.type === 'MemberExpression' : OUTSIDE.has(name)) found.push({ name, at: n.start });
-      return;
-    }
-    for (const [k, v] of Object.entries(n)) if (k !== 'type') walk(v, n, k);
-  };
-  // The type checker says it better when the text is no TypeScript.
-  let tree: unknown;
-  try { tree = parseAst(text, { lang: 'ts' }); } catch { return []; }
-  walk(tree, null, '');
-  return found.filter((f) => !own.has(f.name)).map(({ name, at }) => {
-    const before = text.slice(0, at).split('\n');
-    return { severity: 'error', code: 'source.outside-name', message: `"${name}" has no place in the code of a picture`, path: `${path}:${before.length}:${before.at(-1)!.length + 1}`, hint: ['Date', 'performance', 'setTimeout', 'setInterval', 'requestAnimationFrame'].includes(name) ? 'motion is a function of the time t that sample gets' : name === 'crypto' ? 'use context.random' : 'a generator makes everything from its parameters' };
-  });
-}
-
 let lane: Promise<unknown> = Promise.resolve();
 /** One at a time, because each write changes what the next one is tried against. */
 export function writeTried(path: string, text: string, base: string | null, pages: Pages): Promise<Written> { const r = lane.then(() => tried(path, text, base, pages)); lane = r.catch(() => undefined); return r; }
@@ -75,7 +39,7 @@ async function tried(path: string, text: string, base: string | null, pages: Pag
   const at = locate(path, 'write'), old = at.exists ? readSource(at.path) : null;
   if ((old?.hash ?? null) !== base) throw fail('source.conflict', old === null ? `there is no file ${at.path}` : base === null ? `${at.path} exists already` : `${at.path} changed on disk after you read it`, old === null ? 'use base null for a new file' : 'read it again and repeat the change');
   if (old?.text === text) return { path: at.path, hash: old.hash, generators: [], notes: ['The text is the same as before, so nothing changed.'] };
-  const out = outside(at.path, text);
+  const [{ notes: out }] = await readCode([{ path: at.path, text }]);
   if (out.length) throw refuse(out);
   const types = errorsIn((await checkSource(at.path, text)).map((p) => placed(at.path, p)));
   if (types.length) throw refuse(types);
