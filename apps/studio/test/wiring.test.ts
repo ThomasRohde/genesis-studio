@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyEdit, validateDocument } from '@genesis/runtime';
 import { createLibrary } from '@genesis/library';
 import { defineScene, ref, type SceneDocument, type SceneEdit } from '@genesis/sdk';
-import { adding, connect, film, isShown, retime, show, sourcesFor } from '../src/ui/wiring.ts';
+import { adding, connect, film, isShown, readyMaterial, retime, settingFor, show, sourcesFor } from '../src/ui/wiring.ts';
 
 const registry = createLibrary();
 const doc = (more: Partial<SceneDocument> = {}): SceneDocument => defineScene({
@@ -20,6 +20,20 @@ describe('connecting generators', () => {
       expect(wrong(next), id).toEqual([]);
       if (Object.values(registry.resolve(id).outputs).some((o) => o.type === 'scene')) expect(isShown(next, a.id), id).toBe(true);
     }
+  });
+  it('every place for a material leads to the ready ones', () => {
+    let with_ = 0, without = 0;
+    for (const { id } of registry.list()) {
+      const g = registry.resolve(id);
+      for (const [port, p] of Object.entries(g.inputs)) if (p.type === 'material' && !p.many) {
+        if (settingFor(g, port)) { with_++; continue; }
+        const d = doc(), a = adding(d, registry, g, null, 'main'), next = after(d, a.edits), r = readyMaterial(next, registry, a.id, port), done = after(next, r.edits);
+        without++; expect(wrong(done), id).toEqual([]); expect(done.nodes.find((n) => n.id === a.id)!.inputs![port]).toMatchObject({ node: r.id });
+        expect(done.nodes.length).toBe(next.nodes.length + 1); expect(done.output).toEqual(next.output);
+      }
+    }
+    expect(with_).toBeGreaterThan(4); expect(without).toBeGreaterThan(1);
+    expect(settingFor(registry.resolve('shape.sphere'), 'material')).toBe('material'); expect(settingFor(registry.resolve('scene.move'), 'scene')).toBeUndefined();
   });
   it('a camera that changes another one films the shot', () => {
     const d = doc(), a = adding(d, registry, registry.resolve('camera.handheld'), null, 'main'), next = after(d, a.edits);

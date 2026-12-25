@@ -6,7 +6,7 @@ import { Control, NumberField, useSession } from './parts.tsx';
 import './inspector.css';
 import { labelOf, type Session } from './session.ts';
 import { workOf } from './work.ts';
-import { connect, film, isShown, listOf, mayBeEmpty, nameOf, retime, show, sourcesFor, type Source } from './wiring.ts';
+import { connect, film, isShown, listOf, mayBeEmpty, nameOf, readyMaterial, retime, settingFor, show, sourcesFor, type Source } from './wiring.ts';
 
 const GRADE: Record<keyof Grade, { label: string; min: number; max: number }> = {
   exposure: { label: 'Exposure', min: -4, max: 4 }, contrast: { label: 'Contrast', min: 0.6, max: 1.8 }, saturation: { label: 'Saturation', min: 0, max: 2 }, temperature: { label: 'Warmth', min: -1, max: 1 },
@@ -26,6 +26,11 @@ function Time({ s }: { s: Session }): JSX.Element {
     <div class="row"><span>Scene seed</span><Control def={{ type: 'int', default: 1, min: 0, max: 9999 }} value={d.seed} label="Scene seed" onChange={(v) => s.edit([{ op: 'set-scene', value: { seed: v as number } }])} /></div></section>;
 }
 
+/** Brings a setting of the same node into sight and puts the keyboard on it. */
+function goTo(from: HTMLElement, param: string): void {
+  const row = from.closest('.inspector')?.querySelector<HTMLElement>(`[data-param="${param}"]`);
+  row?.scrollIntoView({ block: 'center' }); row?.querySelector<HTMLElement>('select, input, button')?.focus({ preventScroll: true });
+}
 const keyOf = (r: NodeRef): string => `${r.node}.${r.output}`;
 /** What a node takes from others, and where its own result goes. */
 function Wiring({ s, n }: { s: Session; n: SceneNode }): JSX.Element | null {
@@ -36,7 +41,7 @@ function Wiring({ s, n }: { s: Session; n: SceneNode }): JSX.Element | null {
   const link = (x: SceneNode): JSX.Element => <button key={x.id} class="link" onClick={() => s.set({ selected: x.id })}>{nameOf(x, s.generatorOf(x))}</button>;
   return <section class="wiring"><h3>Connections</h3>
     {ports.map(([port, p]) => {
-      const now = listOf(n.inputs?.[port]), from = sourcesFor(d, registry, n.id, p.type), label = labelOf(port, { type: 'bool', default: false }), free = from.filter((x) => !now.some((r) => keyOf(r) === keyOf(x.ref)));
+      const now = listOf(n.inputs?.[port]), from = sourcesFor(d, registry, n.id, p.type), label = labelOf(port, { type: 'bool', default: false }), free = from.filter((x) => !now.some((r) => keyOf(r) === keyOf(x.ref))), setting = settingFor(g, port);
       const to = (refs: readonly NodeRef[]): void => { s.edit(connect(d, registry, n.id, port, p.many ? refs : refs[0] ?? null), `Connect ${me}`); };
       const options = (list: readonly Source[]): JSX.Element[] => list.map((x) => <option key={keyOf(x.ref)} value={keyOf(x.ref)}>{x.name}</option>), pick = (k: string): NodeRef[] => from.filter((x) => keyOf(x.ref) === k).map((x) => x.ref);
       if (p.many) return <div class="row many" key={port} title={p.description}><span>{label}</span><div>
@@ -44,7 +49,10 @@ function Wiring({ s, n }: { s: Session; n: SceneNode }): JSX.Element | null {
         {free.length > 0 && <select aria-label={`Add to ${label}`} value="" onChange={(e) => to([...now, ...pick(e.currentTarget.value)])}><option value="">Add</option>{options(free)}</select>}
         {!now.length && !free.length && <small>Nothing in the scene fits.</small>}</div></div>;
       return <div class="row" key={port} title={p.description ?? `Takes the ${p.type} of another node.`}><span>{label}</span>
-        {from.length || now.length ? <select aria-label={`${label} from`} value={now[0] ? keyOf(now[0]) : ''} onChange={(e) => to(pick(e.currentTarget.value))}>{(mayBeEmpty(p) || !now[0]) && <option value="">Nothing</option>}{options(from)}</select> : <small class="wide">Nothing in the scene fits.</small>}</div>;
+        {from.length || now.length ? <select aria-label={`${label} from`} value={now[0] ? keyOf(now[0]) : ''} onChange={(e) => to(pick(e.currentTarget.value))}>{(mayBeEmpty(p) || !now[0]) && <option value="">{setting ? 'As in the settings' : 'Nothing'}</option>}{options(from)}</select>
+          : setting ? <button class="link wide" title="Go to this setting. A material from another node would take its place." onClick={(e) => goTo(e.currentTarget, setting)}>{String(s.valueOf(n, setting))}, choose another</button>
+          : p.type === 'material' ? <button class="wide" title="Adds a ready material, such as oak, linen or marble, and connects it here." onClick={() => { const a = readyMaterial(d, registry, n.id, port); if (s.edit(a.edits, `Ready material for ${me}`)) s.set({ selected: a.id }); }}>Add a ready material</button>
+          : <small class="wide">Nothing in the scene fits.</small>}</div>;
     })}
     {users.length > 0 && <div class="row"><span>Used by</span><p class="wide">{users.map(link)}</p></div>}
     {draws && <div class="row" title={through ? 'It is in the picture through a node that uses it.' : direct && d.output.length === 1 ? 'It is the only thing in the picture.' : undefined}><span>In the picture</span><input type="checkbox" class="switch" aria-label="In the picture" checked={direct || through} disabled={through || (direct && d.output.length === 1)} onChange={(e) => { const edits = show(d, registry, n.id, e.currentTarget.checked); if (edits) s.edit(edits, `${direct ? 'Take' : 'Put'} ${me} ${direct ? 'out of' : 'into'} the picture`); }} /></div>}
@@ -66,7 +74,7 @@ export function Inspector({ session }: { session: Session }): JSX.Element {
     <Wiring key={n.id} s={s} n={n} />
     {[...groups].map(([name, list]) => <section key={name}><h3>{name}</h3>{list.map(([k, d]) => {
       const changed = JSON.stringify(values[k]) !== JSON.stringify(d.default), label = labelOf(k, d), key = s.keyAt(n.id, k), work = workOf(s).changed.get(`${n.id}.${k}`);
-      return <div class={`row${changed ? ' changed' : ''}`} key={k} title={d.description}>
+      return <div class={`row${changed ? ' changed' : ''}`} key={k} data-param={k} title={d.description}>
         <span onDblClick={() => (key !== 'none' ? s.setParam(n, k, d.default as ParamValue) : changed && s.edit([{ op: 'reset-param', node: n.id, param: k }]))}>{label}{'unit' in d && d.unit ? <small> {d.unit}</small> : null}{key !== 'none' && <small class="animated" title="Keys on the timeline give this value. A change here adds a key at this moment, or moves the whole animation."> animated</small>}{work && <i class="work-mark" title={`Changed in this round of work: ${work}`} />}</span>
         <Control def={d} value={s.valueOf(n, k)} label={label} onChange={(v) => s.setParam(n, k, v)} />
         {d.live && d.type !== 'text' && <button class={`key ${key}`} aria-label={key === 'here' ? `Remove the key for ${label}` : `Set a key for ${label}`} title={key === 'here' ? 'Remove this key' : 'Set a key here'} onClick={() => s.toggleKey(n, k)} />}

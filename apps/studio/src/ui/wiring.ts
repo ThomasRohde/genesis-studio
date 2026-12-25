@@ -47,6 +47,13 @@ export function connect(d: SceneDocument, registry: GeneratorRegistry, node: str
   return edits;
 }
 
+/** A setting that already chooses what the input would take, such as the ready materials of a shape. It counts as long as the input is empty. */
+export const settingFor = (g: AnyGenerator, port: string): string | undefined => (g.params[port]?.type === 'enum' ? port : undefined);
+/** A ready material for an input that has no setting of its own, already connected. */
+export function readyMaterial(d: SceneDocument, registry: GeneratorRegistry, node: string, port: string): { readonly id: string; readonly edits: SceneEdit[] } {
+  const g = registry.resolve('material.stock'), added = adding(d, registry, g, null, ''), id = added.id, output = Object.entries(g.outputs).find(([, o]) => o.type === 'material')![0];
+  return { id, edits: [...added.edits, ...connect(d, registry, node, port, { node: id, output })] };
+}
 /** Puts the scene of a node into the picture, or takes it out. Null when it is the only thing there. */
 export function show(d: SceneDocument, registry: GeneratorRegistry, node: string, on: boolean): SceneEdit[] | null {
   const own = sceneOf(registry.resolve(d.nodes.find((n) => n.id === node)!.generator));
