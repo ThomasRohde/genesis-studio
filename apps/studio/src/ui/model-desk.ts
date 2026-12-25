@@ -75,7 +75,7 @@ export class ModelDesk {
   }
   async remove(m: ModelEntry): Promise<void> {
     if (JSON.stringify(this.s.document).includes(m.id)) { this.s.tell({ text: `The open scene shows ${m.title}. Take it out of the scene first.` }); return; }
-    try { const r = await this.s.call<{ movedTo: string }>('model.remove', { id: m.id }); this.s.tell({ text: `${m.title} is no longer in the project. Its file is kept in ${r.movedTo}.` }); } catch (e) { this.s.tell({ text: inWords(e) }); }
+    try { const r = await this.s.call<{ movedTo: string }>('model.remove', { id: m.id }); this.s.tell({ text: `${m.title} is no longer in the project. Its file is kept in ${r.movedTo}.` }); } catch (e) { this.s.tell({ stays: true, text: inWords(e) }); }
     await this.load();
   }
 }

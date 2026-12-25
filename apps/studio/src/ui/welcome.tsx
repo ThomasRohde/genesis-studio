@@ -90,7 +90,7 @@ export function Welcome({ session, leave, onClose }: { session: Session; leave: 
     </aside>
     <main>
       {wrong && <p class="error" role="alert">{wrong}</p>}
-      {s.notice && <p class="notice" role="status">{s.notice.text}{s.notice.action && <button onClick={() => { const { action } = s.notice!; s.tell(null); close(); action!.run(); }}>{s.notice.action.label}</button>}</p>}
+      {s.notice && <p class="notice" role="status">{s.notice.text}{s.notice.action && <button onClick={() => { const { action } = s.notice!; s.tell(null); close(); action!.run(); }}>{s.notice.action.label}</button>}{s.notice.stays && <button onClick={() => s.tell(null)}>Close</button>}</p>}
       {brokenScenes().map((b) => <p key={b.path} class="error">{b.path} cannot be read: {b.reason}</p>)}
       {list('Your projects', saved)}
       {list('Scenes', scenes)}

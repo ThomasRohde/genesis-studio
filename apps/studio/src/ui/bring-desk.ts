@@ -43,17 +43,17 @@ export class BringDesk {
 
   async bringIn(files: readonly File[]): Promise<void> {
     const file = files.find((f) => isProjectFile(f.name)), { s } = this;
-    if (!file) { s.tell({ text: 'This is not a project. The file of a project ends with .genesis.' }); return; }
+    if (!file) { s.tell({ stays: true, text: 'This is not a project. The file of a project ends with .genesis.' }); return; }
     if (this.busy || this.offer) { s.tell({ text: 'Another project waits for your answer. Try again after that.' }); return; }
     if (files.length > 1) { s.tell({ text: 'Bring in one project at a time.' }); return; }
-    if (file.size > MOST_BYTES) { s.tell({ text: `${shortName(file.name)} is too large for a project.` }); return; }
+    if (file.size > MOST_BYTES) { s.tell({ stays: true, text: `${shortName(file.name)} is too large for a project.` }); return; }
     this.set({ busy: 'reading', error: '' });
     try {
       const answer = (await (await s.bytes('/genesis/projects', file)).json()) as { ok?: boolean; result: Offer; diagnostics?: Diagnostic[] };
       if (!answer.ok) throw new GenesisError(answer.diagnostics ?? { severity: 'error', code: 'project.upload', message: 'the host refused the file' });
       this.set({ busy: null, offer: answer.result });
       if (answer.result.code.length === 0) await this.accept(false);
-    } catch (e) { this.set({ busy: null }); s.tell({ text: `${shortName(file.name)} did not come in. ${inWords(e)}` }); }
+    } catch (e) { this.set({ busy: null }); s.tell({ stays: true, text: `${shortName(file.name)} did not come in. ${inWords(e)}` }); }
   }
   /** The answer of the person. Only a press of the button in the question gives `code: true`. */
   async accept(code: boolean): Promise<void> {
@@ -70,7 +70,7 @@ export class BringDesk {
     } catch (e) {
       this.set({ busy: null, error: inWords(e) });
       // Without a question on the screen the answer has to stand in the notice.
-      if (offer.code.length === 0 || this.closed || toDiagnostics(e).some((d) => d.code === 'share.gone')) { s.tell({ text: `${shortName(offer.title)} did not come in. ${inWords(e)}` }); this.refuse(); }
+      if (offer.code.length === 0 || this.closed || toDiagnostics(e).some((d) => d.code === 'share.gone')) { s.tell({ stays: true, text: `${shortName(offer.title)} did not come in. ${inWords(e)}` }); this.refuse(); }
     }
   }
   /** No answer is a no. The host forgets the file. */
@@ -92,7 +92,7 @@ export class BringDesk {
     try {
       const file = await (await s.bytes(`/genesis/projects/${encodeURIComponent(name)}`)).blob();
       this.set({ gift: { name, title, file, ...contentsOf(new Uint8Array(await file.arrayBuffer())), behind: s.project?.name === name && s.unsaved } });
-    } catch (e) { s.tell({ text: `${title} could not become a file. ${inWords(e)}` }); }
+    } catch (e) { s.tell({ stays: true, text: `${title} could not become a file. ${inWords(e)}` }); }
   }
   /** Writes the file, as the browser writes any download. */
   download(): void {

@@ -26,5 +26,5 @@ export async function takeOut(s: Session, f: FileInfo, title: string, anyway: bo
 export function tellAfter(s: Pick<Session, 'tell' | 'notice'>): void {
   const text = sessionStorage.getItem(AFTER);
   sessionStorage.removeItem(AFTER);
-  if (text && !s.notice) s.tell({ text });
+  if (text && !s.notice) s.tell({ stays: true, text });
 }

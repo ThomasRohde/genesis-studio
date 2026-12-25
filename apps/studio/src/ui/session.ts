@@ -84,7 +84,7 @@ export class Session {
   writing: 'code' | 'sketch' = 'code';
   write(where: 'code' | 'sketch'): void { if (this.writing !== where) { this.writing = where; this.changed(); } }
   /** Said once about something that happened outside this window. */
-  notice: { text: string; action?: { label: string; run: () => void }; /** It goes by itself, also with its button. */ brief?: boolean } | null = null;
+  notice: { text: string; action?: { label: string; run: () => void }; /** It goes by itself, also with its button. */ brief?: boolean; /** It waits until the person closes it, because something did not work or takes longer to read. */ stays?: boolean } | null = null;
   /** Shader programs of a draft, already limited, that replace those of the scene in this window only. */
   private draft: { programs: ReadonlyMap<string, string>; revision: number } | null = null;
   private drafts = 0;
@@ -241,7 +241,7 @@ export class Session {
   }
   tell(notice: Session['notice']): void {
     this.notice = notice; this.changed();
-    if (notice && (!notice.action || notice.brief)) setTimeout(() => { if (this.notice === notice) this.tell(null); }, notice.action ? 12_000 : 5000);
+    if (notice && !notice.stays && (!notice.action || notice.brief)) setTimeout(() => { if (this.notice === notice) this.tell(null); }, notice.action ? 12_000 : 5000);
   }
   private told = '';
   private tellBroken(): void {

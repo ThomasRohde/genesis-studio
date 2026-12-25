@@ -126,7 +126,7 @@ function Export({ session: s, onClose }: Props & { onClose: () => void }): JSX.E
   /** The Renders view follows the work from here on, so the dialog can go. */
   const go = async (): Promise<void> => {
     if (what === 'still') {
-      s.call('render.frame', { time: s.snapped, shot: s.activeShot.id, width, height, samples }).catch((e: unknown) => s.tell({ text: `The picture failed. ${toDiagnostics(e)[0].message}` }));
+      s.call('render.frame', { time: s.snapped, shot: s.activeShot.id, width, height, samples }).catch((e: unknown) => s.tell({ stays: true, text: `The picture failed. ${toDiagnostics(e)[0].message}` }));
       onClose(); showRender(s); return;
     }
     setState({ busy: true, text: 'Starting' });

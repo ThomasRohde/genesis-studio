@@ -140,7 +140,7 @@ export function Workspace({ session: s, onWindow }: { session: Session; onWindow
     const company = api.onWillMutateLayout(() => { for (const g of api.groups) { const names = g.panels.map((p) => p.id as ViewName); for (const n of names) if (names.length > 1) memory.friends[n] = names.filter((x) => x !== n); } });
     const windows = new Map<object, () => void>();
     const out = api.onDidAddPopoutGroup((g) => { windows.set(g, onWindow(g.window)); }), back = api.onDidRemovePopoutGroup((g) => { windows.get(g)?.(); windows.delete(g); });
-    const failed = api.onDidOpenPopoutWindowFail(() => s.tell({ text: 'The browser did not open a second window. Allow pop-ups for this page to move a view out.' }));
+    const failed = api.onDidOpenPopoutWindowFail(() => s.tell({ stays: true, text: 'The browser did not open a second window. Allow pop-ups for this page to move a view out.' }));
     const layout = api.onDidLayoutChange(changed), active = api.onDidActivePanelChange(changed);
     open(memory.now in LAYOUTS ? memory.now : 'picture');
     const detach = s.views.attach({ show, close: (v) => { api.getPanel(v)?.api.close(); }, use: (l) => { save(); open(l); }, reset, count: (v, n) => { counts.set(v, n); name(v); } });
