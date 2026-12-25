@@ -2,8 +2,9 @@ import type { JSX } from 'preact';
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import type { About, EditStep, LookStep, Note, SourceStep, Step, WorkView } from '@genesis/agent/work';
 import { Agent as SoundAgent, statusOf as soundStatus, useRoom } from '../sound/panels.tsx';
+import { GetAgents, noAgent, OwnAgent, SignIn } from './agent-help.tsx';
 import { AgentClock, AgentNow } from './agent-now.tsx';
-import { AgentStart, chosenProgram, nameOfAgent, signOf, startChosen, statusHere, useDesk } from './agent-start.tsx';
+import { AgentStart, chosenProgram, nameOfAgent, signOf, signsIn, startChosen, statusHere, useDesk } from './agent-start.tsx';
 import { Says } from './says.tsx';
 import { Dialog, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
@@ -30,16 +31,19 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
   // The silence of an agent grows without any event.
   useEffect(() => { const t = setInterval(() => again(undefined as never), 15_000); return () => clearInterval(t); }, []);
   // New lines come into view, unless the person scrolled up to read.
-  const low = useRef(true), top = useRef(0);
-  useEffect(() => { const e = log.current; if (e && low.current) e.scrollTop = e.scrollHeight; }, [last]);
+  const low = useRef(true), top = useRef(0), news = useRef(false);
+  // Before the first round there is only help to read, and that begins at its top.
+  news.current = !!v && (v.round !== null || v.steps.length > 0 || v.notes.length > 0);
+  const down = (): void => { const e = log.current; if (e && low.current && news.current) e.scrollTop = e.scrollHeight; };
+  useEffect(down, [last]);
   // A person who sends a note wants to see it, and what comes of it.
-  useEffect(() => { const e = log.current; low.current = true; if (e) e.scrollTop = e.scrollHeight; }, [v?.notes.length]);
+  useEffect(() => { low.current = true; down(); }, [v?.notes.length]);
   // Pictures arrive later than their line, and the question at the end takes room from the list.
   const there = v !== null;
   useEffect(() => {
     const e = log.current;
     if (!e) return;
-    const down = (): void => { if (low.current) e.scrollTop = e.scrollHeight; }, sizes = new ResizeObserver(down);
+    const sizes = new ResizeObserver(down);
     sizes.observe(e); e.addEventListener('load', down, true);
     return () => { sizes.disconnect(); e.removeEventListener('load', down, true); };
   }, [there]);
@@ -48,6 +52,7 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
   return <>
     <header class="agent-head"><p role="status"><i class={`lamp ${status.tone}`} />{status.text}</p><AgentClock session={s} />
       {(round || v.paused !== null || v.listening > 0) && <button disabled={w.busy} onClick={() => void w.act('work.pause', { on: v.paused === null })}>{v.paused === null ? 'Pause' : 'Let it continue'}</button>}</header>
+    <SignIn session={s} />
     <div class="agent-log" ref={log} onScroll={(e) => { const t = e.currentTarget, end = t.scrollHeight - t.scrollTop - t.clientHeight < 40; if (end) low.current = true; else if (t.scrollTop < top.current) low.current = false; top.current = t.scrollTop; }}>
       {round && <section class="agent-task"><h3>{round.words ?? 'The agent changes the scene. It has not said why.'}</h3>{v.says && v.status !== 'review' && <p>{v.says}</p>}</section>}
       {!round && <Idle s={s} w={w} v={v} />}
@@ -87,7 +92,9 @@ function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
   return <>
     {v.tasks.length === 0 && <Ideas s={s} w={w} v={v} ideas={v.past.at(-1)?.verdict === 'kept' ? v.past.at(-1)!.next ?? [] : []} />}
     {v.tasks.length > 0 && <section><h3>Waiting</h3><ul class="agent-tasks">{v.tasks.map((t) => <li key={t.n}><p>{t.text}</p>{t.about?.node && <small>About {w.labels(t.about.node) ?? t.about.node}</small>}<button disabled={w.busy} onClick={() => void w.act('work.drop', { task: t.n })}>Remove</button></li>)}</ul></section>}
-    {v.listening === 0 && !works(s) && <section><h3>{chosenProgram(s) ? 'Give a task' : 'Start an agent'}</h3><p class="hint">{chosenProgram(s) ? `Write what you want below. The studio then starts ${chosenProgram(s)!.name}, and you see here what it does. It can change the scene, write new generators, and render. You can take every change back.` : 'Open your agent in the project folder and say: "Work in Genesis Studio and wait for my tasks." You then see here what it does.'}</p></section>}
+    {v.listening === 0 && !works(s) && !signsIn(s) && (chosenProgram(s) ? <section><h3>Give a task</h3><p class="hint">Write what you want below. The studio then starts {chosenProgram(s)!.name}, and you see here what it does. It can change the scene, write new generators, and render. You can take every change back.</p></section>
+      : noAgent(s) ? <section><h3>Get an agent</h3><p class="hint">You say what you want, and an agent on this computer builds it in front of you. The studio works with these three, through the account that you have there, and found none yet.</p><GetAgents session={s} /></section>
+      : <section><h3>Start your own agent</h3><OwnAgent session={s} /></section>)}
     {v.listening > 0 && v.tasks.length === 0 && <p class="hint">Write what you want below. The agent works in the open scene, {s.document.title}. You can watch, stop it and change things yourself at any time.</p>}
     {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small>{p.says && <Says text={p.says} title={p.words ?? 'What the agent said'} closed />}{p.left && <small>These files stay, because they changed again or the scene needs them: {p.left.map((f) => f.split('/').at(-1)).join(', ')}</small>}</li>)}</ul></section>}
   </>;

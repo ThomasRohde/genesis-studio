@@ -6,6 +6,7 @@ import { MadeCode } from './made.tsx';
 import { Models } from './models.tsx';
 import { Control, Picture, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
+import { shelved } from './shelf-order.ts';
 
 type Props = { session: Session };
 
@@ -51,17 +52,29 @@ function meshBox(p: Float32Array): number[][] { const lo = [Infinity, Infinity, 
 const portraits = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
 const kept = (key: string, make: () => Promise<Uint8Array<ArrayBuffer>>): Promise<Uint8Array<ArrayBuffer>> => { let x = portraits.get(key); if (!x) portraits.set(key, (x = make())); return x; };
 
+/** Gives the chosen shape another material with one press. */
+function Dress({ s }: { s: Session }): JSX.Element {
+  const n = s.document.nodes.find((x) => x.id === s.selected), kinds = n && s.generatorOf(n).params['material'], choice = kinds?.type === 'enum' ? kinds : null;
+  if (!n || !choice) return <p>Choose a shape in the Scene view. Then its materials stand here.</p>;
+  if (n.inputs?.['material']) return <p>{n.label ?? n.id} takes its material from another part. Settings shows which one.</p>;
+  const now = s.valueOf(n, 'material');
+  return <><p>For {n.label ?? n.id}:</p><div class="dress">{choice.options.map((k) => <button key={k} class={k === now ? 'on' : ''} aria-pressed={k === now} onClick={() => s.setParams(n, { material: k }, `${n.label ?? n.id} in ${k}`)}>{k}</button>)}</div></>;
+}
+
 export function Library({ session }: Props): JSX.Element {
   const s = useSession(session);
   const [find, setFind] = useState('');
-  const all = s.engine.registry.list().filter((g) => g.id !== MODEL && `${g.title} ${g.summary} ${g.id} ${(g.tags ?? []).join(' ')}`.toLowerCase().includes(find.toLowerCase()))
-    .sort((a, b) => Number(a.category === 'camera' || a.category === 'lighting') - Number(b.category === 'camera' || b.category === 'lighting'));
+  const all = s.engine.registry.list().filter((g) => g.id !== MODEL && `${g.title} ${g.summary} ${g.id} ${(g.tags ?? []).join(' ')}`.toLowerCase().includes(find.toLowerCase()));
+  const shelves = shelved(all), at = useRef(new Map<string, HTMLElement>());
   return <div class="library">
     <input type="search" class="text" placeholder="Find a generator" aria-label="Find a generator" value={find} onInput={(e) => setFind(e.currentTarget.value)} />
+    {shelves.length > 1 && <nav aria-label="Parts of the Library">{shelves.map(({ name }) => <button key={name} class="link" onClick={() => at.current.get(name)?.scrollIntoView({ block: 'start' })}>{name}</button>)}</nav>}
     <Models session={s} find={find} portrait={(id) => kept(id, () => portrait(s, s.engine.registry.resolve(MODEL), 272, 152, { model: id }, 7.5))} />
     <MadeCode session={s} find={find} />
     {all.length === 0 && <p class="hint">Nothing matches “{find}”.</p>}
-    {all.map((g) => {
+    {shelves.map(({ name, parts }) => <section key={name} class="shelf" ref={(e) => { if (e) at.current.set(name, e); else at.current.delete(name); }}><h2>{name}</h2>
+    {name === 'Materials' && !find && <Dress s={s} />}
+    {parts.map((g) => {
       const drawable = Object.values(g.outputs).some((o) => o.type === 'scene') && g.category !== 'lighting' && g.temporal !== 'stateful' && !Object.values(g.inputs).some((i) => !i.optional);
       const key = `${g.id}@${g.version}`;
       return <article key={g.id}>
@@ -69,7 +82,7 @@ export function Library({ session }: Props): JSX.Element {
         <h3>{g.title}</h3><p>{g.summary}</p>
         <button onClick={() => s.addGenerator(g)}>Add to scene</button>
       </article>;
-    })}
+    })}</section>)}
   </div>;
 }
 

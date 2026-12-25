@@ -10,19 +10,57 @@ type ProgramId = LaunchState['programs'][number]['id'];
 const KEPT = 'genesis.agent', HOW = 'genesis.agent.how', MYSELF = 'myself';
 const NAMES: Readonly<Record<ProgramId, string>> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 
-interface Desk { state: LaunchState | null; problem: string | null; /** What a program offers, or why it did not say. */ readonly models: Map<ProgramId, Models | string>; readonly tell: Set<() => void> }
+interface Desk { state: LaunchState | null; problem: string | null; /** What a program offers, or why it did not say. */ readonly models: Map<ProgramId, Models | string>; readonly tell: Set<() => void>; /** Asks again and again whether the person has signed in. */ signing: { readonly id: ProgramId; readonly timer: number } | null }
 const desks = new WeakMap<Session, Desk>();
 /** One for each window. The view can close and open again while an agent works. */
 function deskOf(s: Session): Desk {
   const had = desks.get(s);
   if (had) return had;
-  const d: Desk = { state: null, problem: null, models: new Map(), tell: new Set() };
+  const d: Desk = { state: null, problem: null, models: new Map(), tell: new Set(), signing: null };
   desks.set(s, d);
   const take = (state: LaunchState): void => { d.state = state; for (const f of d.tell) f(); s.changed(); };
   const ask = (): void => { void s.call<LaunchState>('agent.list', {}).then(take, () => { /* 'ready' asks again */ }); };
   s.onHost((event, data) => { if (event === 'agents') take(data as LaunchState); else if (event === 'live') { if (d.state) { d.state = { ...d.state, live: data as Live }; for (const f of d.tell) f(); } } else if (event === 'ready') ask(); });
   ask();
   return d;
+}
+/** What the host said last about its programs. */
+export const stateOf = (s: Session): LaunchState | null => deskOf(s).state;
+/** Looks for programs that were installed a moment ago. True when there is one now. */
+export async function lookAgain(s: Session): Promise<boolean> {
+  const d = deskOf(s);
+  d.state = await s.call<LaunchState>('agent.look', {});
+  for (const f of d.tell) f();
+  s.changed();
+  const found = d.state.programs.some((p) => p.installed), v = workOf(s).view;
+  // A task that somebody gave before there was an agent goes to it now.
+  if (found && v?.tasks.length && !v.round && !v.listening && d.state.run?.state !== 'running') void startChosen(s);
+  return found;
+}
+/** The program that did not work because nobody is signed in there. */
+export function signsIn(s: Session): LaunchState['programs'][number] | null {
+  const { state } = deskOf(s), run = state?.run;
+  return run?.state === 'failed' && run.cause === 'signin' && chosenProgram(s)?.id === run.program ? state!.programs.find((p) => p.id === run.program) ?? null : null;
+}
+const ASK_MS = 4000, ASK_FOR_MS = 15 * 60_000;
+/** Whether somebody is signed in now. If not, it goes on asking for a while, and then starts the program for the task that waits. */
+export async function untilSignedIn(s: Session, id: ProgramId): Promise<boolean> {
+  const d = deskOf(s), end = Date.now() + ASK_FOR_MS;
+  const stop = (): void => { if (d.signing) clearTimeout(d.signing.timer); d.signing = null; };
+  const ask = async (): Promise<boolean> => {
+    if (signsIn(s)?.id !== id) { stop(); return true; }
+    if (!(await s.call<{ signed: boolean }>('agent.signed', { program: id })).signed) return false;
+    // Two answers can arrive one after the other, and only the first one starts the program.
+    if (signsIn(s)?.id !== id) return true;
+    stop();
+    d.state = { ...d.state!, run: null };
+    if (workOf(s).view?.tasks.length) await startChosen(s); else { for (const f of d.tell) f(); s.changed(); }
+    return true;
+  };
+  const later = (): void => { stop(); d.signing = { id, timer: window.setTimeout(() => { void ask().then((yes) => { if (!yes && Date.now() < end) later(); }, () => { if (Date.now() < end) later(); }); }, ASK_MS) }; };
+  const yes = await ask();
+  if (!yes) later();
+  return yes;
 }
 /** The programs that the studio knows, and whether each is on this computer. Null until the host has answered. */
 export const agentPrograms = (s: Session): LaunchState['programs'] | null => deskOf(s).state?.programs ?? null;
@@ -108,6 +146,8 @@ export function AgentChoice({ session: s }: { session: Session }) {
 
 /** What the agent of this window is doing, for the view and for the bar. */
 export function statusHere(s: Session): Status {
+  const out = signsIn(s);
+  if (out && !workOf(s).round) return { text: `${out.name} needs you to sign in`, short: 'Sign in', tone: 'wait' };
   const v = workOf(s).view, run = deskOf(s).state?.run;
   return statusOf(v && { ...v, seen: Math.max(v.seen ?? 0, signOf(s)) || null }, run?.state === 'running' ? run.name : nameOfAgent(s, v?.agent ?? null), undefined, hasEnded(s, v?.agent ?? null));
 }
@@ -115,7 +155,7 @@ export function statusHere(s: Session): Status {
 export function AgentStart({ session: s }: { session: Session }) {
   const d = useDesk(s);
   if (!d.state) return null;
-  const { run } = d.state, works = run?.state === 'running', chosen = chosenProgram(s), failed = d.problem ?? (run?.state === 'failed' ? run.reason ?? 'It ended without a reason.' : null);
+  const { run } = d.state, works = run?.state === 'running', chosen = chosenProgram(s), failed = signsIn(s) ? null : d.problem ?? (run?.state === 'failed' ? run.reason ?? 'It ended without a reason.' : null);
   return <div class="agent-start">
     <div class="row"><span>Agent</span>
       <AgentChoice session={s} />
@@ -123,6 +163,6 @@ export function AgentStart({ session: s }: { session: Session }) {
     </div>
     {works && <p class="hint">{run.name} works for you and uses your {run.name} account.</p>}
     {!works && failed && <p class="hint" role="alert">{failed} {chosen && <button class="link" onClick={() => void startChosen(s)}>Start {chosen.name}{run?.program === chosen.id ? ' again' : ''}</button>}</p>}
-    {!works && !failed && run && <p class="hint">{run.state === 'stopped' ? `You stopped ${run.name}.` : `${run.name} has finished${run.until ? ` after ${spent(run.until - run.since)}` : ''}.`}{(workOf(s).view?.tasks.length ?? 0) > 0 && chosen && <> Your task still waits. <button class="link" onClick={() => void startChosen(s)}>Start {chosen.name}</button></>}</p>}
+    {!works && !failed && !signsIn(s) && run && <p class="hint">{run.state === 'stopped' ? `You stopped ${run.name}.` : `${run.name} has finished${run.until ? ` after ${spent(run.until - run.since)}` : ''}.`}{(workOf(s).view?.tasks.length ?? 0) > 0 && chosen && <> Your task still waits. <button class="link" onClick={() => void startChosen(s)}>Start {chosen.name}</button></>}</p>}
   </div>;
 }

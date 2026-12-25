@@ -69,6 +69,8 @@ button.main:disabled { background: var(--track); color: #999; }
 .library article { display: grid; gap: 5px; justify-items: start; }
 .library canvas { width: 100%; display: block; background: #111; }
 .library p { color: var(--quiet); font-size: 12px; }
+.shelf { display: grid; gap: 14px; scroll-margin-top: 10px; } .shelf > h2 { font-size: 15px; font-weight: 600; padding-top: 10px; border-top: 1px solid var(--line); } .library > nav { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.dress { display: flex; flex-wrap: wrap; gap: 5px; } .dress button.on { background: var(--ink); color: #111; }
 .variations { gap: 10px; }
 .variations .inline { margin: 0; }
 .variations .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

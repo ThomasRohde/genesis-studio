@@ -302,7 +302,11 @@ async function withNews(method: string, result: unknown, who: Caller): Promise<u
   if (!at || result === null || typeof result !== 'object' || Array.isArray(result)) return result;
   try { const news = await soon<WindowNews>(at, 'page.news', {}, who, GLANCE_MS); return news.said.length || news.problems.length ? { ...result, window: news } : result; } catch { return result; }
 }
-const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); }, { live: (l) => windows.tell('live', l) });
+const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); }, {
+  live: (l) => windows.tell('live', l),
+  // Tests name the only folders to look in, so that they never find the agents of the person.
+  ...(process.env['GENESIS_AGENT_PATH'] === undefined ? {} : { path: process.env['GENESIS_AGENT_PATH'] }),
+});
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
   open: async () => { const w = windows.front; return w ? ((await askWindow(w, 'scene.get', {})) as SceneDocument) : null; },
@@ -417,6 +421,8 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'scene.kept': async ({ id }) => { if (id !== undefined) return kept.read(id); return kept.list().filter((k) => k.from !== 'window' || !windows.byId(k.id.slice(7))); },
   'scene.forget': async ({ id }) => { kept.drop(id); return {}; },
   'agent.list': async () => launcher.state(),
+  'agent.look': async () => launcher.look(),
+  'agent.signed': async ({ program }) => ({ signed: await launcher.signed(program) }),
   'agent.models': async ({ program }) => launcher.models(program),
   'agent.start': async ({ program, model, effort }, who) => {
     const s = launcher.start(program, { model, effort });

@@ -9,7 +9,7 @@ import { sandbox } from '../../../tools/lab.ts';
 import { cube, glb } from '../../geometry/test/files.ts';
 import { packFiles } from '../src/model-files.ts';
 
-/** The start button at a real host in a disposable copy. No agent is on its PATH, so nothing can start by accident. */
+/** The start button at a real host in a disposable copy. It looks for agents in this copy only, so nothing can start by accident. */
 describe('who may start an agent', () => {
   let box: ReturnType<typeof sandbox>, host: ChildProcess, at: { port: number; token: string }, ws: WebSocket, ticket = '', log = '';
   const events: LaunchState[] = [];
@@ -22,7 +22,7 @@ describe('who may start an agent', () => {
   beforeAll(async () => {
     box = sandbox();
     const file = join(box.dir, '.genesis/launch-test/host.json'), env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH'));
-    host = spawn(process.execPath, ['packages/agent/src/host.ts'], { cwd: box.dir, windowsHide: true, env: { ...env, PATH: box.dir, GENESIS_HOST: 'launch-test', GENESIS_CHROME: process.execPath, GENESIS_FROZEN: '', GENESIS_PORT: '' } });
+    host = spawn(process.execPath, ['packages/agent/src/host.ts'], { cwd: box.dir, windowsHide: true, env: { ...env, PATH: box.dir, GENESIS_AGENT_PATH: box.dir, GENESIS_HOST: 'launch-test', GENESIS_CHROME: process.execPath, GENESIS_FROZEN: '', GENESIS_PORT: '' } });
     for (const s of [host.stdout!, host.stderr!]) s.on('data', (d: Buffer) => { log += String(d); });
     for (let i = 0; i < 240 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 250));
     if (!existsSync(file)) throw new Error(`the host did not start: ${log.slice(-600)}`);
@@ -45,6 +45,8 @@ describe('who may start an agent', () => {
     expect((await post('agent.start', me, start)).code).toBe('agent.missing');
     expect((await post('agent.start', me, { program: 'cmd' })).code).toBe('command.input');
     expect((await post('agent.start', me, { program: 'claude', args: ['x'] })).code).toBe('command.input');
+    expect((await post('agent.signed', me, start)).code).toBe('agent.missing');
+    expect((await post('agent.look', { ...token(), 'x-genesis-agent': 'one' })).code).toBe('command.person');
     const { result } = await post('agent.list', me);
     expect(result).toMatchObject({ run: null, programs: [{ id: 'claude', installed: false }, { id: 'codex', installed: false }, { id: 'antigravity', installed: false }] });
     expect(events).toEqual([]);

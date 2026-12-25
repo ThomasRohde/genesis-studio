@@ -1,0 +1,7 @@
+/* Lines for a terminal, on the start page and in the Agent view. */
+.line { display: flex; align-items: stretch; gap: 6px; margin: 0; } .line code { flex: 1; min-width: 0; padding: 6px 10px; background: #171717; border-radius: 3px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; } .line button { flex: none; align-self: start; }
+.again { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.get-agents { display: grid; gap: 14px; } .get-agents ul { display: grid; gap: 12px; } .get-agents li > p:first-child { display: flex; align-items: baseline; gap: 10px; margin: 0 0 5px; } .get-agents b { font-weight: 600; }
+.get-agents ol { display: grid; gap: 3px; padding-left: 20px; list-style: decimal; color: #c4c4c4; }
+.sign-in { flex: none; display: grid; gap: 9px; margin: 0; padding: 14px 12px; background: #3a3223; border-bottom: 1px solid var(--line); } .sign-in h3 { font-size: 15px; font-weight: 600; margin: 0; } .sign-in p { margin: 0; line-height: 1.45; } .sign-in details p { margin-top: 8px; }
+.own-agent { display: grid; gap: 9px; } .own-agent p { margin: 0; }

@@ -17,6 +17,8 @@ Date: 2026-12-25. Status: accepted. The project's owner allowed a start button f
 
 | 11 | The page may add a model and an effort. The effort is one of five words, and the name of a model has only letters, digits, dots and dashes and never begins with a dash | A person knows best what a task may cost. Such a name can never be an option of the program, so it cannot switch off a check. `agent.models` asks the program which models the account has | Opening the choice runs the program for some seconds |
 | 12 | The host reads the stream of each program and tells the windows in words what goes on (`launch-read.ts`, `work-live.ts`). It keeps nothing of it when the program ends | A round takes minutes, and a view that shows nothing looks broken. The steps stay the only record of what changed | A new version of a program may name things differently. A line that a reader does not know counts as a sign of life and nothing more |
+| 13 | The host also looks in the folders where the installers of the three put their programs, and `agent.look` reads `PATH` again. `agent.signed` runs the status command of a program and passes on only yes or no | An installer does not always change `PATH`, and a host that runs already does not see the change. A person who is not signed in needs one clear message | The folders and commands are those of today, see `launch.ts` |
+| 14 | The studio shows the lines that install and sign in, and never runs them itself. In the desktop app a press opens a terminal with the sign-in of one of the three | Installing a program and signing in are the person's own steps | One window more |
 
 ## The three programs
 

@@ -1,8 +1,8 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { GenesisError } from '@genesis/sdk';
 import { ROOT } from './client.ts';
@@ -19,9 +19,13 @@ import { Watch, type Live } from './work-live.ts';
  * an empty folder to stand in, and of the commands that a client asks a person about first only those with an undo in the studio (`forStarted`). Each program
  * keeps its own permission checks. They allow this one server, and what they would ask about is refused.
  */
-export interface ProgramInfo { readonly id: ProgramId; readonly name: string; readonly installed: boolean; /** Why it cannot be started. */ readonly why?: string }
-export interface Run { readonly program: ProgramId; readonly name: string; /** Signs its steps with this name. */ readonly agent: string; readonly since: number; /** When it was over. */ readonly until?: number; readonly state: 'running' | 'ended' | 'stopped' | 'failed'; /** In words, when it failed. */ readonly reason?: string }
-export interface LaunchState { readonly programs: readonly ProgramInfo[]; readonly run: Run | null; /** What it does now, while it runs. */ readonly live: Live | null }
+export interface ProgramInfo {
+  readonly id: ProgramId; readonly name: string; readonly installed: boolean; /** Why it cannot be started. */ readonly why?: string;
+  /** The line that installs it, and the page of its maker that says so. */ readonly install: string; readonly page: string;
+  /** The line that signs in, once it is installed. */ readonly signin?: string;
+}
+export interface Run { readonly program: ProgramId; readonly name: string; /** Signs its steps with this name. */ readonly agent: string; readonly since: number; /** When it was over. */ readonly until?: number; readonly state: 'running' | 'ended' | 'stopped' | 'failed'; /** What the person can do about a failure. */ readonly cause?: 'signin'; /** In words, when it failed. */ readonly reason?: string }
+export interface LaunchState { readonly programs: readonly ProgramInfo[]; /** Where a person types the lines above. */ readonly terminal: string; readonly run: Run | null; /** What it does now, while it runs. */ readonly live: Live | null }
 export interface Model { readonly id: string; readonly name: string }
 /** What a person may choose. Without a choice the program takes its own. */
 export interface Models { readonly models: readonly Model[]; /** Empty when the model decides about it. */ readonly efforts: readonly Effort[] }
@@ -48,6 +52,11 @@ interface Program {
   readonly id: ProgramId; readonly name: string;
   /** The real program for a folder of PATH. Never a .cmd file, because that would need a shell. */
   readonly files: (folder: string) => readonly string[];
+  /** Where its own installer puts it. An installer does not always add that to PATH, and a program that runs already does not see the change. */
+  readonly places: () => readonly string[];
+  readonly install: string; readonly page: string;
+  /** Words after its name that sign in, and that say with their exit code whether somebody is. */
+  readonly login: readonly string[]; readonly signed: readonly string[];
   /** Name of its command in a terminal, for advice. */
   readonly shell: string;
   readonly args: (server: Server, pick?: Choice) => string[];
@@ -70,9 +79,17 @@ const codexNative = (npm: string): string[] => { const cpu = process.arch === 'a
 /** Tools of Codex that reach beyond the studio. */
 const CODEX_OFF = ['shell_tool', 'unified_exec', 'apps', 'plugins', 'hooks', 'browser_use', 'browser_use_external', 'in_app_browser', 'computer_use', 'image_generation', 'multi_agent'];
 
+const home = (...at: string[]): string => join(homedir(), ...at);
+const local = (...at: string[]): string => join(process.env['LOCALAPPDATA'] ?? home('AppData/Local'), ...at);
+/** Folders that several installers use: the one of a user, WinGet or Homebrew, and npm. */
+const usual = (): string[] => (win ? [home('.local/bin'), local('Microsoft/WinGet/Links'), join(process.env['APPDATA'] ?? home('AppData/Roaming'), 'npm')] : [home('.local/bin'), '/opt/homebrew/bin', '/usr/local/bin']);
+
+/** The lines that install and sign in are copied from the documentation of each program, read on 25 December 2026. */
 export const programs: readonly Program[] = [
   {
-    id: 'claude', name: 'Claude', shell: 'claude', files: (d) => [join(d, `claude${exe}`), ...(win ? [join(d, 'node_modules/@anthropic-ai/claude-code/bin/claude.exe')] : [])],
+    id: 'claude', name: 'Claude', shell: 'claude', places: usual, login: ['auth', 'login'], signed: ['auth', 'status'],
+    install: win ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash', page: 'https://code.claude.com/docs/en/setup',
+    files: (d) => [join(d, `claude${exe}`), ...(win ? [join(d, 'node_modules/@anthropic-ai/claude-code/bin/claude.exe')] : [])],
     args: (s, pick) => ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...(pick?.model ? ['--model', pick.model] : []), ...(pick?.effort ? ['--effort', pick.effort] : []), '--restricted', '--tools', '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { [NAME]: { type: 'stdio', ...s } } }), '--allowedTools', `mcp__${NAME}__*`, '--permission-mode', 'dontAsk'],
     failure: (m) => (m.type === 'result' && m.is_error ? String(m.result ?? m.subtype ?? '') : undefined),
     // These short names always mean the newest model of their kind.
@@ -80,7 +97,9 @@ export const programs: readonly Program[] = [
     reader: readClaude,
   },
   {
-    id: 'codex', name: 'Codex', shell: 'codex', files: (d) => [join(d, `codex${exe}`), ...(win ? codexNative(d) : [])],
+    id: 'codex', name: 'Codex', shell: 'codex', places: () => [...(win ? [local('Programs/OpenAI/Codex/bin')] : []), ...usual()], login: ['login'], signed: ['login', 'status'],
+    install: win ? 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"' : 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', page: 'https://developers.openai.com/codex/cli',
+    files: (d) => [join(d, `codex${exe}`), ...(win ? codexNative(d) : [])],
     args: (s, pick) => {
       const at = `mcp_servers.${NAME}`, set: Record<string, string> = {
         approval_policy: toml('never'), [`${at}.command`]: toml(s.command), [`${at}.args`]: toml(s.args), [`${at}.env`]: `{${Object.entries(s.env).map(([k, v]) => `${k}=${toml(v)}`).join(',')}}`,
@@ -95,7 +114,9 @@ export const programs: readonly Program[] = [
     reader: readCodex,
   },
   {
-    id: 'antigravity', name: 'Antigravity', shell: 'agy', files: (d) => [join(d, `agy${exe}`)], args: () => ['acp', '--stdio'], acp: true,
+    id: 'antigravity', name: 'Antigravity', shell: 'agy', places: () => [...(win ? [local('agy/bin')] : []), ...usual()], login: ['login'], signed: ['login', '--status'],
+    install: win ? 'irm https://antigravity.google/cli/install.ps1 | iex' : 'curl -fsSL https://antigravity.google/cli/install.sh | bash', page: 'https://antigravity.google/docs/cli/install',
+    files: (d) => [join(d, `agy${exe}`)], args: () => ['acp', '--stdio'], acp: true,
     // Each of its models has its effort in the name.
     models: async (ask) => ({ models: (await ask('models')).split('\n').map((l) => l.trim().split('\t')).filter((x) => x.length === 2).map(([id, name]) => ({ id, name })), efforts: [] }),
     reader: () => readAcp(WINDOW_NAME),
@@ -105,7 +126,7 @@ export const programs: readonly Program[] = [
 const fail = (code: string, message: string, hint?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(hint ? { hint } : {}) });
 const missing = (name: string): GenesisError => fail('agent.missing', `${name} is not installed on this computer`, 'agent.list shows what is');
 /** Only absolute folders count. A relative one would mean whatever folder the host stands in. */
-export const find = (p: Program, path = process.env['PATH'] ?? ''): string | null => path.split(delimiter).map((d) => d.replace(/^"|"$/g, '')).filter((d) => d && isAbsolute(d)).flatMap((d) => p.files(d)).find((f) => existsSync(f)) ?? null;
+export const find = (p: Pick<Program, 'files'>, path = process.env['PATH'] ?? '', places: readonly string[] = []): string | null => [...path.split(delimiter), ...places].map((d) => d.replace(/^"|"$/g, '')).filter((d) => d && isAbsolute(d)).flatMap((d) => p.files(d)).find((f) => existsSync(f)) ?? null;
 /**
  * A host is often started by an agent, and then carries its session, its address and its keys. The new agent must not take
  * them for its own. Without keys it uses the account that the person signed in with.
@@ -113,8 +134,9 @@ export const find = (p: Program, path = process.env['PATH'] ?? ''): string | nul
 export const cleanEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(env).filter(([k]) => /^(CLAUDE_CONFIG_DIR|CLAUDE_CODE_GIT_BASH_PATH|CODEX_HOME)$/i.test(k) || !/^(CLAUDE|ANTHROPIC|CODEX|OPENAI|GEMINI|GOOGLE_API|ANTIGRAVITY|GENESIS)/i.test(k)));
 /** One line that is safe to show. Programs put whole answers of a server into their errors. */
 const plain = (x: string): string => { let t = x; try { const m = JSON.parse(x) as { error?: { message?: string } }; t = m.error?.message ?? x; } catch { /* plain already */ } return t.replace(/\u001b\[[0-9;]*m/g, '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 400); };
+const SIGN_IN = /\/login|not logged in|log ?in required|unauthori[sz]ed|\b401\b|authentication|auth_required|sign in/i;
 export function reasonOf(p: Pick<Program, 'name' | 'shell'>, said: string): string {
-  if (/\/login|not logged in|log ?in required|unauthori[sz]ed|\b401\b|authentication|auth_required|sign in/i.test(said)) return `${p.name} is not signed in. Open a terminal, run ${p.shell}, sign in there and start it again.`;
+  if (SIGN_IN.test(said)) return `${p.name} is not signed in. Open a terminal, run ${p.shell}, sign in there and start it again.`;
   if (/usage limit|rate.?limit|quota|\b429\b|limit reached/i.test(said)) { const when = /try again (?:at|in|after|on) ([^."]{3,60})/i.exec(plain(said))?.[0]; return `The usage limit of your ${p.name} account is reached.${when ? ` You can ${when[0].toLowerCase()}${when.slice(1).trim()}.` : ''}`; }
   return plain(said) || `${p.name} ended without a reason.`;
 }
@@ -128,6 +150,14 @@ function endTree(child: ChildProcess): void {
 /** Nobody wants to find an agent the next morning that has worked all night. */
 const LONGEST_MS = 2 * 60 * 60_000;
 
+/** The folders of PATH as Windows has them now. A program that was installed after the host began is in there, and not in the host's own PATH. */
+const pathNow = async (): Promise<string> => {
+  if (!win) return '';
+  const read = (key: string): Promise<string> => new Promise((yes) => { execFile(join(process.env['SystemRoot'] ?? 'C:/Windows', 'System32/reg.exe'), ['query', key, '/v', 'Path'], { windowsHide: true, timeout: 5000 }, (e, out) => yes(e ? '' : /REG_(?:EXPAND_)?SZ\s+(.*)/.exec(String(out))?.[1].trim() ?? '')); });
+  const all = await Promise.all([read('HKCU\\Environment'), read('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment')]);
+  return all.join(delimiter).replace(/%([^%;]+)%/g, (whole, name: string) => process.env[name] ?? whole);
+};
+
 export interface LauncherOptions { /** Hears what the agent does, several times a second. */ readonly live?: (l: Live) => void; readonly programs?: readonly Program[]; readonly path?: string; readonly prompt?: string }
 export class Launcher {
   private run: Run | null = null;
@@ -140,15 +170,35 @@ export class Launcher {
   /** `folder` takes the log of the last run. */
   constructor(folder: string, changed: (s: LaunchState) => void, options: LauncherOptions = {}) { this.folder = folder; this.changed = changed; this.options = options; }
   private get all(): readonly Program[] { return this.options.programs ?? programs; }
+  /** Folders that came into PATH since the host began. */
+  private later = '';
+  /** A test names its folder, and then nothing else counts. */
+  private where(p: Program): string | null { const { path } = this.options; return path !== undefined ? find(p, path) : find(p, undefined, [...p.places(), ...this.later.split(delimiter)]); }
+  /** Looks again, for a person who has just installed one. */
+  async look(): Promise<LaunchState> { if (this.options.path === undefined) this.later = await pathNow(); const s = this.state(); this.changed(s); return s; }
+  /** Whether somebody is signed in. The program says so itself, and nothing about the account comes back. */
+  signed(id: ProgramId): Promise<boolean> {
+    const p = this.all.find((x) => x.id === id), file = p && this.where(p);
+    if (!p || !file) throw missing(p?.name ?? id);
+    return new Promise((yes, no) => { execFile(file, p.signed, { cwd: tmpdir(), env: cleanEnv(process.env), windowsHide: true, timeout: 20_000 }, (e) => (!e ? yes(true) : typeof e.code === 'number' ? yes(false) : no(fail('agent.signed', `${p.name} did not say whether you are signed in`)))); });
+  }
   get running(): boolean { return this.run?.state === 'running'; }
   /** Looks for files only. It runs nothing. */
   state(): LaunchState {
-    return { run: this.run, live: this.watch?.view() ?? null, programs: this.all.map((p) => (find(p, this.options.path) ? { id: p.id, name: p.name, installed: true } : { id: p.id, name: p.name, installed: false, why: `${p.name} was not found on this computer. In a terminal its command is ${p.shell}.` })) };
+    const path = this.options.path ?? [process.env['PATH'] ?? '', this.later].join(delimiter);
+    const all = this.all.map((p): ProgramInfo => {
+      const file = this.where(p), { id, name, install, page } = p;
+      if (!file) return { id, name, install, page, installed: false, why: `${name} was not found on this computer. In a terminal its command is ${p.shell}.` };
+      // A new terminal finds what is in PATH. Anything else needs its whole address, and so does one from npm, because Windows may refuse the script that npm puts there.
+      const known = find(p, path) === file && basename(file) === `${p.shell}${exe}` && !file.includes('node_modules');
+      return { id, name, install, page, installed: true, signin: [known ? p.shell : `${win ? '& ' : ''}"${file}"`, ...p.login].join(' ') };
+    });
+    return { run: this.run, live: this.watch?.view() ?? null, programs: all, terminal: win ? 'PowerShell' : 'Terminal' };
   }
 
   /** Asks the program which models the account has. It asks once, and again only after a failure. */
   models(id: ProgramId): Promise<Models> {
-    const p = this.all.find((x) => x.id === id), file = p && find(p, this.options.path), had = this.known.get(id);
+    const p = this.all.find((x) => x.id === id), file = p && this.where(p), had = this.known.get(id);
     if (!p || !file) throw missing(p?.name ?? id);
     if (had) return had;
     const ask = (...args: string[]): Promise<string> => new Promise((yes, no) => { execFile(file, args, { cwd: tmpdir(), env: cleanEnv(process.env), windowsHide: true, timeout: 20_000, maxBuffer: 8 << 20 }, (e, out, err) => (e ? no(fail('agent.models', `${p.name} did not say which models it has: ${reasonOf(p, String(err) || e.message)}`)) : yes(String(out)))); });
@@ -159,7 +209,7 @@ export class Launcher {
 
   start(id: ProgramId, pick: Choice = {}): LaunchState {
     if (this.run?.state === 'running') throw fail('agent.running', `${this.run.name} works already`, 'stop it first. The studio starts one agent at a time');
-    const p = this.all.find((x) => x.id === id), file = p && find(p, this.options.path);
+    const p = this.all.find((x) => x.id === id), file = p && this.where(p);
     if (!p || !file) throw missing(p?.name ?? id);
     const agent = `${id}-${randomBytes(3).toString('hex')}`;
     const env: Record<string, string> = { GENESIS_AGENT: agent, GENESIS_STARTED: '1' };
@@ -177,20 +227,21 @@ export class Launcher {
     let written = 0, errors = '', said = '';
     writeFileSync(log, `${new Date().toISOString()} ${p.name} ${file}\n`);
     const note = (x: string): void => { if (written < 4 << 20) { written += x.length; appendFileSync(log, x.endsWith('\n') ? x : `${x}\n`); } };
-    const finish = (state: 'ended' | 'failed', reason?: string): void => {
+    const finish = (state: 'ended' | 'failed', reason?: string, cause?: 'signin'): void => {
       if (this.child !== child) return;
       this.child = null; clearTimeout(limit); this.quiet();
-      this.run = { ...run, state, until: Date.now(), ...(reason ? { reason } : {}) };
+      this.run = { ...run, state, until: Date.now(), ...(reason ? { reason } : {}), ...(cause ? { cause } : {}) };
       note(`${state} ${reason ?? ''}`); endTree(child); this.changed(this.state());
     };
+    const fell = (words: string): void => finish('failed', reasonOf(p, words), SIGN_IN.test(words) ? 'signin' : undefined);
     const limit = setTimeout(() => finish('failed', `${p.name} was stopped after two hours.`), LONGEST_MS);
     limit.unref();
     child.stderr!.on('data', (b: Buffer) => { errors = (errors + String(b)).slice(-4000); note(String(b)); });
     child.stdin!.on('error', () => { /* It ended before it read everything. The exit says why. */ });
     child.on('error', (e) => finish('failed', `${p.name} could not start: ${plain(e.message)}`));
-    child.on('close', (code) => { if (code === 0 && !said) finish('ended'); else finish('failed', reasonOf(p, said || errors)); setTimeout(() => removeFolder(cwd), 1000).unref(); });
+    child.on('close', (code) => { if (code === 0 && !said) finish('ended'); else fell(said || errors); setTimeout(() => removeFolder(cwd), 1000).unref(); });
     const prompt = this.options.prompt ?? PROMPT;
-    if (p.acp) void converse(child, cwd, server, prompt, note, follow, (x) => (x === null ? watch.ready() : watch.starting(x)), pick.model).then((stop) => (stop === 'end_turn' ? finish('ended') : finish('failed', `${p.name} stopped early (${plain(stop)}).`)), (e: Error) => finish('failed', reasonOf(p, e.message)));
+    if (p.acp) void converse(child, cwd, server, prompt, note, follow, (x) => (x === null ? watch.ready() : watch.starting(x)), pick.model).then((stop) => (stop === 'end_turn' ? finish('ended') : finish('failed', `${p.name} stopped early (${plain(stop)}).`)), (e: Error) => fell(e.message));
     else {
       createInterface({ input: child.stdout! }).on('line', (line) => { note(line); try { const m = JSON.parse(line) as Record<string, unknown>, f = p.failure?.(m); follow(m); if (f !== undefined) said = f || 'no reason given'; } catch { /* not for us */ } });
       child.stdin!.end(prompt);

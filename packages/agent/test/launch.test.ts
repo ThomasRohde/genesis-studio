@@ -40,6 +40,21 @@ describe('what may be started', () => {
     expect(find(claude, ['', '.', 'bin', bin].join(delimiter))).toBe(join(bin, name));
     expect(find(claude, ['', '.', 'bin'].join(delimiter))).toBeNull();
   });
+  it('also looks where the installers put them, and gives the whole address when a terminal would not find one', () => {
+    const bin = join(dir, 'own'), claude = byId('claude'), file = join(bin, process.platform === 'win32' ? 'claude.exe' : 'claude');
+    mkdirSync(bin, { recursive: true }); writeFileSync(file, '');
+    expect(find(claude, '', [bin])).toBe(file);
+    expect(find(claude, '', ['own'])).toBeNull();
+    const info = (path?: string) => new Launcher(dir, () => undefined, { programs: [{ ...claude, places: () => [bin] }], ...(path === undefined ? {} : { path }) }).state().programs[0];
+    expect(info(bin)).toMatchObject({ installed: true, signin: 'claude auth login' });
+    // A folder that a test names is the only one that counts.
+    expect(info(dir)).toMatchObject({ installed: false, install: expect.stringContaining('https://claude.ai/install') as string });
+    for (const p of programs) { expect(p.places().every((d) => d.length > 3)).toBe(true); expect(p.install).toMatch(/https:\/\/(claude\.ai|chatgpt\.com|antigravity\.google)\//); }
+  });
+  it('asks the program whether somebody is signed in', async () => {
+    const as = (code: number) => new Launcher(dir, () => undefined, { programs: [{ ...byId('claude'), files: () => [process.execPath], signed: ['-e', `process.exit(${code})`] }], path: dir }).signed('claude');
+    expect(await as(0)).toBe(true); expect(await as(1)).toBe(false);
+  });
   it('leaves the permission checks of every program on', () => {
     for (const p of programs) for (const pick of [{}, { model: 'm-1', effort: 'high' as const }]) expect(p.args(server, pick).join(' ')).not.toMatch(/dangerously|bypass|full-access|always-proceed|--yolo/i);
     const claude = byId('claude').args(server), codex = byId('codex').args(server);

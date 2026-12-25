@@ -1,13 +1,14 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { AgentChoice, agentPrograms, chosenProgram, giveTask } from './agent-start.tsx';
+import { GetAgents, noAgent } from './agent-help.tsx';
+import { AgentChoice, chosenProgram, giveTask, useDesk } from './agent-start.tsx';
 import { IDEAS, ideasFrom, type Idea } from './ideas.ts';
+import type { ParamValue } from '@genesis/sdk';
 import type { Session } from './session.ts';
+import { adding } from './wiring.ts';
 import { workOf } from './work.ts';
 import './ask.css';
 
-/** Where each agent explains how to install it and sign in. */
-const PAGES: Readonly<Record<string, string>> = { claude: 'https://code.claude.com/docs/en/setup', codex: 'https://developers.openai.com/codex/cli', antigravity: 'https://antigravity.google/docs/cli/install' };
 const WORDS = 'genesis.ask.words', AT = 'genesis.ask.idea', SHOWN = 4;
 /** Other ideas each time that the studio opens, but the same ones while it stays open. */
 function firstIdea(): number {
@@ -24,7 +25,8 @@ function firstIdea(): number {
  */
 export function Ask({ session: s, scene, leave, onStart, large }: { session: Session; scene: 'new' | 'open'; leave: (then: () => void) => void; onStart: () => void; large?: boolean }): JSX.Element {
   const [words, write] = useState(() => sessionStorage.getItem(WORDS) ?? ''), [at, setAt] = useState(firstIdea), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), field = useRef<HTMLTextAreaElement>(null);
-  const programs = agentPrograms(s), w = workOf(s), { round } = w, chosen = chosenProgram(s), none = programs?.every((p) => !p.installed) ?? false;
+  useDesk(s);
+  const w = workOf(s), { round } = w, chosen = chosenProgram(s), none = noAgent(s) && !(w.view?.listening);
   const setWords = (x: string): void => { write(x); sessionStorage.setItem(WORDS, x); };
   useEffect(() => { if (large) field.current?.focus(); }, [large, none]);
   const give = (text: string, own: boolean): void => {
@@ -41,10 +43,9 @@ export function Ask({ session: s, scene, leave, onStart, large }: { session: Ses
   if (round) return <div class={`wish${large ? ' large' : ''}`}>{title}
     <p>An agent has a task already{round.words ? <>: <q>{round.words}</q></> : '.'} Look at its work and keep or undo it, then give the next one.</p>
     <p class="wish-row"><button class="main" onClick={show}>Open the Agent view</button></p></div>;
-  if (none) return <div class={`wish${large ? ' large' : ''}`}>{title}
-    <p>You say it, and an agent on this computer builds it in front of you. The studio found none yet. It works with these three, through the account that you have there:</p>
-    <ul class="wish-agents">{programs!.map((p) => <li key={p.id}><b>{p.name}</b><button onClick={() => window.open(PAGES[p.id], '_blank', 'noopener')}>How to install it</button></li>)}</ul>
-    <ol class="wish-steps"><li>Install one of them.</li><li>Open a terminal, start it once and sign in.</li><li>Close the studio and open it again.</li></ol></div>;
+  if (none) return <div class={`wish${large ? ' large none' : ''}`}>{title}
+    {large ? <><section><p>You say it, and an agent on this computer builds it in front of you. The studio works with these three, through the account that you have there. It found none yet.</p><GetAgents session={s} /></section><ByHand s={s} scene={scene} leave={leave} onStart={onStart} /></>
+      : <><ByHand s={s} scene={scene} leave={leave} onStart={onStart} /><p>An agent can build it for you too. <button type="button" class="link" onClick={show}>Get an agent</button></p></>}</div>;
   return <form class={`wish${large ? ' large' : ''}`} onSubmit={(e) => { e.preventDefault(); give(words, true); }}>
     {title}
     <textarea ref={field} autofocus={large} class="text" rows={large ? 3 : 1} maxLength={2000} aria-label="What do you want to make?" placeholder={large ? 'Describe it as you would to a friend. An agent builds it here, and you watch.' : 'An agent builds it here, and you watch'} value={words} disabled={busy}
@@ -55,6 +56,26 @@ export function Ask({ session: s, scene, leave, onStart, large }: { session: Ses
       <ul>{ideasFrom(at, SHOWN).map((x: Idea) => <li key={x.short}><button type="button" disabled={busy} title={`${chosen ? `Starts ${chosen.name} at once` : 'The task'}: ${x.words}`} onClick={() => give(x.words, false)}>{x.short}</button></li>)}</ul>
       <button type="button" class="link" onClick={next}>Other ideas</button></div>
   </form>;
+}
+
+/** First things on the empty stage, whose plinth is 22 high. Each is a part of the Library with a few of its values. */
+const FIRST: readonly { readonly name: string; readonly part: string; readonly label: string; readonly params: Readonly<Record<string, ParamValue>> }[] = [
+  { name: 'A glass ball', part: 'shape.sphere', label: 'Glass ball', params: { diameter: 96, y: 22, material: 'glass', color: [0.62, 0.9, 0.86] } },
+  { name: 'A golden ring', part: 'shape.torus', label: 'Golden ring', params: { diameter: 120, thickness: 22, y: 71, tilt: 90, turn: 28, material: 'gold' } },
+  { name: 'A block of oak', part: 'shape.box', label: 'Block of oak', params: { width: 88, height: 88, depth: 88, rounding: 5, y: 22, turn: 32, material: 'oak' } },
+  { name: 'A word of yours', part: 'shape.text', label: 'Word', params: { text: 'Hello', size: 62, depth: 20, weight: 150, y: 22, turn: -8, material: 'brass' } },
+];
+/** The way without an agent. One press puts something on the stage and opens its values, so nobody stands before an empty room. */
+function ByHand({ s, scene, leave, onStart }: { s: Session; scene: 'new' | 'open'; leave: (then: () => void) => void; onStart: () => void }): JSX.Element {
+  const begin = (f: (typeof FIRST)[number]): void => leave(() => {
+    if (scene === 'new') s.blank();
+    const g = s.engine.registry.resolve(f.part), { edits, id } = adding(s.document, s.engine.registry, g, null, s.activeShot.id);
+    if (!s.edit(edits.map((e) => (e.op === 'add-node' && e.value.id === id ? { ...e, value: { ...e.value, label: f.label, params: f.params } } : e)), `Add ${f.label}`)) return;
+    s.set({ selected: id }); s.views.show('settings');
+    s.tell({ text: `${f.label} stands on the stage. Change it under Settings, or drag in the picture to look around it.`, action: { label: 'Add more from the Library', run: () => s.views.show('library') } });
+    onStart();
+  });
+  return <section class="by-hand"><h2>Make it yourself</h2><p>Put a first thing on the stage and change it as you like. No agent is needed for that.</p><ul>{FIRST.map((f) => <li key={f.name}><button type="button" onClick={() => begin(f)}>{f.name}</button></li>)}</ul></section>;
 }
 
 /** Lies over the picture of a new scene until something is in it or an agent has a task. */

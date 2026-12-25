@@ -6,12 +6,16 @@
 .wish-ideas { display: grid; gap: 8px; justify-items: start; } .wish-ideas p { color: #c4c4c4; } .wish-ideas ul { display: flex; flex-wrap: wrap; gap: 6px; }
 .wish-ideas li button { height: auto; min-height: 28px; padding: 5px 11px; text-align: left; background: #333333d9; } .wish-ideas li button:hover:not(:disabled) { background: #505050; }
 .wish .error { color: var(--alarm); }
-.wish-agents { display: grid; gap: 6px; } .wish-agents li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 8px 8px 14px; background: #2a2a2ad9; border-radius: 3px; } .wish-agents b { font-size: 15px; font-weight: 600; }
-.wish-steps { display: grid; gap: 3px; padding-left: 20px; list-style: decimal; color: #c4c4c4; }
+.by-hand { display: grid; gap: 10px; align-content: start; } .by-hand h2 { font-size: 20px; } .by-hand p { margin: 0; } .by-hand ul { display: flex; flex-wrap: wrap; gap: 6px; }
+.first-step .by-hand h2, .first-step .by-hand p { display: none; }
 
 .wish.large { max-width: 580px; gap: 16px; font-size: 15px; } .wish.large h1 { font-size: clamp(34px, 4.2vw, 60px); margin-bottom: 4px; } .wish.large > p { line-height: 1.5; max-width: 52ch; }
 .wish.large textarea { font-size: 17px; padding: 14px 16px; border-radius: 4px; } .wish.large .wish-row > .agent-choice > :is(select, button), .wish.large .wish-row > button { height: 36px; padding: 0 18px; font-size: 15px; } .wish.large .agent-choice > select { padding-left: 14px; }
 .wish.large .wish-ideas li button { min-height: 34px; padding: 7px 14px; font-size: 14px; }
+
+/* Without an agent: how to get one, and beside it what works at once. */
+.wish.large.none { max-width: 1040px; grid-template-columns: minmax(0, 580px) minmax(240px, 1fr); gap: 20px 56px; align-items: start; } .wish.none > h1 { grid-column: 1 / -1; } .wish.none section > p { line-height: 1.5; margin: 0; } .wish.none > section:first-of-type { display: grid; gap: 18px; } .wish.large .by-hand button { min-height: 36px; padding: 0 16px; font-size: 15px; } .wish.large .by-hand ul { flex-direction: column; align-items: start; }
+@media (max-width: 1000px) { .wish.large.none { grid-template-columns: minmax(0, 1fr); } .wish.none .by-hand { order: -1; } .wish.none > h1 { order: -2; } .wish.large .by-hand ul { flex-direction: row; } }
 
 /* A low bar under the plinth, so that the new scene stays in sight. */
 .first-step { place-self: end center; z-index: 1; position: relative; width: min(780px, calc(100% - 24px)); margin-bottom: 12px; padding: 14px 16px; background: #232323ee; border-radius: 4px; box-shadow: 0 10px 40px #0007; } .first-step p { margin: 0; }

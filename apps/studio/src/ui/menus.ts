@@ -4,7 +4,7 @@ import type { Session } from './session.ts';
 import { LAYOUTS, VIEW_NAMES, VIEWS, type LayoutName } from './views.ts';
 
 /** What only the desktop app can do. The app gives the page this one function, see apps/desktop. */
-export type Order = 'window.new' | 'folder.open' | 'quit' | 'zoom.in' | 'zoom.out' | 'zoom.reset' | 'fullscreen' | 'devtools' | 'agents.claude' | 'agents.codex' | 'agents.json' | 'updates.search' | 'licences.open' | 'about';
+export type Order = 'window.new' | 'folder.open' | 'quit' | 'zoom.in' | 'zoom.out' | 'zoom.reset' | 'fullscreen' | 'devtools' | 'agents.claude' | 'agents.codex' | 'agents.json' | `agents.signin.${'claude' | 'codex' | 'antigravity'}` | 'updates.search' | 'licences.open' | 'about';
 /** Nothing comes back. An order counts only right after a press of the person, so `do` belongs directly into the handler. */
 export interface App { do(name: Order): void }
 declare global { interface Window { readonly genesisApp?: App } }
