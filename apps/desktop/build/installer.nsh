@@ -1,3 +1,5 @@
+!include "${__FILEDIR__}\closing.nsh"
+
 ; The working copy has links to the person's models and renders. Only our own code removes it, because it takes the links away first.
 ; The person's folder and the state of the studio stay. An update comes through here too and must leave everything alone.
 !macro customUnInstall
