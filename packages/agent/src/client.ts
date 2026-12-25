@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { request } from 'node:http';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CommandName, RpcResult } from './protocol.ts';
+import { packFiles } from './model-files.ts';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 /** A frozen host renders from a snapshot of the source taken when it starts, so edits cannot disturb long renders. */
@@ -60,13 +61,24 @@ export async function connect(start = true): Promise<HostState> {
 }
 
 export async function call(state: HostState, method: CommandName, params: unknown): Promise<RpcResult> {
+  return post(state, '/genesis/rpc', 'application/json', JSON.stringify({ method, params }));
+}
+async function post(state: HostState, path: string, type: string, body: string | Uint8Array): Promise<RpcResult> {
   // Not fetch, which gives up when an answer takes more than five minutes. A long reel in 4K takes more.
   const text = await new Promise<string>((resolve, reject) => {
-    const q = request({ host: '127.0.0.1', port: state.port, path: '/genesis/rpc', method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${state.token}`, 'x-genesis-agent': agent } }, (r) => {
+    const q = request({ host: '127.0.0.1', port: state.port, path, method: 'POST', headers: { 'content-type': type, 'content-length': Buffer.byteLength(body), authorization: `Bearer ${state.token}`, 'x-genesis-agent': agent } }, (r) => {
       const parts: Buffer[] = [];
       r.on('data', (b: Buffer) => parts.push(b)).on('end', () => resolve(Buffer.concat(parts).toString('utf8'))).on('error', reject);
     });
-    q.on('error', reject).end(JSON.stringify({ method, params }));
+    q.on('error', reject).end(body);
   });
   return JSON.parse(text) as RpcResult;
+}
+/** Reads the files of a model here, with the rights of the one who types the command, and gives their bytes to the host. */
+export async function sendModel(state: HostState, given: unknown): Promise<RpcResult> {
+  const paths = (Array.isArray(given) ? given : [given]).filter((x): x is string => typeof x === 'string' && x !== 'true').map((x) => resolve(x));
+  if (paths.length === 0) throw new Error('give the file of the model: genesis model.import --file <path>. For several files: --file \'["a.gltf","a.bin"]\'');
+  // The usual second file has the same name and lies next to it.
+  if (paths.length === 1) { const second = { '.gltf': '.bin', '.obj': '.mtl' }[extname(paths[0]).toLowerCase()], beside = second && paths[0].slice(0, -extname(paths[0]).length) + second; if (beside && existsSync(beside)) paths.push(beside); }
+  return post(state, '/genesis/models', 'application/octet-stream', packFiles(paths.map((p) => ({ name: basename(p), bytes: readFileSync(p) }))));
 }

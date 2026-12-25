@@ -1,6 +1,6 @@
 # Shared contracts
 
-Status: **stable at 0.6 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. 0.5 adds `AreaLight.spread` and `ImplicitShape.detail`. 0.6 adds `SceneValue.beams`, `SceneValue.beamRegion`, `Material.dispersion`, `Material.thin` and `Material.grating`. 0.7 defines what a transparent picture holds. 0.8 adds the value type `events` (thread "Build the Sound view"). 0.9 adds `SceneDocument.aspect` and `recut`. 0.10 adds `Material.unlit`. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
+Status: **stable at 0.6 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. 0.5 adds `AreaLight.spread` and `ImplicitShape.detail`. 0.6 adds `SceneValue.beams`, `SceneValue.beamRegion`, `Material.dispersion`, `Material.thin` and `Material.grating`. 0.7 defines what a transparent picture holds. 0.8 adds the value type `events` (thread "Build the Sound view"). 0.9 adds `SceneDocument.aspect` and `recut`. 0.10 adds `Material.unlit`. 0.11 adds `CookContext.model` and `ImportedModel`. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
 
 The types are the contract. This page says what the types cannot.
 
@@ -22,7 +22,7 @@ The types are the contract. This page says what the types cannot.
 5. **Ids are permanent.** The same document must give the same picture. If it would not, raise the major version. Scenes pin majors, as in `mechanics.gear@1`.
 6. **Refuse, do not repair.** Impossible parameters throw a `GenesisError` with a code, a path and a hint. Never clamp silently. Use `context.report` for warnings.
 7. **WGSL is the shared shading language.** A `SurfaceProgram` or an implicit shape is a WGSL function with a globally unique id. Its helpers carry that id as a prefix. Backends compose the functions into their own kernels.
-8. **Nothing is imported.** No meshes, textures, HDRIs, trained weights or pictures.
+8. **Nothing is imported, except models that a person brings in.** No textures, HDRIs, trained weights or pictures. Thomas decided the exception on 25 December 2026: "We should allow model import for sure". A model gives its shape and plain material values, only through `context.model(id)` and the generator `model.imported`. The library and the seven flagship scenes stay made by code alone.
 9. **Own what you allocate.** GPU memory goes through `context.scope.own(...)`.
 10. **Off means out of the picture.** A node that is switched off (`enabled: false`) shows nothing, also through the nodes that change its scene. A node that takes one scene and gives a scene is such a changer. Switched off, it passes the scene on as it came.
 

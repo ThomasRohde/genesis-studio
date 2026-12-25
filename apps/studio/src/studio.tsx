@@ -3,6 +3,7 @@ import { createLibrary } from '@genesis/library';
 import { Engine } from '@genesis/runtime';
 import { readReason } from './reason.ts';
 import { connectBridge } from './bridge.ts';
+import { modelsOf } from './models.ts';
 import { findScene, listScenes } from './scenes.ts';
 import { recordShaders } from './code/compiler.ts';
 import { Session } from './ui/session.ts';
@@ -18,7 +19,7 @@ try {
     console.error('GPU device lost', message);
     Session.lost();
     location.reload();
-  });
+  }, modelsOf(token));
   const last = localStorage.getItem('genesis.scene');
   engine.open(findScene(listScenes().find((s) => s.name === last)?.name ?? 'perpetual-machine'));
   session = new Session(engine, token);

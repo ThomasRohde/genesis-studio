@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import { launchCommands } from './launch-commands.ts';
+import { modelCommands } from './model-commands.ts';
 import { renderCommands } from './render-commands.ts';
 import { soundCommands } from './sound-commands.ts';
 import { why, workCommands } from './work-commands.ts';
@@ -54,7 +55,7 @@ const projectName = z.string().regex(/^[a-z0-9-]+$/).describe('Small letters, di
 const sourcePath = z.string().max(300).describe('Path inside the project, such as scenes/calibration.scene.ts.');
 const draftText = z.string().max(524_288);
 /** `destroys` marks commands that replace or remove something a person made. MCP clients ask before they run them. */
-interface CommandSpec { readonly on: 'host' | 'page'; readonly about: string; readonly input: z.ZodType; readonly destroys?: true; /** Works only from a studio window. The MCP server does not offer it. */ readonly by?: 'person' }
+interface CommandSpec { readonly on: 'host' | 'page'; readonly about: string; readonly input: z.ZodType; readonly destroys?: true; /** Works only from a studio window, or only on the command line. The MCP server does not offer it. */ readonly by?: 'person' | 'terminal' }
 
 export const commands = {
   'host.status': { on: 'host', about: 'Adapter, open scene and running jobs.', input: z.object({}) },
@@ -123,6 +124,7 @@ export const commands = {
   ...soundCommands,
   ...workCommands,
   ...launchCommands,
+  ...modelCommands,
   'job.cancel': { on: 'host', about: 'Stops a job after the frame at hand. The finished frames are kept, and the video holds the first of them.', input: z.object({ id: z.string() }) },
 } as const satisfies Record<string, CommandSpec>;
 

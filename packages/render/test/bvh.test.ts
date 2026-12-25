@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createRandom } from '@genesis/sdk';
+import { createRandom, type MeshData } from '@genesis/sdk';
 import { circle, extrude } from '@genesis/geometry';
-import { buildBlas, BvhBuilder, LEAF, NODE_FLOATS } from '../src/bvh.ts';
+import { buildBlas, BvhBuilder, LEAF, MESH_LEVELS, NODE_FLOATS } from '../src/bvh.ts';
 
 function check(nodes: Float32Array, nodeCount: number, order: Uint32Array, boxes: Float32Array, count: number): void {
   const bits = new Uint32Array(nodes.buffer, nodes.byteOffset, nodes.length), seen = new Set<number>();
@@ -45,5 +45,21 @@ describe('BVH holds every primitive exactly once inside its boxes', () => {
   });
   it('stays shallow enough for the GPU stack', () => {
     expect(buildBlas(extrude({ outer: circle(100, 1024), holes: [circle(90, 1024)] }, { y0: 0, y1: 1, bevel: 0.1, bevelSegments: 4 })).depth).toBeLessThan(30);
+  });
+  /** Parts whose sizes span many powers of ten, as in drawings from other programs. The best cut takes them off a few at a time. */
+  const uneven = [0, 1, 2].flatMap((axis) => Array.from({ length: 33 }, (_, i) => { const s = 1e12 * 0.25 ** i, c = [0, 0, 0]; c[axis] = s; return { c, s }; }));
+  it('halves what would go too deep', () => {
+    const boxes = new Float32Array(uneven.flatMap(({ c, s }) => [...c.map((x) => x - s / 100), ...c.map((x) => x + s / 100)])), n = uneven.length;
+    expect(new BvhBuilder().build(boxes, n, 4).depth).toBeGreaterThan(MESH_LEVELS);
+    for (const levels of [6, 8, MESH_LEVELS]) { const b = new BvhBuilder().build(boxes, n, 4, levels); expect(b.depth).toBeLessThanOrEqual(levels); check(b.nodes, b.nodeCount, b.order, boxes, n); }
+    const positions = new Float32Array(uneven.flatMap(({ c: [x, y, z], s }) => [x, y, z, x + s / 100, y, z, x, y + s / 100, z + s / 100]));
+    const mesh: MeshData = { kind: 'mesh', key: 'uneven', positions, normals: positions.map((_, i) => (i % 3 === 1 ? 1 : 0)), indices: Uint32Array.from({ length: n * 3 }, (_, i) => i) };
+    expect(buildBlas(mesh).depth).toBeLessThanOrEqual(MESH_LEVELS);
+  });
+  it('leaves every tree that fits exactly as it was', () => {
+    for (const n of [9, 700, 5000]) {
+      const boxes = random(n, 60), free = new BvhBuilder().build(boxes, n, 4), nodes = free.nodes.slice(0, free.nodeCount * NODE_FLOATS), order = free.order.slice(0, n), same = new BvhBuilder().build(boxes, n, 4, free.depth);
+      expect(new Uint8Array(same.nodes.slice(0, same.nodeCount * NODE_FLOATS).buffer)).toEqual(new Uint8Array(nodes.buffer)); expect(same.order.slice(0, n)).toEqual(order);
+    }
   });
 });

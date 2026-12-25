@@ -155,7 +155,20 @@ After Save, new generators replace the old ones between two pictures. Undo steps
 
 Broken source does not need a restart. Each scene file loads on its own, so a half-written one is only left out (`scene.broken`). When the library does not load, `start.ts` reports the file, the line and the reason (`page.broken`), and the page starts again at the next source change. A frozen host keeps its source, so there the fault is final.
 
+## Models that a person brings in
+
+`models/<name>-<hash>.model` is the studio's own form of a model: a short description and the numbers of its triangles. The original file is not kept. The hash comes from the content, so the same file gets the same name in every copy of the project, and a scene that misses its model works again when somebody brings the file in.
+
+- **The way in.** The Library view and a drop on the picture send the file to the host (`POST /genesis/models`), and `pnpm genesis model.import --file` does the same from a terminal. Reading takes place in a process of its own without rights: it can read the source of the studio, and nothing else. It has no environment, no way to start programs and one minute of time. It opens no address that the file names.
+- **Limits.** 256 MB, 500,000 triangles, 1.5 million points and 128 materials. A file beyond them is refused with the reason in words. The first picture of a model with 500,000 triangles holds the window for about two seconds (measured on the reference computer), once per window.
+- **In a scene.** The generator `model.imported` has the parameters `model` and `size` and those of every plain shape. A cook asks for the model with `context.model(id)`. It is one object in memory for as long as it is in use, so the triangle tree is built once. Moving, turning and scaling only change its matrix.
+- **What stays out.** Textures, movement, bones, cameras and lights. `notes` in `model.list` says what was left out.
+- **Agents** started from the studio get `model.list` and nothing that reads a file. Work without a way to the models, such as the trial of a draft, uses a plain block in their place.
+- **Removing** moves the file to `models/.removed`, which is not in the repository.
+
 ## Trust
+
+A model file is data from a stranger. "Models that a person brings in" says how it is read.
 
 A saved scene or generator runs as trusted code in the page. The sandboxed frame protects only the trial of a draft, so read a module from a stranger before you save it.
 

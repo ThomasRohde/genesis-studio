@@ -2,5 +2,7 @@ node_modules/
 dist/
 out/
 .genesis/
+models/.removed/
+models/*.part
 *.log
 *.tsbuildinfo

@@ -6,6 +6,8 @@ import type { MeshData } from '@genesis/sdk';
  */
 export const LEAF = 0x80000000;
 export const NODE_FLOATS = 16;
+/** Levels of the tree of a mesh that the stack of the path tracer has room for. */
+export const MESH_LEVELS = 30;
 
 export interface Bvh {
   readonly nodes: Float32Array;
@@ -40,9 +42,11 @@ export class BvhBuilder {
   private boxStack = new Float32Array(6 * 128);
   private next = 0;
   private deepest = 0;
+  private levels = 128;
 
-  /** `boxes` holds min and max per primitive (6 floats). The result aliases scratch memory until the next build. */
-  build(boxes: Float32Array, count: number, leafSize: number): Bvh {
+  /** `boxes` holds min and max per primitive (6 floats). The result aliases scratch memory until the next build. A tree never gets deeper than `levels`. */
+  build(boxes: Float32Array, count: number, leafSize: number, levels = 128): Bvh {
+    this.levels = levels;
     if (this.order.length < count) {
       this.order = new Uint32Array(count);
       this.centres = new Float32Array(count * 3);
@@ -61,7 +65,7 @@ export class BvhBuilder {
     } else {
       const box = this.boxStack.subarray(0, 6);
       this.bound(boxes, 0, count, box);
-      const mid = count > 1 ? this.split(boxes, 0, count, box, count <= leafSize) : 0;
+      const mid = count > 1 ? this.within(this.split(boxes, 0, count, box, count <= leafSize), 0, count, leafSize, 0) : 0;
       if (mid > 0) this.children(0, boxes, 0, mid, count, leafSize, 1);
       else { this.side(0, 0, box, (LEAF | (count << 24)) >>> 0); this.emptySide(0, 1); }
     }
@@ -76,13 +80,23 @@ export class BvhBuilder {
       const a = s === 0 ? start : mid, b = s === 0 ? mid : end;
       this.bound(boxes, a, b, box);
       const n = b - a;
-      const cut = n > 1 ? this.split(boxes, a, b, box, n <= leafSize) : 0;
+      const cut = n > 1 ? this.within(this.split(boxes, a, b, box, n <= leafSize), a, b, leafSize, depth) : 0;
       if (cut > 0) {
         const child = this.next++;
         this.side(node, s, box, child);
         this.children(child, boxes, a, cut, b, leafSize, depth + 1);
       } else this.side(node, s, box, (LEAF | (n << 24) | a) >>> 0);
     }
+  }
+  /**
+   * Halves a part instead when the best cut would leave a side that no longer fits into the levels below. Parts of very uneven size, as in
+   * drawings from other programs, can cut off a few triangles at a time and go too deep for the stack on the GPU.
+   */
+  private within(cut: number, a: number, b: number, leafSize: number, depth: number): number {
+    if (cut === 0) return 0;
+    const left = this.levels - depth - 1, fits = (n: number): boolean => n <= leafSize * 2 ** left; // levels under the node that this cut makes
+    if (left < 0) return 0;
+    return fits(Math.max(cut - a, b - cut)) ? cut : a + ((b - a) >> 1);
   }
   private side(node: number, s: 0 | 1, b: Float32Array, reference: number): void {
     const o = node * NODE_FLOATS + s * 8;
@@ -202,7 +216,7 @@ export function buildBlas(mesh: MeshData): Blas {
       box[k] = Math.min(box[k], boxes[t * 6 + k]); box[k + 3] = Math.max(box[k + 3], boxes[t * 6 + 3 + k]);
     }
   }
-  const bvh = new BvhBuilder().build(boxes, n, 4);
+  const bvh = new BvhBuilder().build(boxes, n, 4, MESH_LEVELS);
   const triangles = new Float32Array(n * 12), bits = new Uint32Array(triangles.buffer);
   for (let i = 0; i < n; i++) {
     const t = bvh.order[i], a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3, o = i * 12;

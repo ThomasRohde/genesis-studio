@@ -147,7 +147,6 @@ export class PathTracer {
       if (shape.kind !== 'mesh' || meshes.has(shape.key)) continue;
       let blas = PathTracer.blasCache.get(shape);
       if (!blas) PathTracer.blasCache.set(shape, (blas = buildBlas(shape)));
-      if (blas.depth > 30) throw new Error(`mesh BVH is ${blas.depth} levels deep, more than the traversal stack allows`);
       meshes.set(shape.key, { blas, root: nodes, triBase: tris });
       nodes += blas.nodeCount; tris += blas.triangleCount;
     }

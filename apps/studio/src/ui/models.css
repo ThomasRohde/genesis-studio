@@ -1,0 +1,7 @@
+.models { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.models header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.models ul { display: grid; gap: 14px; } .models li { display: grid; gap: 5px; justify-items: start; } .models h4 { margin: 0; font-size: 13px; font-weight: 600; } .models p { overflow-wrap: anywhere; }
+.models details { font-size: 12px; color: var(--quiet); } .models summary { cursor: pointer; } .models-do { display: flex; gap: 6px; }
+.models .models-error { color: var(--alarm); }
+.models-drop { display: none; position: absolute; inset: 12px; place-items: center; background: #1f1f1fcc; outline: 2px dashed var(--ink); pointer-events: none; z-index: 3; font-size: 15px; }
+.stage.models-over .models-drop { display: grid; } .library.models-over .models { outline: 2px dashed var(--ink); outline-offset: 4px; }

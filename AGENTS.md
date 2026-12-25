@@ -36,7 +36,10 @@ The first command starts a render host that stops by itself after 30 idle minute
 - Never stop GPU programs that you did not start.
 
 ## Rules that are easy to break
-- No imported assets of any kind, trained weights included.
+- No imported assets of any kind, trained weights included, with one exception: a person may bring 3D models into the project. Thomas decided this on 25 December 2026: "We should allow model import for sure".
+  - Only shape and plain material values come in. Textures, HDRIs, trained weights and generated pictures stay out.
+  - An agent uses the models that `model.list` shows, through the generator `model.imported`. It never brings one in unless the person asked for that model.
+  - The seven flagship scenes stay made by code alone.
 - No WebGL fallback and no placeholder features.
 - WGSL ids must be globally unique, and helpers need the same prefix.
 - `three` is pinned to an exact version.

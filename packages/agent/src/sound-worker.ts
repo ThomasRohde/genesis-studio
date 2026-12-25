@@ -1,6 +1,6 @@
 import { mixDown, measure, networkOf, partsOf, planOf, renderVoice, encodeWav, stageOf, type Measured, type Network, type Plan, type Soundtrack } from '@genesis/sound';
 import { createLibrary, VOICES } from '@genesis/library';
-import { Cooker } from '@genesis/runtime';
+import { Cooker, standInModel } from '@genesis/runtime';
 import { GenesisError, refsOf, toDiagnostics, type EventStream, type GeneratorRegistry, type NodeRef, type SceneDocument } from '@genesis/sdk';
 
 /**
@@ -43,7 +43,7 @@ export async function work(job: SoundJob): Promise<{ report: SoundReport; wav: U
     const track = (await load(`sound/${job.scene}/index.ts`)) as Soundtrack | undefined, doc = job.document ?? ((await load(`${job.film ?? job.scene}.scene.ts`)) as SceneDocument);
     if (!track || !Array.isArray(track.sounds)) throw new GenesisError({ severity: 'error', code: 'sound.export', message: `scenes/sound/${job.scene}/index.ts must export its soundtrack as default` });
     partsOf(track);
-    const registry = createLibrary(), stage = stageOf(await new Cooker(registry).cook(audible(doc, registry)), doc);
+    const registry = createLibrary(), stage = stageOf(await new Cooker(registry, null, standInModel).cook(audible(doc, registry)), doc);
     plan = planOf(track, stage); network = networkOf(track, stage.stream as (n: string) => EventStream | undefined, stage.value);
   }
   const p = plan, voices = new Map(p.voices.map((v) => [v.id, renderVoice(v, p)])), all = mixDown(p, voices);

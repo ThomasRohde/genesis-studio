@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "@genesis/agent": "workspace:*",
+    "@genesis/geometry": "workspace:*",
     "@genesis/gpu": "workspace:*",
     "@genesis/library": "workspace:*",
     "@genesis/render": "workspace:*",

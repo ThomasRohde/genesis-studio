@@ -1,6 +1,6 @@
 import type { ParamSchema, ParamValue, ParamValues } from './params.ts';
 import type { Random } from './random.ts';
-import type { ValueTypeName, ValueTypes } from './values.ts';
+import type { ImportedModel, ValueTypeName, ValueTypes } from './values.ts';
 
 export interface InputPort<T extends ValueTypeName = ValueTypeName> {
   readonly type: T;
@@ -48,6 +48,8 @@ export interface CookContext {
    */
   readonly device: GPUDevice | null;
   readonly scope: ResourceScope;
+  /** A model that a person brought into the project. Fails with `model.missing` when the project does not have it. Equal ids give the same mesh objects. */
+  readonly model: (id: string) => Promise<ImportedModel>;
   readonly report: (severity: 'warning' | 'info', code: string, message: string) => void;
 }
 

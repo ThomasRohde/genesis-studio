@@ -13,6 +13,7 @@ import { assertCodec, type Codec, encodeFilm, EXTENSION, Film, reasons, sourceHa
 import { guide, writeTried, type Pages } from './drafts.ts';
 import { Launcher } from './launch.ts';
 import { madeWith, Media, reveal } from './media.ts';
+import { Models } from './models.ts';
 import { makeReel, readReel } from './reel.ts';
 import { playsHere, Renders, type RenderEntry, type RenderItem, type RenderJob } from './renders.ts';
 import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './png.ts';
@@ -247,7 +248,7 @@ async function sizeOf(i: { scene?: string | undefined; edits?: unknown[] | undef
 const base = (i: (CommandInput<'render.frame'> | CommandInput<'render.sheet'>) & Size): Omit<PageRender, 'upload' | 'time'> =>
   clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode }) as Omit<PageRender, 'upload' | 'time'>;
 
-const projects = new Projects();
+const projects = new Projects(), models = new Models();
 const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); });
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
@@ -487,6 +488,9 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const left = reel.clips.filter((c) => !clips.includes(c)).map((c) => `left out, because its film is not there yet: ${c.film}`);
     return { ...made, out: shown(made.out), cues: shown(made.cues), notes: [...left, ...made.notes] };
   },
+  'model.list': async () => models.list(),
+  'model.remove': async ({ id, anyway }) => { const r = models.remove(id, anyway); windows.tell('models', null); return r; },
+  'model.import': async () => { throw fail('command.terminal', 'a model file comes in through the window or the command line, which read it with the rights of the person', 'genesis model.import --file <path>'); },
   'job.status': async ({ id }) => report(jobOf(id)),
   'job.cancel': async ({ id }) => { jobOf(id).stop = true; return report(jobOf(id)); },
 };
@@ -636,6 +640,13 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
       const body = await read(q, 512 << 20);
       if (!deliver) { send(404, { error: 'nobody waits for this upload' }); return; }
       deliver(body); send(200, { ok: true }); return;
+    }
+    // The bytes of a model, never a path to one, so the host reads no file for anybody.
+    if (q.method === 'POST' && url.pathname === '/genesis/models') { Models.roomFor(Number(q.headers['content-length'])); const r = await models.add(await read(q, Models.LIMIT)); windows.tell('models', null); touch(); send(200, { ok: true, result: r }); return; }
+    if (q.method === 'GET' && url.pathname.startsWith('/genesis/models/')) {
+      const model = models.read(url.pathname.slice(16));
+      if (!model) { send(404, { error: 'the project has no such model' }); return; }
+      r.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); r.end(model); return;
     }
     if (q.method === 'POST' && url.pathname === '/genesis/rpc' && q.headers['content-type'] === 'application/json') {
       const { method, params } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown };

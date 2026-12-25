@@ -5,7 +5,7 @@ import { Gpu } from '@genesis/gpu';
 import { Lane } from './lane.ts';
 import { needsTracing, notInPreview, PathTracer, PostChain, type FrameView } from '@genesis/render';
 import type { RasterPreview } from '@genesis/render/raster';
-import { checkLoop, Cooker, type CookedScene } from './cook.ts';
+import { checkLoop, Cooker, type CookedScene, type ModelSource } from './cook.ts';
 import { applyEdit, describeEdits, History, validateDocument } from './document.ts';
 
 export interface RenderOptions {
@@ -49,13 +49,13 @@ export class Engine {
   private readonly listeners = new Set<() => void>();
   private readonly lane = new Lane();
 
-  private constructor(gpu: Gpu, registry: GeneratorRegistry) {
+  private constructor(gpu: Gpu, registry: GeneratorRegistry, models?: ModelSource) {
     this.gpu = gpu; this.registry = registry;
     this.tracer = new PathTracer(gpu); this.post = new PostChain(gpu);
-    this.cooker = new Cooker(registry, gpu.device); this.aside = new Cooker(registry, gpu.device); this.smallPost = new PostChain(gpu);
+    this.cooker = new Cooker(registry, gpu.device, models); this.aside = new Cooker(registry, gpu.device, models); this.smallPost = new PostChain(gpu);
   }
-  static async create(registry: GeneratorRegistry, onLost?: (reason: string, message: string) => void): Promise<Engine> {
-    return new Engine(await Gpu.request(onLost), registry);
+  static async create(registry: GeneratorRegistry, onLost?: (reason: string, message: string) => void, models?: ModelSource): Promise<Engine> {
+    return new Engine(await Gpu.request(onLost), registry, models);
   }
 
   /** Runs GPU jobs one at a time. `later` is for small pictures beside the work, which wait until nothing else does. */

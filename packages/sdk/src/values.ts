@@ -15,6 +15,19 @@ export interface MeshData {
   readonly normals: Float32Array;
   readonly indices: Uint32Array;
 }
+/**
+ * A model that a person brought into the project from a file. It stands on y = 0, its middle is at x = z = 0, and its longest
+ * side is 1. `absorption` of its materials therefore counts per length of the model.
+ */
+export interface ImportedModel {
+  /** Name and content, such as `teapot-3fa9c1d2e4b5`. */
+  readonly id: string;
+  readonly title: string;
+  readonly min: Vec3;
+  readonly max: Vec3;
+  /** One for each material of the file. */
+  readonly parts: readonly { readonly name: string; readonly mesh: MeshData; readonly material: Material }[];
+}
 /** Exact unit sphere at the origin. Backends must not visibly facet it. */
 export interface SphereShape { readonly kind: 'sphere' }
 /**

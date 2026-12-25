@@ -71,6 +71,9 @@ importers:
       '@genesis/agent':
         specifier: workspace:*
         version: link:../../packages/agent
+      '@genesis/geometry':
+        specifier: workspace:*
+        version: link:../../packages/geometry
       '@genesis/gpu':
         specifier: workspace:*
         version: link:../../packages/gpu
@@ -101,6 +104,9 @@ importers:
 
   packages/agent:
     dependencies:
+      '@genesis/geometry':
+        specifier: workspace:*
+        version: link:../geometry
       '@genesis/library':
         specifier: workspace:*
         version: link:../library

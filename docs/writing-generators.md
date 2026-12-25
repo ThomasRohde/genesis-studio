@@ -53,7 +53,7 @@ export const rippledDrop = defineGenerator({
 - Give parameters names, groups and ranges that a person understands. They become sliders. For what cannot be, throw a `GenesisError` with a hint.
 - Y is up, and the floor of the studio lights is at y = 0. Colour is linear. Look at `metresPerUnit` and at the size of the things in the open scene before you choose a size.
 - Every loop in WGSL needs a fixed limit. A shader that takes more than two seconds stops the graphics card for everybody.
-- Import only from `@genesis/…` packages and from files of the library. No pictures, models or data from elsewhere.
+- Import only from `@genesis/…` packages and from files of the library. No pictures, models or data from elsewhere. Models that the person brought in are the one exception: `model.list` names them, and the generator `model.imported` shows them.
 
 ## Where to read on
 | For | Read |

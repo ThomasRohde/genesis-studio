@@ -1,7 +1,7 @@
 import { createLibrary } from '@genesis/library';
 import { DEFAULT_ENVIRONMENT, implicitsOf, pathTracerWgsl, programsOf, tracedOf } from '@genesis/render';
 import { defineScene, GenesisError, ref, toDiagnostics, type AnyGenerator, type Diagnostic, type Environment, type NodeRef, type SceneDocument, type SceneNode, type SceneValue } from '@genesis/sdk';
-import { Cooker } from '../../../../packages/runtime/src/cook.ts';
+import { Cooker, standInModel } from '../../../../packages/runtime/src/cook.ts';
 import { validateDocument } from '../../../../packages/runtime/src/document.ts';
 import * as draft from 'virtual:draft';
 import type { TrialProgram, TrialReport } from './report.ts';
@@ -42,7 +42,7 @@ function alone(g: AnyGenerator, open: SceneDocument): SceneDocument | null {
 
 async function run(open: SceneDocument): Promise<TrialReport> {
   const own = (draft as { default?: Partial<SceneDocument> }).default, doc = own && Array.isArray(own.nodes) && Array.isArray(own.shots) ? (own as SceneDocument) : open;
-  const registry = createLibrary(), cooker = new Cooker(registry), problems: Diagnostic[] = [...validateDocument(doc, registry)], programs: TrialProgram[] = [], kernels: Kernel[] = [];
+  const registry = createLibrary(), cooker = new Cooker(registry, null, (id) => { models.add(id); return standInModel(id); }), models = new Set<string>(), problems: Diagnostic[] = [...validateDocument(doc, registry)], programs: TrialProgram[] = [], kernels: Kernel[] = [];
   if (problems.some((p) => p.severity === 'error')) return { problems, programs, kernels, alone: [], skipped: [], ms: 0 };
   const began = performance.now(), skipped: string[] = [];
   const cook = async (d: SceneDocument): Promise<void> => { const c = await cooker.cook(d, 0); for (const p of programsIn(c.scene)) if (!programs.some((q) => q.id === p.id)) programs.push(p); const k = kernelOf(c.scene); if (!kernels.some((x) => x.code === k.code)) kernels.push(k); for (const p of c.diagnostics) if (!problems.some((q) => q.message === p.message)) problems.push(p); };
@@ -60,6 +60,8 @@ async function run(open: SceneDocument): Promise<TrialReport> {
     if (!d) continue;
     try { await cook(d); tried.push(g.id); } catch (e) { if (!needsGpu(e)) throw e; skipped.push(g.id); }
   }
+  // The frame of a trial reaches no file. A block shows whether the code runs, but not how it looks with the model.
+  if (models.size) problems.push({ severity: 'info', code: 'trial.model', message: `a plain block stood in for ${[...models].slice(0, 5).join(', ')}` });
   return { problems, programs, kernels, alone: tried, skipped, ms: performance.now() - began };
 }
 

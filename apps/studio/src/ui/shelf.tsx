@@ -1,6 +1,8 @@
 import type { JSX } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { defineScene, ref, type AnyGenerator, type SceneDocument, type SceneNode } from '@genesis/sdk';
+import { MODEL } from './model-desk.ts';
+import { Models } from './models.tsx';
 import { Control, Picture, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
 
@@ -27,9 +29,9 @@ export function Tree({ session }: Props): JSX.Element {
 }
 
 /** Portrait of a single generator: its default form under the product studio light. */
-async function portrait(s: Session, g: AnyGenerator, w: number, h: number): Promise<Uint8Array<ArrayBuffer>> {
+async function portrait(s: Session, g: AnyGenerator, w: number, h: number, params: SceneNode['params'] = {}, away = 5.2): Promise<Uint8Array<ArrayBuffer>> {
   const output = Object.entries(g.outputs).find(([, o]) => o.type === 'scene')![0];
-  const alone = (extra: SceneNode[], outputs: SceneDocument['output']): SceneDocument => defineScene({ name: 'portrait', title: g.title, seed: 1, duration: 8, fps: 24, loop: false, metresPerUnit: 0.001, nodes: [{ id: 'it', generator: g.id }, ...extra], output: [ref('it', output), ...outputs], shots: [{ id: 'a', start: 0, end: 8, camera: ref('cam', 'camera') }] });
+  const alone = (extra: SceneNode[], outputs: SceneDocument['output']): SceneDocument => defineScene({ name: 'portrait', title: g.title, seed: 1, duration: 8, fps: 24, loop: false, metresPerUnit: 0.001, nodes: [{ id: 'it', generator: g.id, params }, ...extra], output: [ref('it', output), ...outputs], shots: [{ id: 'a', start: 0, end: 8, camera: ref('cam', 'camera') }] });
   const measured = await s.engine.exclusive(() => s.engine.cookAside(alone([{ id: 'cam', generator: 'camera.orbit' }], [])), true);
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const set of measured.scene.instances) {
@@ -41,25 +43,27 @@ async function portrait(s: Session, g: AnyGenerator, w: number, h: number): Prom
   const fit = (x: number, a: number, b: number): number => Math.min(b, Math.max(a, x));
   return s.engine.thumbnail({ time: 0, width: w, height: h }, alone([
     { id: 'light', generator: 'lighting.product-studio', params: { scale: fit(size / 190, 0.1, 10), floor: false } },
-    { id: 'cam', generator: 'camera.orbit', params: { azimuth: -70, elevation: 32, distance: fit(size * 5.2, 5, 20000), focalLength: 85, targetX: fit(mid[0], -2000, 2000), targetY: fit(mid[1], -2000, 2000), targetZ: fit(mid[2], -2000, 2000) } },
+    { id: 'cam', generator: 'camera.orbit', params: { azimuth: -70, elevation: 32, distance: fit(size * away, 5, 20000), focalLength: 85, targetX: fit(mid[0], -2000, 2000), targetY: fit(mid[1], -2000, 2000), targetZ: fit(mid[2], -2000, 2000) } },
   ], [ref('light', 'scene')]));
 }
 function meshBox(p: Float32Array): number[][] { const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < p.length; i++) { const k = i % 3; if (p[i] < lo[k]) lo[k] = p[i]; if (p[i] > hi[k]) hi[k] = p[i]; } return [lo, hi]; }
 const portraits = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
+const kept = (key: string, make: () => Promise<Uint8Array<ArrayBuffer>>): Promise<Uint8Array<ArrayBuffer>> => { let x = portraits.get(key); if (!x) portraits.set(key, (x = make())); return x; };
 
 export function Library({ session }: Props): JSX.Element {
   const s = useSession(session);
   const [find, setFind] = useState('');
-  const all = s.engine.registry.list().filter((g) => `${g.title} ${g.summary} ${g.id} ${(g.tags ?? []).join(' ')}`.toLowerCase().includes(find.toLowerCase()))
+  const all = s.engine.registry.list().filter((g) => g.id !== MODEL && `${g.title} ${g.summary} ${g.id} ${(g.tags ?? []).join(' ')}`.toLowerCase().includes(find.toLowerCase()))
     .sort((a, b) => Number(a.category === 'camera' || a.category === 'lighting') - Number(b.category === 'camera' || b.category === 'lighting'));
   return <div class="library">
     <input type="search" class="text" placeholder="Find a generator" aria-label="Find a generator" value={find} onInput={(e) => setFind(e.currentTarget.value)} />
+    <Models session={s} find={find} portrait={(id) => kept(id, () => portrait(s, s.engine.registry.resolve(MODEL), 272, 152, { model: id }, 7.5))} />
     {all.length === 0 && <p class="hint">Nothing matches “{find}”.</p>}
     {all.map((g) => {
       const drawable = Object.values(g.outputs).some((o) => o.type === 'scene') && g.category !== 'lighting' && g.temporal !== 'stateful' && !Object.values(g.inputs).some((i) => !i.optional);
       const key = `${g.id}@${g.version}`;
       return <article key={g.id}>
-        {drawable && <Picture w={272} h={152} alt={g.title} deps={[key]} load={() => { let x = portraits.get(key); if (!x) { x = portrait(s, g, 272, 152); portraits.set(key, x); } return x; }} />}
+        {drawable && <Picture w={272} h={152} alt={g.title} deps={[key]} load={() => kept(key, () => portrait(s, g, 272, 152))} />}
         <h3>{g.title}</h3><p>{g.summary}</p>
         <button onClick={() => s.addGenerator(g)}>Add to scene</button>
       </article>;

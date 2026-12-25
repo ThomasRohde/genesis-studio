@@ -4,7 +4,7 @@ import type { HostState } from './client.ts';
 import { commands, type CommandName } from './protocol.ts';
 
 const [, , name, ...rest] = process.argv;
-const usage = (): string => ['Usage: genesis <command> [--name value …] [--json {…}]', '', ...Object.entries(commands).map(([k, c]) => `  ${k.padEnd(20)} ${'by' in c ? '(studio window only) ' : ''}${c.about}`), '', 'genesis <command> --help shows its arguments. Values may be JSON.', 'render.video waits for the job unless --detach is given. The same command with the same --out continues a film that stopped.',
+const usage = (): string => ['Usage: genesis <command> [--name value …] [--json {…}]', '', ...Object.entries(commands).map(([k, c]) => `  ${k.padEnd(20)} ${'by' in c && c.by === 'person' ? '(studio window only) ' : ''}${c.about}`), '', 'genesis <command> --help shows its arguments. Values may be JSON.', 'render.video waits for the job unless --detach is given. The same command with the same --out continues a film that stopped.',
   '--frozen uses a second host that works from a snapshot of the source, so edits cannot disturb it. host.stop --frozen ends it, and the next start takes a new snapshot.'].join('\n');
 
 if (!name || name === '--help' || name === 'help') { console.log(usage()); process.exit(0); }
@@ -26,11 +26,11 @@ for (let i = 0; i < rest.length; i++) {
 }
 
 if (frozen) process.env['GENESIS_FROZEN'] = '1';
-const { call, connect } = await import('./client.ts'); // reads the environment when it loads
+const { call, connect, sendModel } = await import('./client.ts'); // reads the environment when it loads
 const show = (v: unknown): void => console.log(JSON.stringify(v, null, 2));
 try {
   const state: HostState = await connect(command !== 'host.stop');
-  let r = await call(state, command, params);
+  let r = command === 'model.import' ? await sendModel(state, params['file']) : await call(state, command, params);
   if (r.ok && command === 'render.video' && !detach) {
     let job = r.result as { id: string; state: string; done: number; total: number; secondsLeft: number };
     while (job.state === 'running') {

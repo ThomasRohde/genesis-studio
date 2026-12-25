@@ -1,10 +1,25 @@
 import {
   contentHash, createRandom, GenesisError, MAX_BATCHED_STEPS, mergeScenes, refsOf, resolveParams, sampleTrack, toDiagnostics,
-  type AnyGenerator, type CameraPose, type CameraValue, type CookContext, type CookResult, type Diagnostic, type GeneratorRegistry, type NodeRef,
+  type AnyGenerator, type CameraPose, type CameraValue, type CookContext, type CookResult, type Diagnostic, type GeneratorRegistry, type ImportedModel, type NodeRef,
   type ParamValue, type SceneDocument, type SceneNode, type SceneValue, type Shot,
 } from '@genesis/sdk';
 import { Scope } from '@genesis/gpu';
 import { topological, validateDocument } from './document.ts';
+
+/** Finds the models that a person brought into the project. It must give the same objects for the same id while it can, and must not remember a failure. */
+export type ModelSource = (id: string) => Promise<ImportedModel>;
+export const modelMissing = (id: string): GenesisError => new GenesisError({ severity: 'error', code: 'model.missing', message: `the project has no model "${id.slice(0, 80)}"`, hint: 'bring the same file in again in the Library view, and it gets the same name. model.list says which models there are' });
+/** A plain block in place of every model, for work that needs no exact shape and has no way to the files. */
+export const standInModel: ModelSource = (id) => {
+  const positions: number[] = [], normals: number[] = [], indices: number[] = [];
+  for (let axis = 0; axis < 3; axis++) for (const side of [-1, 1]) {
+    const at = positions.length / 3;
+    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const q = [0, 0, 0], n = [0, 0, 0]; q[axis] = side / 2; q[(axis + 1) % 3] = (u * side) / 2; q[(axis + 2) % 3] = v / 2; n[axis] = side; positions.push(q[0], q[1] + 0.5, q[2]); normals.push(...n); }
+    indices.push(at, at + 1, at + 2, at, at + 2, at + 3);
+  }
+  const mesh = { kind: 'mesh' as const, key: `stand-in/${id}`, positions: new Float32Array(positions), normals: new Float32Array(normals), indices: new Uint32Array(indices) };
+  return Promise.resolve({ id, title: 'Stand-in', min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5], parts: [{ name: 'block', mesh, material: { name: 'plain', baseColor: [0.6, 0.6, 0.6], metallic: 0, roughness: 0.5 } }] });
+};
 
 export interface NodeReport { readonly id: string; readonly generator: string; readonly cached: boolean; readonly ms: number }
 export interface CookedScene {
@@ -49,9 +64,10 @@ export class Cooker {
   private readonly registry: GeneratorRegistry;
   private readonly device: GPUDevice | null;
   private cache = new Map<string, Entry>();
+  private readonly models: ModelSource;
   private merged: { key: string; scene: SceneValue } | null = null;
 
-  constructor(registry: GeneratorRegistry, device: GPUDevice | null = null) { this.registry = registry; this.device = device; }
+  constructor(registry: GeneratorRegistry, device: GPUDevice | null = null, models: ModelSource = (id) => Promise.reject(modelMissing(id))) { this.registry = registry; this.device = device; this.models = models; }
 
   async cook(document: SceneDocument, time = 0): Promise<CookedScene> {
     const issues = validateDocument(document, this.registry);
@@ -180,7 +196,7 @@ export class Cooker {
       return track && g.params[k].live ? coerce(g, k, sampleTrack(track, t)) : live.params[k];
     }]));
     const context: CookContext = {
-      random: createRandom(seed), duration: doc.duration, loop: doc.loop, fps: doc.fps, shutterSeconds: doc.shutter / doc.fps, device: this.device, scope,
+      random: createRandom(seed), duration: doc.duration, loop: doc.loop, fps: doc.fps, shutterSeconds: doc.shutter / doc.fps, device: this.device, scope, model: this.models,
       report: (severity, code, message) => { notes.push({ severity, code, message, path }); },
     };
     const began = performance.now();
