@@ -159,6 +159,11 @@ export interface Material {
    */
   readonly unlit?: boolean;
   /**
+   * What one sees of it is mostly what it mirrors, although it is no metal, such as water. Moving pictures then keep the reflection
+   * sharp wherever the finish leaves the surface smooth. Without it they smooth it together with the colour. Pictures at rest are the same.
+   */
+  readonly mirrors?: boolean;
+  /**
    * Abbe number of a transmissive material, from 5 to 120. It says how little the glass spreads colours: 20 is a heavy flint,
    * 60 a plain crown. `ior` then holds at 587.6 nm. Without it every wavelength bends the same.
    */

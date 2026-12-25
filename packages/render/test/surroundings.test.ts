@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Environment, Medium, SceneValue } from '@genesis/sdk';
 import { surroundingsAt } from '../src/index.ts';
-import { hasSoft, pathTracerWgsl } from '../src/pathtracer.wgsl.ts';
+import { edgesWgsl, hasSoft, pathTracerWgsl } from '../src/pathtracer.wgsl.ts';
 
 const plain: Environment = { wgsl: 'fn environment(d: vec3f, a: vec4f, b: vec4f) -> vec3f { return a.xyz; }' };
 const soft: Environment = { wgsl: `${plain.wgsl}\nfn environment_soft(d: vec3f, a: vec4f, b: vec4f) -> vec3f { return b.xyz; }` };
@@ -20,5 +20,17 @@ describe('surroundings', () => {
   });
   it('light a fog only when it asks for it', () => {
     expect(text(plain, { ...fog, sky: false })).toBe(text(plain, fog)); expect(text(plain, { ...fog, sky: true })).not.toBe(text(plain, fog));
+  });
+  it('may say through their fog how much stands before a light and how far it reaches', () => {
+    const more = 'fn fog_depth(o: vec3f, d: vec3f, t: f32, a: vec4f, b: vec4f) -> f32 { return t; } fn fog_reach(o: vec3f, d: vec3f, a: vec4f, b: vec4f) -> f32 { return 9.0; }', own = text(plain, { ...fog, program: { id: 'fog', wgsl: `${fog.program.wgsl} ${more}` } });
+    expect(own).toContain('return fog_depth(o, d, t, m.a, m.b);'); expect(own).toContain('min(t_hit, fog_reach(o, d, m.a, m.b))'); expect(text(plain, fog)).not.toMatch(/fog_(depth|reach)/);
+  });
+});
+
+describe('materials that mirror without being metal', () => {
+  it('change only what plays', () => {
+    const flag = '(it.flags & 2048u)', path = (mirrors: boolean, live: boolean): string => pathTracerWgsl([], plain, [], [], undefined, { mirrors, live });
+    expect(path(true, false)).toBe(path(false, false)); expect(path(true, true)).toContain(flag); expect(path(false, true)).not.toContain(flag);
+    expect(edgesWgsl([], plain, [], [], undefined, { mirrors: true })).toContain(flag); expect(edgesWgsl([], plain)).not.toContain(flag);
   });
 });

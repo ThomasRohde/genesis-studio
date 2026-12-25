@@ -186,10 +186,10 @@ export class PathTracer {
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout ?? this.gpu.device.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), glowLayout] });
     }
     const sheets = scene.instances.some((s) => sheetOf(s.material) !== 0);
-    const kernel = (live: boolean): Promise<GPUComputePipeline> => this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit, transparent, unlit: scene.instances.some((s) => unlitOf(s.material)), sheets, maps: atlas !== null, holes, live, volumes: live && traced.some((s) => s.volume) }), layout);
+    const kernel = (live: boolean): Promise<GPUComputePipeline> => this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit, transparent, unlit: scene.instances.some((s) => unlitOf(s.material)), sheets, mirrors: scene.instances.some((s) => s.material.mirrors), maps: atlas !== null, holes, live, volumes: live && traced.some((s) => s.volume) }), layout);
     // It binds nothing of the beams.
     const edges = this.gpu.device.createPipelineLayout({ bindGroupLayouts: tracedLayout ? [own, tracedLayout] : [own] });
-    const outlines = (): Promise<GPUComputePipeline> => this.gpu.compute('outlines', edgesWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), unlit: scene.instances.some((s) => unlitOf(s.material)), sheets, maps: atlas !== null, holes, volumes: traced.some((s) => s.volume) }), edges);
+    const outlines = (): Promise<GPUComputePipeline> => this.gpu.compute('outlines', edgesWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), unlit: scene.instances.some((s) => unlitOf(s.material)), sheets, mirrors: scene.instances.some((s) => s.material.mirrors), maps: atlas !== null, holes, volumes: traced.some((s) => s.volume) }), edges);
     return { programs, implicits, traced, flagsOf, own, tracedLayout, glowLayout, lit, kernel, outlines, parts: { programs, environment, implicits, traced, maps: atlas !== null, holes } };
   }
   private async build(scene: SceneValue, transparent: boolean, atlas: Atlas | null, live: boolean): Promise<void> {
@@ -235,7 +235,7 @@ export class PathTracer {
       const material = materials.indexOf(set.material), { shape } = set;
       const mesh = set.shape.kind === 'mesh' ? meshes.get(set.shape.key) : undefined;
       const boxed = shape.kind === 'implicit' || shape.kind === 'traced';
-      this.sets.push({ set, first: this.count, root: boxed ? materials.length + shapes.indexOf(shape) : (mesh?.root ?? 0), box: boxed ? new Float32Array([...shape.min, ...shape.max]) : (mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1])), material, flags: (shape.kind === 'sphere' ? 1 : shape.kind === 'implicit' ? 4 : shape.kind === 'traced' ? 8 : 0) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) | (unlitOf(set.material) ? 16 : 0) | (shape.kind === 'mesh' ? sheetOf(set.material) : sheetOf(set.material) & 1024) | (shape.kind === 'traced' && shape.volume ? 128 : 0) | flagsOf(set) });
+      this.sets.push({ set, first: this.count, root: boxed ? materials.length + shapes.indexOf(shape) : (mesh?.root ?? 0), box: boxed ? new Float32Array([...shape.min, ...shape.max]) : (mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1])), material, flags: (shape.kind === 'sphere' ? 1 : shape.kind === 'implicit' ? 4 : shape.kind === 'traced' ? 8 : 0) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) | (unlitOf(set.material) ? 16 : 0) | (set.material.mirrors ? 2048 : 0) | (shape.kind === 'mesh' ? sheetOf(set.material) : sheetOf(set.material) & 1024) | (shape.kind === 'traced' && shape.volume ? 128 : 0) | flagsOf(set) });
       this.count += set.count;
     }
     const g = this.gpu, mats = packMaterials(materials, slots, shapes, implicits, traced, scene.medium, atlas), lights = packLights(scene.lights), kept = this.static_;
