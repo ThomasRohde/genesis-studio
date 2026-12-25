@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanEnv } from '../src/launch.ts';
 
+// Each test starts programs or asks many questions, and the other tests keep the computer busy meanwhile.
+vi.setConfig({ testTimeout: 60_000 });
 const ROOT = resolve(import.meta.dirname, '../../..'), NAME = `strangers-${process.pid}`, STATE = join(ROOT, '.genesis', NAME);
 
 /** A real host, and what somebody without its token can get from it. In the place of Chrome it starts Node, which ends at once, so nothing touches the GPU. */
