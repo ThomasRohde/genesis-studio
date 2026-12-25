@@ -1,0 +1,16 @@
+import * as z from 'zod';
+
+/** What agents may do through the studio. Each one is a switch in App settings, and all of them are on at first. */
+export const PERMISSIONS = {
+  look: 'See what the window shows', picture: 'Take the picture in the window', show: 'Open views', measure: 'Measure the speed',
+  change: 'Change scenes and sound', code: 'Write code', film: 'Render films',
+} as const;
+export type Permission = keyof typeof PERMISSIONS;
+export type Permissions = Readonly<Record<Permission, boolean>>;
+export interface SettingsView { readonly agents: Permissions; /** Set while the file with the settings cannot be used, in words for the person. */ readonly problem: string | null }
+
+const on = z.boolean().optional();
+export const settingsCommands = {
+  'settings.get': { on: 'host', about: 'What the person allows agents to do through the studio. What is off is refused, so look here before you plan around it.', input: z.object({}) },
+  'settings.set': { on: 'host', by: 'person', about: 'Allows agents something, or takes it away.', input: z.object({ agents: z.object({ look: on, picture: on, show: on, measure: on, change: on, code: on, film: on }).strict() }).strict() },
+} as const;

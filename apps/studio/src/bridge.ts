@@ -1,10 +1,11 @@
 import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument, type SceneEdit } from '@genesis/sdk';
 import { applyEdit, checkLoop, validateDocument, type Engine, type History, withoutEffect } from '@genesis/runtime';
 import { inspectCamera, inspectSight, objectsOf } from '@genesis/library';
-import type { CommandInput, PageRender, PageRenderResult, RpcResult } from '@genesis/agent';
+import type { CommandInput, Measured, PageRender, PageRenderResult, RpcResult, WindowNews, WindowReport } from '@genesis/agent';
 import type { Start } from '@genesis/agent/work';
 import { plainEdits } from '@genesis/agent/work-changes';
 import { knownPart } from './known.ts';
+import { measure, type HowToMeasure } from './measure.ts';
 import { findScene, listScenes } from './scenes.ts';
 import { runTrial, type Problem, type TrialBundle } from './ui/sandbox.ts';
 import { checkKernel } from './ui/shader.ts';
@@ -37,6 +38,15 @@ export interface StudioView {
   restore?(start: Start): void;
   /** An agent saved `document` under this name. */
   saved(document: SceneDocument, name: string, hash: string): void;
+  /** What an agent may know about the window. */
+  report?(): WindowReport;
+  snapshot?(): Promise<{ readonly width: number; readonly height: number; readonly pixels: Uint8Array<ArrayBuffer> } | null>;
+  /** An agent took the picture, and no list of steps shows it. */
+  looked?(): void;
+  bring?(view: string): { readonly view: string; readonly shown: boolean; readonly note?: string };
+  /** An agent works here from now on. */
+  meet?(agent: string): void;
+  news?(agent: string): Promise<WindowNews>;
 }
 let libraries = 0;
 let inspect = inspectCamera, look = inspectSight;
@@ -78,6 +88,10 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
     const errors = validateDocument(doc, engine.registry).filter((d) => d.severity === 'error');
     if (errors.length) throw new GenesisError(errors);
     return doc;
+  };
+  const deliver = async (upload: string, pixels: Uint8Array<ArrayBuffer>): Promise<void> => {
+    const sent = await fetch(`/genesis/upload/${upload}`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: new Blob([pixels]) });
+    if (!sent.ok) throw new Error(`upload failed with ${sent.status}`);
   };
   const table: Record<string, (i: never) => unknown> = {
     'scene.list': () => listScenes(),
@@ -146,12 +160,21 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
     'page.known': ({ document: doc, except }: { document: SceneDocument; except: readonly string[] }) => knownPart(doc, engine.registry, except),
     /** Another number after each change of the library, also after a reload. */
     'page.library': () => libraryStamp(),
+    'page.look': async ({ upload, tell }: { upload?: string; tell?: boolean }) => {
+      const now = view?.report?.(), p = upload ? await view?.snapshot?.() : null;
+      if (!p) return now;
+      await deliver(upload!, p.pixels);
+      if (tell) view?.looked?.();
+      return { ...now, drawn: { width: p.width, height: p.height } };
+    },
+    'page.show': ({ view: name }: { view: string }) => view?.bring?.(name),
+    'page.news': (): Promise<WindowNews> => view?.news?.(me) ?? Promise.resolve({ said: [], problems: [] }),
+    'page.measure': ({ document: doc, scene, edits, ...how }: HowToMeasure & { document?: SceneDocument; scene?: string; edits?: unknown[] }): Promise<Measured> => measure(engine, pick(scene, undefined, doc), edits ? pick(scene, edits, doc) : null, how),
     'page.render': async (i: PageRender): Promise<PageRenderResult> => {
       const from = pick(i.scene, i.edits, i.document as SceneDocument | undefined);
       const doc = i.variation ? engine.variation(i.variation.seed, i.variation.amount, i.variation.nodes, from) : from;
       const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, mode: i.mode, depth: i.depth ?? 8, transparent: i.transparent ?? false, ...(i.shot ? { shot: i.shot } : {}) }, doc);
-      const sent = await fetch(`/genesis/upload/${i.upload}`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: new Blob([f.pixels]) });
-      if (!sent.ok) throw new Error(`upload failed with ${sent.status}`);
+      await deliver(i.upload, f.pixels);
       return { ms: f.ms, samples: f.samples, ...(f.note ? { note: f.note } : {}), ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };
     },
   };
@@ -164,6 +187,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
   return async (method, params, { by, saw, restore } = {}) => {
     me = by ?? 'agent';
     const named = (): { scene?: string } => (engine.timeline.entries.length ? { scene: engine.document.name } : {});
+    if (view && by !== undefined) view.meet?.(by);
     if (view || by === undefined) { const result = await run(method, params, saw); return { result, ...named() }; }
     let desk = desks.get(by);
     if (!desk) { desks.set(by, (desk = { history: null, clean: null, told: null })); }

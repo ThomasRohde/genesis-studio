@@ -14,7 +14,7 @@ export const aboutSchema = z.object({
 const step = z.number().int().min(1);
 
 export const workCommands = {
-  'work.state': { on: 'host', about: 'The task, the steps so far, what the person holds or paused, notes, and what the person sees now: scene, time, shot and selection.', input: z.object({}) },
+  'work.state': { on: 'host', about: 'The task, the steps so far, what the person holds or paused, notes, and under `sees` what the person sees now: scene, time, shot, selection and views.', input: z.object({}) },
   'work.wait': { on: 'host', about: 'Waits until the person does something, such as a task, a note, a pause or a decision. Returns at once if that happened after `since`. Call it again and again while you have nothing to do, so that the person sees that you listen.', input: z.object({ since: z.number().int().min(0).default(0).describe('`news` number of the last answer you read.'), seconds: z.number().min(0).max(50).default(30) }) },
   'work.begin': { on: 'host', about: 'Starts a round of work. The scene as it is now becomes "before". Take a task that waits by its number, or give the task in the words of the person.', input: z.object({ task: step.optional(), words: z.string().min(3).max(2000).optional() }).refine((x) => (x.task === undefined) !== (x.words === undefined), 'give either task or words') },
   'work.say': { on: 'host', about: 'Says what you do now, in one or two sentences. With a node, a time, a shot or a file, the studio goes there, so that the person sees what you mean.', input: z.object({ says, node: z.string().max(80).optional(), time: z.number().min(0).optional(), shot: z.string().max(80).optional(), file: z.string().max(300).optional() }) },

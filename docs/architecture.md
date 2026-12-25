@@ -99,6 +99,23 @@ The Agent view (`apps/studio/src/ui/agent.tsx`) shows the work of an agent, and 
 
 The commands are in `work-commands.ts`. Those marked `by: 'person'` need the ticket of a studio window, so no agent can keep its own work.
 
+### What an agent sees of the studio
+The decisions are in [ADR 0007](adr/0007-agents-look-into-the-studio.md).
+
+- **`studio.look`** says what the window shows: scene, open views, time, shot, selection, camera, the kind of picture, speed, problems and the last message (`ui/report.ts`). With `picture` it also returns the picture. The last drawing is repeated into a texture of its own, so nothing on the screen changes, and the person is told each time: with a step in the Agent view while a round is open, and otherwise with a message. Of unsaved code an agent learns only how many files there are.
+- **News.** The answer to a change carries `window` when the window said something new or its problems changed. It waits at most a second for the picture of that change, and a change never fails because of it. A scene that plays much slower after a change is news too (`RateWatch`).
+- **`studio.show`** opens a view. It never closes or moves one, and opens nothing while the person types, drags, presents or has made one view large. The answer then says why.
+- **`studio.measure`** plays a scene in the render page and measures each picture (`measure.ts`). With edits, both versions play the same moments of the film in turns (A B B A), and a difference counts only when it is larger than what the pairs differ among themselves. Windows refine nothing in that time. It is refused while a film renders. The answer names a part of the film that is much slower than the rest.
+- Texts from a window may come from somebody else's project, so they are data. Folders of the computer and the token are taken out (`words.ts`).
+
+### App settings
+The view App settings (`ui/app-settings.tsx`) has the settings of the app itself. What agents may do is in `.genesis/settings.json` and holds for every window and host of the project. The rest, such as how long a resting picture is refined, is kept in the browser (`ui/prefs.ts`).
+
+- Everything is allowed until the person switches it off. `needsOf` in `settings.ts` says which switch a command needs, and a test fails when a new command has no decision.
+- The host checks it in `run()` for every caller without the ticket of a window, so also for MCP and the command line. The refusal is `agent.permission`.
+- A file that is missing allows everything. A damaged one never does: the last good settings hold, or nothing is allowed when there are none, and the view says so.
+- Code from somebody else's project still runs only after a yes, and web sites still cannot reach the host. No switch changes that.
+
 ### Several windows and agents
 - **A caller** is a person, known by the ticket of a studio window, or an agent, known by its name in `x-genesis-agent`. The name comes from `GENESIS_AGENT`. The MCP server makes one up for each connection, and the command line is `agent`. Names keep honest agents apart and protect nothing.
 - **Place.** `Windows.place` decides where a call about the open scene goes. An agent stays with the window that was in front when it began, also when that window reloads. If the window was closed, its next change is refused once, so that it cannot land in another window. Without a window, or after `scene.use --window beside`, an agent has an open scene of its own in the render page (`createExecutor` keeps one history for each).

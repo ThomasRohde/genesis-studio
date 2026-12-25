@@ -1,3 +1,4 @@
+import { startPagePref } from './prefs.ts';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { toDiagnostics, type SceneDocument } from '@genesis/sdk';
@@ -10,7 +11,7 @@ import './welcome.css';
 
 const SEEN = 'genesis.start';
 /** A new window begins here. A window that only loads again goes back to its work. */
-export const startsHere = (): boolean => sessionStorage.getItem(SEEN) !== 'done';
+export const startsHere = (): boolean => startPagePref.get() && sessionStorage.getItem(SEEN) !== 'done';
 interface Card { readonly id: string; readonly name: string; readonly title: string; readonly note: string; readonly load: () => Promise<SceneDocument> }
 interface Info { name: string; title: string; savedAt: string }
 

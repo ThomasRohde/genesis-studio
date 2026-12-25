@@ -2,7 +2,7 @@ import { limitsOf, partsOf, shiftKeys } from './tracks.ts';
 import { defineScene, GenesisError, ref, resolveParams, toDiagnostics, sampleTrack, type AnyGenerator, type Diagnostic, type ParamDef, type ParamTrack, type ParamValue, type SceneDocument, type SceneEdit, type SceneNode, type SceneValue, type Shot } from '@genesis/sdk';
 import type { ComponentChild } from 'preact';
 import type { CookedScene, Engine } from '@genesis/runtime';
-import type { RpcResult } from '@genesis/agent';
+import type { RpcResult, WindowNews, WindowReport } from '@genesis/agent';
 import type { Start } from '@genesis/agent/work';
 import { LOOKS, needsTracing, type FrameView, type Look } from '@genesis/render';
 import { libraryChanged } from '../bridge.ts';
@@ -10,7 +10,9 @@ import { inPlainWords } from './bring-text.ts';
 import { brokenScenes, findScene, isSaved, listScenes, onScenes } from '../scenes.ts';
 import { formatOf, nextFormat, ratioOf } from './format.ts';
 import { GuideLook, TRACED_LOOKS } from './guides.ts';
+import { guidesPref, handlesPref, refinePref, samplesPref, smoothPref } from './prefs.ts';
 import { Profiler } from './profiler.ts';
+import { bringView, RateWatch, reportOf, WindowLog } from './report.ts';
 import { capLoops } from '../code/loops.ts';
 import { changedIn, checkShader, withPrograms, withValue } from './shader.ts';
 import { ValueLook, type ValueReading } from './value.ts';
@@ -22,7 +24,6 @@ import { fly, freeFrom, orbitParams, poseOf, type FreeCamera } from './view.ts';
 
 export interface Frame { w: number; h: number }
 export interface Readout { fps: number; ms: number; samples: number; refining: boolean }
-const MAX_SAMPLES = 1024;
 /** Enough for smooth edges in the looks that come from the path tracer. */
 const GUIDE_SAMPLES = 12;
 /** Enough to read a traced picture. A scene that only the tracer can draw gets this many even without path tracing at rest. */
@@ -36,13 +37,18 @@ export interface Project { readonly name: string; readonly hash: string }
 interface Kept { document: SceneDocument | null; scene: string; project: Project | null; clean: SceneDocument | null; time: number; selected: string | null; look: Look; refine: boolean; format: string }
 const KEPT = 'genesis.session', LOST = 'genesis.lost';
 
+const LOOKED = 'The agent took the picture in the window.';
 /** State of one studio window: what is selected, where time stands, and the loop that draws. The scene itself lives in the engine. */
 export class Session {
   readonly engine: Engine;
   readonly token: string;
   time = 0;
   playing = false;
-  refine = true;
+  refine = refinePref.get();
+  /** Paths per pixel after which a resting picture is good enough. */
+  mostSamples = samplesPref.get();
+  /** Lowers the resolution of a heavy scene while it plays. */
+  smooth = smoothPref.get();
   /** Shape of the picture, such as 16:9. */
   format: string;
   get ratio(): number { return ratioOf(this.format); }
@@ -54,9 +60,9 @@ export class Session {
   look: Look = 'picture';
   /** Set while the person looks around on their own. The shots stay as they are. */
   free: FreeCamera | null = null;
-  guides = false;
+  guides = guidesPref.get();
   /** Handles in the picture move lights, objects and the point the camera looks at. */
-  handles = false;
+  handles = handlesPref.get();
   readonly profiler: Profiler;
   /** Keys held down to fly: w a s d q e. */
   readonly held = new Set<string>();
@@ -105,6 +111,10 @@ export class Session {
   private gesture: number | undefined;
   private presses = Math.floor(Math.random() * 2 ** 48);
   private pressed = false;
+  /** The person drags something. */
+  get busyHand(): boolean { return this.pressed; }
+  /** Files with changes in the editor. The editor counts them. */
+  unsavedFiles = 0;
   problems: readonly Diagnostic[] = [];
   readout: Readout = { fps: 0, ms: 0, samples: 0, refining: false };
   cooked: CookedScene | null = null;
@@ -121,6 +131,8 @@ export class Session {
   waiting = true;
   /** The film strip uses the tracer, so the large picture rests. */
   stripping = false;
+  /** Until then nothing here is refined, and no small pictures are drawn, because the host measures the speed of a scene. The host says when it is over, and a lost word ends by itself. */
+  private quietUntil = 0;
   /** Samples in the traced picture on the screen. */
   private shown = 0;
   private touched = 0;
@@ -128,6 +140,13 @@ export class Session {
   private guided = '';
   /** Share of the full resolution while playing. It follows the measured time per frame. */
   private speed = 1;
+  get share(): number { return this.speed; }
+  /** Size of the picture on the screen, or null while there is none. */
+  get pictureSize(): { width: number; height: number } | null { const c = this.canvas; return c && c.clientWidth > 0 && this.paint ? { width: c.width, height: c.height } : null; }
+  /** Draws the last picture once more, into any texture of the format of the window. */
+  private paint: ((into: GPUTextureView) => void) | null = null;
+  private readonly log = new WindowLog();
+  private readonly rate = new RateWatch();
   private last = 0;
   private alive = true;
 
@@ -157,8 +176,14 @@ export class Session {
   /** Called for every drawn frame. Keep it to direct DOM writes. */
   onTick(f: () => void): () => void { this.tickers.add(f); return () => { this.tickers.delete(f); }; }
   changed(): void { for (const f of this.listeners) f(); }
-  set(patch: Partial<Pick<Session, 'playing' | 'refine' | 'format' | 'shot' | 'selected' | 'presenting' | 'look' | 'free' | 'guides' | 'handles'>>): void {
+  set(patch: Partial<Pick<Session, 'playing' | 'refine' | 'format' | 'shot' | 'selected' | 'presenting' | 'look' | 'free' | 'guides' | 'handles' | 'mostSamples' | 'smooth'>>): void {
     Object.assign(this, patch);
+    // The next window begins the same way.
+    if (patch.refine !== undefined) refinePref.set(patch.refine);
+    if (patch.handles !== undefined) handlesPref.set(patch.handles);
+    if (patch.guides !== undefined) guidesPref.set(patch.guides);
+    if (patch.mostSamples !== undefined) samplesPref.set(patch.mostSamples);
+    if (patch.smooth !== undefined) { smoothPref.set(patch.smooth); if (!patch.smooth) this.speed = 1; }
     if (!this.free) this.held.clear();
     this.touched = performance.now(); this.changed();
   }
@@ -240,6 +265,7 @@ export class Session {
     this.changed();
   }
   tell(notice: Session['notice']): void {
+    if (notice && notice.text !== this.notice?.text && notice.text !== LOOKED) this.log.say(notice.text); // an agent knows what it did itself
     this.notice = notice; this.changed();
     if (notice && !notice.stays && (!notice.action || notice.brief)) setTimeout(() => { if (this.notice === notice) this.tell(null); }, notice.action ? 12_000 : 5000);
   }
@@ -501,12 +527,13 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     void this.loop();
     return () => { this.alive = false; this.profiler.stop(); };
   }
-  private present(texture: GPUTexture): void {
-    if (!this.context || !this.blit) return;
+  private put(paint: (into: GPUTextureView) => void): void { if (!this.context) return; this.paint = paint; paint(this.context.getCurrentTexture().createView()); }
+  private present(texture: GPUTexture): void { const { blit } = this; if (blit) this.put((into) => this.copy(blit, texture, into)); }
+  private copy(blit: GPURenderPipeline, texture: GPUTexture, into: GPUTextureView): void {
     const device = this.engine.gpu.device, e = device.createCommandEncoder();
-    const p = e.beginRenderPass({ colorAttachments: [{ view: this.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] });
-    p.setPipeline(this.blit);
-    p.setBindGroup(0, device.createBindGroup({ layout: this.blit.getBindGroupLayout(0), entries: [{ binding: 0, resource: texture.createView() }, { binding: 1, resource: device.createSampler({ magFilter: 'linear', minFilter: 'linear' }) }] }));
+    const p = e.beginRenderPass({ colorAttachments: [{ view: into, loadOp: 'clear', storeOp: 'store' }] });
+    p.setPipeline(blit);
+    p.setBindGroup(0, device.createBindGroup({ layout: blit.getBindGroupLayout(0), entries: [{ binding: 0, resource: texture.createView() }, { binding: 1, resource: device.createSampler({ magFilter: 'linear', minFilter: 'linear' }) }] }));
     p.draw(3); p.end();
     device.queue.submit([e.finish()]);
   }
@@ -525,6 +552,8 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
         if (JSON.stringify(found) !== JSON.stringify(this.problems)) { this.problems = found; this.changed(); }
         await new Promise((r) => setTimeout(r, 250));
       }
+      const slower = this.rate.tick(now, this.document, this.playing, this.readout.fps, this.speed, this.document.fps);
+      if (slower) this.log.say(slower);
       for (const f of this.tickers) f();
     }
   }
@@ -533,6 +562,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
   private unreadable = 0;
   /** Steps the resolution down when frames keep missing the scene's rate, and up again when there is ample room. */
   private pace(ms: number): void {
+    if (!this.smooth) return;
     const budget = 1000 / this.document.fps, steps = [0.5, 0.625, 0.75, 1], at = steps.indexOf(this.speed);
     this.slow = ms > budget * 0.75 ? Math.max(1, this.slow + 1) : ms < budget * 0.3 ? Math.min(-1, this.slow - 1) : 0;
     if (this.slow > 6 && at > 0) { this.speed = steps[at - 1]; this.slow = 0; } else if (this.slow < -48 && at < steps.length - 1) { this.speed = steps[at + 1]; this.slow = 0; }
@@ -592,7 +622,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       return;
     }
     const resting = !this.playing && performance.now() - this.touched > 300;
-    if ((!this.refine && !(onlyTraced && this.readout.samples < QUICK_SAMPLES)) || this.stripping || look !== 'picture' || !resting || this.readout.samples >= MAX_SAMPLES) return;
+    if ((!this.refine && !(onlyTraced && this.readout.samples < QUICK_SAMPLES)) || this.stripping || performance.now() < this.quietUntil || look !== 'picture' || !resting || this.readout.samples >= this.mostSamples) return;
     const { tracer, post } = this.engine;
     if (this.readout.samples === 0 || this.engine.tracerOwner !== this) { await this.engine.check(cooked); tracer.reset(w, h); this.engine.tracerOwner = this; }
     const traced = performance.now();
@@ -631,7 +661,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       // The scale stands still during a drag. Otherwise the colours would hide what the number does.
       const range = this.reading && !this.reading.empty && (this.overlay?.programs || this.playing) ? this.reading : await this.valueLook!.range(tracer.guide!, w, h, parts);
       this.reading = { lo: range.lo, hi: range.hi, empty: range.empty, under: null };
-      if (this.context) this.valueLook!.draw(tracer.guide!, w, h, this.reading, parts, this.context.getCurrentTexture().createView());
+      const { guide } = tracer, shown = this.reading; this.put((into) => this.valueLook!.draw(guide!, w, h, shown, parts, into));
       this.readout = { fps: 0, ms: performance.now() - began, samples: 0, refining: false }; this.asked = this.pointer !== null;
     }
     if (this.asked && this.reading) {
@@ -643,7 +673,39 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
   }
   private drawLook(view: FrameView): void {
     const { tracer } = this.engine, pose = view.camera(view.time), d = [0, 1, 2].map((i) => pose.position[i] - pose.target[i]), focus = Math.hypot(...d);
-    if (this.context && this.guideLook) this.guideLook.draw({ guide: tracer.guide!, width: view.width, height: view.height, samples: tracer.samples, look: LOOKS.indexOf(view.look ?? 'picture'), focus, eye: d.map((x) => x / focus) as [number, number, number] }, this.context.getCurrentTexture().createView());
+    const { guideLook } = this, now = { guide: tracer.guide!, width: view.width, height: view.height, samples: tracer.samples, look: LOOKS.indexOf(view.look ?? 'picture'), focus, eye: d.map((x) => x / focus) as [number, number, number] };
+    if (guideLook) this.put((into) => guideLook.draw(now, into));
+  }
+
+  // ---------------------------------------------------------------- what an agent sees
+  report(): WindowReport { return reportOf(this); }
+  bring(view: string): { view: string; shown: boolean; note?: string } { return bringView(this, view); }
+  /** Says that an agent took the picture. A question to the person comes first, so it waits for the answer. */
+  looked(): void { if (this.notice?.action) { setTimeout(() => this.looked(), 1000); return; } this.tell({ text: LOOKED, brief: true }); }
+  meet(agent: string): void { this.log.meet(agent, this.problems); }
+  /** What the window said since the agent asked last. It waits a moment for the picture of the last change, because problems come with it. */
+  async news(agent: string): Promise<WindowNews> {
+    const began = performance.now(), { document: d, problems } = this;
+    while (!document.hidden && this.document === d && this.cooked?.document !== d && this.problems === problems && !this.comparing && performance.now() - began < 1000) await new Promise((r) => setTimeout(r, 40));
+    return this.log.since(agent, this.problems);
+  }
+  /** The picture as it stands in the window, or null when there is none. It draws nothing new, so the person notices nothing. */
+  snapshot(): Promise<{ width: number; height: number; pixels: Uint8Array<ArrayBuffer> } | null> {
+    return this.engine.exclusive(async () => {
+      const size = this.pictureSize, { paint } = this, { gpu } = this.engine;
+      if (!size || !paint || this.waiting) return null;
+      // The looks that show data come from the tracer, and a small picture elsewhere may have used it since.
+      if ((this.reading || (this.look !== 'picture' && this.tracedOnly)) && this.engine.tracerOwner !== this) return null;
+      const format = navigator.gpu.getPreferredCanvasFormat(), copy = gpu.texture('window picture', size.width, size.height, format, GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC);
+      gpu.device.pushErrorScope('validation');
+      let pixels: Uint8Array<ArrayBuffer>, wrong: GPUError | null = null;
+      try {
+        paint(copy.createView());
+        pixels = await gpu.readRgba8(copy);
+        if (format === 'bgra8unorm') for (let i = 0; i < pixels.length; i += 4) { const b = pixels[i]; pixels[i] = pixels[i + 2]; pixels[i + 2] = b; }
+      } finally { wrong = await gpu.device.popErrorScope().catch(() => null); gpu.free(copy); }
+      return wrong ? null : { ...size, pixels };
+    });
   }
 
   // ---------------------------------------------------------------- host
@@ -653,6 +715,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
   onHost(f: (event: string, data: unknown) => void): () => void { this.hostListeners.add(f); return () => { this.hostListeners.delete(f); }; }
   /** Takes what the host says over the bridge. Null means that the connection ended, and the ticket with it. */
   readonly hear = (event: string | null, data?: unknown): void => {
+    if (event === 'measuring') { const ms = Math.min(120_000, Number(data) || 0); this.quietUntil = performance.now() + ms; this.engine.rest(ms); return; }
     if (event === null) this.ticket = null; else if (event === 'ticket') { this.ticket = String(data); for (const f of this.hostListeners) f('ready', null); void this.offerKept(); } else for (const f of this.hostListeners) f(event, data);
   };
   async call<T>(method: string, params: unknown): Promise<T> {

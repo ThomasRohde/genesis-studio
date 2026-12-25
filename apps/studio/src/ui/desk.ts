@@ -89,7 +89,7 @@ export class Desk implements Turner {
     s.subscribe(() => { if (s.wanted && this.editor) void this.follow(); if (this.editor && this.changes?.of !== (this.now && s.changes.get(this.now.path))) this.markChanges(); if (this.shown && this.shown.scene !== s.document.name) this.hide(); if (this.seenShaders !== shadersVersion()) { clearTimeout(this.timers.inspect); this.timers.inspect = window.setTimeout(() => void this.inspect(), 300); } });
   }
   listen(f: () => void): () => void { this.hear.add(f); return () => { this.hear.delete(f); }; }
-  redraw(): void { this.s.views.count('problems', this.problems.filter((p) => p.severity === 'error').length); for (const f of this.hear) f(); }
+  redraw(): void { this.s.unsavedFiles = [...this.sheets.values()].filter((x) => x.dirty).length; this.s.views.count('problems', this.problems.filter((p) => p.severity === 'error').length); for (const f of this.hear) f(); }
   /** The compiler's findings first. The host sees the same mistakes later and with fewer words. */
   get problems(): readonly Finding[] { return [...this.fromShader, ...this.fromHost.filter((p) => !this.fromShader.some((q) => q.line === p.line && p.where !== undefined))]; }
 

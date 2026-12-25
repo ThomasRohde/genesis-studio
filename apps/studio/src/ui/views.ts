@@ -6,6 +6,7 @@ export const VIEWS = {
   sketch: 'TSL sketch', 'sketch-picture': 'Sketch picture', 'sketch-wgsl': 'Sketch as WGSL',
   renders: 'Renders',
   agent: 'Agent', network: 'Network', score: 'Score',
+  app: 'App settings',
 } as const;
 export type ViewName = keyof typeof VIEWS;
 export const VIEW_NAMES = Object.keys(VIEWS) as readonly ViewName[];
@@ -13,7 +14,7 @@ export const LAYOUTS = { picture: 'Picture', code: 'Code', sketch: 'TSL sketch',
 export type LayoutName = keyof typeof LAYOUTS;
 
 /** What the workspace does for the rest of the studio. */
-export interface Dock { show(v: ViewName): void; close(v: ViewName): void; use(l: LayoutName): void; reset(): void; count(v: ViewName, n: number): void }
+export interface Dock { /** For an agent: opens a view and takes neither the keyboard nor a view that the person made large. */ bring?(v: ViewName): boolean; show(v: ViewName): void; close(v: ViewName): void; use(l: LayoutName): void; reset(): void; count(v: ViewName, n: number): void }
 
 /** Which panels are there. The session reads it, and the workspace keeps it up to date. */
 export class Views {
@@ -29,6 +30,8 @@ export class Views {
   constructor(changed: () => void) { this.changed = changed; }
   /** Brings a view to the front, and opens it when it is closed. Before the workspace is there, it waits. */
   show(v: ViewName): void { if (this.dock) this.dock.show(v); else this.waiting = v; }
+  /** Opens a view without disturbing the person. `large` means that they made one view fill the window. */
+  bring(v: ViewName): 'shown' | 'large' | 'closed' { return !this.dock?.bring ? 'closed' : this.dock.bring(v) ? 'shown' : 'large'; }
   close(v: ViewName): void { this.dock?.close(v); }
   use(l: LayoutName): void { this.dock?.use(l); }
   reset(): void { this.dock?.reset(); }

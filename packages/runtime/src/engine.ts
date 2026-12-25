@@ -47,12 +47,13 @@ export class Engine {
   /** Cooks documents that are not open, such as thumbnails, without disturbing the cache of the open one. */
   private readonly aside: Cooker;
   private readonly smallPost: PostChain;
+  private readonly models: ModelSource | undefined;
   private history: History | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly lane = new Lane();
 
   private constructor(gpu: Gpu, registry: GeneratorRegistry, models?: ModelSource) {
-    this.gpu = gpu; this.registry = registry;
+    this.gpu = gpu; this.registry = registry; this.models = models;
     this.maps = new MapStore(gpu); this.tracer = new PathTracer(gpu, this.maps); this.post = new PostChain(gpu);
     this.cooker = new Cooker(registry, gpu.device, models); this.aside = new Cooker(registry, gpu.device, models); this.smallPost = new PostChain(gpu);
   }
@@ -60,6 +61,8 @@ export class Engine {
     return new Engine(await Gpu.request(onLost), registry, models);
   }
 
+  /** Holds the small pictures back for a while, or no longer with 0. */
+  rest(ms: number): void { this.lane.rest(ms); }
   /** Runs GPU jobs one at a time. `later` is for small pictures beside the work, which wait until nothing else does. */
   exclusive<T>(job: () => Promise<T>, later = false): Promise<T> { return this.lane.run(job, later); }
 
@@ -136,6 +139,8 @@ export class Engine {
   }
   /** Runs the simulations of a document that stays closed on to `time`. A thumbnail at that time then shows them. Short steps let other work in between. */
   runAside(doc: SceneDocument, time: number): Promise<void> { return this.exclusive(async () => { await this.aside.cook(doc, time); await this.aside.advance(time, undefined, true); }, true); }
+  /** A builder with a memory and simulations of its own, for two versions of a scene side by side. Whoever takes one disposes of it. */
+  newCooker(): Cooker { return new Cooker(this.registry, this.gpu.device, this.models); }
   /** Cooks a document that stays closed. */
   cookAside(doc: SceneDocument, time = 0): Promise<CookedScene> { return this.aside.cook(doc, time); }
   async notDrawnInPreview(scene: SceneValue): Promise<readonly string[]> { return (await this.raster)?.skipped(scene) ?? []; }

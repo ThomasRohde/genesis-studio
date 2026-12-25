@@ -2,6 +2,7 @@ import { render, type ComponentType, type JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { createDockview, type DockviewApi, type IContentRenderer, type SerializedDockview } from 'dockview';
 import 'dockview/dist/styles/dockview.css';
+import { AppSettings } from './app-settings.tsx';
 import { Curves } from './curves.tsx';
 import { Inspector } from './inspector.tsx';
 import { Performance } from './performance.tsx';
@@ -23,7 +24,7 @@ function later(load: () => Promise<Panel>): Panel {
   };
 }
 const PANELS: Record<ViewName, Panel> = {
-  picture: Stage, scene: Tree, library: Library, variations: Variations, history: Steps, settings: Inspector, film: Film, curves: Curves, performance: Performance, renders: Renders,
+  picture: Stage, scene: Tree, library: Library, variations: Variations, history: Steps, settings: Inspector, film: Film, curves: Curves, performance: Performance, renders: Renders, app: AppSettings,
   files: later(async () => (await import('./source.tsx')).Files), code: later(async () => (await import('./source.tsx')).Code), problems: later(async () => (await import('./source.tsx')).Problems), explain: later(async () => (await import('./source.tsx')).Explain),
   sketch: later(async () => (await import('./source.tsx')).Sketch), 'sketch-picture': later(async () => (await import('./source.tsx')).SketchPicture), 'sketch-wgsl': later(async () => (await import('./source.tsx')).SketchWgsl),
   agent: later(async () => (await import('./agent.tsx')).Agent), network: later(async () => (await import('../sound/panels.tsx')).Network), score: later(async () => (await import('../sound/panels.tsx')).Score),
@@ -35,7 +36,7 @@ const HOME: Record<ViewName, Home> = {
   picture: { with: ['renders'], side: 'right', size: 640 }, renders: { with: ['picture'], side: 'right', size: 640 },
   scene: { with: ['library', 'variations', 'history', 'files'], side: 'right', size: 304 }, library: { with: ['scene', 'variations', 'history', 'files'], side: 'right', size: 304 },
   variations: { with: ['library', 'scene', 'history', 'files'], side: 'right', size: 304 }, history: { with: ['scene', 'library', 'variations', 'files'], side: 'right', size: 304 },
-  settings: { with: ['explain'], side: 'right', size: 304 },
+  settings: { with: ['explain'], side: 'right', size: 304 }, app: { with: ['settings', 'explain', 'scene'], side: 'right', size: 340 },
   film: { with: ['curves', 'performance', 'problems'], side: 'below', size: 170 }, curves: { with: ['film', 'performance', 'problems'], side: 'below', size: 300 }, performance: { with: ['film', 'curves', 'problems'], side: 'below', size: 300 },
   files: { with: ['scene', 'library'], side: 'left', size: 220 }, code: { with: ['sketch'], side: 'right', size: 760 }, problems: { with: ['film', 'curves', 'performance'], side: 'below', size: 170 }, explain: { with: ['settings'], side: 'right', size: 340 },
   sketch: { with: ['code'], side: 'left', size: 700 }, 'sketch-picture': { with: [], side: 'right', size: 480 }, 'sketch-wgsl': { with: ['problems'], side: 'below', size: 300 },
@@ -125,12 +126,16 @@ export function Workspace({ session: s, onWindow }: { session: Session; onWindow
       busy = false; report(); save();
     };
     const reset = (): void => { delete memory.saved[memory.now]; memory.friends = {}; open(memory.now); };
-    const show = (v: ViewName): void => {
+    const enter = (v: ViewName): void => {
       if (!has(v)) {
         const home = HOME[v], beside = [...(memory.friends[v] ?? []), ...home.with].find(has);
         if (beside) panel(v, { referencePanel: beside, direction: 'within' });
         else panel(v, api.panels.length ? { direction: home.side } : undefined, home.side === 'left' || home.side === 'right' ? { w: home.size } : { h: home.size });
       }
+    };
+    const bring = (v: ViewName): boolean => { if (api.hasMaximizedGroup()) return false; enter(v); api.getPanel(v)!.api.setActive(); return true; };
+    const show = (v: ViewName): void => {
+      enter(v);
       const p = api.getPanel(v)!;
       if (api.hasMaximizedGroup() && !p.api.isMaximized()) api.exitMaximizedGroup();
       p.api.setActive(); p.api.getWindow().focus();
@@ -143,7 +148,7 @@ export function Workspace({ session: s, onWindow }: { session: Session; onWindow
     const failed = api.onDidOpenPopoutWindowFail(() => s.tell({ stays: true, text: 'The browser did not open a second window. Allow pop-ups for this page to move a view out.' }));
     const layout = api.onDidLayoutChange(changed), active = api.onDidActivePanelChange(changed);
     open(memory.now in LAYOUTS ? memory.now : 'picture');
-    const detach = s.views.attach({ show, close: (v) => { api.getPanel(v)?.api.close(); }, use: (l) => { save(); open(l); }, reset, count: (v, n) => { counts.set(v, n); name(v); } });
+    const detach = s.views.attach({ show, bring, close: (v) => { api.getPanel(v)?.api.close(); }, use: (l) => { save(); open(l); }, reset, count: (v, n) => { counts.set(v, n); name(v); } });
     const leave = (): void => { if (timer) save(); };
     addEventListener('pagehide', leave);
     return () => { removeEventListener('pagehide', leave); leave(); detach(); for (const d of [gone, company, out, back, failed, layout, active]) d.dispose(); for (const f of windows.values()) f(); api.dispose(); };

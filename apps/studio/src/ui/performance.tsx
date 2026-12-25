@@ -2,12 +2,10 @@ import type { JSX } from 'preact';
 import { useEffect, useReducer, useRef } from 'preact/hooks';
 import type { PathTracerStats } from '@genesis/render';
 import { useSession } from './parts.tsx';
+import { NAMES, nameOf } from './profiler.ts';
 import type { Session } from './session.ts';
 
 const mega = (b: number): string => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e5 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`), many = (n: number): string => n.toLocaleString('en-GB');
-const NAMES: Record<string, string> = { pathtracer: 'Path tracing', photons: 'Light beams', 'photon merge': 'Light beams: gather', guides: 'Denoise: guides', resolve: 'Denoise: resolve', atrous: 'Denoise: filter', 'to-texture': 'Denoise: copy', 'bloom down': 'Bloom, down', 'bloom up': 'Bloom, up', grade: 'Tone and grade', 'guide look': 'Data look', present: 'Copy to the window' };
-const nameOf = (n: string): string => NAMES[n] ?? (/^renderPipeline|^renderContext|^NodeMaterial/i.test(n) ? 'Preview drawing' : n);
-
 export function Performance({ session }: { session: Session }): JSX.Element {
   const s = useSession(session), p = s.profiler, [, tick] = useReducer((n: number) => n + 1, 0), graph = useRef<HTMLCanvasElement>(null);
   useEffect(() => { const t = setInterval(() => tick(undefined as never), 250); return () => clearInterval(t); }, []);

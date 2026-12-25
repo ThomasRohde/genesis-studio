@@ -106,7 +106,7 @@ function Code({ s, x }: { s: Session; x: SourceStep }): JSX.Element {
   if (problem) return <p role="alert">{problem}</p>;
   return View ? <View s={s} x={x} /> : <div class="agent-code" role="status"><p>The code editor is loading</p></div>;
 }
-const LOOKED = { frame: 'Looked at a picture', sheet: 'Compared pictures', film: 'Started a film' } as const;
+const LOOKED = { frame: 'Looked at a picture', sheet: 'Compared pictures', film: 'Started a film', window: 'Took the picture in the window' } as const;
 function LookRow({ s, w, x }: { s: Session; w: Work; x: LookStep }): JSX.Element {
   const [src, setSrc] = useState(''), [large, setLarge] = useState(false);
   useEffect(() => { let live = true; if (x.copy) w.look(x.n).then((u) => { if (live) setSrc(u); }, () => undefined); return () => { live = false; }; }, [w, x.n, x.copy]);

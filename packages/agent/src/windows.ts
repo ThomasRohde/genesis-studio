@@ -71,6 +71,8 @@ export class Windows<S extends Socket = Socket> {
     if (id !== null && !this.byId(id)) throw fail('window.unknown', `there is no studio window "${id}"`, 'host.status lists the open windows');
     this.places.set(agent, id);
   }
+  /** The window of an agent that has one now. Asking changes nothing. */
+  seatOf(agent: string): S | null { const id = this.places.get(agent); return id ? this.byId(id) : null; }
   /** Where a call belongs: a window, or null for the render page. `changes` is true for calls that change the open scene. */
   async place(who: Caller<S>, changes: boolean): Promise<S | null> {
     if (who.person) return who.window;

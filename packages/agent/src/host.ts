@@ -25,6 +25,9 @@ import { isSoundPath, runSound, SoundDesk } from './sound.ts';
 import { bundleTrial, checkSource, listSource, locate, MADE, putAside, readSource, removeMade, stopChecker, writeSource } from './source.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 import { Kept } from './kept.ts';
+import { needsOf, Settings } from './settings.ts';
+import type { WindowNews, WindowReport } from './studio-commands.ts';
+import { plain } from './words.ts';
 import { WorkDesk, type Start } from './work.ts';
 import { sameSecret, Windows, type Caller as CallerOf, type WindowState } from './windows.ts';
 
@@ -264,6 +267,29 @@ const shareWindow = (who: Caller): ShareWindow => {
   if (!who.person) throw fail('command.person', 'only the person at the studio window brings in a project');
   return { known: async (document, except) => (await askWindow(who.window, 'page.known', { document, except })) as Known, write: (path, text) => writeTried(path, text, null, pagesOf(who)), takeBack: removeMade };
 };
+/** One file for all hosts of the project, because it is one person who decides. */
+const settings = new Settings(join(dirname(STATE_DIR), 'settings.json'), (v) => { if (v.problem) say('settings', v.problem); windows.tell('settings', v); });
+const LOOK_MS = 10_000, GLANCE_MS = 1500;
+/** Asks a window and does not wait for one that is stuck. */
+async function soon<T>(ws: WebSocket, method: string, params: object, who: Caller, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(fail('window.silent', 'the studio window did not answer in time', 'it may be busy or behind other programs. Try again later')), ms); }), asked = send(ws, method, params, who);
+  asked.catch(() => undefined);
+  try { return plain((await Promise.race([asked, late])) as T, ROOT, [token]); } finally { clearTimeout(timer); }
+}
+/** The window that a caller looks at: a certain one, their own, or the one in front. */
+const seenBy = (who: Caller, id?: string): WebSocket | null => {
+  if (id === undefined) return who.person ? who.window : (windows.seatOf(who.agent) ?? windows.front);
+  return windows.byId(id) ?? (() => { throw fail('window.unknown', `there is no studio window "${id}"`, 'host.status lists the open windows'); })();
+};
+/** Changes that the window may have something to say about. */
+const TOLD = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'scene.open', 'scene.create', 'source.write']);
+/** Adds what the window said to the answer of a change. The change is done by now, so nothing that goes wrong here may look like a failure. */
+async function withNews(method: string, result: unknown, who: Caller): Promise<unknown> {
+  const at = who.person || !TOLD.has(method) || !settings.allows('look') ? null : windows.seatOf(who.agent);
+  if (!at || result === null || typeof result !== 'object' || Array.isArray(result)) return result;
+  try { const news = await soon<WindowNews>(at, 'page.news', {}, who, GLANCE_MS); return news.said.length || news.problems.length ? { ...result, window: news } : result; } catch { return result; }
+}
 const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); });
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
@@ -333,6 +359,33 @@ const pagesOf = (who: Caller): Pages => ({
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
   'host.status': async () => ({ name: process.env['GENESIS_HOST'] ?? 'dev', origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: windows.size > 0, windows: windows.list(), jobs: [...jobs.values()].map(report) }),
   'studio.open': async () => { spawn(browser(), [`--app=${origin}/#${token}`, '--start-maximized'], { detached: true, stdio: 'ignore' }).unref(); return { opened: `${origin}/` }; },
+  'studio.look': async ({ picture, window }, who) => {
+    const at = seenBy(who, window);
+    if (!at) return { window: null, note: 'no studio window is open. studio.open opens one' };
+    const upload = randomBytes(16).toString('hex'), body = new Promise<Buffer>((r) => uploads.set(upload, r));
+    try {
+      const { drawn, ...seen } = await soon<WindowReport & { drawn?: Size }>(at, 'page.look', picture ? { upload, tell: !work.shownIn(windows.idOf(at)) } : {}, who, LOOK_MS), shown = { window: windows.idOf(at), ...seen };
+      if (!picture) return shown;
+      if (!drawn) return { ...shown, note: 'there is no picture in the window now. render.frame makes one' };
+      const out = join(STATE_DIR, 'window.png');
+      writeFileSync(out, encodePng(drawn.width, drawn.height, sized(await body, drawn)));
+      return { ...shown, look: relative(ROOT, out).replaceAll('\\', '/'), width: drawn.width, height: drawn.height };
+    } finally { uploads.delete(upload); }
+  },
+  'studio.show': async ({ view }, who) => {
+    const at = seenBy(who);
+    if (!at) throw fail('window.none', 'no studio window is open', 'studio.open opens one');
+    return soon(at, 'page.show', { view }, who, LOOK_MS);
+  },
+  'studio.measure': async ({ scene, edits, ...how }, who) => {
+    if ((await renders.list({ kind: 'all', text: '', limit: 0 })).running.some((j) => j.kind === 'film')) throw fail('measure.film', 'a film renders now, so the numbers would say nothing and the film would wait', 'measure when renders.list shows no running film');
+    const document = scene ? undefined : await ask('page.document', {}, who);
+    // A window that refines its picture would share the graphics card with the measurement.
+    windows.tell('measuring', 60_000 + how.seconds * 2000);
+    try { return plain(await ask('page.measure', clean({ scene, document, edits, ...how }), who), ROOT, [token]); } finally { windows.tell('measuring', 0); }
+  },
+  'settings.get': async () => settings.view(),
+  'settings.set': async ({ agents }) => settings.set(agents),
   'host.stop': async ({ force }, who) => {
     if (windows.size > 0 && !force && !who.person) throw fail('host.in-use', `${windows.size === 1 ? 'a studio window is' : `${windows.size} studio windows are`} open, and a person may be working there`, 'close the window first, or add --force. Unsaved edits are kept and offered in the next window');
     setTimeout(shutdown, 100); return { stopping: true };
@@ -409,7 +462,12 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.note': async ({ scene, part, text }) => sound.note(scene, part, text),
   'sound.revert': async ({ scene, step }) => sound.revert(scene, step),
   'sound.decide': async ({ scene, keep }) => sound.decide(scene, keep),
-  'work.state': async (_, who) => { await goOn(who, false); return work.view(); },
+  'work.state': async (_, who) => {
+    await goOn(who, false);
+    const at = who.person || !settings.allows('look') ? null : (work.place && windows.byId(work.place.window)) || seenBy(who), view = work.view();
+    if (!at) return view;
+    try { const { scene, title, time, shot, playing, selected, camera, views } = await soon<WindowReport>(at, 'page.look', {}, who, GLANCE_MS); return { ...view, sees: { scene, title, time, shot, playing, selected, camera, views: views.inFront } }; } catch { return view; }
+  },
   'work.wait': async ({ since, seconds }, who) => { agentOf(who); return work.wait(since, seconds); },
   'work.begin': async (i, who) => { agentOf(who); const r = await work.begin(i, await windowId(who)); saw.set(agentOf(who), r.scene); return r; },
   'work.say': async (i, who) => { agentOf(who); return work.say(clean(i) as typeof i); },
@@ -614,13 +672,15 @@ async function run(method: string, params: unknown, who: Caller): Promise<RpcRes
   try {
     if (!Object.hasOwn(commands, method)) throw fail('command.unknown', `there is no command "${method}"`, `commands: ${Object.keys(commands).join(', ')}`);
     const spec = commands[method as CommandName];
-    if ('by' in spec && !who.person) throw fail('command.person', `${method} is for the person at the studio window`, 'agents read sound.state and wait with sound.wait');
+    if ('by' in spec && !who.person) throw fail('command.person', `${method} is for the person at the studio window`, method === 'settings.set' ? 'the person changes this in the view App settings' : 'ask the person to do it there. A command in a terminal counts as an agent');
     const parsed = spec.input.safeParse(params ?? {});
     if (!parsed.success) throw new GenesisError(parsed.error.issues.map((x) => ({ severity: 'error' as const, code: 'command.input', message: x.message, path: x.path.join('.') })));
+    // Here and nowhere else, so it holds for the command line, for MCP and for whatever comes next.
+    if (!who.person) settings.check(needsOf(method, parsed.data));
     const go = (): Promise<unknown> => (spec.on === 'host' ? (handlers as Record<string, (i: unknown, who: Caller) => Promise<unknown>>)[method](parsed.data, who) : ask(method, parsed.data, who));
     // What an agent does in a window goes over the desk, which holds it back during a pause and writes it down.
     const result = who.person || !work.minds(method) ? await go() : await work.around(method, parsed.data as Record<string, unknown>, who.agent, await windowId(who), go);
-    return { ok: true, result };
+    return { ok: true, result: await withNews(method, result, who) };
   } catch (e) { return { ok: false, diagnostics: toDiagnostics(e) }; }
 }
 
@@ -669,7 +729,7 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
       deliver(body); send(200, { ok: true }); return;
     }
     // The bytes of a model, never a path to one, so the host reads no file for anybody.
-    if (q.method === 'POST' && url.pathname === '/genesis/models') { Models.roomFor(Number(q.headers['content-length'])); const r = await models.add(await read(q, Models.LIMIT)); windows.tell('models', null); touch(); send(200, { ok: true, result: r }); return; }
+    if (q.method === 'POST' && url.pathname === '/genesis/models') { if (!callerOf(q).person) settings.check(['change']); Models.roomFor(Number(q.headers['content-length'])); const r = await models.add(await read(q, Models.LIMIT)); windows.tell('models', null); touch(); send(200, { ok: true, result: r }); return; }
     if (q.method === 'GET' && url.pathname.startsWith('/genesis/models/')) {
       const model = models.read(url.pathname.slice(16));
       if (!model) { send(404, { error: 'the project has no such model' }); return; }

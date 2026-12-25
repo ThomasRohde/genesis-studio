@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -9,6 +9,8 @@ import { toDiagnostics, type SceneDocument, type SceneEdit } from '@genesis/sdk'
 import { createExecutor, type StudioView } from '../../../apps/studio/src/bridge.ts';
 import { findScene } from '../../../apps/studio/src/scenes.ts';
 import { sandbox } from '../../../tools/lab.ts';
+import { WindowLog } from '../../../apps/studio/src/ui/report.ts';
+import type { WindowNews, WindowReport } from '../src/protocol.ts';
 import type { ProjectRef, Start, WorkView } from '../src/work.ts';
 
 const library = createLibrary();
@@ -24,6 +26,13 @@ class View implements StudioView {
   async open(scene: string): Promise<boolean> { this.engine.open(findScene(scene)); this.clean = this.engine.document; return true; }
   take(d: SceneDocument, author: string): void { this.engine.open(d, author); this.clean = null; }
   saved(d: SceneDocument, name: string, hash: string): void { this.clean = d; this.project = { name, hash }; }
+  readonly log = new WindowLog();
+  said: string[] = [];
+  report(): WindowReport { const d = this.engine.document; return { scene: d.name, title: d.title, unsaved: this.unsaved, layout: 'picture', views: { inFront: ['picture', 'film'], behind: ['curves'] }, time: 1.5, shot: d.shots[0].id, playing: false, presenting: false, selected: null, camera: 'shot', picture: null, speed: { rate: null, wanted: 60, msPerPicture: 4 }, problems: [], message: this.said.at(-1) ?? null, unsavedFiles: 0 }; }
+  bring(view: string): { view: string; shown: boolean } { return { view, shown: true }; }
+  meet(agent: string): void { this.log.meet(agent, []); }
+  async news(agent: string): Promise<WindowNews> { return this.log.since(agent, []); }
+  say(text: string): void { this.said.push(text); this.log.say(text); }
   restore(x: Start): void { this.engine.open(x.document); this.project = x.project; this.clean = x.unsaved ? x.clean : this.engine.document; }
 }
 const exposure = (value: number): SceneEdit[] => [{ op: 'set-grade', value: { exposure: value } }], CODE = 'packages/library/src/work-test.ts';
@@ -35,7 +44,7 @@ describe('an agent works while a person watches', () => {
   let box: ReturnType<typeof sandbox>, host: ChildProcess, at: { port: number; token: string }, log = '', w: Page, render: Page;
   let libraries = 0;
   /** What a page without a graphics card cannot do itself: every draft passes, and new code is there at once. */
-  const stand: Record<string, () => unknown> = { 'page.trial': () => ({ problems: [], alone: [], skipped: [] }), 'page.library': () => ++libraries };
+  const stand: Record<string, (p: { upload?: string; tell?: boolean }) => unknown> = { 'page.trial': () => ({ problems: [], alone: [], skipped: [] }), 'page.library': () => ++libraries };
   const window = async (id?: string, engine = engineOf(), view = new View(engine), role = 'studio'): Promise<Page> => {
     const p = { engine, view, id: '', ticket: '', events: [] as string[] } as unknown as Page, run = createExecutor(engine, '', view);
     p.ws = new WebSocket(`ws://127.0.0.1:${at.port}/genesis/bridge?role=${role}&token=${at.token}${id ? `&window=${id}` : ''}`, { origin: `http://127.0.0.1:${at.port}` });
@@ -45,7 +54,7 @@ describe('an agent works while a person watches', () => {
         const m = JSON.parse(String(raw)) as { event?: string; data: string; id: string; method: string; params: never; notes: object };
         if (m.event === 'window') p.id = m.data; else if (m.event === 'ticket') { p.ticket = m.data; done(); } else if (m.event) p.events.push(m.event);
         if (m.event) return;
-        try { const { result, ...left } = stand[m.method] ? { result: stand[m.method]() } : await run(m.method, m.params, m.notes); p.ws.send(JSON.stringify({ id: m.id, reply: { ok: true, result }, ...left })); } catch (e) { p.ws.send(JSON.stringify({ id: m.id, reply: { ok: false, diagnostics: toDiagnostics(e) } })); }
+        try { const { result, ...left } = stand[m.method] ? { result: await stand[m.method](m.params) } : await run(m.method, m.params, m.notes); p.ws.send(JSON.stringify({ id: m.id, reply: { ok: true, result }, ...left })); } catch (e) { p.ws.send(JSON.stringify({ id: m.id, reply: { ok: false, diagnostics: toDiagnostics(e) } })); }
       })());
     });
     return p;
@@ -142,5 +151,69 @@ describe('an agent works while a person watches', () => {
     await good(w, 'sound.pause', { scene: 'perpetual-machine', on: true }); expect((await state()).paused).not.toBeNull();
     await good(w, 'sound.pause', { scene: 'perpetual-machine', on: false }); expect((await state()).paused).toBeNull();
     expect(await code('a', 'sound.pause', { scene: 'perpetual-machine', on: true })).toBe('command.person');
+  });
+  describe('an agent looks into the window', () => {
+    const allow = (agents: object): Promise<unknown> => good(w, 'settings.set', { agents }), file = (): string => join(box.dir, '.genesis/settings.json');
+    afterEach(() => { rmSync(file(), { force: true }); delete stand['page.look']; delete stand['page.measure']; });
+    it('reads what the person sees, also with the state of the work', async () => {
+      expect(await good('l', 'studio.look')).toMatchObject({ window: w.id, scene: 'calibration', views: { inFront: ['picture', 'film'], behind: ['curves'] }, time: 1.5 });
+      expect(await good('l', 'work.state')).toMatchObject({ sees: { scene: 'calibration', time: 1.5, views: ['picture', 'film'] } });
+      expect(await good(w, 'work.state')).not.toHaveProperty('sees');
+      expect([await code('l', 'studio.look', { window: 'nobody' }), await code('l', 'studio.show', { view: 'curves' })]).toEqual(['window.unknown', 'accepted']);
+    });
+    it('gets the messages of the window with the answer to a change, without the folders of this computer', async () => {
+      expect(await good('n', 'scene.edit', { edits: exposure(0.2) })).not.toHaveProperty('window');
+      w.view.say(`${join(box.dir, 'scenes', 'x.ts')} is broken, token ${at.token}`);
+      const { window: news } = await good<{ window: { said: string[] } }>('n', 'scene.edit', { edits: exposure(0.3) });
+      expect(news.said).toHaveLength(1); expect(news.said[0]).toMatch(/^scenes.x\.ts is broken, token …$/);
+      expect(await good('n', 'scene.edit', { edits: exposure(0.2) })).not.toHaveProperty('window');
+    });
+    it('takes the picture, and the person sees that it did', async () => {
+      const told: unknown[] = [];
+      stand['page.look'] = async ({ upload, tell }) => {
+        told.push(tell);
+        if (upload) await fetch(`http://127.0.0.1:${at.port}/genesis/upload/${upload}`, { method: 'POST', headers: { authorization: `Bearer ${at.token}` }, body: new Uint8Array(4 * 4 * 4).fill(200) });
+        return { ...w.view.report(), ...(upload ? { drawn: { width: 4, height: 4 } } : {}) };
+      };
+      await good('p', 'studio.look', { picture: true }); // no round, so the window has to say it
+      await good('p', 'work.begin', { words: 'Look at it' });
+      const r = await good<{ look: string }>('p', 'studio.look', { picture: true });
+      expect(readFileSync(join(box.dir, r.look)).subarray(1, 4).toString()).toBe('PNG');
+      await good('p', 'studio.look');
+      expect(told).toEqual([true, false, undefined]);
+      expect((await state()).steps).toMatchObject([{ kind: 'look', what: 'window', copy: true, width: 4 }]);
+    });
+    it('may do only what the person allows, whoever it says it is', async () => {
+      const all = await good<{ agents: Record<string, boolean> }>('s', 'settings.get');
+      expect(Object.values(all.agents).every(Boolean)).toBe(true);
+      expect(await code('s', 'settings.set', { agents: { code: true } })).toBe('command.person');
+      await allow({ change: false, code: false, look: false, show: false, measure: false, film: false });
+      const tries: [string, object][] = [['scene.edit', { edits: exposure(1) }], ['scene.use', { window: 'beside', bring: true }], ['source.write', { path: CODE, text: 'export {};\n', base: null }], ['studio.look', {}], ['studio.show', { view: 'curves' }], ['studio.measure', {}], ['render.video', {}]];
+      for (const [m, p] of tries) for (const who of ['s', 'you', 'person']) expect(await code(who, m, p), `${who} ${m}`).toBe('agent.permission');
+      expect(await good('s', 'work.state')).not.toHaveProperty('sees');
+      const model = await fetch(`http://127.0.0.1:${at.port}/genesis/models`, { method: 'POST', headers: { authorization: `Bearer ${at.token}` }, body: 'x' });
+      expect(JSON.stringify(await model.json())).toContain('agent.permission');
+      expect([await code('s', 'scene.get'), await code(w, 'scene.edit', { edits: exposure(0.1) })]).toEqual(['accepted', 'accepted']);
+      expect(w.events).toContain('settings');
+      await allow({ change: true }); expect([await code('s', 'scene.edit', { edits: exposure(0.2) }), await code('s', 'studio.look')]).toEqual(['accepted', 'agent.permission']);
+      await allow({ look: true, picture: false }); expect([await code('s', 'studio.look'), await code('s', 'studio.look', { picture: true })]).toEqual(['accepted', 'agent.permission']);
+    });
+    it('gains nothing from a damaged file, and has no way to write it', async () => {
+      await allow({ code: false }); writeFileSync(file(), '{"agents":{"code":"yes"}}');
+      expect([await code('d', 'source.write', { path: CODE, text: 'export {};\n', base: null }), await code('d', 'scene.edit', { edits: exposure(0.2) })]).toEqual(['agent.permission', 'accepted']);
+      expect((await good<{ problem: string }>(w, 'settings.get')).problem).toContain('damaged');
+      await allow({ code: true });
+      const before = readFileSync(file(), 'utf8'), open = '{"agents":{}}';
+      for (const path of ['.genesis/settings.json', 'scenes/../.genesis/settings.json', 'scenes\\..\\.genesis\\settings.json', join(box.dir, '.genesis/settings.json')]) expect(await code('d', 'source.write', { path, text: open, base: null }), path).not.toBe('accepted');
+      for (const name of ['../../.genesis/settings', '..', 'settings.json']) { expect(await code('d', 'project.save', { name, document: { agents: {} }, base: null })).toBe('command.input'); expect(await code('d', 'scene.save', { name })).toBe('command.input'); }
+      for (const out of ['.genesis/settings.json', '.genesis/settings.json:x.png']) expect(await code('d', 'render.frame', { out })).toBe('path.kind');
+      expect(readFileSync(file(), 'utf8')).toBe(before);
+    });
+    it('measures in the render page with the scene of the window', async () => {
+      let given: unknown; stand['page.measure'] = (p) => { given = p; return { verdict: 'fast enough' }; };
+      expect(await good('m', 'studio.measure', { edits: exposure(1), seconds: 1 })).toEqual({ verdict: 'fast enough' });
+      expect(given).toMatchObject({ document: { name: 'calibration' }, edits: exposure(1), seconds: 1, width: 1280 });
+      for (const edit of [{ op: 'make-it-fast' }, { op: 'set-param', node: 'x' }, {}]) expect(await code('m', 'studio.measure', { edits: [edit] })).toBe('command.input');
+    });
   });
 });

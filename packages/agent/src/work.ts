@@ -21,7 +21,7 @@ export interface Made { readonly id: string; readonly title: string; /** It was 
 export interface SourceStep extends Base { readonly kind: 'source'; readonly path: string; /** Hashes of the texts. Null for a new file. */ readonly before: string | null; readonly after: string; readonly generators?: readonly Made[]; state: Fate; reason?: string }
 /** Another scene took the place of the one before. It can be taken back only with the whole round. */
 export interface SceneStep extends Base { readonly kind: 'scene'; readonly scene: string; readonly title: string }
-export interface LookStep extends Base { readonly kind: 'look'; readonly what: 'frame' | 'sheet' | 'film'; readonly path: string; readonly width: number; readonly height: number; readonly time?: number; readonly shot?: string; /** A small copy is kept. */ readonly copy: boolean }
+export interface LookStep extends Base { readonly kind: 'look'; readonly what: 'frame' | 'sheet' | 'film' | 'window'; readonly path: string; readonly width: number; readonly height: number; readonly time?: number; readonly shot?: string; /** A small copy is kept. */ readonly copy: boolean }
 export type Step = EditStep | SourceStep | SceneStep | LookStep;
 export interface Focus { readonly at: number; readonly node?: string; readonly time?: number; readonly shot?: string; readonly file?: string }
 /** Code that did not pass its trial, so nothing was written. */
@@ -64,7 +64,7 @@ const labelsOf = (...docs: readonly SceneDocument[]) => (id: string): string | u
 const aboutText = (a: About | null): string => { if (!a) return ''; const at = [a.node && (a.param ? `${a.node}.${a.param}` : a.node), a.file, a.time !== undefined && `${+a.time.toFixed(2)} s`, a.shot && `shot ${a.shot}`].filter(Boolean); return at.length ? ` (about ${at.join(', ')} in ${a.scene})` : ''; };
 /** Commands that change the scene or the code. Everything else an agent may do during a pause. */
 const CHANGES = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'scene.open', 'scene.create', 'scene.save', 'source.write']);
-const LOOKS: Readonly<Record<string, LookStep['what']>> = { 'render.frame': 'frame', 'render.sheet': 'sheet', 'render.video': 'film' };
+const LOOKS: Readonly<Record<string, LookStep['what']>> = { 'render.frame': 'frame', 'render.sheet': 'sheet', 'render.video': 'film', 'studio.look': 'window' };
 /** Code of the refusal when a draft does not work. */
 const TRIAL = 'source.trial';
 /** The view shows so many rounds. Of older ones only the beginning of a long report stays. */
@@ -120,7 +120,8 @@ export class WorkDesk {
     if (window === null) return go();
     if (!CHANGES.has(method)) {
       const result = await go();
-      if (LOOKS[method] && window === this.s.round?.window) await this.inLane(() => this.looked(LOOKS[method], params, result as Record<string, unknown>, agent));
+      // A look at the window without its picture shows nothing that the person would want to see again.
+      if (LOOKS[method] && window === this.s.round?.window && (method !== 'studio.look' || params['picture'] === true)) await this.inLane(() => this.looked(LOOKS[method], params, result as Record<string, unknown>, agent));
       return result;
     }
     return this.inLane(async () => {
@@ -153,6 +154,8 @@ export class WorkDesk {
     }
   }
   /** False for commands that this desk has nothing to do with. */
+  /** Whether the steps of the open round are shown in this window. */
+  shownIn(window: string | null): boolean { return window !== null && this.s.round?.window === window; }
   minds(method: string): boolean { return CHANGES.has(method) || LOOKS[method] !== undefined; }
   /** Refuses changes at places that belong to the person. */
   private guard(changes: readonly Change[], ...docs: readonly SceneDocument[]): void {

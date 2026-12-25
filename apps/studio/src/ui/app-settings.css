@@ -1,0 +1,5 @@
+.app-settings { height: 100%; overflow-y: auto; padding: 12px; box-sizing: border-box; }
+.app-settings section { margin-bottom: 22px; } .app-settings h3 { margin-bottom: 4px; } .app-settings p { margin: 8px 0; }
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+.setting small { display: block; margin-top: 1px; line-height: 1.35; } .setting:has(:disabled) { opacity: .55; }
+.app-settings .error { color: var(--alarm); }

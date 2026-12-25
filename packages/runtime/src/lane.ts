@@ -8,6 +8,10 @@ export class Lane {
   private readonly first: Job[] = [];
   private readonly later: Job[] = [];
   private busy = false;
+  private restUntil = 0;
+
+  /** Holds the small pictures back for a while, or no longer with 0. Work that somebody waits for goes on. */
+  rest(ms: number): void { this.restUntil = performance.now() + ms; }
 
   run<T>(job: () => Promise<T>, later = false): Promise<T> {
     return new Promise<T>((yes, no) => {
@@ -17,7 +21,10 @@ export class Lane {
   }
   private async work(): Promise<void> {
     await Promise.resolve(); // whoever asks in the same moment still counts
-    for (let job = this.next(); job; job = this.next()) {
+    for (;;) {
+      while (!this.first.length && this.later.length && performance.now() < this.restUntil) await new Promise((r) => setTimeout(r, 50));
+      const job = this.next();
+      if (!job) break;
       await job();
       // A view that draws again and again asks for its next turn a moment after the last one, and would otherwise always lose to the row.
       if (!this.first.length && this.later.length) await new Promise((r) => setTimeout(r, 0));
