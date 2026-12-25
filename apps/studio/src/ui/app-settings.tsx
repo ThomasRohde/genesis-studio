@@ -2,6 +2,8 @@ import { toDiagnostics } from '@genesis/sdk';
 import type { JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { Permission, SettingsView } from '@genesis/agent';
+import type { LiveQuality } from '@genesis/runtime';
+import { choose as chooseQuality, noteOf } from '../card.ts';
 import { useSession } from './parts.tsx';
 import { REST_SAMPLES, startPagePref } from './prefs.ts';
 import { inApp } from './welcome.tsx';
@@ -19,6 +21,16 @@ const MAY: readonly (readonly [Permission, string, string])[] = [
   ['code', 'Write code', 'New generators, shaders and sound code. Each file is tried before it is written.'],
   ['film', 'Render films', 'A film can keep the graphics card busy for a long time.'],
 ];
+
+const QUALITY: Readonly<Record<LiveQuality, string>> = { light: 'Light', balanced: 'Balanced', full: 'Full' };
+/** How much of the card the window uses. The studio finds a fitting one itself, until a person chooses. */
+function Quality({ s }: { s: Session }): JSX.Element {
+  const [, again] = useState(0), { hand, picks } = noteOf(s);
+  return <label class="setting"><span>Quality<small>{hand ? 'How large and how fine the picture in this window is. Films are not changed by it.' : picks ? 'Chosen for this computer. Films are not changed by it.' : 'The studio measures your graphics card while the window rests. Films are not changed by it.'}</small></span>
+    <select value={hand ? s.quality : 'auto'} onChange={(e) => { const v = e.currentTarget.value; chooseQuality(s, v === 'auto' ? null : v as LiveQuality); again((x) => x + 1); }}>
+      <option value="auto">Chosen for this computer{hand ? '' : `: ${QUALITY[s.quality]}`}</option>{Object.entries(QUALITY).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
+    </select></label>;
+}
 
 function Switch(p: { on: boolean; name: string; note?: string; disabled?: boolean; set: (on: boolean) => void }): JSX.Element {
   return <label class="setting"><span>{p.name}{p.note && <small>{p.note}</small>}</span><input type="checkbox" class="switch" checked={p.on} disabled={p.disabled} onChange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = p.on; p.set(on); }} /></label>;
@@ -49,6 +61,7 @@ export function AppSettings({ session }: { session: Session }): JSX.Element {
       <Switch on={w.follow} name="Follow the agent" note="Goes to the part that it works on, when you have not touched the studio for a while." set={(on) => w.setFollow(on)} />
     </section>
     <section aria-label="Picture"><h3>Picture</h3>
+      <Quality s={s} />
       <Switch on={s.refine} name="Path trace at rest" note="Traces the paths of light while nothing moves." set={(refine) => s.set({ refine })} />
       <label class="setting"><span>Stop tracing after<small>Fewer paths keep the graphics card cooler.</small></span>
         <select value={s.mostSamples} disabled={!s.refine} onChange={(e) => s.set({ mostSamples: Number(e.currentTarget.value) })}>{REST_SAMPLES.map((n) => <option key={n} value={n}>{n} paths per pixel</option>)}</select></label>

@@ -9,6 +9,7 @@ import { recordShaders } from './code/compiler.ts';
 import { Session } from './ui/session.ts';
 import { App } from './ui/app.tsx';
 import { tellAfter } from './ui/made-desk.ts';
+import { watchCard } from './card.ts';
 import { cardSays, KEEPS_STOPPING, showCannot, stops, whyNot } from './cannot.ts';
 
 const root = document.getElementById('app')!;
@@ -42,6 +43,7 @@ try {
   // What the card refuses while it draws throws nothing, so without this the picture would only stay black.
   const { errors } = engine.gpu; let told = '';
   session.onTick(() => { const text = errors.length ? cardSays(errors.at(-1)!.message) : ''; if (text !== told) { told = text; if (text) session!.tell({ text, stays: true }); } });
+  watchCard(session);
   if (engine.gpu.info.fallback) session.tell({ text: 'No graphics card was found, so the processor draws. That is very slow. The newest driver for your graphics card may help.', stays: true });
   if (import.meta.env.DEV) Object.assign(window, { genesis: session });
 } catch (e) {

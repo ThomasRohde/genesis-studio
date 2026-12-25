@@ -25,6 +25,16 @@ export class Scope implements ResourceScope {
 
 const OPTIONAL: readonly GPUFeatureName[] = ['timestamp-query', 'float32-filterable', 'float32-blendable', 'shader-f16', 'subgroups' as GPUFeatureName, 'rg11b10ufloat-renderable', 'bgra8unorm-storage', 'texture-compression-bc'];
 
+/**
+ * Tells that the card stopped. When the whole graphics process ends, the browser may give the reason "destroyed", as if this page
+ * had closed the device itself (measured in the desktop app with Electron 45). So only `device.destroy()` itself counts as that.
+ */
+export function watchLoss(device: Pick<GPUDevice, 'lost' | 'destroy'>, onLost: (reason: string, message: string) => void): void {
+  let closed = false;
+  const destroy = device.destroy.bind(device);
+  device.destroy = () => { closed = true; return destroy(); };
+  void device.lost.then((e) => { if (!closed) onLost(e.reason ?? 'unknown', e.message); });
+}
 const megabytes = (n: number): string => `${Math.ceil(n / 2 ** 20)} MB`;
 
 /** One device shared by every backend. Tracks memory, compiles shaders with readable errors and reports device loss. */
@@ -65,7 +75,7 @@ export class Gpu {
       },
     }).catch((e: unknown) => { throw new GenesisError({ severity: 'error', code: 'gpu.no-device', message: e instanceof Error ? e.message : String(e), hint: 'close other programs that use the graphics card, or update its driver' }); });
     const gpu = new Gpu(adapter, device);
-    void device.lost.then((e) => { if (e.reason !== 'destroyed') onLost?.(e.reason, e.message); });
+    if (onLost) watchLoss(device, onLost);
     return gpu;
   }
 
@@ -167,3 +177,4 @@ export class Gpu {
     return out;
   }
 }
+export { measureSpeed, SPEED_VERSION } from './speed.ts';

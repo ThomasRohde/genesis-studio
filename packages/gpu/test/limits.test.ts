@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GenesisError } from '@genesis/sdk';
-import { Gpu } from '../src/index.ts';
+import { Gpu, watchLoss } from '../src/index.ts';
 
 const MB = 2 ** 20, limits = { maxBufferSize: 256 * MB, maxStorageBufferBindingSize: 128 * MB, maxStorageBuffersPerShaderStage: 8 };
 const codeOf = async (f: () => unknown): Promise<string> => { try { await f(); return 'fine'; } catch (e) { return e instanceof GenesisError ? e.diagnostics[0].code : String(e); } };
@@ -22,5 +22,15 @@ describe('a computer that cannot draw', () => {
     expect(gpu.storage('grid', 128 * MB).size).toBe(128 * MB);
     expect(await codeOf(() => gpu.storage('grid', 128 * MB + 4))).toBe('gpu.limit');
     expect(gpu.memory.objects).toBe(1);
+  });
+});
+
+describe('a card that stops', () => {
+  const heard = async (own: boolean, reason: string): Promise<string[]> => {
+    let end = (_: object): void => {}; const h: string[] = [], device = { lost: new Promise<object>((y) => { end = y; }), destroy: () => end({ reason: 'destroyed', message: 'closed' }) };
+    watchLoss(device as never, (r) => h.push(r)); if (own) device.destroy(); else end({ reason, message: 'gone' }); await device.lost; return h;
+  };
+  it('is told whatever reason the browser gives, but not when the page closed it', async () => {
+    expect(await heard(false, 'unknown')).toEqual(['unknown']); expect(await heard(false, 'destroyed')).toEqual(['destroyed']); expect(await heard(true, '')).toEqual([]);
   });
 });
