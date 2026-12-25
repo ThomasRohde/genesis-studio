@@ -185,10 +185,11 @@ export class PathTracer {
       glowLayout = this.gpu.device.createBindGroupLayout({ label: 'beam region', entries: [at(0, 'uniform'), at(1, 'read-only-storage')] });
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout ?? this.gpu.device.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), glowLayout] });
     }
-    const kernel = (live: boolean): Promise<GPUComputePipeline> => this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit, transparent, unlit: scene.instances.some((s) => unlitOf(s.material)), maps: atlas !== null, holes, live, volumes: live && traced.some((s) => s.volume) }), layout);
+    const sheets = scene.instances.some((s) => sheetOf(s.material) !== 0);
+    const kernel = (live: boolean): Promise<GPUComputePipeline> => this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit, transparent, unlit: scene.instances.some((s) => unlitOf(s.material)), sheets, maps: atlas !== null, holes, live, volumes: live && traced.some((s) => s.volume) }), layout);
     // It binds nothing of the beams.
     const edges = this.gpu.device.createPipelineLayout({ bindGroupLayouts: tracedLayout ? [own, tracedLayout] : [own] });
-    const outlines = (): Promise<GPUComputePipeline> => this.gpu.compute('outlines', edgesWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), unlit: scene.instances.some((s) => unlitOf(s.material)), maps: atlas !== null, holes, volumes: traced.some((s) => s.volume) }), edges);
+    const outlines = (): Promise<GPUComputePipeline> => this.gpu.compute('outlines', edgesWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), unlit: scene.instances.some((s) => unlitOf(s.material)), sheets, maps: atlas !== null, holes, volumes: traced.some((s) => s.volume) }), edges);
     return { programs, implicits, traced, flagsOf, own, tracedLayout, glowLayout, lit, kernel, outlines, parts: { programs, environment, implicits, traced, maps: atlas !== null, holes } };
   }
   private async build(scene: SceneValue, transparent: boolean, atlas: Atlas | null, live: boolean): Promise<void> {
@@ -234,7 +235,7 @@ export class PathTracer {
       const material = materials.indexOf(set.material), { shape } = set;
       const mesh = set.shape.kind === 'mesh' ? meshes.get(set.shape.key) : undefined;
       const boxed = shape.kind === 'implicit' || shape.kind === 'traced';
-      this.sets.push({ set, first: this.count, root: boxed ? materials.length + shapes.indexOf(shape) : (mesh?.root ?? 0), box: boxed ? new Float32Array([...shape.min, ...shape.max]) : (mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1])), material, flags: (shape.kind === 'sphere' ? 1 : shape.kind === 'implicit' ? 4 : shape.kind === 'traced' ? 8 : 0) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) | (unlitOf(set.material) ? 16 : 0) | (shape.kind === 'traced' && shape.volume ? 128 : 0) | flagsOf(set) });
+      this.sets.push({ set, first: this.count, root: boxed ? materials.length + shapes.indexOf(shape) : (mesh?.root ?? 0), box: boxed ? new Float32Array([...shape.min, ...shape.max]) : (mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1])), material, flags: (shape.kind === 'sphere' ? 1 : shape.kind === 'implicit' ? 4 : shape.kind === 'traced' ? 8 : 0) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) | (unlitOf(set.material) ? 16 : 0) | (shape.kind === 'mesh' ? sheetOf(set.material) : sheetOf(set.material) & 1024) | (shape.kind === 'traced' && shape.volume ? 128 : 0) | flagsOf(set) });
       this.count += set.count;
     }
     const g = this.gpu, mats = packMaterials(materials, slots, shapes, implicits, traced, scene.medium, atlas), lights = packLights(scene.lights), kept = this.static_;
@@ -549,6 +550,15 @@ export function opticOf(m: Material): number {
   return m.thin ? -1 - (m.grating ?? 0) : m.dispersion!;
 }
 
+/** Flags of an instance whose material is a thin sheet: 1024 light shines through, 512 it has gaps. Only meshes have gaps. */
+export function sheetOf(m: Material): number {
+  const through = m.translucency ?? 0, open = m.openness ?? 0;
+  if (through === 0 && open === 0) return 0;
+  if (!(through >= 0 && through <= 1 && open >= 0 && open <= 1)) throw new GenesisError({ severity: 'error', code: 'material.sheet', message: `material "${m.name}" has a translucency of ${through} and an openness of ${open}`, hint: 'use 0 to 1 for both' });
+  if ((m.transmission ?? 0) > 0.5) throw new GenesisError({ severity: 'error', code: 'material.sheet', message: `material "${m.name}" is clear and lets light shine through like cloth`, hint: 'leave transmission or translucency out' });
+  return (through > 0 ? 1024 : 0) | (open > 0 ? 512 : 0);
+}
+
 const joined = (parts: readonly Float32Array[]): Float32Array<ArrayBuffer> => { const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out; };
 
 function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string, number>, shapes: readonly (ImplicitShape | TracedShape)[], implicits: readonly SurfaceProgram[], traced: readonly TracedShape[], medium: Medium | undefined, atlas: Atlas | null): Float32Array<ArrayBuffer> {
@@ -557,7 +567,7 @@ function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string
     const o = i * row;
     f.set(m.baseColor, o); f[o + 3] = m.metallic;
     f.set([m.roughness, m.anisotropy ?? 0, m.ior ?? 1.5, m.transmission ?? 0], o + 4);
-    f.set(m.absorption ?? [0, 0, 0], o + 8); f[o + 11] = m.coat ?? 0;
+    f.set(sheetOf(m) ? [m.translucency ?? 0, m.openness ?? 0, 0] : (m.absorption ?? [0, 0, 0]), o + 8); f[o + 11] = m.coat ?? 0;
     f.set(m.emission ?? [0, 0, 0], o + 12); f[o + 15] = m.coatRoughness ?? 0.05;
     f[o + 16] = m.filmThickness ?? 0; f[o + 17] = m.filmIor ?? 1.5;
     u[o + 18] = m.finish ? slots.get(m.finish.program.id)! : 0; f[o + 19] = opticOf(m);

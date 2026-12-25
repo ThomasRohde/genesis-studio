@@ -224,6 +224,8 @@ export interface KernelOptions {
   /** Some material has images. `holes`: some of them cut holes. */
   readonly maps?: boolean;
   readonly holes?: boolean;
+  /** Some material is a thin sheet that light shines through, see `sheetOf`. */
+  readonly sheets?: boolean;
   /** Also writes what a moving picture needs to follow its surfaces, see LIVE_WGSL. `frame.live.z` switches it on. */
   readonly live?: boolean;
   /** Some traced shape is a volume. A live kernel keeps what it shows apart from the surfaces behind it. */
@@ -303,7 +305,7 @@ fn beam_glow(o: vec3f, d: vec3f, tmax: f32) -> vec3f {
  * Everything that a kernel needs to follow light through a scene: bindings, sampling, traversal, shading, lights and fog.
  * The path tracer and other kernels put their own entry point behind it. `TANGENT_WGSL` completes it.
  */
-export const sceneWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { sampleIndex = 'frame.sample_index', optics = false, maps = false, holes = false, live = false, volumes = false, outlines = false }: KernelOptions = {}): string => /* wgsl */ `
+export const sceneWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { sampleIndex = 'frame.sample_index', optics = false, maps = false, holes = false, sheets = false, live = false, volumes = false, outlines = false }: KernelOptions = {}): string => /* wgsl */ `
 const PI = 3.14159265359;
 const INF = 1e30;
 const LEAF = 0x80000000u;
@@ -504,7 +506,21 @@ fn trace(o: vec3f, d: vec3f, tmax: f32) -> Hit {
   return hit;
 }
 
-// Fraction of light that survives. Refractive objects tint the shadow instead of blocking it (no focused caustics).
+${sheets ? /* wgsl */ `// A sheet of threads looks denser at a slant.
+fn sheet_gap(open: f32, c: f32) -> f32 { return pow(max(open, 1e-6), 1.0 / max(c, 0.12)); }
+// What the folds of a cloth let straight through, fold by fold.
+fn sheet_through(it: Inst, k: u32, o: vec3f, d: vec3f, tmax: f32, base: u32) -> f32 {
+  let open = mat_at(it.material).absorption.y; var q = o; var left = tmax; var share = 1.0; let step = 0.5e-4 * max(1.0, max(abs(o.x), max(abs(o.y), abs(o.z)))) / length(d);
+  for (var i = 0; i < 12; i++) {
+    var h = Hit(left, 0.0, 0.0, 0u, 0u); _ = hit_blas(it.root, q, d, base, k, false, &h);
+    if (h.t >= left) { break; }
+    share *= sheet_gap(open, abs(dot(normalize(cross(tris[h.tri].e1, tris[h.tri].e2)), normalize(d))));
+    if (share < 0.002) { return 0.0; }
+    q += d * (h.t + step); left -= h.t + step;
+  }
+  return share;
+}
+` : ''}// Fraction of light that survives. Refractive objects tint the shadow instead of blocking it (no focused caustics).
 fn visibility(o: vec3f, d: vec3f, tmax: f32) -> vec3f {
   let inv = safe_inv(d);
   var through = vec3f(1.0);
@@ -527,7 +543,7 @@ fn visibility(o: vec3f, d: vec3f, tmax: f32) -> vec3f {
         let oo = to_object_p(it, o); let od = to_object_d(it, d);
         var h = Hit(tmax, 0.0, 0.0, 0u, 0u);
         var blocked = false;
-        if ((it.flags & 1u) != 0u) { blocked = sphere_hit(oo, od, 0.0) < tmax; }
+        ${sheets ? 'if ((it.flags & 512u) != 0u) { through *= sheet_through(it, k, oo, od, tmax, sp); if (through.x + through.y + through.z <= 0.0) { return vec3f(0.0); } continue; }\n        ' : ''}if ((it.flags & 1u) != 0u) { blocked = sphere_hit(oo, od, 0.0) < tmax; }
         else if ((it.flags & 4u) != 0u) { blocked = march(it.root, oo, od, tmax) < tmax; }
 ${traced.length ? '        else if ((it.flags & 8u) != 0u) { blocked = traced_hit(it.root, oo, od, tmax, true).t < tmax; }' : ''}
         else { blocked = hit_blas(it.root, oo, od, sp, k, true, &h); }
@@ -671,7 +687,7 @@ export const TANGENT_WGSL = /* wgsl */ `
 fn to_world_t(i: Inst, t: vec3f) -> vec3f { return i.r0.xyz * t.x + i.r1.xyz * t.y + i.r2.xyz * t.z; }
 `;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false, unlit = false, maps = false, holes = false, live = false, volumes = false, fades = programs.some(dissolves) }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes, live, volumes })}${medium && glow ? glowWgsl(medium, live) : ''}${live ? `const LOOSE = 8.0; const SHARP = ${SHARP};\n${movedWgsl(traced)}` : ''}
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false, unlit = false, maps = false, holes = false, sheets = false, live = false, volumes = false, fades = programs.some(dissolves) }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes, sheets, live, volumes })}${medium && glow ? glowWgsl(medium, live) : ''}${live ? `const LOOSE = 8.0; const SHARP = ${SHARP};\n${movedWgsl(traced)}` : ''}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let px = vec2u(gid.x, gid.y + frame.tile.x);
@@ -698,7 +714,7 @@ ${live ? '  if (frame.live.z > 0.5) { tent = frame.live.xy; }   // all pixels al
 
   var radiance = vec3f(0.0); var beta = vec3f(1.0);
   var pdf_prev = 0.0; var specular = true; var medium = vec3f(0.0); var cone = 0.0; var travelled = 0.0;
-  var g_albedo = vec3f(0.0); var g_normal = vec3f(0.0); var g_depth = 0.0; var guided = false;${optics ? ' var lambda = 0.0;' : ''}${medium ? ' var air = vec3f(0.0);' : ''}${transparent ? ' var cover = 1.0;' : ''}
+  var g_albedo = vec3f(0.0); var g_normal = vec3f(0.0); var g_depth = 0.0; var guided = false;${optics ? ' var lambda = 0.0;' : ''}${medium ? ' var air = vec3f(0.0);' : ''}${transparent ? ' var cover = 1.0;' : ''}${sheets ? ' var gone = 0.0; var gaps = 0u;' : ''}
 ${live ? `  var l_moved = vec3f(0.0); var l_depth = 0.0; var l_clean = vec3f(0.0); var l_volume = vec3f(0.0); var l_cover = 0.0; var l_far = 0.0; var l_sharp = false;
 ` : ''}${live && volumes ? `
   // The first turn asks only the volumes and the second everything else. So the picture has a surface in every pixel, however thick the cloud.
@@ -720,7 +736,7 @@ ${medium ? `    var haze = 1.0;
 ${live && volumes ? `    if (veil && hit.inst == 0xffffffffu) { continue; }
     if (!veil && turn == ahead && ahead == 1u && l_cover > 0.0 && l_far >= min(hit.t, lh.t)) { l_cover = 0.0; }
 ` : ''}    if (lh.index != 0xffffffffu${live && volumes ? ' && !veil' : ''}) {
-      let w = select(pdf_prev * pdf_prev / (pdf_prev * pdf_prev + lh.pdf * lh.pdf), 1.0, specular);
+      ${sheets ? 'let far = (lh.t + gone) / lh.t; let lp = lh.pdf * far * far;   // the direction was chosen before the gaps in the cloth\n      ' : ''}let w = select(pdf_prev * pdf_prev / (pdf_prev * pdf_prev + ${sheets ? 'lp * lp' : 'lh.pdf * lh.pdf'}), 1.0, specular);
       let c = beta * lh.radiance * w;
       ${live ? 'if (bounce == 0u && frame.live.z > 0.5) { l_clean = c; break; }\n      ' : ''}radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
       break;
@@ -758,7 +774,10 @@ ${fades ? '    s.sky = clamp(s.sky, 0.0, 1.0); s.emission *= 1.0 - s.sky;\n' : '
     var n = to_world_n(it, s.shade_n);
     let p = o + d * hit.t;
     let entering = dot(d, gn) < 0.0;
-    gn = select(-gn, gn, entering);
+    gn = select(-gn, gn, entering);${sheets ? /* wgsl */ `
+    if ((it.flags & 512u) != 0u && gaps < 12u && rand1() < sheet_gap(m.absorption.y, abs(dot(d, gn)))) {   // between the threads: the same ray goes on
+      let step = 0.5e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z)))); o = p + d * step; gone += hit.t + step; gaps += 1u; ${live && volumes ? 'turn' : 'bounce'} -= 1u; continue;
+    }` : ''}
     if (dot(n, gn) < 0.0) { n = -n; }
 
     if (!guided && (bounce == 0u || specular)) {
@@ -818,13 +837,15 @@ ${live ? '      forks = bounce == 0u && l_paths == 4u;\n' : ''}${optics ? `     
       let f0d = pow((m.ior - 1.0) / (m.ior + 1.0), 2.0);
       l.f0 = mix(vec3f(f0d), s.base, m.metallic);
       l.diffuse = s.base * (1.0 - m.metallic);
-      l.coat = s.coat; l.coat_a = max(m.coat_roughness * m.coat_roughness, 0.0012);
+${sheets ? /* wgsl */ `      // What shines through leaves as evenly as what comes back, on the other side.
+      let sheer = select(0.0, m.absorption.x, (it.flags & 1024u) != 0u); let beyond = l.diffuse * sheer / PI; l.diffuse *= 1.0 - sheer;
+` : ''}      l.coat = s.coat; l.coat_a = max(m.coat_roughness * m.coat_roughness, 0.0012);
       l.film = s.film; l.film_ior = m.film_ior;
       let fv = lum(fresnel(l, clamp(wo.z, 0.0, 1.0)));
-      l.p_spec = select(clamp(fv / max(1e-4, fv + lum(l.diffuse)), 0.15, 0.95), 1.0, m.metallic > 0.999);
+      l.p_spec = select(clamp(fv / max(1e-4, fv + lum(l.diffuse${sheets ? ' + beyond * PI' : ''})), 0.15, 0.95), 1.0, m.metallic > 0.999);
       l.p_coat = select(0.0, clamp(l.coat * (0.04 + 0.96 * pow5(1.0 - wo.z)) + 0.1, 0.1, 0.8), l.coat > 0.0);
       let start = p + gn * eps;
-
+${sheets ? '      let p_far = 0.9 * sheer * (1.0 - l.p_spec); let behind = p - gn * eps;\n' : ''}
       // One sample on every light, then a single shadow ray for one of them, chosen by contribution.
       var chosen_wi = vec3f(0.0); var chosen_t = 0.0; var chosen_c = vec3f(0.0); var total = 0.0;
       for (var i = 0u; i < frame.light_count; i++) {
@@ -835,9 +856,9 @@ ${live ? '      forks = bounce == 0u && l_paths == 4u;\n' : ''}${optics ? `     
         let to = lt.pos + lt.u * q.x * lt.half_u + lt.v * q.y * lt.half_v - start;
         let d2 = dot(to, to); let dist = sqrt(d2); let wi = to / dist;
         let cl = -dot(wi, lt.n);
-        if (cl <= 1e-5 || dot(wi, gn) <= 0.0) { continue; }
+        if (cl <= 1e-5 || ${sheets ? '(dot(wi, gn) <= 0.0 && sheer <= 0.0)' : 'dot(wi, gn) <= 0.0'}) { continue; }
         var pb = 0.0;
-        let f = eval_bsdf(l, wo, transpose(fr) * wi, &pb);
+        ${sheets ? 'var f = eval_bsdf(l, wo, transpose(fr) * wi, &pb); pb *= 1.0 - p_far;\n        if (dot(wi, gn) <= 0.0) { let z = max(-dot(wi, n), 0.0); f = beyond * z; pb = p_far * z / PI; }' : 'let f = eval_bsdf(l, wo, transpose(fr) * wi, &pb);'}
         let pl = d2 / (cl * light_area(lt));
         let c = f * light_radiance(lt, q.x, q.y) * light_grid(lt, cl) * (pl / (pl * pl + pb * pb));
         let w = lum(c);
@@ -848,15 +869,22 @@ ${live ? '      forks = bounce == 0u && l_paths == 4u;\n' : ''}${optics ? `     
       if (total > 0.0) {
         let c = beta * chosen_c * total;
         if (max(c.x, max(c.y, c.z)) > 1e-5) {
-          let v = c * visibility(start, chosen_wi, chosen_t * 0.9999)${medium ? ' * exp(-medium_depth(start, chosen_wi, chosen_t))' : ''};
+          let v = c * visibility(${sheets ? 'select(behind, start, dot(chosen_wi, gn) > 0.0)' : 'start'}, chosen_wi, chosen_t * 0.9999)${medium ? ' * exp(-medium_depth(start, chosen_wi, chosen_t))' : ''};
           radiance += select(clamp_lum(v, frame.clamp_indirect), v, bounce == 0u);
         }
       }
 
-      let wi = sample_bsdf(l, wo, rand2(), rand2());
+${sheets ? /* wgsl */ `      gone = 0.0;
+      if (p_far > 0.0 && rand1() < p_far) {
+        let u = rand2(); let r = sqrt(u.x); let phi = 2.0 * PI * u.y; let z = sqrt(max(0.0, 1.0 - u.x));
+        d = normalize(fr * vec3f(r * cos(phi), r * sin(phi), -z)); if (dot(d, gn) >= 0.0 || z <= 0.0) { break; }
+        beta *= beyond * PI / p_far; pdf_prev = p_far * z / PI; specular = false; o = behind; cone += alpha * hit.t;
+        ${live ? '' : 'if (bounce >= 2u) { let q = clamp(max(beta.x, max(beta.y, beta.z)), 0.05, 0.98); if (rand1() > q) { break; } beta /= q; }\n        '}continue;
+      }
+` : ''}      let wi = sample_bsdf(l, wo, rand2(), rand2());
       if (wi.z <= 0.0) { break; }
       var pdf = 0.0;
-      let f = eval_bsdf(l, wo, wi, &pdf);
+      let f = eval_bsdf(l, wo, wi, &pdf);${sheets ? ' pdf *= 1.0 - p_far;' : ''}
       if (pdf <= 0.0) { break; }
       d = normalize(fr * wi);
       if (dot(d, gn) <= 0.0) { break; }
@@ -889,7 +917,7 @@ ${medium ? '    let ya = lum(air); guide[frame.size.x * frame.size.y * 2u + inde
 ${TANGENT_WGSL}`;
 
 /** The first surface in every pixel of the full size. It costs one ray per pixel and no light, so outlines and patterns stay sharp however small the light is traced. */
-export const edgesWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, unlit = false, maps = false, holes = false, volumes = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes, live: true, volumes, outlines: true })}
+export const edgesWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, unlit = false, maps = false, holes = false, sheets = false, volumes = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes, live: true, volumes, outlines: true })}
 ${movedWgsl(traced)}
 const SHARP = ${SHARP};
 fn folded(n: vec3f) -> u32 {
@@ -944,6 +972,6 @@ ${traced.length ? '  else if ((it.flags & 8u) != 0u) { let q = traced_point(it.r
   if (m.transmission < 0.5 && m.metallic > 0.5 && s.roughness < 0.35) { shine = lamps(p, reflect(d, n), max(s.roughness * s.roughness, 0.0012)) * mix(s.base, vec3f(1.0), facing) / max(look, vec3f(0.03)); }
   else if (s.coat > 0.5 && mirror) { shine = lamps(p, reflect(d, n), max(m.coat_roughness * m.coat_roughness, 0.0012)) * (0.04 + 0.96 * facing) / max(look, vec3f(0.03)); }
   shine *= haze;
-  edges[index] = Edge(pack4x8unorm(vec4f(sqrt(max(look, vec3f(0.0))), select(1.0, 0.0, m.transmission > 0.5))), folded(n), select(z, -z, mirror), light_bits(glow * haze), moved_since(it, hit, p, p_obj), light_bits(shine));
+  edges[index] = Edge(pack4x8unorm(vec4f(sqrt(max(look, vec3f(0.0))), select(1.0, 0.0, ${sheets ? '(m.transmission > 0.5 || (it.flags & 512u) != 0u)' : 'm.transmission > 0.5'}))), folded(n), select(z, -z, mirror), light_bits(glow * haze), moved_since(it, hit, p, p_obj), light_bits(shine));
 }
 ${TANGENT_WGSL}`;

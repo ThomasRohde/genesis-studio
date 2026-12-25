@@ -45,7 +45,7 @@ describe('cooked alone', () => {
     expect(scene.instances.map((s) => [s.name, s.count])).toEqual(again.instances.map((s) => [s.name, s.count]));
     scene.instances.forEach((s, k) => {
       const where = `${id}/${s.name}`;
-      if (s.shape.kind === 'mesh') { checkMesh(s.shape, s.name, where, s.material.thin); expect((again.instances[k].shape as MeshData).key).toBe(s.shape.key); }
+      if (s.shape.kind === 'mesh') { checkMesh(s.shape, s.name, where, s.material.thin || s.material.translucency !== undefined); expect((again.instances[k].shape as MeshData).key).toBe(s.shape.key); }
       const m = s.material;
       for (const x of [...m.baseColor, m.metallic, m.roughness, m.anisotropy ?? 0, m.transmission ?? 0, m.coat ?? 0]) { expect(x, where).toBeGreaterThanOrEqual(0); expect(x, where).toBeLessThanOrEqual(1); }
       const first = placed(s, 3.3), later = placed(s, 7.1);

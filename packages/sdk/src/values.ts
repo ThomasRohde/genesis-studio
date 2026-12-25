@@ -167,6 +167,13 @@ export interface Material {
    * in air and shows interference colours. Model it as one surface, not as a closed body.
    */
   readonly thin?: boolean;
+  /**
+   * For thin things that light shines through without being clear: curtains, leaves, petals, paper, lampshades. The share of the
+   * scattered light, from 0 to 1, that leaves on the far side. Model them as one surface, not as a closed body. Not for metals and glass.
+   */
+  readonly translucency?: number;
+  /** Share of the light that goes straight on through the gaps between threads, from 0 (dense) to 1, where it meets the cloth square on. Less gets through at a slant. */
+  readonly openness?: number;
   /** Lines per millimetre of a transmission grating on a `thin` sheet, from 10 to 3000. They stand across the tangent that the finish chooses. */
   readonly grating?: number;
   readonly maps?: MaterialMaps;

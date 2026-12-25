@@ -4,7 +4,7 @@ import { SURFACE_WGSL, type AreaLight, type InstanceSet, type SceneValue, type S
 import type { Gpu } from '@genesis/gpu';
 import { LOOKS, surroundingsAt, type FrameView } from './frame.ts';
 import { FILM_WGSL } from './film.wgsl.ts';
-import { lightFrame, packSpread } from './pathtracer.ts';
+import { lightFrame, packSpread, sheetOf } from './pathtracer.ts';
 import { lend, type ThreeStore } from './lend.ts';
 import { mapFlags, mapped, MapStore, type Atlas } from './maps.ts';
 import { MAPS_WGSL } from './maps.wgsl.ts';
@@ -105,7 +105,7 @@ fn raster_behind(at: vec2f, right: vec3f, up: vec3f, ahead: vec3f, env_a: vec4f,
   return vec4f(min(surroundings(normalize(ahead + right * at.x + up * at.y), env_a, env_b), vec3f(200.0)), 1.0);
 }`;
 
-const shade = (finish: string | null, unlit = false, maps = false, soft = false, fades = false): string => /* wgsl */ `
+const shade = (finish: string | null, unlit = false, maps = false, soft = false, fades = false, sheet = false): string => /* wgsl */ `
 fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<storage, array<vec4f>, read>, id: u32, op: vec3f, on: vec3f, eye: vec3f,
                 base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool, view_look: vec2f, part: f32, env_a: vec4f, env_b: vec4f${maps ? ',\n                maps: ptr<storage, array<u32>, read>, map: vec4f, hold: vec4f, uv: vec2f' : ''}) -> vec4f {
   let m0 = rows[id * 3u]; let m1 = rows[id * 3u + 1u]; let m2 = rows[id * 3u + 2u];
@@ -156,8 +156,14 @@ ${unlit ? `  return vec4f(min(${behind(fades, 's.emission')}, vec3f(200.0)), 1.0
         let u = fract(vec2f(0.5) + f32(i + 1) * vec2f(0.7548776662, 0.5698402910)); let r = sqrt(u.x); let a = 2.0 * PI * u.y;
         body += lights_along(lights, count, p, normalize(t * r * cos(a) + b * r * sin(a) + n * sqrt(1.0 - u.x)), 0.45);
       }
-      body = s.base * (body / 6.0 + surroundings${soft ? '_soft' : ''}(n, env_a, env_b));
-    }
+${sheet ? /* wgsl */ `      var far = vec3f(0.0);                              // a thin sheet: light from behind shines through, and its gaps show the surroundings
+      for (var i = 0; i < 6; i++) {
+        let u = fract(vec2f(0.5) + f32(i + 1) * vec2f(0.7548776662, 0.5698402910)); let r = sqrt(u.x); let a = 2.0 * PI * u.y;
+        far += lights_along(lights, count, p, normalize(t * r * cos(a) + b * r * sin(a) - n * sqrt(1.0 - u.x)), 0.45);
+      }
+      body = mix(s.base * mix(body / 6.0 + surroundings${soft ? '_soft' : ''}(n, env_a, env_b), far / 6.0 + surroundings${soft ? '_soft' : ''}(-n, env_a, env_b), absorb.x), surroundings(-wo, env_a, env_b), absorb.y);
+` : `      body = s.base * (body / 6.0 + surroundings${soft ? '_soft' : ''}(n, env_a, env_b));
+`}    }
   }
   return vec4f(min(${behind(fades, 'spec + body + s.emission')}, vec3f(200.0)), 1.0);`}
 }`;
@@ -327,8 +333,8 @@ export class RasterPreview {
       const data = new Float32Array(set.count * 12);
       set.sample(0, data, 0);
       const attribute = new StorageBufferAttribute(data, 4), rows = storage(attribute, 'vec4').toReadOnly();
-      const m = set.material, f = m.finish, id = f?.program.id ?? '', unlit = unlitOf(m), flags = mapped(set) ? mapFlags(m, atlas) : 0, key = `${id}${unlit ? ' unlit' : ''}${flags ? ' maps' : ''}`;
-      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0, soft, f ? dissolves(f.program) : false), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
+      const m = set.material, f = m.finish, id = f?.program.id ?? '', unlit = unlitOf(m), flags = mapped(set) ? mapFlags(m, atlas) : 0, sheet = !unlit && sheetOf(m) !== 0, key = `${id}${unlit ? ' unlit' : ''}${flags ? ' maps' : ''}${sheet ? ' sheet' : ''}`;
+      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0, soft, f ? dissolves(f.program) : false, sheet), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
       const at = instanceIndex.mul(3), h = vec4(positionGeometry, 1);
       const material = new NodeMaterial();
       let mirrored = false;
@@ -352,7 +358,7 @@ export class RasterPreview {
       material.fragmentNode = fn(
         lightNode, count, rows, row, place, normal, cameraPosition,
         c(m.baseColor, m.metallic), c([m.roughness, m.anisotropy ?? 0, m.coat ?? 0, m.ior ?? 1.5]), c([m.filmThickness ?? 0, m.filmIor ?? 1.5, 0, 0]),
-        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(m.absorption ?? [0, 0, 0], m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, front, this.look, this.part, around.a, around.b, ...onImages,
+        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(sheet ? [m.translucency ?? 0, m.openness ?? 0, 0] : (m.absorption ?? [0, 0, 0]), m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, front, this.look, this.part, around.a, around.b, ...onImages,
       ) as never;
       const mesh = new Mesh(geometry, material);
       mesh.count = set.count; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
