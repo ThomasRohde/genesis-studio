@@ -8,6 +8,7 @@
     "./host": "./src/host.ts",
     "./client": "./src/client.ts",
     "./mcp": "./src/mcp.ts",
+    "./launch": "./src/launch.ts",
     "./sound": "./src/sound.ts"
   },
   "dependencies": {

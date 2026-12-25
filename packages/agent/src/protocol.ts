@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { launchCommands } from './launch-commands.ts';
 import { soundCommands } from './sound-commands.ts';
 
 /**
@@ -114,6 +115,7 @@ export const commands = {
   },
   'job.status': { on: 'host', about: 'Progress of a job.', input: z.object({ id: z.string() }) },
   ...soundCommands,
+  ...launchCommands,
   'job.cancel': { on: 'host', about: 'Stops a job after the frame at hand. The finished frames are kept, and the video holds the first of them.', input: z.object({ id: z.string() }) },
 } as const satisfies Record<string, CommandSpec>;
 

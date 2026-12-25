@@ -5,6 +5,7 @@ import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { randomBytes } from 'node:crypto';
 import { call, connect, nameAgent, ROOT } from './client.ts';
+import { forStarted } from './launch.ts';
 import { commands, type CommandName } from './protocol.ts';
 
 /**
@@ -18,10 +19,12 @@ render_frame with mode "preview" is instant. mode "final" is path traced: 16 to 
 Never call a picture good before you have looked at it.
 Sound is code under scenes/sound. Work in rounds: sound_begin with the person's words, sound_work to say where you are, sound_set and sound_write for changes, sound_listen to ask the person. They watch, may pause you, hold values and leave notes: read each answer's "news", call sound_wait, and answer every note with sound_answer. You measure sound but cannot hear it, so never call it good. Only the person can keep a round.`;
 
+/** Set when the studio started this agent. It gets fewer tools, and it ends with the host instead of starting a new one. */
+const started = process.env['GENESIS_STARTED'] === '1';
 nameAgent(`mcp-${randomBytes(3).toString('hex')}`);
 
 async function run(command: CommandName, input: unknown): Promise<CallToolResult> {
-  const reply = await call(await connect(), command, input);
+  const reply = await call(await connect(!started), command, input);
   if (!reply.ok) return { isError: true, content: [{ type: 'text', text: reply.diagnostics.map((d) => `${d.severity} [${d.code}]${d.path ? ` ${d.path}:` : ''} ${d.message}${d.hint ? `\nhint: ${d.hint}` : ''}`).join('\n') }] };
   const result = reply.result, look = (result as { look?: string } | null)?.look;
   const text = { type: 'text' as const, text: JSON.stringify(result, null, 2) };
@@ -33,7 +36,7 @@ async function run(command: CommandName, input: unknown): Promise<CallToolResult
 serveStdio(() => {
   const server = new McpServer({ name: 'genesis-studio', version: '0.1.0' }, { capabilities: { tools: {} }, instructions });
   for (const [name, c] of Object.entries(commands) as [CommandName, (typeof commands)[CommandName]][]) {
-    if ('by' in c) continue;
+    if (started ? !forStarted(name, c) : 'by' in c) continue;
     server.registerTool(name.replace('.', '_'), {
       description: c.about, inputSchema: c.input,
       annotations: { readOnlyHint: READS.test(name), destructiveHint: 'destroys' in c, openWorldHint: false },

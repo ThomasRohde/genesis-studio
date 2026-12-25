@@ -1,0 +1,138 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { launchCommands } from '../src/launch-commands.ts';
+import { answer, cleanEnv, find, forStarted, Launcher, programs, reasonOf, WINDOW_NAME, type LaunchState } from '../src/launch.ts';
+import { commands } from '../src/protocol.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'genesis-launch-test-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+const server = { command: 'C:/node.exe', args: ['C:/a b/mcp.ts'], env: { GENESIS_AGENT: 'x-1', GENESIS_STARTED: '1' } };
+const byId = (id: string) => programs.find((p) => p.id === id)!;
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const until = async (f: () => boolean, ms = 8000): Promise<void> => { const began = Date.now(); while (!f()) { if (Date.now() - began > ms) throw new Error('waited too long'); await new Promise((r) => setTimeout(r, 25)); } };
+
+/** A launcher whose Claude is a small script run by node. */
+function fake(script: string, acp = false) {
+  const file = join(dir, `${Math.random().toString(36).slice(2)}.mjs`), said: LaunchState[] = [];
+  writeFileSync(file, script);
+  const { acp: _, ...claude } = byId('claude');
+  const program = { ...claude, files: () => [process.execPath], args: () => [file], ...(acp ? { acp: true as const } : {}) };
+  return { said, launcher: new Launcher(dir, (s) => said.push(s), { programs: [program], path: dir }) };
+}
+
+describe('what may be started', () => {
+  it('knows three programs and takes nothing else from the page', () => {
+    expect(programs.map((p) => p.id)).toEqual(['claude', 'codex', 'antigravity']);
+    const start = launchCommands['agent.start'].input;
+    expect(start.safeParse({ program: 'codex' }).success).toBe(true);
+    for (const bad of [{ program: 'cmd' }, { program: 'claude', args: ['--dangerously-skip-permissions'] }, { program: 'claude', prompt: 'hi' }, {}]) expect(start.safeParse(bad).success).toBe(false);
+    for (const c of Object.values(launchCommands)) expect(c.by).toBe('person');
+  });
+  it('finds programs by absolute path, and never a command file', () => {
+    const bin = join(dir, 'bin'), claude = byId('claude'), name = process.platform === 'win32' ? 'claude.exe' : 'claude';
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'claude.cmd'), '');
+    expect(find(claude, bin)).toBeNull();
+    writeFileSync(join(bin, name), '');
+    expect(find(claude, ['', '.', 'bin', bin].join(delimiter))).toBe(join(bin, name));
+    expect(find(claude, ['', '.', 'bin'].join(delimiter))).toBeNull();
+  });
+  it('leaves the permission checks of every program on', () => {
+    for (const p of programs) expect(p.args(server).join(' ')).not.toMatch(/dangerously|bypass|full-access|always-proceed|--yolo/i);
+    const claude = byId('claude').args(server), codex = byId('codex').args(server);
+    expect(claude[claude.indexOf('--tools') + 1]).toBe('');
+    expect(claude[claude.indexOf('--permission-mode') + 1]).toBe('dontAsk');
+    expect(claude).toContain('--strict-mcp-config');
+    expect(codex[codex.indexOf('--sandbox') + 1]).toBe('read-only');
+    expect(codex).toContain('--ignore-user-config');
+    expect(codex).toContain('mcp_servers.genesis-studio.args=["C:/a b/mcp.ts"]');
+    expect(codex).toContain('mcp_servers.genesis-studio.env={GENESIS_AGENT="x-1",GENESIS_STARTED="1"}');
+  });
+  it('gives a started agent no command that a client would ask about', () => {
+    const given = Object.entries(commands).filter(([n, c]) => forStarted(n, c)).map(([n]) => n);
+    expect(given).toEqual(expect.arrayContaining(['scene.edit', 'render.frame', 'source.read']));
+    for (const no of ['host.stop', 'job.cancel', 'studio.open', 'source.write', 'project.save', 'project.remove', 'sound.pause']) expect(given).not.toContain(no);
+  });
+  it('does not hand over the session, the keys or the address of another agent', () => {
+    const env = cleanEnv({ Path: 'p', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's', ANTHROPIC_BASE_URL: 'u', OPENAI_API_KEY: 'k', GEMINI_API_KEY: 'k', GENESIS_HOST: 'h', CODEX_HOME: 'c', CLAUDE_CONFIG_DIR: 'd' });
+    expect(env).toEqual({ Path: 'p', CODEX_HOME: 'c', CLAUDE_CONFIG_DIR: 'd' });
+  });
+});
+
+describe('questions of Antigravity', () => {
+  const options = [{ optionId: 'a', kind: 'allow_once' }, { optionId: 'aa', kind: 'allow_always' }, { optionId: 'r', kind: 'reject_once' }];
+  const call = (name: string, rawInput: object) => ({ options, toolCall: { name, rawInput } });
+  it('allows one call of the studio server', () => expect(answer(call('call_mcp_tool', { ServerName: WINDOW_NAME, ToolName: 'work_wait' }))).toEqual({ ours: true, outcome: { outcome: 'selected', optionId: 'a' } }));
+  it('refuses everything else', () => {
+    const no = { ours: false, outcome: { outcome: 'selected', optionId: 'r' } };
+    expect(answer(call('call_mcp_tool', { ServerName: 'genesis-studio', ToolName: 'source_write' }))).toEqual(no);
+    expect(answer(call('run_command', { CommandLine: 'del', ServerName: WINDOW_NAME, ToolName: 'work_wait' }))).toEqual(no);
+    expect(answer({ options, toolCall: { title: 'MCP Tool work_wait' } })).toEqual(no);
+    expect(answer({ toolCall: {} })).toEqual({ ours: false, outcome: { outcome: 'cancelled' } });
+  });
+});
+
+describe('a run', () => {
+  it('gets the prompt on its input, works in an empty folder outside the project, and ends', async () => {
+    const out = join(dir, 'seen.json');
+    const { launcher, said } = fake(`import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+      writeFileSync(${JSON.stringify(out)}, JSON.stringify({ input: readFileSync(0, 'utf8'), files: readdirSync('.'), cwd: process.cwd() }));`);
+    const { run } = launcher.start('claude');
+    expect(run).toMatchObject({ program: 'claude', state: 'running' });
+    expect(run!.agent).toMatch(/^claude-[a-f0-9]{6}$/);
+    expect(() => launcher.start('claude')).toThrow(/works already/);
+    await until(() => !launcher.running);
+    expect(launcher.state().run).toMatchObject({ state: 'ended', agent: run!.agent });
+    const seen = JSON.parse(readFileSync(out, 'utf8')) as { input: string; files: string[]; cwd: string };
+    expect(seen.input).toContain('work_wait');
+    expect(seen.files).toEqual([]);
+    expect(seen.cwd).not.toContain('genesis-studio');
+    expect(said.map((s) => s.run!.state)).toEqual(['running', 'ended']);
+  });
+  it('says why it failed', async () => {
+    const { launcher } = fake(`console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in · Please run /login' }));`);
+    launcher.start('claude');
+    await until(() => !launcher.running);
+    expect(launcher.state().run).toMatchObject({ state: 'failed', reason: 'Claude is not signed in. Open a terminal, run claude, sign in there and start it again.' });
+    expect(reasonOf(programs[1], 'You have hit your usage limit')).toMatch(/^The usage limit of your Codex account/);
+  });
+  it('stops with everything that it started, and a late exit changes nothing', async () => {
+    const out = join(dir, 'pids.json');
+    const { launcher, said } = fake(`import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs';
+      const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      writeFileSync(${JSON.stringify(out)}, JSON.stringify([process.pid, c.pid])); setInterval(() => {}, 1000);`);
+    launcher.start('claude');
+    await until(() => existsSync(out) && readFileSync(out, 'utf8').endsWith(']'));
+    const pids = JSON.parse(readFileSync(out, 'utf8')) as number[];
+    expect(pids.every(alive)).toBe(true);
+    expect(launcher.stop().run!.state).toBe('stopped');
+    await until(() => !pids.some(alive));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(launcher.state().run!.state).toBe('stopped');
+    expect(said.map((s) => s.run!.state)).toEqual(['running', 'stopped']);
+  });
+  it('holds a conversation over the Agent Client Protocol', async () => {
+    const out = join(dir, 'acp.json');
+    const { launcher } = fake(`import { createInterface } from 'node:readline'; import { writeFileSync } from 'node:fs';
+      let turns = 0; const got = [], say = (m) => console.log(JSON.stringify({ jsonrpc: '2.0', ...m })); let server, prompt;
+      createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); got.push(m);
+        if (m.method === 'initialize') say({ id: m.id, result: {} });
+        if (m.method === 'session/new') { server = m.params.mcpServers[0].name; say({ id: m.id, result: { sessionId: 's', modes: { currentModeId: 'auto', availableModes: [{ id: 'auto' }, { id: 'default' }] } } }); }
+        if (m.method === 'session/set_mode') say({ id: m.id, result: {} });
+        if (m.method === 'session/prompt' && ++turns === 1) { prompt = m.id; say({ id: 800, method: 'session/request_permission', params: { options: [{ optionId: 'n', kind: 'reject_once' }], toolCall: { name: 'run_command', rawInput: {} } } }); }
+        if (m.id === 800) say({ id: prompt, result: { stopReason: 'end_turn' } });
+        if (m.method === 'session/prompt' && turns === 2) { prompt = m.id; say({ id: 900, method: 'session/request_permission', params: { options: [{ optionId: 'y', kind: 'allow_once' }], toolCall: { name: 'call_mcp_tool', rawInput: { ServerName: server, ToolName: 'work_wait' } } } }); }
+        if (m.id === 900) { writeFileSync(${JSON.stringify(out)}, JSON.stringify(got)); say({ id: prompt, result: { stopReason: 'end_turn' } }); } });`, true);
+    launcher.start('claude');
+    await until(() => !launcher.running);
+    expect(launcher.state().run!.state).toBe('ended');
+    const got = JSON.parse(readFileSync(out, 'utf8')) as { method?: string; params?: any; result?: any }[];
+    expect(got.map((m) => m.method)).toEqual(['initialize', 'session/new', 'session/set_mode', 'session/prompt', undefined, 'session/prompt', undefined]);
+    expect(got[1].params.mcpServers[0].name).toBe(WINDOW_NAME);
+    expect(got[3].params.prompt[0].text).toContain(`MCP server ${WINDOW_NAME}`);
+    expect([got[4], got[6]].map((m) => m.result.outcome.optionId)).toEqual(['n', 'y']);
+    expect(got[5].params.prompt[0].text).toContain('go on with the task');
+  });
+});

@@ -10,6 +10,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
 import { FROZEN, readState, ROOT, STATE_DIR, STATE_FILE } from './client.ts';
 import { assertCodec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
+import { Launcher } from './launch.ts';
 import { makeReel, readReel } from './reel.ts';
 import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './png.ts';
 import { Projects } from './project.ts';
@@ -237,6 +238,7 @@ const base = (i: (CommandInput<'render.frame'> | CommandInput<'render.sheet'> | 
   clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode }) as Omit<PageRender, 'upload' | 'time'>;
 
 const projects = new Projects();
+const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); });
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
   open: async () => { const w = windows.front; return w ? ((await askWindow(w, 'scene.get', {})) as SceneDocument) : null; },
@@ -259,6 +261,14 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'scene.kept': async ({ id }) => { if (id !== undefined) return kept.read(id); return kept.list().filter((k) => k.from !== 'window' || !windows.byId(k.id.slice(7))); },
   'scene.forget': async ({ id }) => { kept.drop(id); return {}; },
+  'agent.list': async () => launcher.state(),
+  'agent.start': async ({ program }, who) => {
+    const s = launcher.start(program);
+    // It works in the window where the person pressed the button, whichever is in front when it makes its first call.
+    if (who.person && s.run) windows.use(s.run.agent, windows.idOf(who.window));
+    return s;
+  },
+  'agent.stop': async () => launcher.stop(),
   'scene.save': async ({ name }, who) => {
     const made = projects.save(name, (await ask('page.saving', {}, who)) as SceneDocument);
     await ask('page.saved', { name, hash: made.hash }, who);
@@ -490,12 +500,13 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
 let lastUse = Date.now();
 function touch(): void { lastUse = Date.now(); }
 function shutdown(): void {
+  launcher.stop();
   chrome?.kill();
   stopChecker();
   if (readState()?.pid === process.pid) rmSync(STATE_FILE, { force: true });
   process.exit(0);
 }
-setInterval(() => { if (windows.size > 0) touch(); if (Date.now() - lastUse > IDLE_MS && ![...jobs.values()].some((j) => j.state === 'running')) { say('idle, stopping'); shutdown(); } }, 60_000);
+setInterval(() => { if (windows.size > 0 || launcher.running) touch(); if (Date.now() - lastUse > IDLE_MS && ![...jobs.values()].some((j) => j.state === 'running')) { say('idle, stopping'); shutdown(); } }, 60_000);
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
 process.on('unhandledRejection', (e) => say('unhandled', e));
 
