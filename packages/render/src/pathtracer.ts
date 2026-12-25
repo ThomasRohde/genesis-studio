@@ -5,7 +5,7 @@ import { cameraBasis, lightFrame, surroundingsAt, type CameraBasis, type FrameVi
 import { mapFlags, mapped, MapStore, trianglePlaces, type Atlas } from './maps.ts';
 import { LightTracer } from './lighttracer.ts';
 export { lightFrame };
-import { DEFAULT_ENVIRONMENT, INST_ROWS, matRows, pathTracerWgsl, tracedBuffers } from './pathtracer.wgsl.ts';
+import { DEFAULT_ENVIRONMENT, INST_ROWS, matRows, edgesWgsl, pathTracerWgsl, tracedBuffers } from './pathtracer.wgsl.ts';
 import { unlitOf } from './unlit.ts';
 
 export interface PathTracerStats {
@@ -24,6 +24,7 @@ export interface LiveSample {
   /** Number of the sample since the scene began to move. */ readonly index: number;
   /** Seconds since the picture before. */ readonly dt: number;
   /** Follows light beyond the first surface in half of the pixels, and in the other half in the next picture. */ readonly sparse?: boolean;
+  /** Together with `sparse`: only half of the paths for mirrors and glass too. */ readonly few?: boolean;
 }
 
 const UNIFORM_STRIDE = 256;
@@ -107,6 +108,9 @@ export class PathTracer {
   private instData = new Float32Array(0);
   private instBits = new Uint32Array(0);
   private bind: GPUBindGroup | null = null;
+  /** Finds the first surfaces at the full size of a moving picture. */
+  private outlines: GPUComputePipeline | null = null;
+  private edges: { width: number; height: number; buffer: GPUBuffer } | null = null;
 
   /** Follows the light of beams. Made for the first scene that has any. */
   private photons: LightTracer | null = null;
@@ -176,8 +180,11 @@ export class PathTracer {
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout ?? this.gpu.device.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), this.glowLayout] });
     }
     const kernel = (live: boolean): Promise<GPUComputePipeline> => this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit, transparent, unlit: scene.instances.some((s) => unlitOf(s.material)), maps: atlas !== null, holes, live, volumes: live && traced.some((s) => s.volume) }), layout);
-    this.pipeline = await kernel(live);
-    this.warm = () => void kernel(true).catch(() => undefined);   // whoever needs it hears of the fault
+    // It binds nothing of the beams.
+    const edges = this.gpu.device.createPipelineLayout({ bindGroupLayouts: tracedLayout ? [own, tracedLayout] : [own] });
+    const outlines = (): Promise<GPUComputePipeline> => this.gpu.compute('outlines', edgesWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), unlit: scene.instances.some((s) => unlitOf(s.material)), maps: atlas !== null, holes, volumes: traced.some((s) => s.volume) }), edges);
+    [this.pipeline, this.outlines] = await Promise.all([kernel(live), live ? outlines() : null]);
+    this.warm = () => void Promise.all([kernel(true), outlines()]).catch(() => undefined);   // whoever needs it hears of the fault
     this.layout = own;
     this.lit = lit; this.transparent = transparent; this.live = live; this.volumes = live && traced.some((s) => s.volume); this.posedAt = NaN;
     this.tracedLayout = tracedLayout; this.traced = traced; this.tracedBind = null;
@@ -332,7 +339,7 @@ export class PathTracer {
       f.set([cam.lensRadius, cam.focus, options.clampIndirect ?? 6, cam.pixelAngle, t, options.knob ?? 0], o + 20);
       u[o + 26] = this.matsAt; u[o + 27] = this.lightsAt;
       f.set(around, o + 28);
-      if (live) { u[o + 3] = live.index; f.set([...live.jitter, 1, live.sparse ? 1 : 0, live.dt, this.samples + 1], o + 36); }
+      if (live) { u[o + 3] = live.index; f.set([...live.jitter, 1, live.sparse ? 1 + (live.few ? 1 : 0) : 0, live.dt, this.samples + 1], o + 36); }
     }
     device.queue.writeBuffer(this.uniforms, 0, data);
     // Photons go first, so that the path tracer finds their light in the grid. Pictures of data (one or no bounce) have none.
@@ -358,6 +365,24 @@ export class PathTracer {
     const next = (rows * 100 * tiles) / Math.max(ms, 1);
     this.rowsPerTile = Math.min(this.height, Math.max(8, Math.floor(Math.min(next, rows * 2) / 8) * 8));
     this.samples++;
+  }
+
+  /** First surfaces of the picture that `sample` just placed, at a size of its own. `dt` is the time since the picture before. */
+  outline(view: FrameView, jitter: readonly [number, number], dt: number, knob = 0): GPUBuffer {
+    const { static_: s, outlines, scene, gpu: g } = this, { width, height } = view;
+    if (!s || !outlines || !scene || !this.accum) throw new Error('sample() must run before outline()');
+    if (this.edges?.width !== width || this.edges.height !== height) { g.free(this.edges?.buffer); this.edges = { width, height, buffer: g.storage('pt outlines', width * height * 32) }; }
+    const { buffer } = this.edges, t = view.time + view.shutter * 0.5, cam = cameraBasis(view.camera(t), width, view.metresPerUnit), data = new ArrayBuffer(LIVE_BYTES), f = new Float32Array(data), u = new Uint32Array(data);
+    const bind = g.device.createBindGroup({ label: 'outlines', layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.uniforms, size: LIVE_BYTES } }, ...[s.nodes, s.tris, s.table, this.accum, buffer, ...(this.atlas && s.places ? [this.atlas.buffer, s.places] : [])].map((b, i) => ({ binding: i + 1, resource: { buffer: b } }))] });
+    f.set(cam.position); f.set(cam.right, 4); u[7] = scene.lights.length; f.set(cam.up, 8); f.set(cam.forward, 12); u[15] = 1;
+    u.set([width, height, 0, height], 16); f.set([0, cam.focus, 6, cam.pixelAngle, t, knob], 20); u[26] = this.matsAt; u[27] = this.lightsAt;
+    f.set(surroundingsAt(scene, t).flat(), 28); f.set([...jitter, 1, 0, dt, 1], 36);
+    const at = UNIFORM_STRIDE * (MAX_TILES - 1);
+    g.device.queue.writeBuffer(this.uniforms, at, data);
+    const e = g.device.createCommandEncoder({ label: 'outlines' }), pass = e.beginComputePass({ label: 'outlines' });
+    pass.setPipeline(outlines); pass.setBindGroup(0, bind, [at]); if (this.tracedBind) pass.setBindGroup(1, this.tracedBind);
+    pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8)); pass.end(); g.device.queue.submit([e.finish()]);
+    return buffer;
   }
 
   private empty: GPUBindGroup | null = null;
@@ -394,7 +419,7 @@ export class PathTracer {
   private treeOver(sets: PathTracer['sets']): Bvh {
     const members = Uint32Array.from(sets.flatMap((s) => Array.from({ length: s.set.count }, (_, i) => s.first + i))), boxes = new Float32Array(members.length * 6);
     members.forEach((i, k) => boxes.set(this.boxes.subarray(i * 6, i * 6 + 6), k * 6));
-    const tree = this.tlasBuilder.build(boxes, members.length, 2, 128, this.live);
+    const tree = this.live ? this.tlasBuilder.follow(boxes, members.length, 2, 128, true) : this.tlasBuilder.build(boxes, members.length, 2);
     return { ...tree, order: Uint32Array.from(tree.order.subarray(0, members.length), (k) => members[k]) };
   }
 
@@ -444,7 +469,7 @@ export class PathTracer {
     const q = this.gpu.device.queue, st = this.static_!, owner = this.owner();
     let order: Uint32Array, from = 0, depth: number;
     if (crowds.length === 0) {
-      const bvh = this.tlasBuilder.build(boxes, count, 2, 128, live);
+      const bvh = live ? this.tlasBuilder.follow(boxes, count, 2, 128, true) : this.tlasBuilder.build(boxes, count, 2);
       order = bvh.order; depth = bvh.depth;
       q.writeBuffer(st.nodes, 0, bvh.nodes as Float32Array<ArrayBuffer>, 0, bvh.nodeCount * NODE_FLOATS);
     } else {
@@ -493,7 +518,7 @@ export class PathTracer {
   dispose(): void {
     this.releaseScene();
     this.atlas?.release(); this.atlas = null;
-    this.gpu.free(this.accum, this.guide, this.uniforms, this.glowUniform);
+    this.gpu.free(this.accum, this.guide, this.edges?.buffer, this.uniforms, this.glowUniform);
     this.photons?.dispose();
     this.accum = this.guide = null;
     this.scene = null;

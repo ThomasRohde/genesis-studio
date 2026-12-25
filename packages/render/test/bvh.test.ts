@@ -28,6 +28,14 @@ const random = (n: number, spread: number): Float32Array => {
 };
 
 describe('BVH holds every primitive exactly once inside its boxes', () => {
+  it('follows boxes that move', () => {
+    const b = new BvhBuilder(), at = random(700, 40); b.build(at, 700, 2);
+    for (let turn = 0; turn < 20; turn++) {
+      for (let i = 0; i < 700; i++) for (let k = 0; k < 3; k++) { const d = Math.sin(i * 7 + turn * 0.3 + k); at[i * 6 + k] += d; at[i * 6 + 3 + k] += d; }
+      const t = b.follow(at, 700, 2); check(t.nodes, t.nodeCount, t.order, at, 700);
+    }
+    const few = random(30, 5), t = b.follow(few, 30, 2); check(t.nodes, t.nodeCount, t.order, few, 30);
+  });
   it.each([[0, 1], [1, 1], [2, 1], [3, 50], [1000, 50], [500, 0]])('%i boxes, spread %i', (n, spread) => {
     const boxes = random(n, spread), b = new BvhBuilder().build(boxes, n, 2);
     if (n) check(b.nodes, b.nodeCount, b.order, boxes, n);

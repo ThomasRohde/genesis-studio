@@ -11,7 +11,7 @@ export class Lane {
   private restUntil = 0;
 
   /** Holds the small pictures back for a while, or no longer with 0. Work that somebody waits for goes on. */
-  rest(ms: number): void { this.restUntil = performance.now() + ms; }
+  rest(ms: number): void { this.restUntil = ms > 0 ? Math.max(this.restUntil, performance.now() + ms) : 0; }
 
   run<T>(job: () => Promise<T>, later = false): Promise<T> {
     return new Promise<T>((yes, no) => {

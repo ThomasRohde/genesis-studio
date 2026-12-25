@@ -47,7 +47,7 @@ export class BvhBuilder {
 
   /** `boxes` holds min and max per primitive (6 floats). The result aliases scratch memory until the next build. A tree never gets deeper than `levels`. `quick` looks for cuts only along the longest side, in a third of the time. */
   build(boxes: Float32Array, count: number, leafSize: number, levels = 128, quick = false): Bvh {
-    this.levels = levels; this.quick = quick;
+    this.levels = levels; this.quick = quick; this.kept = { count, age: 0 };
     if (this.order.length < count) {
       this.order = new Uint32Array(count);
       this.centres = new Float32Array(count * 3);
@@ -71,6 +71,29 @@ export class BvhBuilder {
       else { this.side(0, 0, box, (LEAF | (count << 24)) >>> 0); this.emptySide(0, 1); }
     }
     return { nodes: this.nodes, nodeCount: this.next, order: this.order, depth: this.deepest };
+  }
+
+  private kept = { count: -1, age: 0 };
+  /**
+   * The tree of the last call with the boxes where they are now. Things that move from one picture to the next stay near their neighbours,
+   * so the order still fits, and only the bounds have to follow. After some pictures, or with another number of boxes, it builds a new one.
+   */
+  follow(boxes: Float32Array, count: number, leafSize: number, levels = 128, quick = false): Bvh {
+    if (this.kept.count !== count || ++this.kept.age >= 8 || count < 2) return this.build(boxes, count, leafSize, levels, quick);
+    const { nodes, bits } = this, box = this.boxStack.subarray(0, 6);
+    // Nodes stand behind their parents.
+    for (let node = this.next - 1; node >= 0; node--) for (let o = node * NODE_FLOATS, end = o + 16; o < end; o += 8) {
+      const reference = bits[o + 3];
+      if (reference >= LEAF) {
+        const n = (reference >>> 24) & 0x3f, first = reference & 0xffffff; if (n === 0) continue;
+        this.bound(boxes, first, first + n, box);
+        for (let k = 0; k < 3; k++) { nodes[o + k] = box[k]; nodes[o + 4 + k] = box[3 + k]; }
+      } else {
+        const a = reference * NODE_FLOATS, b = a + 8;
+        for (let k = 0; k < 3; k++) { nodes[o + k] = Math.min(nodes[a + k], nodes[b + k]); nodes[o + 4 + k] = Math.max(nodes[a + 4 + k], nodes[b + 4 + k]); }
+      }
+    }
+    return { nodes, nodeCount: this.next, order: this.order, depth: this.deepest };
   }
 
   private children(node: number, boxes: Float32Array, start: number, mid: number, end: number, leafSize: number, depth: number): void {

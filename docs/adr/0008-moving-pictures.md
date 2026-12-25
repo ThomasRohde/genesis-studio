@@ -14,11 +14,16 @@ A scene that plays used to show either one path per pixel, which is a storm of d
 | 6 | The full size comes from all pictures so far, because each one samples another place inside its pixels | A window of 1920 pixels is too much for one picture in 40 ms | Edges are soft for some pictures after a cut |
 | 7 | One class, `LivePicture` in `runtime`, decides how to draw, at which size and when to stop | The studio and a saved web page show the same | |
 | 8 | At rest the picture stops when fewer than one in a thousand pixels still changes, and after 256 samples at the latest | The card was busy for minutes without a visible gain | Who wants more can ask for it |
-| 9 | Films do not use any of this | A film must not depend on what was drawn before it. The kernel of a film has the same text as before | Two kernels for a scene that is played and rendered |
+| 9 | Outlines, patterns and mirrored lamps come from a kernel of their own that looks for one hit per pixel at a much larger size than the light. The light is then hung on them | An eye forgives a soft shadow, but not a soft edge | 1 to 3 ms, and 32 bytes per pixel |
+| 10 | The next picture is prepared while the card still draws the last one, and no more than one waits | Scenes with many parts or a simulation lost up to 20 ms per picture to waiting | One picture of delay |
+| 11 | The tree over moving parts keeps its order for eight pictures, and only its bounds follow | Thousands of parts took 14 ms of the processor for each picture | Rays need slightly longer in a tree that is a little old |
+| 12 | A scene falls back to the raster preview only in its first seconds, and only if the preview shows much the same | A jump between two looks while a scene plays is worse than a slow picture | A slow card shows some scenes below their speed |
+| 13 | Films do not use any of this | A film must not depend on what was drawn before it. The kernel of a film has the same text as before | Two kernels for a scene that is played and rendered |
 
 ## What this does not do
 
 - A mirror image has no motion of its own. It is followed like the surface of the mirror, and the quick memory corrects it.
 - Smoke says nothing about where it went, so its memory is short.
 - A simulation that takes longer than the time it simulates cannot play at its own speed. The studio then shows one frame for each picture, and the scene plays slower. It says so below the picture and stays silent, because sound cannot wait for a picture.
-- The raster preview stays for the `light` quality, and for scenes of meshes that a card traces too slowly even at the smallest size.
+- The raster preview stays for the `light` quality, and for scenes without glass, haze or beams that a card traces too slowly even at the smallest size.
+- Clear glass has no outline of its own. What stands behind it is as coarse as the light.

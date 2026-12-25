@@ -128,14 +128,18 @@ export class Cooker {
 
   /** Steps per submission. It follows the time they take, because Windows resets a GPU that is busy for two seconds. */
   private batch = 1;
+  /** Time that the steps of the last `advance` took, in ms. With `ahead` it is known soon after that call. */
+  stepsMs = 0;
   /**
    * Brings every simulation to the last step at or before `time`. Returns true when any state changed, which means
    * that accumulated samples are stale. Steps of different simulations interleave by time, producers first.
    *
    * A simulation remembers. When a live value it reads has changed, it replays from zero, so that a picture never depends on what was
    * rendered before. `onwards` skips that: a hand on a slider acts on the running simulation, and the next exact call replays.
+   *
+   * `ahead` is for a scene that plays: a few steps are only handed to the graphics card, and the picture that needs them can follow at once.
    */
-  async advance(time: number, onProgress?: (done: number, total: number) => void, onwards = false): Promise<boolean> {
+  async advance(time: number, onProgress?: (done: number, total: number) => void, onwards = false, ahead = false): Promise<boolean> {
     if (!this.device) return false;
     const { device } = this;
     // The cache is in topological order, so the first of several equally early simulations is the producer.
@@ -148,7 +152,7 @@ export class Cooker {
     };
     for (const s of all) if (s.entry.steps < 0 || s.want < s.entry.steps || (!onwards && s.entry.history !== s.entry.signals)) replay(s.id);
     const active = all.filter((s) => restart.has(s.id) || s.want !== s.entry.steps || (s.sim.present && s.entry.drawn !== s.entry.signals));
-    if (active.length === 0) return false;
+    if (active.length === 0) { this.stepsMs = 0; return false; }
     for (const s of active) {
       if (restart.has(s.id)) { s.sim.reset(); s.entry.steps = 0; s.entry.history = s.entry.signals; }
       else if (s.want !== s.entry.steps && s.entry.history !== s.entry.signals) s.entry.history = 'mixed';
@@ -162,21 +166,34 @@ export class Cooker {
       device.queue.submit([encoder.finish()]);
       await device.queue.onSubmittedWorkDone(); // keeps each submission short and the queue shallow
     };
+    const steps = (encoder: GPUCommandEncoder, size: number): void => {
+      for (let k = 0; k < size; k++) {
+        let next: (typeof active)[number] | undefined;
+        for (const s of active) if (s.entry.steps < s.want && (!next || s.entry.steps * s.sim.timestep < next.entry.steps * next.sim.timestep - 1e-9)) next = s;
+        if (!next) break;
+        next.sim.step(next.entry.steps++, encoder);
+      }
+    };
+    if (ahead && total <= this.batch) {
+      const { queue } = device, encoder = device.createCommandEncoder({ label: 'simulation' });
+      let began = 0;
+      void queue.onSubmittedWorkDone().then(() => { began = performance.now(); });   // the card may still draw the picture before
+      steps(encoder, total);
+      for (const s of active) s.sim.present?.(encoder);
+      queue.submit([encoder.finish()]);
+      void queue.onSubmittedWorkDone().then(() => { this.stepsMs = performance.now() - began; });
+      return true;
+    }
+    const start = performance.now();
     while (left() > 0) {
       const began = performance.now(), size = Math.min(this.batch, left());
-      await submit((encoder) => {
-        for (let k = 0; k < size; k++) {
-          let next: (typeof active)[number] | undefined;
-          for (const s of active) if (s.entry.steps < s.want && (!next || s.entry.steps * s.sim.timestep < next.entry.steps * next.sim.timestep - 1e-9)) next = s;
-          if (!next) break;
-          next.sim.step(next.entry.steps++, encoder);
-        }
-      });
+      await submit((encoder) => steps(encoder, size));
       const ms = performance.now() - began;
       if (ms > 150) this.batch = Math.max(1, this.batch >> 1); else if (ms < 60 && size === this.batch) this.batch = Math.min(MAX_BATCHED_STEPS, this.batch * 2);
       onProgress?.(total - left(), total);
     }
     if (active.some((s) => s.sim.present)) await submit((encoder) => { for (const s of active) s.sim.present?.(encoder); });
+    this.stepsMs = performance.now() - start;
     return true;
   }
 

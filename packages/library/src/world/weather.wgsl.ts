@@ -101,8 +101,14 @@ fn speed(i: vec3i, me: vec3f) -> vec3f { if (solid(i)) { return vec3f(0.0); } if
   textureStore(out_one, i, vec4f(d));
 }
 fn push(i: vec3i, me: f32) -> f32 { if (solid(i)) { return me; } if (outside(i)) { return 0.0; } return textureLoad(press, i, 0).x; }
-@compute @workgroup_size(4, 4, 4) fn relax(@builtin(global_invocation_id) g: vec3u) {
-  let i = vec3i(g); if (any(i >= N)) { return; } let c = textureLoad(press, i, 0).x;
+@compute @workgroup_size(8, 4, 4) fn relax(@builtin(global_invocation_id) g: vec3u) {
+  let i = vec3i(g); if (any(i >= N)) { return; }
+  // Most cells have nothing but air around them, so one question answers for all six sides. The highest ground around a column stands behind the ground itself.
+  if (all(i > vec3i(0)) && all(i < N - 1) && (f32(i.y) - 0.5) * CELL >= ground[(N.z + i.z) * N.x + i.x]) {
+    let s = textureLoad(press, i + vec3i(1, 0, 0), 0).x + textureLoad(press, i - vec3i(1, 0, 0), 0).x + textureLoad(press, i + vec3i(0, 1, 0), 0).x + textureLoad(press, i - vec3i(0, 1, 0), 0).x + textureLoad(press, i + vec3i(0, 0, 1), 0).x + textureLoad(press, i - vec3i(0, 0, 1), 0).x;
+    textureStore(out_one, i, vec4f((s - textureLoad(gap, i, 0).x) / 6.0)); return;
+  }
+  let c = textureLoad(press, i, 0).x;
   let s = push(i + vec3i(1, 0, 0), c) + push(i - vec3i(1, 0, 0), c) + push(i + vec3i(0, 1, 0), c) + push(i - vec3i(0, 1, 0), c) + push(i + vec3i(0, 0, 1), c) + push(i - vec3i(0, 0, 1), c);
   textureStore(out_one, i, vec4f((s - textureLoad(gap, i, 0).x) / 6.0));
 }
@@ -113,7 +119,31 @@ fn push(i: vec3i, me: f32) -> f32 { if (solid(i)) { return me; } if (outside(i))
 }`;
 
 /** The finished cloud: the simulated load, cut by noise that travels with the air, plus rain and the small clouds of a fine day. */
-export const BLOCKS = (z: Sizes): { bake: string; block: string } => ({
+export const BLOCKS = (z: Sizes): { bake: string; block: string; busy: string } => ({
+  /*
+   * Most of the box is clear air, where the cloud needs none of its many reads. The first pass takes the greatest load of every 4 x 4 x 4 cells
+   * of air, the second one asks for each group of the bake whether any load comes near enough to matter. Its bounds are generous on purpose.
+   */
+  busy: /* wgsl */ `${UNIFORMS}
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var load: texture_3d<f32>;
+@group(0) @binding(2) var<storage, read_write> most_of: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> near_by: array<u32>;
+const Q = vec3i(${Math.ceil(z.n / 4)}, ${Math.ceil(z.m / 4)}, ${Math.ceil(z.n / 4)}); const G = vec3u(${Math.ceil(z.f / 16)}u, ${Math.ceil(z.fh / 4)}u, ${Math.ceil(z.f / 4)}u); const PER = ${f(z.n / z.f)}; const CELL = ${f((2 * z.half) / z.n)};
+@compute @workgroup_size(4, 4, 4) fn most(@builtin(global_invocation_id) g: vec3u) {
+  let q = vec3i(g); if (any(q >= Q)) { return; } var top = vec4f(0.0);
+  for (var k = 0; k < 64; k++) { let i = q * 4 + vec3i(k & 3, (k >> 2u) & 3, k >> 4u); if (all(i < vec3i(${z.n}, ${z.m}, ${z.n}))) { top = max(top, textureLoad(load, i, 0)); } }
+  most_of[(q.z * Q.y + q.y) * Q.x + q.x] = top;
+}
+@compute @workgroup_size(4, 4, 4) fn near(@builtin(global_invocation_id) g: vec3u) {
+  if (any(g >= G)) { return; }
+  // The cloud reads up to three cells away, and the young jet pushes the place itself about.
+  let reach = 4.0 + select(0.0, 14.0 / CELL, u.jet > 0.0 && u.t < 8.7); let size = vec3f(16.0, 4.0, 4.0) * PER;
+  let lo = clamp(vec3i(floor((vec3f(g) * size - reach) / 4.0)), vec3i(0), Q - 1); let hi = clamp(vec3i(floor((vec3f(g + 1u) * size + reach) / 4.0)), vec3i(0), Q - 1);
+  var top = vec4f(0.0);
+  for (var c = lo.z; c <= hi.z; c++) { for (var b = lo.y; b <= hi.y; b++) { for (var a = lo.x; a <= hi.x; a++) { top = max(top, most_of[(c * Q.y + b) * Q.x + a]); } } }
+  near_by[(g.z * G.y + g.y) * G.x + g.x] = select(0u, 1u, top.x + top.y > 0.0039 || top.z > select(0.003, 1e-5, u.t > 18.7 && u.t < 23.1));
+}`,
   bake: /* wgsl */ `${UNIFORMS}${noiseWgsl('q')}
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var load: texture_3d<f32>;
@@ -123,6 +153,8 @@ export const BLOCKS = (z: Sizes): { bake: string; block: string } => ({
 @group(0) @binding(5) var thin: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(6) var<storage, read> done: array<u32>;
 @group(0) @binding(7) var drift_b: texture_3d<f32>;
+@group(0) @binding(8) var<storage, read> near_by: array<u32>;
+var<private> clear_air: bool;
 fn uvw(p: vec3f) -> vec3f { return (p + vec3f(${f(z.half)}, 0.0, ${f(z.half)})) / vec3f(${f(2 * z.half)}, ${f(z.tall)}, ${f(2 * z.half)}); }
 fn billow(p: vec3f) -> f32 { var q = p; var s = 0.0; var a = 0.52; for (var k = 0; k < 5; k++) { s += a * (1.0 - abs(q_noise(q)) * 1.7); q = q_turn(q) * 2.07 + 11.0; a *= 0.52; } return s; }
 // Heaps with sharp creases between them, as in a cauliflower.
@@ -166,8 +198,8 @@ fn parts(p: vec3f) -> Mix {
   let edge = smoothstep(${f(z.radius + 1.5)}, ${f(z.radius - 9)}, length(p.xz)) * smoothstep(${f(z.tall)}, ${f(z.tall - 6)}, p.y); var m = Mix(0.0, 0.0, 0.0, 0.0); if (edge <= 0.0) { return m; }
   // Where the jet is young, noise pushes the whole shape about, because its skin alone is too thin to look torn.
   var spot = p; let far = length(p.xz);
-  if (u.jet > 0.0 && far < 34.0 && p.y > u.peak - 1.0) { let q = vec3f(p.x, p.y - 34.0 * (u.t - 5.2), p.z) * 0.13; let k = 4.4 * smoothstep(34.0, 24.0, far) * smoothstep(u.peak, u.peak + 7.0, p.y) * smoothstep(8.6, 6.8, u.t); spot += k * (vec3f(q_noise(q), q_noise(q + 31.0), q_noise(q + 67.0)) + 0.55 * vec3f(q_noise(q * 2.3 + 5.0), q_noise(q * 2.3 + 36.0), q_noise(q * 2.3 + 72.0)) + 0.32 * vec3f(q_noise(q * 5.1 + 9.0), q_noise(q * 5.1 + 41.0), q_noise(q * 5.1 + 77.0))) * 1.6; }
-  let s = soft(spot); let thick = s.x + s.y;
+  if (!clear_air && u.jet > 0.0 && far < 34.0 && p.y > u.peak - 1.0) { let q = vec3f(p.x, p.y - 34.0 * (u.t - 5.2), p.z) * 0.13; let k = 4.4 * smoothstep(34.0, 24.0, far) * smoothstep(u.peak, u.peak + 7.0, p.y) * smoothstep(8.6, 6.8, u.t); spot += k * (vec3f(q_noise(q), q_noise(q + 31.0), q_noise(q + 67.0)) + 0.55 * vec3f(q_noise(q * 2.3 + 5.0), q_noise(q * 2.3 + 36.0), q_noise(q * 2.3 + 72.0)) + 0.32 * vec3f(q_noise(q * 5.1 + 9.0), q_noise(q * 5.1 + 41.0), q_noise(q * 5.1 + 77.0))) * 1.6; }
+  var s = vec4f(0.0); if (!clear_air) { s = soft(spot); } let thick = s.x + s.y;
   if (thick > 0.004) {
     let beat = u.t / ${f(BEAT)}; let wa = 1.0 - abs(2.0 * fract(beat) - 1.0); let wb = 1.0 - wa;
     let na = puff((p + textureSampleLevel(drift, smp, uvw(p), 0.0).xyz) * 0.115); let nb = puff((p + textureSampleLevel(drift_b, smp, uvw(p), 0.0).xyz) * 0.115 + 40.0);
@@ -182,8 +214,9 @@ fn parts(p: vec3f) -> Mix {
   let wet = s.z * 0.55 + 0.035 * shower(p); if (wet > 0.002) { m.rain = min(wet, 0.5) * streaks(p) * 0.35 * edge; }
   m.fair = max(fair(p), shelf(p)) * edge; return m;
 }
-@compute @workgroup_size(4, 4, 4) fn bake(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(4, 4, 4) fn bake(@builtin(global_invocation_id) g: vec3u, @builtin(workgroup_id) w: vec3u) {
   if (g.x * 4u >= ${z.f}u || g.y >= ${z.fh}u || g.z >= ${z.f}u) { return; }
+  clear_air = near_by[(w.z * ${Math.ceil(z.fh / 4)}u + w.y) * ${Math.ceil(z.f / 16)}u + w.x] == 0u;
   var v = vec4f(0.0); for (var k = 0u; k < 4u; k++) { let m = parts((vec3f(vec3u(g.x * 4u + k, g.y, g.z)) + 0.5) * ${f((2 * z.half) / z.f)} - vec3f(${f(z.half)}, 0.0, ${f(z.half)})); v[k] = sqrt(clamp(m.cloud + m.ash + m.rain + m.fair, 0.0, 1.0)); }
   fine[(g.z * ${z.fh}u + g.y) * ${z.f / 4}u + g.x] = pack4x8unorm(v);
 }

@@ -1,4 +1,5 @@
-import { LiveFilter, needsTracing, Settled, type FrameView } from '@genesis/render';
+import { LiveFilter, needsTracing, type LiveInput, Settled, type FrameView } from '@genesis/render';
+import type { SceneValue } from '@genesis/sdk';
 import type { CookedScene } from './cook.ts';
 import type { Engine } from './engine.ts';
 
@@ -49,10 +50,17 @@ export interface LivePictureResult {
   readonly scale: number;
 }
 
-/** Sizes of a traced picture in motion. The first five also follow only half of the light paths. */
-const SCALES = [0.22, 0.26, 0.3, 0.36, 0.43, 0.43, 0.5, 0.6, 0.7, 0.85, 1] as const, SPARSE = 5, SHARES = [0.5, 0.625, 0.75, 1] as const;
-/** Pixels across that a moving picture is traced with at least. With fewer, nobody can tell what they see. */
-const LEAST = 352;
+/**
+ * Sizes of a traced picture in motion: that of its light, that of its outlines, and whether only half of the light paths are followed.
+ * Outlines grow first, because an eye finds a soft shadow sooner right than a soft edge. A picture of nearly full size needs none.
+ */
+const STEPS = [
+  ...[0.3, 0.4, 0.5, 0.6, 0.72, 0.86].map((edges) => ({ light: 0.22, edges, sparse: true, few: edges < 0.6 })),
+  ...[0.22, 0.26, 0.3, 0.36, 0.43].map((light) => ({ light, edges: 1, sparse: true, few: false })),
+  ...[0.43, 0.5, 0.6, 0.7].map((light) => ({ light, edges: 1, sparse: false, few: false })), ...[0.85, 1].map((light) => ({ light, edges: 0, sparse: false, few: false })),
+], SHARES = [0.5, 0.625, 0.75, 1] as const;
+/** Pixels across that the light of a moving picture is traced with at least. With fewer, nobody can tell what they see. Outlines cost far less than light, so they get more. */
+const LEAST = 352, OUTLINE = 800;
 /** After a cut there is nothing to go on, so the first picture gets more samples. */
 const FIRST = 4;
 /** Quiet time before a picture is refined, in ms. */
@@ -78,8 +86,10 @@ export class Pace {
     this.at = Math.min(Math.max(this.at, least), Math.max(top, least));
   }
 }
-/** Late pictures in a row before the raster preview takes over. */
-const PATIENCE = 12;
+/** Late pictures in a row before the raster preview takes over, and for how long after the start it still may, in ms. Later on, the look of a scene must not jump. */
+const PATIENCE = 12, EARLY = 4000;
+/** Whether the raster preview shows much the same. It knows no beams, haze or clear glass. */
+const alike = (scene: SceneValue): boolean => !scene.beams?.length && !scene.medium && !scene.instances.some((s) => (s.material.transmission ?? 0) > 0.5);
 
 /** What the camera saw, as far as it matters for the next picture. */
 export interface Sight { readonly document: string; readonly time: number; readonly position: readonly number[]; readonly ahead: readonly number[]; readonly reach: number }
@@ -110,10 +120,16 @@ export class LivePicture {
   /** Samples since then. Going on in the same sequence, every place gets an even spread of directions over time. */
   private paths = 0;
   private touched = -Infinity;
-  readonly scales = new Pace(6);
+  readonly scales = new Pace(8);
+  /** Fixes the size of the outlines, as a part of the full one, for measurements. 0 takes them from the small picture. */
+  edges: number | null = null;
+  /** When the scene began to play. */
+  private started = 0; private ran = false;
   readonly shares = new Pace(3);
   /** Scenes that this card traces too slowly in motion, by name. */
   private readonly tooSlow = new Set<string>();
+  /** The picture that the card still draws, when the last one was ready, and how long it took. */
+  private under: Promise<void> = Promise.resolve(); private ready = 0; private took = 0;
   private samples = 0; private done = false; private kind: 'preview' | 'trace' = 'preview';
 
   constructor(engine: Engine) { this.engine = engine; this.filter = new LiveFilter(engine.gpu); this.settled = new Settled(engine.gpu); }
@@ -123,10 +139,12 @@ export class LivePicture {
   retry(): void { this.tooSlow.clear(); }
 
   async draw(cooked: CookedScene, view: FrameView, o: LiveOptions): Promise<LivePictureResult> {
-    const quality = LIVE_QUALITIES[o.quality ?? 'balanced'], { engine } = this, entered = performance.now(), began = o.began ?? entered, fixed = entered - began, { document, scene } = cooked, W = view.width, H = view.height;
+    const quality = LIVE_QUALITIES[o.quality ?? 'balanced'], { engine } = this, entered = performance.now(), began = o.began ?? entered, fixed = Math.max(entered - began, o.playing && o.moved ? engine.stepsMs : 0), { document, scene } = cooked, W = view.width, H = view.height;
     const key = `${cooked.revision}|${view.time}|${JSON.stringify(view.camera(view.time))}|${W}x${H}|${o.quality}|${o.knob ?? ''}|${o.playing}`, fresh = o.playing || o.moved || key !== this.key;
     if (fresh) { this.touched = began; this.done = false; this.samples = 0; }
     this.key = key;
+    if (o.playing && !this.ran) this.started = entered;
+    this.ran = o.playing;
     const only = needsTracing(scene) || o.knob !== undefined, name = `${document.name}|${o.quality}`, trace = only || (quality.traced && !this.tooSlow.has(name));
     const result = (texture: GPUTexture | null, more: boolean, samples = this.samples, scale = 1): LivePictureResult => ({ texture, more, kind: this.kind, samples, refining: more, ms: performance.now() - began, scale });
     const finish = (): Promise<GPUTexture> => engine.post.finish(document.grade, 1), refine = (o.refine ?? true) || only, most = o.refine === false ? 32 : (o.mostSamples ?? quality.samples);
@@ -142,18 +160,22 @@ export class LivePicture {
         if (o.playing && (o.adapt ?? true)) this.shares.tick(r.ms, o.fps, SHARES.length - 1, fixed);
         return r;
       }
-      const least = Math.max(0, SCALES.findIndex((x) => x * W >= LEAST || x === 1));
-      this.scales.at = Math.max(this.scales.at, least);
-      const texture = await this.trace(cooked, view, o, Math.max(quality.scale, SCALES[least]));
-      await engine.gpu.device.queue.onSubmittedWorkDone();
+      const texture = await this.trace(cooked, view, o, quality.scale);
       this.kind = 'trace';
-      const r = result(texture, true, 1, SCALES[this.scales.at]);
-      if (o.playing && (o.adapt ?? true)) {
-        this.scales.tick(r.ms, o.fps, SCALES.findLastIndex((x) => x <= quality.scale), fixed, least);
+      const r = result(texture, true, 1, STEPS[this.scales.at].light), done = engine.gpu.device.queue.onSubmittedWorkDone();
+      if (!o.playing) { await done; return { ...r, ms: performance.now() - began }; }
+      // The card draws this picture while the next one is prepared. No more than one picture waits, or the hand would feel the delay.
+      const before = this.under;
+      this.under = done.then(() => {
+        const now = performance.now(), ms = (this.took = now - Math.max(this.ready, began));
+        this.ready = now;
+        if (!(o.adapt ?? true)) return;
+        this.scales.tick(ms, o.fps, STEPS.findLastIndex((x) => x.light <= quality.scale), fixed);
         // As coarse as it gets and still too slow.
-        if (!only && this.scales.late > PATIENCE) { this.tooSlow.add(name); this.scales.late = 0; }
-      }
-      return r;
+        if (!only && this.scales.late > PATIENCE && alike(scene) && now - this.started < EARLY) { this.tooSlow.add(name); this.scales.late = 0; }
+      });
+      await before;
+      return { ...r, ms: this.took };
     }
     if (!refine || this.done || this.samples >= most) return result(null, false, Math.max(this.samples, this.kind === 'trace' ? 1 : 0));
     if (!resting || o.busy) return result(null, true);
@@ -174,15 +196,22 @@ export class LivePicture {
 
   /** One picture that goes on from the ones before. */
   private async trace(cooked: CookedScene, view: FrameView, o: LiveOptions, limit: number): Promise<GPUTexture> {
-    const { engine, filter } = this, { tracer, post } = engine, scale = Math.min(SCALES[this.scales.at], limit), w = Math.max(32, Math.round(view.width * scale)), h = Math.ceil((w * view.height) / view.width);
+    const { engine, filter } = this, { tracer, post } = engine, step = STEPS[this.scales.at], scale = Math.min(Math.max(step.light, LEAST / view.width), Math.max(limit, LEAST / view.width), 1), w = Math.max(32, Math.round(view.width * scale)), h = Math.ceil((w * view.height) / view.width);
     const now = sightOf(cooked.document.name, view), { follows, dt } = goesOn(this.last, now, cooked.document.loop && o.playing ? cooked.document.duration : 0);
     this.last = now;
     if (!follows) { filter.forget(); tracer.forget(); this.index = 0; this.paths = 0; }
     await engine.check(cooked, false, true);
     const has = tracer.begin(w, h), i = this.index++, turn = (i % Math.min(64, Math.ceil(8 / (scale * scale)))) + 1, jitter = [halton(turn, 2) - 0.5, halton(turn, 3) - 0.5] as const;
     const small = { ...view, width: w, height: h }, count = follows ? 1 : FIRST;
-    for (let k = 0; k < count; k++) await tracer.sample(small, { seed: 1, live: { jitter, index: this.paths++, dt, sparse: this.scales.at < SPARSE && follows }, ...(o.knob !== undefined ? { knob: o.knob } : {}) });
-    await filter.draw({ accum: tracer.accum!, guide: tracer.guide!, width: w, height: h, samples: count, jitter, camera: tracer.camera!, ...has }, post.target(view.width, view.height));
+    for (let k = 0; k < count; k++) await tracer.sample(small, { seed: 1, live: { jitter, index: this.paths++, dt, sparse: step.sparse && follows, few: step.few }, ...(o.knob !== undefined ? { knob: o.knob } : {}) });
+    // Outlines and patterns come at the full size of their own. Only the light is traced small.
+    let edges: LiveInput['edges'];
+    const size = this.edges ?? (step.edges && Math.min(1, Math.max(step.edges, OUTLINE / view.width)));
+    if (size > scale) {
+      const k = (i % 16) + 1, place = [halton(k, 2) - 0.5, halton(k, 3) - 0.5] as const, ew = Math.round(view.width * size), eh = Math.ceil((ew * view.height) / view.width);
+      edges = { buffer: tracer.outline({ ...view, width: ew, height: eh }, place, dt, o.knob), width: ew, height: eh, jitter: place };
+    }
+    await filter.draw({ accum: tracer.accum!, guide: tracer.guide!, width: w, height: h, samples: count, jitter, camera: tracer.camera!, ...has, ...(edges ? { edges } : {}) }, post.target(view.width, view.height));
     return post.finish(cooked.document.grade, 1);
   }
 

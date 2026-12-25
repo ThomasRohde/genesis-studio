@@ -1,6 +1,6 @@
 import type { Gpu } from '@genesis/gpu';
 import type { CameraBasis } from './frame.ts';
-import { COMPARE, FOLLOW_SKIN, FOLLOW_VEIL, GROW, JOIN, SETTLE_SKIN, SETTLE_VEIL, SMOOTH_SKIN, SMOOTH_VEIL } from './live.wgsl.ts';
+import { COMPARE, DRESS, FOLLOW_SKIN, FOLLOW_VEIL, GROW, JOIN, SETTLE_SKIN, SETTLE_VEIL, SMOOTH_SKIN, SMOOTH_VEIL } from './live.wgsl.ts';
 
 /** What the path tracer has for one picture of a scene in motion. */
 export interface LiveInput {
@@ -10,6 +10,8 @@ export interface LiveInput {
   readonly samples: number; readonly jitter: readonly [number, number]; readonly camera: CameraBasis;
   /** Planes of the guides before those for motion, and what the scene has. */
   readonly planes: number; readonly volumes: boolean;
+  /** First surfaces at a larger size, from `PathTracer.outline`. */
+  readonly edges?: { readonly buffer: GPUBuffer; readonly width: number; readonly height: number; readonly jitter: readonly [number, number] };
 }
 interface Memory { readonly width: number; readonly height: number; readonly skin: GPUBuffer; readonly veil: GPUBuffer | null }
 const SKIN_BYTES = 64, VEIL_BYTES = 48, UNIFORM_BYTES = 192;
@@ -21,6 +23,8 @@ export class LiveFilter {
   tune = { most: 32, strength: 3 };
   private readonly gpu: Gpu;
   private readonly uniform: GPUBuffer;
+  private readonly fine: GPUBuffer;
+  private dressed: { key: string; buffers: GPUBuffer[]; width: number; height: number } = { key: '', buffers: [], width: 0, height: 0 };
   private readonly sampler: GPUSampler;
   private was: Memory | null = null;
   private spare: Memory | null = null;
@@ -32,6 +36,7 @@ export class LiveFilter {
 
   constructor(gpu: Gpu) {
     this.gpu = gpu; this.uniform = gpu.buffer('live uniform', UNIFORM_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    this.fine = gpu.buffer('live outline uniform', UNIFORM_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     this.sampler = gpu.device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   }
   /** The next picture does not follow on the last one. */
@@ -53,6 +58,7 @@ export class LiveFilter {
       load('follow', FOLLOW_SKIN), load('settle', SETTLE_SKIN), load('join', JOIN(veiled)), load('grow', GROW), Promise.all(SKIN_STEPS.map((s) => load(`smooth ${s}`, SMOOTH_SKIN(s)))),
       veiled ? Promise.all([load('follow volume', FOLLOW_VEIL), load('settle volume', SETTLE_VEIL), ...VEIL_STEPS.map((s) => load(`smooth volume ${s}`, SMOOTH_VEIL(s)))]) : null,
     ]);
+    const { edges } = x, dress = edges ? await load('dress', DRESS(veiled)) : null;
     const next = this.memory(w, h, veiled);
     if (this.was && (this.was.veil !== null) !== veiled) { this.drop(this.was); this.was = null; }
     const key = `${w}x${h}${veiled}`;
@@ -66,11 +72,18 @@ export class LiveFilter {
     u.set([w, h, old?.width ?? w, old?.height ?? h, W, H, x.planes, (first ? 1 : 0) | (x.volumes ? 2 : 0) | (medium ? 4 : 0) | (beams ? 8 : 0)]);
     f.set([...x.jitter, x.samples, this.tune.strength, ...cam.position, cam.lensRadius / cam.pixelAngle, ...cam.right, cam.focus, ...cam.up, this.tune.most, ...cam.forward, 0, ...o.position, 0, ...o.right, 0, ...o.up, 0, ...o.forward, 0], 8);
     g.device.queue.writeBuffer(this.uniform, 0, data);
+    if (edges) {   // the same camera for the large size
+      const { width: ew, height: eh } = edges, key = `${ew}x${eh}`, d = this.dressed, was = d.width ? d : edges;
+      u.set([ew, eh, was.width, was.height]); f.set(edges.jitter, 8); f[15] = (cam.lensRadius / cam.pixelAngle) * (ew / w);
+      f[31] = w; f[35] = h; f[39] = x.jitter[0]; f[43] = x.jitter[1];
+      if (d.key !== key) { g.free(...d.buffers); this.dressed = { key, width: ew, height: eh, buffers: ['colour', 'flow'].map((n) => g.storage(`live large ${n}`, ew * eh * 16)) }; }
+      g.device.queue.writeBuffer(this.fine, 0, data);
+    }
 
     const e = g.device.createCommandEncoder({ label: 'live' }), pass = e.beginComputePass({ label: 'live' }), U = { buffer: this.uniform };
-    const run = (p: GPUComputePipeline, resources: readonly (GPUBuffer | GPUBindingResource)[], a = w, b = h): void => {
+    const run = (p: GPUComputePipeline, resources: readonly (GPUBuffer | GPUBindingResource)[], a = w, b = h, uniform = U): void => {
       pass.setPipeline(p);
-      pass.setBindGroup(0, g.device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [U, ...resources].map((r, binding) => ({ binding, resource: r instanceof GPUBuffer ? { buffer: r } : r })) }));
+      pass.setBindGroup(0, g.device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [uniform, ...resources].map((r, binding) => ({ binding, resource: r instanceof GPUBuffer ? { buffer: r } : r })) }));
       pass.dispatchWorkgroups(Math.ceil(a / 8), Math.ceil(b / 8));
     };
     let [a, b, colour, flow, va, vb, noise] = this.work.buffers;
@@ -86,7 +99,9 @@ export class LiveFilter {
     }
     run(join, [x.guide, next.skin, a, colour, flow, ...(veiled ? [va, next.veil!] : [])]);
     const [from, to] = this.turn++ % 2 ? this.large.textures : [this.large.textures[1], this.large.textures[0]];
-    run(grow, [colour, flow, from.createView(), this.sampler, to.createView(), into.createView()], W, H);
+    const large = edges && this.dressed.buffers, V = { buffer: this.fine };
+    if (edges) run(dress!, [edges.buffer, next.skin, a, colour, ...large!, ...(veiled ? [va, next.veil!] : [])], edges.width, edges.height, V);
+    run(grow, [...(large ?? [colour, flow]), from.createView(), this.sampler, to.createView(), into.createView()], W, H, large ? V : U);
     pass.end();
     g.device.queue.submit([e.finish()]);
     this.spare = this.was; this.was = next; this.camera = cam; this.fresh = false;
@@ -95,7 +110,7 @@ export class LiveFilter {
   /** Stands in for the picture before the first one. Nothing reads it. */
   private nothing(veiled: boolean): { skin: GPUBuffer; veil: GPUBuffer | null } { return veiled || !this.empty ? (this.empty ??= { width: 1, height: 1, skin: this.gpu.storage('live nothing', SKIN_BYTES), veil: this.gpu.storage('live nothing', VEIL_BYTES) }) : this.empty; }
 
-  dispose(): void { this.drop(this.was); this.drop(this.spare); this.drop(this.empty); this.was = this.spare = this.empty = null; this.gpu.free(this.uniform, ...this.work.buffers, ...this.large.textures); }
+  dispose(): void { this.drop(this.was); this.drop(this.spare); this.drop(this.empty); this.was = this.spare = this.empty = null; this.gpu.free(this.uniform, this.fine, ...this.dressed.buffers, ...this.work.buffers, ...this.large.textures); }
 }
 
 /** Tells when a picture that gets better and better does not change any more. */

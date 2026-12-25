@@ -1,3 +1,5 @@
+import { EDGE_WGSL } from './pathtracer.wgsl.ts';
+
 /**
  * Filters of a moving picture. Every picture has one path per pixel, or a few, at a part of the size of the window. Light is followed
  * from picture to picture along the surfaces that it lies on (after Schied et al. 2017), and a second, quicker memory bounds how long
@@ -196,7 +198,7 @@ export const SMOOTH_VEIL = (step: number): string => /* wgsl */ `${COMMON}
 export const JOIN = (veiled: boolean): string => /* wgsl */ `${COMMON}
 @group(0) @binding(1) var<storage, read> guide: array<vec4f>;
 @group(0) @binding(2) var<storage, read> skin: array<Skin>;
-@group(0) @binding(3) var<storage, read> light: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> light: array<vec4f>;
 @group(0) @binding(4) var<storage, read_write> dst: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> flow: array<vec4f>;
 ${veiled ? '@group(0) @binding(6) var<storage, read> air: array<vec4f>;\n@group(0) @binding(7) var<storage, read> veil: array<Veil>;' : ''}
@@ -211,12 +213,73 @@ fn clean(q: vec2i) -> vec3f { return guide[u.size.x * u.size.y * (u.planes + 1u)
       if (c < lo) { lo2 = lo; lo = c; } else { lo2 = min(lo2, c); } if (c > hi) { hi2 = hi; hi = c; } else { hi2 = max(hi2, c); } }
     if (hi2 > 0.0 && lo2 < 1e9) { pure *= clamp(l, min(lo2, hi2), max(lo2, hi2)) / max(l, 1e-6); }
   }
+  let mirrored = pure / max(s.colour.rgb, vec3f(0.03));
   let m = guide[all_ * u.planes + i]; var z = abs(m.w); var moved = m.xyz;
   var c = select(vec3f(0.0), light[i].rgb * max(s.colour.rgb, vec3f(0.03)), z > 0.0) + pure;
 ${veiled ? '  let a = air[i]; c = c * saturate(1.0 - a.a) + a.rgb; if (a.a > 0.5) { z = veil[i].more.y; moved = vec3f(0.0); }' : ''}
   if (z == 0.0 && (u.flags & 8u) != 0u) { c += guide[all_ * 3u + i].rgb / u.samples; }
-  dst[i] = vec4f(min(c, vec3f(60000.0)), 1.0);
+  dst[i] = vec4f(min(c, vec3f(60000.0)), 0.0); if (s.face.w < 0.0) { light[i] = vec4f(mirrored, 0.0); }   // DRESS hangs it on the sharp outlines
   let b = before(vec2f(q) + 0.5, z, moved); flow[i] = vec4f(placed(b.xy, u.was) - placed(vec2f(q) + 0.5, u.size), select(z, 1e20, z == 0.0), b.w);
+}`;
+
+/**
+ * Hangs the light of the small picture on the outlines of the large one. Each large pixel takes the light of the small ones around it that
+ * lie on the same surface. Where the lens blurs, the small picture is as good and shows the blur, so it is taken as it is.
+ */
+export const DRESS = (veiled: boolean): string => /* wgsl */ `${COMMON}${EDGE_WGSL}
+@group(0) @binding(1) var<storage, read> edges: array<Edge>;
+@group(0) @binding(2) var<storage, read> skin: array<Skin>;
+@group(0) @binding(3) var<storage, read> light: array<vec4f>;
+@group(0) @binding(4) var<storage, read> plain: array<vec4f>;
+@group(0) @binding(5) var<storage, read_write> dst: array<vec4f>;
+@group(0) @binding(6) var<storage, read_write> flow: array<vec4f>;
+${veiled ? '@group(0) @binding(7) var<storage, read> air: array<vec4f>;\n@group(0) @binding(8) var<storage, read> veil: array<Veil>;' : ''}
+fn unfold(e: u32) -> vec3f { let f = unpack2x16snorm(e); var n = vec3f(f, 1.0 - abs(f.x) - abs(f.y)); let t = max(-n.z, 0.0); n.x += select(t, -t, n.x >= 0.0); n.y += select(t, -t, n.y >= 0.0); return normalize(n); }
+fn glow_of(v: u32) -> vec3f { return vec3f(vec3u(v, v >> 9u, v >> 18u) & vec3u(511u)) / 511.0 * exp2(f32(v >> 27u) - 15.0) * select(1.0, 0.0, v == 0u); }
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
+  if (any(g.xy >= u.size)) { return; }
+  let q = vec2i(g.xy); let i = at(q); let e = edges[i]; let z = abs(e.depth); let n = unfold(e.turn); let few = vec2i(vec2f(u.o0, u.o1)); let tall = vec2f(1.0, f32(u.shown.y) / f32(u.shown.x));
+  let uv = placed(vec2f(q) + 0.5 + u.jitter, u.size); let p = (uv - 0.5) * u.o0 * tall + vec2f(few) * 0.5 - vec2f(u.o2, u.o3); let base = vec2i(floor(p)); let ray = way(vec2f(q) + 0.5 + u.jitter);
+  let reach = z * 2.0 * length(u.right) / u.o0;   // what a small pixel covers there
+  let few_ = vec2u(few); let mirrored = e.depth < 0.0; let glass = mirrored && (e.look >> 24u) < 128u;
+  var l = vec3f(0.0); var ws = 0.0; var ll = 0.0; var c0 = vec3f(0.0); var cw = 0.0; var blur = 0.0; var met = vec3f(0.0); var low = vec3f(0.0); var gs = 0.0;${veiled ? ' var a = vec4f(0.0); var deep = 0.0;' : ''}
+  for (var k = 0; k < 9; k++) {
+    let o = base + vec2i(k % 3, k / 3) - 1; if (any(o < vec2i(0)) || any(o >= few)) { continue; }
+    let j = u32(o.y * few.x + o.x); let f = skin[j].face; let zs = abs(f.w); let d = vec2f(o) + 0.5 - p; let w = exp(-dot(d, d) * 1.6);
+    c0 += plain[j].rgb * w; cw += w;${veiled ? ' a += air[j] * w; deep += veil[j].more.y * w;' : ''}
+    if (zs > 0.0 && (z == 0.0 || zs < z * 1.02)) { blur = max(blur, smoothstep(0.7, 1.6, disc(zs) * u.o0 / f32(u.size.x))); }
+    if (z == 0.0 || zs == 0.0) { continue; }
+    let there = u.forward + u.right * (((vec2f(o) + 0.5 + vec2f(u.o2, u.o3)).x - 0.5 * u.o0) * 2.0 / u.o0) - u.up * (((vec2f(o) + 0.5 + vec2f(u.o2, u.o3)).y - 0.5 * u.o1) * 2.0 / u.o0);
+    let gap = abs(dot(there * zs - ray * z, n)) / max(reach, 1e-9); let turn = max(dot(n, normalize(f.xyz + 1e-9)), 0.0);
+    let y = lum(light[j].rgb); let alike = select(0.02, 1.0, (f.w < 0.0) == (e.depth < 0.0));
+    // What glass shows has little to do with where its surface lies, and single sparks in it would look like dirt.
+    let same = select(w * (exp(-gap * 3.0) * pow(turn, 12.0) * alike + 1e-5), exp(-dot(d, d) * 0.9) * alike, glass); let v = same / (select(4.0, 0.5, glass) + y); l += light[j].rgb * v; ll += y * y * v; ws += v;
+    // Mirrored lamps have outlines of their own. How much of them the small pixels see is smooth, so they are taken off here and put back sharp.
+    if (e.shine != 0u || mirrored) {
+      let at_ = (placed(vec2f(o) + 0.5 + vec2f(u.o2, u.o3), few_) - 0.5) * f32(u.size.x) * tall + vec2f(u.size) * 0.5; let near = edges[at(vec2i(floor(at_)))]; let s = glow_of(near.shine);
+      low += s * v; let m = lum(s); if (m > 0.0) { met += min(light[j].rgb / max(s, vec3f(1e-5)), vec3f(1.0)) * m * same; gs += m * same; }
+    }
+  }
+  c0 /= max(cw, 1e-6);
+  var spread = 0.0;
+  if (blur > 0.0) {
+    // The lens spreads what lies here over some small pixels, and each of them saw only one place of the lens. So the pictures before count more here.
+    var s = vec3f(0.0); var sw = 0.0; var t = 0.0; var tt = 0.0; var tw = 0.0;
+    for (var k = 0; k < 25; k++) { let o = base + vec2i(k % 5, k / 5) - 2; if (any(o < vec2i(0)) || any(o >= few)) { continue; } let d = vec2f(o) + 0.5 - p; let near = max(1.0 - dot(d, d) / 6.25, 0.0); let c = plain[u32(o.y * few.x + o.x)].rgb; let w = near * near / (2.0 + lum(c)); s += c * w; sw += w; let v = lum(c) / (4.0 + lum(c)); t += v * near; tt += v * v * near; tw += near; }
+    c0 = s / max(sw, 1e-6); spread = blur * 0.8 * sqrt(max(tt / max(tw, 1e-6) - t * t / max(tw * tw, 1e-6), 0.0));
+  }
+  var c = c0; var loose = 0.0;
+  // Small parts fit between the small pixels, so nothing says what stands before their lamps. Most of the time nothing does.
+  let own = lum(glow_of(e.shine)) * 0.12; if (own > 0.0) { met += vec3f(0.75 * own); gs += own; }
+  if (ws > 0.0) {
+    l /= ws; if (gs > 0.0) { let seen = clamp(met / gs, vec3f(0.0), vec3f(1.0)); l = max(l - seen * low / ws, vec3f(0.0)) + seen * glow_of(e.shine); }
+    let look = unpack4x8unorm(e.look).rgb; c = l * max(look * look, vec3f(0.03)) + glow_of(e.glow); let m = 4.0 + max(c.r, max(c.g, c.b));
+    loose = sqrt(max(ll / ws - lum(l) * lum(l), 0.0)) * lum(look * look) * 4.0 / (m * m); if (mirrored) { loose = 0.0; }   // glass sparkles, and every spark would stay
+  } else if (z == 0.0 && (u.flags & 8u) == 0u) { c = glow_of(e.glow); }
+  var far = z; var moved = e.moved;
+${veiled ? `  a /= max(cw, 1e-6); if (ws > 0.0 || (z == 0.0 && (u.flags & 8u) == 0u)) { c = c * saturate(1.0 - a.a) + a.rgb; } if (a.a > 0.5) { far = deep / max(cw, 1e-6); moved = vec3f(0.0); }` : ''}
+  dst[i] = vec4f(min(mix(c, c0, blur), vec3f(60000.0)), max(loose, spread));
+  let b = before(vec2f(q) + 0.5, far, moved); flow[i] = vec4f(placed(b.xy, u.was) - placed(vec2f(q) + 0.5, u.size), select(far, 1e20, far == 0.0), b.w);
 }`;
 
 /** Fills in the full size from all pictures so far. */
@@ -253,10 +316,10 @@ fn sharp(uv: vec2f) -> vec4f {
   if ((u.flags & 1u) == 0u && go.w > 0.0 && all(from_ > vec2f(0.0)) && all(from_ < vec2f(1.0))) { h = sharp(from_); long = min(h.a, 24.0); }
   // Without a memory the samples around are blended softly. With one, only those count that lie close to this pixel.
   let tight = mix(1.5, 1.1 * ratio * ratio, saturate(long / 6.0)); var c = vec3f(0.0); var cw = 0.0; for (var k = 0; k < 9; k++) { let w = exp(-gap[k] * tight) + 1e-6; c += some[k] * w; cw += w; } c /= cw;
-  var out = c; var weight = min(cw, 1.0);
+  var out = c; var weight = min(cw, 1.0); let slack = src[at(base)].a;   // the light is known less exactly than the outlines
   if (long > 0.0) {
-    let speed = length(go.xy * vec2f(u.shown)); let room = dev * mix(2.2, 1.25, saturate(speed * 0.25)) + 0.01 * abs(m) + 0.0004; let old_ = squeeze(h.rgb);
-    let a = max(lo - 0.0004, m - room); let b = min(hi + 0.0004, m + room); let kept = clamp(old_, min(a, b), max(a, b));
+    let speed = length(go.xy * vec2f(u.shown)); let room = dev * mix(2.2, 1.25, saturate(speed * 0.25)) + 0.01 * abs(m) + 0.0004 + slack; let old_ = squeeze(h.rgb);
+    let a = max(lo - 0.0004 - slack, m - room); let b = min(hi + 0.0004 + slack, m + room); let kept = clamp(old_, min(a, b), max(a, b));
     long *= 1.0 - 0.5 * saturate(length(kept - old_) / (length(room) * 2.0));
     out = mix(kept, c, max(weight / (long + weight), 0.02 * weight)); weight = long + weight;
   }

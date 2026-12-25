@@ -569,6 +569,10 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
   /** The scene plays slower than real time, so no sound can go along with it. */
   get behind(): boolean { return this.playing && this.heavy; }
   private simulated = 0;
+  /** Scene time in the last picture, in ms, which the known time of its steps belongs to. */
+  private passed = Infinity;
+  /** Share of the scene time that the simulations need, over the last pictures. */
+  private load = 0;
   /** Images that the browser could not unpack, as many as the notes know of. */
   private unreadable = 0;
   /** Steps the resolution down when frames keep missing the scene's rate, and up again when there is ample room. */
@@ -600,11 +604,11 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       if (!this.looks.includes(this.look)) this.look = 'picture';
       if (JSON.stringify(notes) !== JSON.stringify(this.problems)) { this.problems = notes; this.changed(); }
     }
-    const afterCook = performance.now(), moved = await this.engine.advance(time, true), afterSteps = performance.now();
-    if (this.playing) { const passed = (time - this.simulated) * 1000; if (moved && passed > 0) this.heavy = afterSteps - afterCook > passed * (this.heavy ? 0.6 : 0.9); else if (!moved) this.heavy = false; this.simulated = time; }
+    const afterCook = performance.now(), moved = await this.engine.advance(time, true, this.playing), afterSteps = performance.now();
+    if (this.playing) { const passed = (time - this.simulated) * 1000; if (moved && passed > 0) { this.load += (this.engine.stepsMs / this.passed - this.load) * 0.1; this.heavy = this.load > (this.heavy ? 0.75 : 0.9); this.passed = passed; } else if (!moved) { this.heavy = false; this.load = 0; } this.simulated = time; }
     const { free, overlay, knob } = this, look = overlay?.programs && !TRACED_LOOKS.includes(this.look) ? 'picture' : this.look, shot = this.engine.view(cooked, { time, width: w, height: h, shot: (comparing?.shots.find((x) => x.id === this.activeShot.id || (time >= x.start && time < x.end)) ?? comparing?.shots[0] ?? this.activeShot).id });
     const view: FrameView = { ...shot, look, ...(free ? { camera: () => poseOf(free) } : {}) };
-    const cost = (kind: 'preview' | 'trace'): void => this.profiler.end({ kind, cook: afterCook - began, simulate: afterSteps - afterCook, draw: performance.now() - afterSteps });
+    const cost = (kind: 'preview' | 'trace', ms?: number): void => this.profiler.end({ kind, cook: afterCook - began, simulate: Math.max(afterSteps - afterCook, this.playing ? this.engine.stepsMs : 0), draw: ms === undefined ? performance.now() - afterSteps : Math.max(0, ms - this.engine.stepsMs) });
     const key = `${cooked.revision}|${time}|${this.activeShot.id}|${w}x${h}|${this.refine}|${this.draft?.revision ?? 0}|${overlay ? `${overlay.revision} ${knob} ${overlay.programs !== null} ${overlay.shown !== null}` : ''}|${look}|${free ? JSON.stringify(free) : ''}`;
     const fresh = key !== this.drawn || moved || this.playing;
     if (overlay?.shown) { if (await this.drawValue(view, cooked, overlay.parts, fresh)) { this.drawn = key; this.arrived(plain); cost('trace'); } return; }
@@ -616,7 +620,8 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       this.drawn = key; this.speed = r.scale;
       if (!r.texture && r.samples === this.readout.samples) { if (this.readout.refining !== r.more) this.readout = { ...this.readout, refining: r.more }; return; }
       this.readout = { fps: this.playing ? this.readout.fps * 0.9 + 0.1 / Math.max(since, 1e-3) : 0, ms: r.ms, samples: r.samples, refining: r.refining };
-      cost(r.kind);
+      if (this.playing && !c.closest('.living')) this.engine.rest(500);   // small pictures beside the work wait until the scene stands still, but not behind the start page
+      if (this.playing && r.kind === 'trace') cost(r.kind, r.ms); else cost(r.kind);
       return;
     }
     if (!fresh) return;

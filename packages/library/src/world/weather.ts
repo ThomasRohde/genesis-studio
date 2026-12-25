@@ -8,12 +8,15 @@ import { AIR, BLOCKS, LIGHT, place, skinWgsl, traceWgsl, type Sizes } from './we
 const SLOTS = 64, SLOT = 512;
 
 /** Mean ground of each column of air, never below the sea. */
+/** Height of the ground under every column of air, and behind that the highest one of each column and its four neighbours. */
 function columns(l: Land, half: number, n: number): Float32Array<ArrayBuffer> {
-  const out = new Float32Array(n * n), cell = (2 * half) / n;
+  const out = new Float32Array(2 * n * n), cell = (2 * half) / n;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     let s = 0; for (let v = 0; v < 3; v++) for (let u = 0; u < 3; u++) { const x = (i + (u + 0.5) / 3) * cell - half, z = (j + (v + 0.5) / 3) * cell - half; s += Math.max(0, Math.hypot(x, z) > l.options.radius || l.fromCut(x, z) < 0 ? 0 : l.heightAt(x, z)); }
     out[j * n + i] = s / 9;
   }
+  const h = (i: number, j: number): number => (i < 0 || j < 0 || i >= n || j >= n ? 0 : out[j * n + i]);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) out[(n + j) * n + i] = Math.max(h(i, j), h(i - 1, j), h(i + 1, j), h(i, j - 1), h(i, j + 1));
   return out;
 }
 
@@ -42,9 +45,10 @@ export const weather = defineGenerator({
     const thin = volume('cloud coarse', C, CH, 'rgba16float');
     const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', addressModeW: 'clamp-to-edge' });
     const ground = store.constants('air ground', columns(l, half, N), GPUBufferUsage.STORAGE), at = place(z), whole = store.buffer('cloud', at.size), part = (from: number, to: number): GPUBufferBinding => ({ buffer: whole, offset: from, size: to - from }), fine = part(at.fine, at.blocks), blocks = part(at.blocks, at.light), light = part(at.light, at.size);
+    const Q = Math.ceil(N / 4), QH = Math.ceil(M / 4), G = Math.ceil(F / 16), GH = Math.ceil(FH / 4), GD = Math.ceil(F / 4), mostOf = store.buffer('air most', Q * QH * Q * 16), nearBy = store.buffer('air near', G * GH * GD * 4);
     const uniforms = device.createBuffer({ label: 'weather uniforms', size: SLOTS * SLOT, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); context.scope.own(() => uniforms.destroy());
-    const [[move, force, diverge, relax, project], [bake, coarse], lit, block] = await Promise.all([
-      store.pipelines('weather air', AIR(z), ['carry', 'force', 'diverge', 'relax', 'project']), store.pipelines('weather bake', BLOCKS(z).bake, ['bake', 'coarse']), store.pipeline('weather light', LIGHT(z)), store.pipeline('weather blocks', BLOCKS(z).block),
+    const [[move, force, diverge, relax, project], [bake, coarse], [most, near], lit, block] = await Promise.all([
+      store.pipelines('weather air', AIR(z), ['carry', 'force', 'diverge', 'relax', 'project']), store.pipelines('weather bake', BLOCKS(z).bake, ['bake', 'coarse']), store.pipelines('weather busy', BLOCKS(z).busy, ['most', 'near']), store.pipeline('weather light', LIGHT(z)), store.pipeline('weather blocks', BLOCKS(z).block),
     ]);
     /** The sea boils where a stream of lava enters it, while the stream runs. */
     const entries = l.entries.slice(0, 4).map((e) => ({ x: e.x, z: e.z, from: ERUPTION + e.at / LAVA_SPEED }));
@@ -79,7 +83,7 @@ export const weather = defineGenerator({
           run(pass, move, group(`m${slot}/${k}`, () => bind(move, { 0: u, 1: air[k], 2: load[k], 3: drift[k], 4: sampler, 7: free, 8: carried, 9: drift[1 - k], 12: driftB[k], 13: driftB[1 - k] })), W, H, W);
           run(pass, force, group(`f${slot}/${k}`, () => bind(force, { 0: u, 1: free, 2: carried, 5: ground, 7: air[1 - k], 8: load[1 - k] })), W, H, W);
           run(pass, diverge, group(`d${slot}/${k}`, () => bind(diverge, { 0: u, 1: air[1 - k], 5: ground, 10: gap })), W, H, W);
-          for (let i = 0; i < q.solver; i++) run(pass, relax, group(`r${i % 2}`, () => bind(relax, { 5: ground, 6: gap, 10: press[1 - (i % 2)], 11: press[i % 2] })), W, H, W);
+          for (let i = 0; i < q.solver; i++) run(pass, relax, group(`r${i % 2}`, () => bind(relax, { 5: ground, 6: gap, 10: press[1 - (i % 2)], 11: press[i % 2] })), Math.ceil(N / 8), H, W);
           run(pass, project, group(`p${k}`, () => bind(project, { 1: air[1 - k], 5: ground, 7: free, 11: press[0] })), W, H, W);
           pass.end();
           encoder.copyTextureToTexture({ texture: free }, { texture: air[1 - k] }, [N, M, N]);
@@ -87,7 +91,9 @@ export const weather = defineGenerator({
         },
         present(encoder) {
           const k = steps % 2, u = write(SLOTS - 1, steps * dt), pass = encoder.beginComputePass({ label: 'weather present' });
-          run(pass, bake, group(`b${k}`, () => bind(bake, { 0: u, 1: load[k], 2: drift[k], 3: sampler, 4: fine, 7: driftB[k] })), Math.ceil(F / 16), Math.ceil(FH / 4), Math.ceil(F / 4));
+          run(pass, most, group(`o${k}`, () => bind(most, { 1: load[k], 2: mostOf })), Math.ceil(Q / 4), Math.ceil(QH / 4), Math.ceil(Q / 4));
+          run(pass, near, group('n', () => bind(near, { 0: u, 2: mostOf, 3: nearBy })), Math.ceil(G / 4), Math.ceil(GH / 4), Math.ceil(GD / 4));
+          run(pass, bake, group(`b${k}`, () => bind(bake, { 0: u, 1: load[k], 2: drift[k], 3: sampler, 4: fine, 7: driftB[k], 8: nearBy })), G, GH, GD);
           run(pass, block, group('k', () => bind(block, { 0: fine, 1: blocks })), Math.ceil(B / 4), Math.ceil(BH / 4), Math.ceil(B / 4));
           run(pass, coarse, group(`g${k}`, () => bind(coarse, { 0: u, 1: load[k], 2: drift[k], 3: sampler, 5: thin, 6: fine, 7: driftB[k] })), Math.ceil(C / 4), Math.ceil(CH / 4), Math.ceil(C / 4));
           run(pass, lit, group('l', () => bind(lit, { 0: u, 1: thin, 2: sampler, 3: light, 4: ground })), Math.ceil(C / 4), Math.ceil(CH / 4), Math.ceil(C / 4));

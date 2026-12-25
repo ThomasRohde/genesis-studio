@@ -96,7 +96,9 @@ export class Engine {
   }
 
   /** Moves simulations to `time`. True when their state changed. `onwards` lets a changed live value act from now on instead of replaying from zero. */
-  advance(time: number, onwards = false): Promise<boolean> { return this.cooker.advance(time, undefined, onwards); }
+  advance(time: number, onwards = false, ahead = false): Promise<boolean> { return this.cooker.advance(time, undefined, onwards, ahead); }
+  /** Time that the last steps of the simulations took, in ms. */
+  get stepsMs(): number { return this.cooker.stepsMs; }
   cook(time = 0, doc = this.document): Promise<CookedScene> { return this.cooker.cook(doc, time); }
 
   view(cooked: CookedScene, o: { time: number; width: number; height: number; shot?: string }): FrameView {
