@@ -62,7 +62,7 @@ function Shelf({ session, setAsk }: { session: Session; setAsk: (a: Ask | null) 
       <div><b>{p.title}</b><small>Saved {when(p.savedAt)}</small></div>
       <button onClick={() => leave(() => void s.open(p.name))}>Open</button>
       <button disabled={p.versions === 0} aria-expanded={open === p.name} onClick={() => show(p.name)}>{p.versions === 1 ? '1 earlier version' : `${p.versions} earlier versions`}</button>
-      <button title="To give the project to somebody. Its models and the code it needs go with it." onClick={() => { setAsk(null); void bringing(s).saveAsFile(p.name, p.title); }}>Save as a file</button>
+      <button title="To give the project to somebody. Its models and the code it needs go with it." onClick={() => { setAsk(null); void bringing(s).give(p.name, p.title); }}>Save as a file</button>
       {removing === p.name ? <button onClick={() => remove(p.name)}>Yes, remove it</button> : <button onClick={() => setRemoving(p.name)}>Remove</button>}
       {open === p.name && <ol>{versions.map((v) => <li key={v.version}><span>{when(v.savedAt)}, {v.title}</span><button onClick={() => leave(() => void s.open(p.name, v.version))}>Open this version</button></li>)}</ol>}
     </li>)}</ul>

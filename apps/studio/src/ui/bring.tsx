@@ -1,6 +1,6 @@
 import type { JSX } from 'preact';
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
-import { bringing, type BringDesk, type Offer } from './bring-desk.ts';
+import { bringing, type BringDesk, type Gift, type Offer } from './bring-desk.ts';
 import { inSight, listed, PROJECT_ENDING, shortName, sizeOf } from './bring-text.ts';
 import { Dialog } from './parts.tsx';
 import type { Session } from './session.ts';
@@ -19,7 +19,21 @@ export function BringButton({ session: s, done }: { session: Session; done?: () 
 export function Bringing({ session: s, leave }: { session: Session; leave: BringDesk['leave'] }): JSX.Element | null {
   const d = useBringing(s);
   d.leave = leave;
-  return d.offer && d.offer.code.length > 0 ? <Question key={d.offer.id} d={d} offer={d.offer} /> : null;
+  return d.gift ? <Contents key={d.gift.name} d={d} gift={d.gift} /> : d.offer && d.offer.code.length > 0 ? <Question key={d.offer.id} d={d} offer={d.offer} /> : null;
+}
+
+/** A person who gives a project away should know what goes with it. The names of files can say more than one wants. */
+function Contents({ d, gift }: { d: BringDesk; gift: Gift }): JSX.Element {
+  return <Dialog title="Save as a file" onClose={() => d.keepHere()}><div class="bring">
+    <p>Whoever gets this file can read all of it:</p>
+    <ul class="bring-contents">
+      <li>The scene <b>{shortName(gift.title)}</b>, with its title, description, all settings and names{gift.behind && '. It is the last saved version, without your latest changes'}.</li>
+      {gift.models.map((m, i) => <li key={i}>The model <b>{shortName(m.title)}</b>, with the name of the file it came from: {shortName(m.source, 120)}.</li>)}
+      {gift.code.map((c) => <li key={c}>The code <b>{shortName(c)}</b>, with everything that is written in it.</li>)}
+    </ul>
+    <p>The sound of the scene and earlier versions do not go along. The file has {sizeOf(gift.file.size)}.</p>
+    <p class="actions"><button class="main" autofocus onClick={() => d.download()}>Save the file</button><button onClick={() => d.keepHere()}>Cancel</button></p>
+  </div></Dialog>;
 }
 
 /** Foreign code runs only after this question. The safe answer is the one that Enter gives, and closing the window is a no. */
@@ -27,7 +41,8 @@ function Question({ d, offer }: { d: BringDesk; offer: Offer }): JSX.Element {
   const [open, setOpen] = useState(0), file = offer.code[Math.min(open, offer.code.length - 1)], seen = inSight(file.text), busy = d.busy !== null, never = offer.code.filter((c) => c.notes.length > 0), main = useRef<HTMLButtonElement>(null), hidden = offer.code.reduce((n, c) => n + inSight(c.text).hidden + inSight(c.path).hidden, 0);
   useEffect(() => main.current?.focus(), []);
   return <Dialog title="This project brings its own code" onClose={() => d.refuse()}><div class="bring">
-    <p><b>{shortName(offer.title)}</b> was written by somebody else. Its code can do in the studio what you can do: read and change your projects, and start agents. Run it only if you trust the person it comes from.</p>
+    <p><b>{shortName(offer.title)}</b> was written by somebody else, and the studio cannot tell whether its code is safe. If you run it, it runs in your studio from now on, with every scene, until you take it out in the Library. It can do there what you can do: read and change your projects, and start agents.</p>
+    <p>Run it only if you trust the person it comes from.</p>
     <p>{offer.opens ? 'Without the code the project still opens.' : 'Without the code nothing of this project can be shown.'}{offer.opens && offer.without.length > 0 && ` ${offer.without.length === 1 ? 'This part is' : 'These parts are'} then missing: ${listed(offer.without)}.`}</p>
     <p class="actions">{offer.opens ? <button ref={main} class="main" disabled={busy} onClick={() => void d.accept(false)}>Open without the code</button> : <button ref={main} class="main" disabled={busy} onClick={() => d.refuse()}>Do not open it</button>}<button disabled={busy || never.length > 0} onClick={() => void d.accept(true)}>Run the code and open</button></p>
     {never.length > 0 && <p class="error">The studio will not run this code, because it uses what a picture has no need for. {never.slice(0, 3).map((c) => `${shortName(c.path.split('/').at(-1)!, 40)}, ${shortName(c.notes[0], 120)}.`).join(' ')}</p>}

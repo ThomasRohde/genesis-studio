@@ -1,3 +1,5 @@
+import { unpackFiles } from '@genesis/agent/model-files';
+import { readInfo } from '@genesis/geometry/model';
 import { GenesisError, toDiagnostics, type Diagnostic } from '@genesis/sdk';
 import { isProjectFile, listed, shortName } from './bring-text.ts';
 import type { Session } from './session.ts';
@@ -7,6 +9,16 @@ export interface ForeignCode { readonly path: string; readonly text: string; rea
 /** What the host found in the file. Nothing of it is in the project yet. */
 export interface Offer { readonly id: string; readonly title: string; readonly models: number; readonly code: readonly ForeignCode[]; /** Parts that need the code. */ readonly without: readonly string[]; /** False when nothing can be shown without the code. */ readonly opens: boolean }
 type Then = (then: () => void) => void;
+/** A saved project on its way out, and all that the file holds, as it was read from the file itself. */
+export interface Gift { readonly name: string; readonly title: string; readonly file: Blob; readonly models: readonly { readonly title: string; readonly source: string }[]; readonly code: readonly string[]; /** The scene has newer edits that are not saved. */ readonly behind: boolean }
+/** Most parts in one file: the scene, 32 models and 32 files of code. */
+const PARTS = 65;
+export function contentsOf(bytes: Uint8Array): Pick<Gift, 'models' | 'code'> {
+  const parts = unpackFiles(bytes, PARTS);
+  if (!parts) throw new GenesisError({ severity: 'error', code: 'project.pack', message: 'the file is not complete' });
+  const under = (folder: string): typeof parts => parts.filter((p) => p.name.startsWith(folder));
+  return { models: under('models/').map((p) => { const { title, source } = readInfo(p.bytes).info; return { title, source }; }), code: under('code/').map((p) => p.name.slice(5)) };
+}
 
 const MOST_BYTES = 256 * 2 ** 20, LOAD_MS = 20_000;
 export const inWords = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message.replace(/^./, (x) => x.toUpperCase())}.${d.hint ? ` ${d.hint.replace(/^./, (x) => x.toUpperCase())}.` : ''}`).join(' ');
@@ -15,6 +27,8 @@ export const inWords = (e: unknown): string => toDiagnostics(e).map((d) => `${d.
 export class BringDesk {
   /** The project that waits for an answer. */
   offer: Offer | null = null;
+  /** The project that the person is about to save as a file. */
+  gift: Gift | null = null;
   busy: 'reading' | 'opening' | 'trying' | null = null;
   error = '';
   /** Asks about unsaved changes before another scene opens. The app sets it. */
@@ -25,7 +39,7 @@ export class BringDesk {
   private readonly hear = new Set<() => void>();
   constructor(s: Session) { this.s = s; }
   subscribe(f: () => void): () => void { this.hear.add(f); return () => { this.hear.delete(f); }; }
-  private set(x: Partial<Pick<BringDesk, 'offer' | 'busy' | 'error'>>): void { Object.assign(this, x); for (const f of this.hear) f(); }
+  private set(x: Partial<Pick<BringDesk, 'offer' | 'gift' | 'busy' | 'error'>>): void { Object.assign(this, x); for (const f of this.hear) f(); }
 
   async bringIn(files: readonly File[]): Promise<void> {
     const file = files.find((f) => isProjectFile(f.name)), { s } = this;
@@ -52,7 +66,7 @@ export class BringDesk {
       const missing = code ? await this.loaded(offer.code.flatMap((c) => c.generators.map((g) => g.id))) : [];
       this.set({ busy: null, offer: null });
       if (missing.length) { s.tell({ text: `${title} is in your projects, but its code did not load: ${listed(missing)}.`, action: { label: 'Open the editor', run: () => s.views.show('code') } }); return; }
-      this.leave(() => void s.open(name).then((ok) => s.tell({ text: !ok ? `${title} is in your projects, but it does not open. ${s.problems[0]?.message ?? ''}` : left.length ? `${title} is open without its code. ${left.length === 1 ? 'This part is' : 'These parts are'} missing: ${listed(left)}.` : `${title} is in your projects.` })));
+      this.leave(() => void s.open(name).then((ok) => s.tell({ text: !ok ? `${title} is in your projects, but it does not open. ${s.problems[0]?.message ?? ''}` : left.length ? `${title} is open without its code. ${left.length === 1 ? 'This part is' : 'These parts are'} missing: ${listed(left)}.` : `${title} is in your projects.${code ? ' From now on its code runs in your studio, with every scene. You can take it out in the Library.' : ''}`, ...(ok && code ? { action: { label: 'Open the Library', run: () => s.views.show('library') } } : {}) })));
     } catch (e) {
       this.set({ busy: null, error: inWords(e) });
       // Without a question on the screen the answer has to stand in the notice.
@@ -72,15 +86,23 @@ export class BringDesk {
     for (const until = performance.now() + LOAD_MS; missing().length && performance.now() < until;) await new Promise((r) => setTimeout(r, 200));
     return missing();
   }
-  /** Gives a saved project to the person as a file, as the browser gives any download. */
-  async saveAsFile(name: string, title: string): Promise<void> {
+  /** Packs a saved project and shows what is in it. Nothing is written before the person has seen that. */
+  async give(name: string, title: string): Promise<void> {
     const { s } = this;
     try {
-      const url = URL.createObjectURL(await (await s.bytes(`/genesis/projects/${encodeURIComponent(name)}`)).blob()), a = Object.assign(document.createElement('a'), { href: url, download: `${name}.genesis` });
-      a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      s.tell({ text: `${name}.genesis is in your downloads.${s.project?.name === name && s.unsaved ? ` It holds the last saved version of ${title}, without your latest changes.` : ''}` });
+      const file = await (await s.bytes(`/genesis/projects/${encodeURIComponent(name)}`)).blob();
+      this.set({ gift: { name, title, file, ...contentsOf(new Uint8Array(await file.arrayBuffer())), behind: s.project?.name === name && s.unsaved } });
     } catch (e) { s.tell({ text: `${title} could not become a file. ${inWords(e)}` }); }
   }
+  /** Writes the file, as the browser writes any download. */
+  download(): void {
+    const { gift } = this;
+    if (!gift) return;
+    const url = URL.createObjectURL(gift.file), a = Object.assign(document.createElement('a'), { href: url, download: `${gift.name}.genesis` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    this.set({ gift: null }); this.s.tell({ text: `${gift.name}.genesis is in your downloads.` });
+  }
+  keepHere(): void { if (this.gift) this.set({ gift: null }); }
 }
 const desks = new WeakMap<Session, BringDesk>();
 export const bringing = (s: Session): BringDesk => { let d = desks.get(s); if (!d) desks.set(s, (d = new BringDesk(s))); return d; };

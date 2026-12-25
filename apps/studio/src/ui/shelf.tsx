@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { defineScene, ref, type AnyGenerator, type SceneDocument, type SceneNode } from '@genesis/sdk';
 import { MODEL } from './model-desk.ts';
+import { MadeCode } from './made.tsx';
 import { Models } from './models.tsx';
 import { Control, Picture, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
@@ -58,6 +59,7 @@ export function Library({ session }: Props): JSX.Element {
   return <div class="library">
     <input type="search" class="text" placeholder="Find a generator" aria-label="Find a generator" value={find} onInput={(e) => setFind(e.currentTarget.value)} />
     <Models session={s} find={find} portrait={(id) => kept(id, () => portrait(s, s.engine.registry.resolve(MODEL), 272, 152, { model: id }, 7.5))} />
+    <MadeCode session={s} find={find} />
     {all.length === 0 && <p class="hint">Nothing matches “{find}”.</p>}
     {all.map((g) => {
       const drawable = Object.values(g.outputs).some((o) => o.type === 'scene') && g.category !== 'lighting' && g.temporal !== 'stateful' && !Object.values(g.inputs).some((i) => !i.optional);

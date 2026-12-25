@@ -5,3 +5,4 @@
 .models .models-error { color: var(--alarm); }
 .models-drop { display: none; position: absolute; inset: 12px; place-items: center; background: #1f1f1fcc; outline: 2px dashed var(--ink); pointer-events: none; z-index: 3; font-size: 15px; }
 .stage.models-over .models-drop { display: grid; } .library.models-over .models { outline: 2px dashed var(--ink); outline-offset: 4px; }
+.models-do { flex-wrap: wrap; } .models-do button { white-space: nowrap; }

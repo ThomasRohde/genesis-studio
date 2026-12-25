@@ -1,3 +1,4 @@
+import type { Diagnostic } from '@genesis/sdk';
 /** Pure words and checks for projects that come from somebody else. */
 export const PROJECT_ENDING = '.genesis';
 export const isProjectFile = (name: string): boolean => name.toLowerCase().endsWith(PROJECT_ENDING);
@@ -18,3 +19,5 @@ export function listed(names: readonly string[], most = 5): string {
   const all = names.map((n) => shortName(n, 60)), shown = all.length > most ? [...all.slice(0, most - 1), `${all.length - most + 1} more`] : all;
   return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
 }
+/** For a project whose code was taken out, or never let in: what is missing, and how it comes back. */
+export const inPlainWords = (d: Diagnostic): Diagnostic => (d.code === 'generator.unknown' && d.message.includes('"made.') ? { severity: 'error', code: d.code, message: `This project needs code that is not in your studio: ${/"(made\.[^"]+)"/.exec(d.message)?.[1] ?? 'unknown'}.`, hint: 'Bring the project in again from its file, and say yes to its code. Code that you took out is kept in packages/library/.removed.' } : d);

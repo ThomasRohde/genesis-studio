@@ -6,6 +6,7 @@ import type { RpcResult } from '@genesis/agent';
 import type { Start } from '@genesis/agent/work';
 import { LOOKS, needsTracing, type FrameView, type Look } from '@genesis/render';
 import { libraryChanged } from '../bridge.ts';
+import { inPlainWords } from './bring-text.ts';
 import { brokenScenes, findScene, isSaved, listScenes, onScenes } from '../scenes.ts';
 import { formatOf, nextFormat, ratioOf } from './format.ts';
 import { GuideLook, TRACED_LOOKS } from './guides.ts';
@@ -189,7 +190,7 @@ export class Session {
       } else this.show(findScene(name), null);
       localStorage.setItem('genesis.scene', name);
       return true;
-    } catch (e) { this.problems = toDiagnostics(e); this.changed(); return false; }
+    } catch (e) { this.problems = toDiagnostics(e).map(inPlainWords); this.changed(); return false; }
   }
   /** Shows a document from its start. */
   private show(d: SceneDocument, project: Project | null): void {

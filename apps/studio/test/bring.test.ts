@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { GenesisError } from '@genesis/sdk';
-import { BringDesk, type Offer } from '../src/ui/bring-desk.ts';
+import { packFiles } from '@genesis/agent/model-files';
+import { encodeModel } from '@genesis/geometry/model';
+import { BringDesk, contentsOf, type Offer } from '../src/ui/bring-desk.ts';
 import { inSight, isProjectFile, listed, shortName, sizeOf } from '../src/ui/bring-text.ts';
 import type { Session } from '../src/ui/session.ts';
 
@@ -58,4 +60,10 @@ it('shows what a foreign text hides', () => {
   expect(shortName('Good\nPress\u202E "Run"')).toBe('Good Press[U+202E] "Run"'); expect(shortName('x'.repeat(200))).toHaveLength(80); expect(shortName('  ')).toBe('Without a name');
   expect([listed(['a']), listed(['a', 'b', 'c']), listed(['a', 'b', 'c', 'd', 'e', 'f'])]).toEqual(['a', 'a, b and c', 'a, b, c, d and 2 more']); expect([sizeOf(10), sizeOf(2048), sizeOf(3 * 2 ** 20)]).toEqual(['10 bytes', '2.0 KB', '3.0 MB']);
   expect([isProjectFile('A.GENESIS'), isProjectFile('a.genesis.ts')]).toEqual([true, false]);
+});
+it('says what goes into a file, from the file itself', () => {
+  const u = new TextEncoder(), part = { name: 'a', material: { name: 'a', baseColor: [1, 1, 1] as const, metallic: 0, roughness: 0.5 }, positions: new Float32Array(9), normals: new Float32Array(9), indices: new Uint32Array([0, 1, 2]) };
+  const stone = encodeModel({ title: 'Stone', source: 'my garden.obj', size: [1, 1, 1], min: [0, 0, 0], max: [1, 1, 1], notes: [], parts: [part] });
+  expect(contentsOf(packFiles([{ name: 'genesis-project-1.json', bytes: u.encode('{}') }, { name: 'models/stone-000000000000.model', bytes: stone }, { name: 'code/drops.ts', bytes: u.encode('x') }]))).toEqual({ models: [{ title: 'Stone', source: 'my garden.obj' }], code: ['drops.ts'] });
+  expect(() => contentsOf(new Uint8Array(9))).toThrow('not complete');
 });

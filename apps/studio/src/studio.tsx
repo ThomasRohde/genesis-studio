@@ -8,6 +8,7 @@ import { findScene, listScenes } from './scenes.ts';
 import { recordShaders } from './code/compiler.ts';
 import { Session } from './ui/session.ts';
 import { App } from './ui/app.tsx';
+import { tellAfter } from './ui/made-desk.ts';
 
 const root = document.getElementById('app')!;
 const token = location.hash.slice(1);
@@ -24,6 +25,7 @@ try {
   engine.open(findScene(listScenes().find((s) => s.name === last)?.name ?? 'perpetual-machine'));
   session = new Session(engine, token);
   await session.resume();
+  tellAfter(session);
   if (token) connectBridge(engine, token, session);
   render(<App session={session} />, root);
   session.run();
