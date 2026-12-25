@@ -23,14 +23,17 @@ export function Film({ session }: { session: Session }): JSX.Element {
     const move = (m: PointerEvent): void => to(m.clientX), up = (): void => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); };
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
   };
-  return (
+  // The names have a column of their own, so that no key ever covers them. Without keys the film takes the whole width.
+  return <div class={s.tracks.length ? 'lanes' : undefined}>
+    {s.tracks.length > 0 && <div class="lane-names">{s.tracks.map((t) => { const name = nameOf(s, t); return <button key={`${t.node}.${t.param}`} class={t.node === s.selected ? 'on' : ''} title={`${name}. Shows its settings.`} onClick={() => s.set({ selected: t.node })}>{name}</button>; })}</div>}
     <div class="rail" ref={rail}>
       <div class="film-hit" onPointerDown={scrub}><Strip session={s} />{d.shots.slice(1).map((x) => <i key={x.id} class="cut" style={{ left: `${(x.start / d.duration) * 100}%` }} />)}</div>
       {s.tracks.map((t) => <Track key={`${t.node}.${t.param}`} session={s} track={t} rail={rail} />)}
       <div class="head" ref={head} />
     </div>
-  );
+  </div>;
 }
+const nameOf = (s: Session, t: ParamTrack): string => { const n = s.document.nodes.find((x) => x.id === t.node)!; return `${n.label ?? n.id}: ${labelOf(t.param, s.generatorOf(n).params[t.param])}`; };
 
 const strips = new Strips(), wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** One strip at a time runs a simulation. A second view of the same strip then finds the pictures. */
@@ -94,7 +97,7 @@ export function Strip({ session: s, view = 'film' }: { session: Session; view?: 
 }
 
 function Track({ session: s, track: t, rail }: { session: Session; track: ParamTrack; rail: { current: HTMLDivElement | null } }): JSX.Element {
-  const node = s.document.nodes.find((n) => n.id === t.node)!, d = s.document.duration, fps = s.document.fps;
+  const name = nameOf(s, t), d = s.document.duration, fps = s.document.fps;
   const move = (index: number) => (e: PointerEvent): void => {
     e.stopPropagation();
     const el = e.currentTarget as HTMLElement, r = rail.current!.getBoundingClientRect(), x0 = e.clientX; let moved = false;
@@ -109,5 +112,5 @@ function Track({ session: s, track: t, rail }: { session: Session; track: ParamT
     const up = (): void => { el.removeEventListener('pointermove', go); el.removeEventListener('pointerup', up); if (!moved) { s.set({ selected: t.node }); s.seek(t.keys[index].t); } };
     el.addEventListener('pointermove', go); el.addEventListener('pointerup', up);
   };
-  return <div class="track"><span>{node.label ?? node.id}: {labelOf(t.param, s.generatorOf(node).params[t.param])}</span>{t.keys.map((k, i) => <button key={i} class="key here" aria-label={`Key at ${k.t.toFixed(2)} s`} style={{ left: `${(k.t / d) * 100}%` }} onPointerDown={move(i)} />)}</div>;
+  return <div class="track">{t.keys.map((k, i) => <button key={i} class="key here" aria-label={`${name}, key at ${k.t.toFixed(2)} s`} style={{ left: `${(k.t / d) * 100}%` }} onPointerDown={move(i)} />)}</div>;
 }
