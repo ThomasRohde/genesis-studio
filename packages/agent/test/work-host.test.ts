@@ -70,6 +70,10 @@ describe('an agent works while a person watches', () => {
   afterEach(async () => { await call(w, 'work.pause', { on: false }); if ((await state()).round) await good(w, 'work.decide', { keep: false }); await w.view.open('calibration'); });
   afterAll(async () => { w?.ws.close(); render?.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); });
 
+  it('hears a client that was busy for a while', async () => {
+    const r = await fetch(`http://127.0.0.1:${at.port}/genesis/ping`, { headers: { authorization: `Bearer ${at.token}` } });
+    expect(r.ok).toBe(true); expect(r.headers.get('keep-alive')).toBeNull(); await r.text();
+  });
   it('takes a task, shows its steps with reasons, and the person takes it all back', async () => {
     const before = light(), waits = good<{ tasks: { task: number }[] }>('codex-1', 'work.wait', { since: (await state()).news, seconds: 20 });
     await expect.poll(async () => (await state()).listening, { timeout: 15_000 }).toBe(1);

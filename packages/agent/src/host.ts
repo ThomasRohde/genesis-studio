@@ -38,6 +38,8 @@ const fail = (code: string, message: string, hint?: string): GenesisError => new
 const say = (...a: unknown[]): void => console.log(new Date().toISOString(), ...a);
 
 const http = createServer((q, r) => void handle(q, r));
+// The client ends an unused connection. When the host does it, a busy client may just be sending its next call on it and loses it.
+http.keepAliveTimeout = 0;
 /** The port of last time, because the browser keeps the layout of the studio and its pictures by address. Another one when it is taken. */
 const PORT_FILE = join(STATE_DIR, 'port'), lastPort = existsSync(PORT_FILE) ? Number(readFileSync(PORT_FILE, 'utf8')) : 0;
 const listen = async (p: number): Promise<void> => { http.listen(p, '127.0.0.1'); await once(http, 'listening'); };
