@@ -1,6 +1,6 @@
 import {
   easeRange, GenesisError, refsOf, resolveParams, toDiagnostics, type AnyGenerator, type Diagnostic, type GeneratorRegistry,
-  type EaseCurve, type NodeRef, type ParamTrack, type SceneDocument, type SceneEdit, type SceneNode,
+  type EaseCurve, type NodeRef, type ParamTrack, type ParamValue, type SceneDocument, type SceneEdit, type SceneNode,
 } from '@genesis/sdk';
 
 const problem = (code: string, message: string, path?: string, hint?: string): Diagnostic => ({ severity: 'error', code, message, ...(path ? { path } : {}), ...(hint ? { hint } : {}) });
@@ -103,6 +103,8 @@ const nodeOf = (doc: SceneDocument, id: string): SceneNode => {
   return n;
 };
 
+const trackOf = (doc: SceneDocument, node: string, param: string): ParamTrack | undefined => doc.tracks?.find((t) => t.node === node && t.param === param);
+
 /** Pure. Returns a new document and never touches the old one. */
 export function applyEdit(doc: SceneDocument, edit: SceneEdit): SceneDocument {
   const swap = (id: string, f: (n: SceneNode) => SceneNode): SceneDocument => { nodeOf(doc, id); return { ...doc, nodes: doc.nodes.map((n) => (n.id === id ? f(n) : n)) }; };
@@ -122,11 +124,53 @@ export function applyEdit(doc: SceneDocument, edit: SceneEdit): SceneDocument {
     case 'update-node': return swap(edit.node, (n) => ({ ...n, ...edit.value, id: n.id }));
     case 'set-track': return { ...doc, tracks: [...(doc.tracks ?? []).filter((t) => t.node !== edit.value.node || t.param !== edit.value.param), edit.value] };
     case 'remove-track': return { ...doc, tracks: (doc.tracks ?? []).filter((t) => t.node !== edit.node || t.param !== edit.param) };
+    case 'set-key': {
+      nodeOf(doc, edit.node);
+      const keys = trackOf(doc, edit.node, edit.param)?.keys ?? [], key = { t: edit.t, value: edit.value, ...(edit.ease === undefined ? {} : { ease: edit.ease }) }, there = keys.find((k) => Math.abs(k.t - edit.t) < 0.5 / doc.fps);
+      return applyEdit(doc, { op: 'set-track', value: { node: edit.node, param: edit.param, keys: there ? keys.map((k) => (k === there ? { ...k, value: edit.value, ...(edit.ease === undefined ? {} : { ease: edit.ease }) } : k)) : [...keys, key].sort((a, b) => a.t - b.t) } });
+    }
+    case 'move-track': {
+      const track = trackOf(doc, edit.node, edit.param), { by } = edit;
+      if (!track) throw new GenesisError(problem('track.none', `"${edit.node}.${edit.param}" has no animation to move`, undefined, 'use set-param'));
+      const sum = (v: ParamValue): ParamValue => {
+        if (typeof v === 'number' && typeof by === 'number') return +(v + by).toPrecision(9);
+        if (Array.isArray(v) && typeof by !== 'number') return v.map((x: number, i) => +(x + by[i]).toPrecision(9)) as unknown as ParamValue;
+        throw new GenesisError(problem('track.by', `"by" does not fit the values of "${edit.node}.${edit.param}"`, undefined, 'give one number for a number, and three for a vector or a colour. Other values cannot move'));
+      };
+      return applyEdit(doc, { op: 'set-track', value: { ...track, keys: track.keys.map((k) => ({ ...k, value: sum(k.value) })) } });
+    }
     case 'set-shots': return { ...doc, shots: edit.value };
     case 'set-output': return { ...doc, output: edit.value };
     case 'set-grade': return { ...doc, grade: { ...doc.grade, ...edit.value } };
     case 'set-scene': return { ...doc, ...edit.value };
   }
+}
+
+const plain = (v: ParamValue): string => (typeof v === 'number' ? String(+v.toPrecision(5)) : JSON.stringify(v));
+/**
+ * Values that these edits set although an animation gives the value, so that they would change nothing in the picture. A value
+ * that is set together with its keys is fine.
+ */
+export function withoutEffect(before: SceneDocument, after: SceneDocument, edits: readonly SceneEdit[]): Diagnostic[] {
+  const own = new Set(edits.flatMap((e) => (e.op === 'set-track' ? [`${e.value.node}.${e.value.param}`] : e.op === 'set-key' || e.op === 'move-track' ? [`${e.node}.${e.param}`] : [])));
+  const set = edits.flatMap((e): { node: string; param: string; value?: ParamValue }[] => {
+    if (e.op === 'set-param') return [e];
+    if (e.op === 'reset-param') return [{ node: e.node, param: e.param }];
+    if (e.op !== 'update-node' || !e.value.params) return [];
+    const old = before.nodes.find((n) => n.id === e.node)?.params ?? {}, now = e.value.params;
+    return [...new Set([...Object.keys(old), ...Object.keys(now)])].filter((k) => JSON.stringify(old[k]) !== JSON.stringify(now[k])).map((param) => ({ node: e.node, param, ...(now[param] === undefined ? {} : { value: now[param] }) }));
+  });
+  return set.flatMap(({ node, param, value }) => {
+    const track = trackOf(before, node, param), id = `${node}.${param}`;
+    if (!track || !trackOf(after, node, param) || own.has(id)) return [];
+    const at = `"node":"${node}","param":"${param}"`, first = track.keys[0], { value: v } = first;
+    const by = typeof v === 'number' && typeof value === 'number' ? plain(value - v) : Array.isArray(v) && Array.isArray(value) ? JSON.stringify(v.map((x: number, i) => +((value[i] as number) - x).toPrecision(5))) : typeof v === 'number' ? '1' : null;
+    return [problem('track.wins', `an animation of ${track.keys.length} keys gives "${id}" its value (${plain(v)} at ${first.t} s), so a value that you set would change nothing. No edit was made`, undefined, [
+      ...(by === null ? [] : [`to move the whole animation: {"op":"move-track",${at},"by":${by}}`]),
+      `to change it at one time: {"op":"set-key",${at},"t":${first.t},"value":${value === undefined ? plain(v) : plain(value)}}`,
+      `for one value all the time: {"op":"remove-track",${at}} and then set-param`,
+    ].join('; '))];
+  });
 }
 
 export interface HistoryEntry { readonly label: string; readonly author: string; readonly at: number; readonly document: SceneDocument; /** One press of the pointer. Its edits are one step. */ readonly gesture?: number }
@@ -167,6 +211,8 @@ export function describeEdits(edits: readonly SceneEdit[]): string {
     case 'update-node': return `Update ${e.node}`;
     case 'set-track': return `Animate ${e.value.node}.${e.value.param}`;
     case 'remove-track': return `Stop animating ${e.node}.${e.param}`;
+    case 'set-key': return `Set ${e.node}.${e.param} at ${+e.t.toFixed(2)} s`;
+    case 'move-track': return `Move the animation of ${e.node}.${e.param}`;
     case 'set-shots': return 'Edit shots';
     case 'set-output': return 'Change output';
     case 'set-grade': return `Grade: ${Object.keys(e.value).join(', ')}`;

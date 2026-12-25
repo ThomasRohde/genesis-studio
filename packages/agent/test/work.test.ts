@@ -51,6 +51,9 @@ describe('what differs between two scenes', () => {
     expect(said(steps[2][1])).toEqual(['Key light, key: 12 to usual value']);
     expect(said(steps[3][1])).toEqual(['Key light, key: animated with 1 key']);
     expect(said([{ op: 'update-node', node: 'gear', value: { enabled: true } }])).toEqual(['gear: shown']);
+    const b = after(a, [{ op: 'set-track', value: { node: 'gear', param: 'teeth', keys: [{ t: 0, value: 20 }, { t: 2, value: 30 }] } }]), then = (e: SceneEdit): string[] => changesOf(b, after(b, [e])).map((c) => changeText(c));
+    expect(then({ op: 'move-track', node: 'gear', param: 'teeth', by: 4 })).toEqual(['whole animation +4']);
+    expect(then({ op: 'set-key', node: 'gear', param: 'teeth', t: 2, value: 34 })).toEqual(['keys changed']);
   });
 });
 

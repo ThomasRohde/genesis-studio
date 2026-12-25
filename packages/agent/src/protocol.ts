@@ -28,6 +28,8 @@ export const editSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('update-node'), node: z.string(), value: node.omit({ id: true }).partial() }),
   z.object({ op: z.literal('set-track'), value: track }),
   z.object({ op: z.literal('remove-track'), node: z.string(), param: z.string() }),
+  z.object({ op: z.literal('set-key').describe('The value of an animated parameter at one time. Without an animation it starts one.'), node: z.string(), param: z.string(), t: z.number().min(0), value, ease: ease.optional() }),
+  z.object({ op: z.literal('move-track').describe('Moves a whole animation and keeps its shape.'), node: z.string(), param: z.string(), by: z.union([z.number(), triple]).describe('Added to every key.') }),
   z.object({ op: z.literal('set-shots'), value: z.array(shot) }),
   z.object({ op: z.literal('set-output'), value: z.array(nodeRef) }),
   z.object({ op: z.literal('set-grade'), value: z.object({ exposure: z.number(), contrast: z.number(), saturation: z.number(), temperature: z.number(), bloom: z.number(), vignette: z.number(), grain: z.number() }).partial() }),

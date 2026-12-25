@@ -88,6 +88,10 @@ export type SceneEdit =
   | { readonly op: 'update-node'; readonly node: string; readonly value: Partial<Omit<SceneNode, 'id'>> }
   | { readonly op: 'set-track'; readonly value: ParamTrack }
   | { readonly op: 'remove-track'; readonly node: string; readonly param: string }
+  /** The value at one time, as a key. It takes the place of a key on the same frame. */
+  | { readonly op: 'set-key'; readonly node: string; readonly param: string; readonly t: number; readonly value: ParamValue; readonly ease?: Ease }
+  /** Adds `by` to every key, so that the whole animation moves and keeps its shape. */
+  | { readonly op: 'move-track'; readonly node: string; readonly param: string; readonly by: number | readonly [number, number, number] }
   | { readonly op: 'set-shots'; readonly value: readonly Shot[] }
   | { readonly op: 'set-output'; readonly value: readonly NodeRef[] }
   | { readonly op: 'set-grade'; readonly value: Partial<Grade> }

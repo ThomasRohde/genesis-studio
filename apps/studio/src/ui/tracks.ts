@@ -48,6 +48,12 @@ export function moveKeys(keys: readonly Keyframe[], picked: ReadonlySet<number>,
   }), l);
 }
 
+/** Moves the whole curve so that it has the value `to` where it has `now`. It keeps its shape and stops at the limits. */
+export function shiftKeys(keys: readonly Keyframe[], now: ParamValue, to: ParamValue, time: { readonly fps: number; readonly duration: number }, l: Limits): Keyframe[] {
+  const a = partsOf(now), b = partsOf(to), all = new Set(keys.keys());
+  return a.reduce<Keyframe[]>((list, x, part) => moveKeys(list, all, { dt: 0, dv: b[part] - x, part }, time, l), [...keys]);
+}
+
 /** Moves one handle of the way from key `i` to the next. `end` 0 is the handle at the first key. */
 export function moveHandle(keys: readonly Keyframe[], i: number, end: 0 | 1, x: number, y: number, l: Limits): Keyframe[] {
   const h = handlesOf(keys[i].ease);

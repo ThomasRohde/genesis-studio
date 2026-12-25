@@ -66,6 +66,8 @@ const CHANGES = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'scene.open',
 const LOOKS: Readonly<Record<string, LookStep['what']>> = { 'render.frame': 'frame', 'render.sheet': 'sheet', 'render.video': 'film' };
 /** Code of the refusal when a draft does not work. */
 const TRIAL = 'source.trial';
+/** The view shows so many rounds. Of older ones only the beginning of a long report stays. */
+const KEPT_REPORTS = 12;
 const LIMIT = 500, UNDONE = 'with undo';
 
 export class WorkDesk {
@@ -378,7 +380,7 @@ export class WorkDesk {
         } catch { left.push(x.path); }
       }
       const { round } = s;
-      s.past = [...s.past, { at: Date.now(), words: round!.words, verdict: keep ? 'kept' as const : 'undone' as const, steps: s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50);
+      s.past = [...s.past, { at: Date.now(), words: round!.words, verdict: keep ? 'kept' as const : 'undone' as const, steps: s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
       Object.assign(s, { round: null, status: 'idle', says: null, focus: null, draft: null, held: {}, steps: [] });
       this.tell(keep ? 'The person kept the round. It is finished.' : 'The person took the whole round back. It is finished.');
       return { verdict: keep ? 'kept' : 'undone', left: [...new Set(left)] };

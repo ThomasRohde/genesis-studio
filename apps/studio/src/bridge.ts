@@ -1,5 +1,5 @@
 import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument, type SceneEdit } from '@genesis/sdk';
-import { applyEdit, checkLoop, validateDocument, type Engine, type History } from '@genesis/runtime';
+import { applyEdit, checkLoop, validateDocument, type Engine, type History, withoutEffect } from '@genesis/runtime';
 import { inspectCamera, inspectSight, objectsOf } from '@genesis/library';
 import type { CommandInput, PageRender, PageRenderResult, RpcResult } from '@genesis/agent';
 import type { Start } from '@genesis/agent/work';
@@ -70,7 +70,10 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
     if (e && e.author !== me) throw new GenesisError({ severity: 'error', code: 'step.not-yours', message: `the ${what} step was made by ${e.author === 'you' ? 'the person' : 'somebody else'}, so you cannot take it over`, hint: 'scene.history shows who did what. Change values with scene.edit instead' });
   };
   const pick = (scene?: string, edits?: readonly unknown[], given?: SceneDocument): SceneDocument => {
-    const doc = plainEdits((edits ?? []) as SceneEdit[]).reduce(applyEdit, given ?? (scene ? findScene(scene) : engine.document));
+    const from = given ?? (scene ? findScene(scene) : engine.document), doc = plainEdits((edits ?? []) as SceneEdit[]).reduce(applyEdit, from);
+    // A value under an animation would change nothing. In a trial nobody would know why, so it is refused there too.
+    const silent = withoutEffect(from, doc, (edits ?? []) as SceneEdit[]);
+    if (silent.length) throw new GenesisError(silent);
     const errors = validateDocument(doc, engine.registry).filter((d) => d.severity === 'error');
     if (errors.length) throw new GenesisError(errors);
     return doc;
@@ -90,11 +93,10 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
     },
     'scene.get': () => engine.document,
     'scene.edit': ({ edits, label }: CommandInput<'scene.edit'>) => {
+      pick(undefined, edits);
       engine.edit(edits as SceneEdit[], me, label);
-      const h = engine.timeline, tracks = engine.document.tracks ?? [];
-      // Without this note the edit seems to do nothing, because the keys win.
-      const hidden = (edits as SceneEdit[]).flatMap((x) => (x.op === 'set-param' && tracks.some((t) => t.node === x.node && t.param === x.param) ? [`${x.node}.${x.param}`] : []));
-      return { applied: edits.length, step: h.cursor, label: h.entries[h.cursor].label, ...(hidden.length ? { note: `${hidden.join(', ')} has keys, and they win over the value you set. Use set-track or remove-track.` } : {}) };
+      const h = engine.timeline;
+      return { applied: edits.length, step: h.cursor, label: h.entries[h.cursor].label };
     },
     'scene.undo': () => { const h = engine.timeline; if (h.cursor > 0) mine(h.entries[h.cursor], 'last'); return { undone: engine.undo() }; },
     'scene.redo': () => { const h = engine.timeline; mine(h.entries[h.cursor + 1], 'next'); return { redone: engine.redo() }; },

@@ -46,6 +46,7 @@ describe('commands', () => {
       'add-node': { op: 'add-node', value: { id: 'a', generator: 'x.y@1', label: 'l', params: { p: 1, q: 'w', r: true }, inputs: { i: { node: 'b', output: 'o' }, j: [{ node: 'b', output: 'o' }] }, seed: 1, enabled: false } },
       'remove-node': { op: 'remove-node', node: 'a' }, 'update-node': { op: 'update-node', node: 'a', value: { seed: 2 } },
       'set-track': { op: 'set-track', value: { node: 'a', param: 'p', keys: [{ t: 0, value: 1, ease: 'hold' }] } }, 'remove-track': { op: 'remove-track', node: 'a', param: 'p' },
+      'set-key': { op: 'set-key', node: 'a', param: 'p', t: 1, value: 2, ease: 'in' }, 'move-track': { op: 'move-track', node: 'a', param: 'p', by: [1, 0, 0] },
       'set-shots': { op: 'set-shots', value: [{ id: 's', start: 0, end: 1, camera: { node: 'c', output: 'camera' }, label: 'l' }] }, 'set-output': { op: 'set-output', value: [{ node: 'a', output: 'scene' }] },
       'set-grade': { op: 'set-grade', value: { exposure: 1, contrast: 1, saturation: 1, temperature: 0, bloom: 0, vignette: 0, grain: 0 } },
       'set-scene': { op: 'set-scene', value: { name: 'n', title: 't', description: 'd', seed: 1, duration: 1, fps: 24, loop: true, shutter: 0.5, metresPerUnit: 1 } },

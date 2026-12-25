@@ -3,6 +3,7 @@ import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import type { About, EditStep, LookStep, Note, SourceStep, Step, WorkView } from '@genesis/agent/work';
 import { Agent as SoundAgent, statusOf as soundStatus, useRoom } from '../sound/panels.tsx';
 import { AgentStart, chosenProgram, hasEnded, nameOfAgent, startChosen } from './agent-start.tsx';
+import { Says } from './says.tsx';
 import { Dialog, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
 import { showRender } from './renders.tsx';
@@ -67,7 +68,7 @@ function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
     {v.tasks.length > 0 && <section><h3>Waiting</h3><ul class="agent-tasks">{v.tasks.map((t) => <li key={t.n}><p>{t.text}</p>{t.about?.node && <small>About {w.labels(t.about.node) ?? t.about.node}</small>}<button disabled={w.busy} onClick={() => void w.act('work.drop', { task: t.n })}>Remove</button></li>)}</ul></section>}
     {v.listening === 0 && <section><h3>{chosenProgram(s) ? 'Give a task' : 'Start an agent'}</h3><p class="hint">{chosenProgram(s) ? `Write what you want below. The studio then starts ${chosenProgram(s)!.name}, and you see here what it does. It can change the scene, write new generators, and render. You can take every change back.` : 'Open your agent in the project folder and say: "Work in Genesis Studio and wait for my tasks." You then see here what it does.'}</p></section>}
     {v.listening > 0 && v.tasks.length === 0 && <p class="hint">Write what you want below. The agent works in the open scene, {s.document.title}. You can watch, stop it and change things yourself at any time.</p>}
-    {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small>{p.left && <small>These files stay, because they changed again or the scene needs them: {p.left.map((f) => f.split('/').at(-1)).join(', ')}</small>}</li>)}</ul></section>}
+    {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small>{p.says && <Says text={p.says} title={p.words ?? 'What the agent said'} closed />}{p.left && <small>These files stay, because they changed again or the scene needs them: {p.left.map((f) => f.split('/').at(-1)).join(', ')}</small>}</li>)}</ul></section>}
   </>;
 }
 
@@ -118,7 +119,7 @@ function LookRow({ s, w, x }: { s: Session; w: Work; x: LookStep }): JSX.Element
 }
 function NoteRow({ w, n }: { w: Work; n: Note }): JSX.Element {
   return <li class="agent-note"><time>{timeOf(n.at)}</time><p>{n.text}</p>{n.about?.node && <small>About {w.labels(n.about.node) ?? n.about.node}</small>}
-    {n.answer !== undefined ? <blockquote>{n.answer}</blockquote> : <small>{n.read ? 'The agent has read this.' : 'Not read yet.'}</small>}</li>;
+    {n.answer !== undefined ? <blockquote><Says text={n.answer} title={n.text} /></blockquote> : <small>{n.read ? 'The agent has read this.' : 'Not read yet.'}</small>}</li>;
 }
 
 /** What the person changed during the round. The agent leaves it alone. */
@@ -132,7 +133,7 @@ function Yours({ w, v }: { w: Work; v: WorkView }): JSX.Element | null {
 function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; changed: boolean }): JSX.Element {
   const [sure, setSure] = useState(false), review = v.status === 'review', before = s.comparing !== null, code = v.steps.some((x) => x.kind === 'source' && x.state === 'done');
   return <section class={`agent-decide${review ? ' review' : ''}`}>
-    {review && <p>{v.says}</p>}
+    {review && v.says && <Says text={v.says} title={v.round?.words ?? 'What the agent says'} />}
     {sure ? <><p>This takes back every change of the agent in this round. What you changed yourself stays.</p><p class="actions"><button disabled={w.busy} onClick={() => void w.act('work.decide', { keep: false })}>Take everything back</button><button onClick={() => setSure(false)}>Cancel</button></p></>
       : <p class="actions"><button class={review ? 'main' : ''} disabled={w.busy} onClick={() => void w.act('work.decide', { keep: true })}>{changed ? 'Keep' : 'Done'}</button>{changed && <button disabled={w.busy} onClick={() => setSure(true)}>Undo all</button>}
         {w.canCompare && w.changed.size > 0 && <button aria-pressed={before} title={code ? 'Shows the settings from before. Changes in code stay visible.' : 'Shows the scene as it was before this round'} onClick={() => w.compare(!before)}>Before</button>}</p>}

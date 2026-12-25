@@ -1,6 +1,6 @@
 import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
-import { DEFAULT_GRADE, resolveParams, type Grade, type NodeRef, type ParamDef, type SceneNode } from '@genesis/sdk';
+import { DEFAULT_GRADE, resolveParams, type Grade, type NodeRef, type ParamDef, type ParamValue, type SceneNode } from '@genesis/sdk';
 import { removal } from './handles.ts';
 import { Control, NumberField, useSession } from './parts.tsx';
 import './inspector.css';
@@ -67,7 +67,7 @@ export function Inspector({ session }: { session: Session }): JSX.Element {
     {[...groups].map(([name, list]) => <section key={name}><h3>{name}</h3>{list.map(([k, d]) => {
       const changed = JSON.stringify(values[k]) !== JSON.stringify(d.default), label = labelOf(k, d), key = s.keyAt(n.id, k), work = workOf(s).changed.get(`${n.id}.${k}`);
       return <div class={`row${changed ? ' changed' : ''}`} key={k} title={d.description}>
-        <span onDblClick={() => changed && s.edit([{ op: 'reset-param', node: n.id, param: k }])}>{label}{'unit' in d && d.unit ? <small> {d.unit}</small> : null}{work && <i class="work-mark" title={`Changed in this round of work: ${work}`} />}</span>
+        <span onDblClick={() => (key !== 'none' ? s.setParam(n, k, d.default as ParamValue) : changed && s.edit([{ op: 'reset-param', node: n.id, param: k }]))}>{label}{'unit' in d && d.unit ? <small> {d.unit}</small> : null}{key !== 'none' && <small class="animated" title="Keys on the timeline give this value. A change here adds a key at this moment, or moves the whole animation."> animated</small>}{work && <i class="work-mark" title={`Changed in this round of work: ${work}`} />}</span>
         <Control def={d} value={s.valueOf(n, k)} label={label} onChange={(v) => s.setParam(n, k, v)} />
         {d.live && d.type !== 'text' && <button class={`key ${key}`} aria-label={key === 'here' ? `Remove the key for ${label}` : `Set a key for ${label}`} title={key === 'here' ? 'Remove this key' : 'Set a key here'} onClick={() => s.toggleKey(n, k)} />}
       </div>;

@@ -80,6 +80,12 @@ export function placeName(place: string, labels: (node: string) => string | unde
 }
 const figure = (x: unknown): string => (typeof x === 'number' ? String(+x.toPrecision(4)) : typeof x === 'boolean' ? (x ? 'on' : 'off') : Array.isArray(x) ? x.map(figure).join(', ') : String(x));
 /** What happened there, such as "2 to 3.5". `usual` knows the value of a setting that nobody set. */
+/** How far a whole animation moved, or null when more than that changed. */
+function shifted(was: ParamTrack['keys'], now: ParamTrack['keys']): string | null {
+  if (was.length !== now.length || was.some((k, i) => k.t !== now[i].t || !same(k.ease, now[i].ease) || typeof k.value !== 'number' || typeof now[i].value !== 'number')) return null;
+  const by = now.map((k, i) => (k.value as number) - (was[i].value as number)), [first] = by;
+  return first !== 0 && by.every((x) => Math.abs(x - first) <= 1e-6 * Math.max(1, Math.abs(first))) ? `whole animation ${first > 0 ? '+' : ''}${figure(+first.toPrecision(5))}` : null;
+}
 export function changeText(c: Change, usual: (place: string) => unknown = () => undefined): string {
   if (c.place === '~shots') { const a = (c.was as Shot[]).length, b = (c.now as Shot[]).length; return a === b ? 'changed' : `${a} to ${b}`; }
   if (c.place === '~output') return 'changed';
@@ -92,7 +98,7 @@ export function changeText(c: Change, usual: (place: string) => unknown = () => 
     return same(a.inputs, b.inputs) ? 'changed' : 'connected differently';
   }
   const a = (c.was ?? {}) as Setting, b = (c.now ?? {}) as Setting;
-  if (b.track) return a.track ? 'keys changed' : `animated with ${b.track.keys.length} ${b.track.keys.length === 1 ? 'key' : 'keys'}`;
+  if (b.track) return a.track ? shifted(a.track.keys, b.track.keys) ?? 'keys changed' : `animated with ${b.track.keys.length} ${b.track.keys.length === 1 ? 'key' : 'keys'}`;
   if (a.track) return 'no longer animated';
   const said = (x: Setting): string => { const v = x.value ?? usual(c.place); return v === undefined ? 'usual value' : figure(v); };
   return `${said(a)} to ${said(b)}`;

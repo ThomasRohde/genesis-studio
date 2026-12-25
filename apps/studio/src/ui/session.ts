@@ -1,3 +1,4 @@
+import { limitsOf, partsOf, shiftKeys } from './tracks.ts';
 import { defineScene, GenesisError, ref, resolveParams, toDiagnostics, sampleTrack, type AnyGenerator, type Diagnostic, type ParamDef, type ParamTrack, type ParamValue, type SceneDocument, type SceneEdit, type SceneNode, type SceneValue, type Shot } from '@genesis/sdk';
 import type { ComponentChild } from 'preact';
 import type { CookedScene, Engine } from '@genesis/runtime';
@@ -82,7 +83,7 @@ export class Session {
   writing: 'code' | 'sketch' = 'code';
   write(where: 'code' | 'sketch'): void { if (this.writing !== where) { this.writing = where; this.changed(); } }
   /** Said once about something that happened outside this window. */
-  notice: { text: string; action?: { label: string; run: () => void } } | null = null;
+  notice: { text: string; action?: { label: string; run: () => void }; /** It goes by itself, also with its button. */ brief?: boolean } | null = null;
   /** Shader programs of a draft, already limited, that replace those of the scene in this window only. */
   private draft: { programs: ReadonlyMap<string, string>; revision: number } | null = null;
   private drafts = 0;
@@ -164,8 +165,10 @@ export class Session {
   // ---------------------------------------------------------------- document
   /** Hears what the person changes, also with undo. The view of the agent's work sets it. */
   onEdit: ((before: SceneDocument, after: SceneDocument) => void) | null = null;
-  undo(): void { const before = this.document; if (this.engine.undo()) this.onEdit?.(before, this.document); }
-  redo(): void { const before = this.document; if (this.engine.redo()) this.onEdit?.(before, this.document); }
+  undo(): void { this.stale(); const before = this.document; if (this.engine.undo()) this.onEdit?.(before, this.document); }
+  /** A word about the last change is wrong as soon as that change is taken back. */
+  private stale(): void { if (this.notice?.brief) this.tell(null); }
+  redo(): void { this.stale(); const before = this.document; if (this.engine.redo()) this.onEdit?.(before, this.document); }
   /** An earlier state of the open scene that the picture shows instead. Nothing else changes. */
   comparing: SceneDocument | null = null;
   compare(d: SceneDocument | null): void { this.comparing = d; this.touched = performance.now(); this.drawn = ''; this.changed(); }
@@ -237,7 +240,7 @@ export class Session {
   }
   tell(notice: Session['notice']): void {
     this.notice = notice; this.changed();
-    if (notice && !notice.action) setTimeout(() => { if (this.notice === notice) this.tell(null); }, 5000);
+    if (notice && (!notice.action || notice.brief)) setTimeout(() => { if (this.notice === notice) this.tell(null); }, notice.action ? 12_000 : 5000);
   }
   private told = '';
   private tellBroken(): void {
@@ -376,10 +379,32 @@ export class Session {
   setParam(n: SceneNode, param: string, value: ParamValue): boolean { return this.setParams(n, { [param]: value }); }
   /** Several values as one step in the history. */
   setParams(n: SceneNode, values: Readonly<Record<string, ParamValue>>, label?: string): boolean {
-    return this.edit(Object.entries(values).map(([param, value]): SceneEdit => {
+    const { params } = this.generatorOf(n), animated = Object.keys(values).filter((param) => this.document.tracks?.some((t) => t.node === n.id && t.param === param));
+    const moves = (param: string): boolean => this.whole.has(`${n.id}.${param}`) && partsOf(values[param]).length > 0;
+    // While the film runs, every step of a slider would leave a key behind.
+    if (animated.length && this.playing) this.set({ playing: false });
+    const done = this.edit(Object.entries(values).map(([param, value]): SceneEdit => {
       const track = this.document.tracks?.find((t) => t.node === n.id && t.param === param);
-      return track ? { op: 'set-track', value: { ...track, keys: this.withKey(track.keys, value) } } : { op: 'set-param', node: n.id, param, value };
+      if (!track) return { op: 'set-param', node: n.id, param, value };
+      return { op: 'set-track', value: { ...track, keys: moves(param) ? shiftKeys(track.keys, this.valueOf(n, param), value, this.document, limitsOf(params[param])) : this.withKey(track.keys, value) } };
     }), label);
+    if (done && animated.length) this.tellAnimated(n, animated, moves(animated[0]));
+    return done;
+  }
+  /** Animated values, as `node.param`, that the person wants to move with their whole animation. */
+  private readonly whole = new Set<string>();
+  /** An animated value changes only at this moment, or everywhere. The person has to know which, and can have the other. */
+  private tellAnimated(n: SceneNode, animated: readonly string[], all: boolean): void {
+    // A question that waits for an answer stays.
+    if (this.notice?.action && !this.notice.brief) return;
+    const { params } = this.generatorOf(n), name = `${n.label ?? n.id}: ${animated.map((k) => labelOf(k, params[k])).join(', ')}`, after = this.document, can = animated.every((k) => partsOf(this.valueOf(n, k)).length > 0);
+    const other = (): void => {
+      const want = Object.fromEntries(animated.map((k) => [k, this.valueOf(n, k)]));
+      for (const k of animated) if (all) this.whole.delete(`${n.id}.${k}`); else this.whole.add(`${n.id}.${k}`);
+      // The step that was just made gives way to the other one. After more steps the choice counts from the next change on.
+      if (this.document === after) { this.undo(); const now = this.document.nodes.find((x) => x.id === n.id); if (now) this.setParams(now, want); }
+    };
+    this.tell({ brief: true, text: all ? `${name} is animated. The whole animation moved.` : `${name} is animated. It changed only at ${+this.snapped.toFixed(2)} s.`, ...(can ? { action: { label: all ? 'Change only this moment' : 'Move the whole animation', run: other } } : {}) });
   }
   private get frameStep(): number { return 1 / this.document.fps; }
   private withKey<K extends { t: number; value: ParamValue }>(keys: readonly K[], value: ParamValue): K[] {

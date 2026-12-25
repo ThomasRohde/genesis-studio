@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ease, easeRange, type EaseCurve, type Keyframe } from '@genesis/sdk';
-import { addKey, fitEase, handlesOf, HANDLES, moveHandle, moveKeys, ticks } from '../src/ui/tracks.ts';
+import { addKey, fitEase, handlesOf, HANDLES, moveHandle, moveKeys, shiftKeys, ticks } from '../src/ui/tracks.ts';
 
 const keys: Keyframe[] = [{ t: 0, value: 0 }, { t: 1, value: 5 }, { t: 2, value: 8 }, { t: 4, value: 2 }];
 const time = { fps: 24, duration: 4 }, limits = { min: 0, max: 10, whole: false };
@@ -54,4 +54,16 @@ it('labels axes with round numbers', () => {
   expect(ticks(0, 24, 6)).toEqual([0, 5, 10, 15, 20]);
   expect(ticks(-0.31, 0.29, 4)).toEqual([-0.2, 0, 0.2]);
   expect(ticks(3, 3, 5)).toEqual([]);
+});
+
+describe('moving a whole animation', () => {
+  it('goes by the change at this moment, keeps its shape and stops at the limits', () => {
+    expect(shiftKeys(keys, 5, 6, time, limits).map((k) => k.value)).toEqual([1, 6, 9, 3]);
+    expect(shiftKeys(keys, 5, 10, time, limits).map((k) => k.value)).toEqual([2, 7, 10, 4]);
+    expect(shiftKeys(keys, 5, 6, time, limits).map((k) => k.t)).toEqual([0, 1, 2, 4]);
+  });
+  it('moves each part of a vector', () => {
+    const v: Keyframe[] = [{ t: 0, value: [0, 1, 2] }, { t: 1, value: [3, 4, 5] }];
+    expect(shiftKeys(v, [0, 1, 2], [1, 1, 0], time, { min: -10, max: 10, whole: false }).map((k) => k.value)).toEqual([[1, 1, 0], [4, 4, 3]]);
+  });
 });
