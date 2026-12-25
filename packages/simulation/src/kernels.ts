@@ -23,7 +23,7 @@ export class Store {
 
   buffer(label: string, bytes: number, usage: GPUBufferUsageFlags = 0): GPUBuffer {
     const { maxStorageBufferBindingSize: limit } = this.device.limits;
-    if (bytes > limit) throw new GenesisError({ severity: 'error', code: 'gpu.limit', message: `${label} needs ${bytes} bytes, but maxStorageBufferBindingSize is ${limit}`, hint: 'use fewer bodies or a coarser grid' });
+    if (bytes > limit) throw new GenesisError({ severity: 'error', code: 'gpu.limit', message: `this simulation needs ${Math.ceil(bytes / 2 ** 20)} MB in one piece for "${label}", and this graphics card allows ${Math.floor(limit / 2 ** 20)} MB`, hint: 'use fewer bodies or a coarser grid' });
     const b = this.device.createBuffer({ label, size: Math.max(16, Math.ceil(bytes / 4) * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC | usage });
     this.scope.own(() => b.destroy());
     this.bytes += b.size;

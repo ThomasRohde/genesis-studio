@@ -142,17 +142,18 @@ export class PathTracer {
     const programs = programsOf(scene), implicits = implicitsOf(scene), traced = tracedOf(scene);
     const external = tracedBuffers(traced).length, limit = this.gpu.device.limits.maxStorageBuffersPerShaderStage, OWN = OWN_STORAGE_BUFFERS + (atlas ? MAP_STORAGE_BUFFERS : 0);
     const own = atlas ? (this.mapLayout ??= this.ownLayout([6, 7])) : this.plainLayout, flagsOf = (s: InstanceSet): number => (mapped(s) ? mapFlags(s.material, atlas) : 0), holes = scene.instances.some((s) => (flagsOf(s) & 64) !== 0);
-    if (OWN + external > limit) throw new GenesisError({ severity: 'error', code: 'gpu.limit', message: `the scene's traced shapes bind ${external} storage buffers and the path tracer ${OWN}, but maxStorageBuffersPerShaderStage is ${limit}`, hint: 'merge buffers or use fewer traced shapes' });
+    const environment = scene.environment ?? DEFAULT_ENVIRONMENT, lit = (scene.beams?.length ?? 0) > 0, glow = lit && scene.medium !== undefined && scene.beamRegion !== undefined;
+    // The photon pass binds two buffers beside those of the scene.
+    const need = OWN + external + (lit ? 2 : 0);
+    if (need > limit) throw new GenesisError({ severity: 'error', code: 'gpu.limit', message: `this scene needs ${need} storage buffers at once${external ? ` (${external} for its traced shapes)` : ''}, and this graphics card allows ${limit}`, hint: external ? 'it needs a stronger card, or fewer traced shapes' : 'it needs a stronger card, or a scene without images and beams' });
     let layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own] }), tracedLayout: GPUBindGroupLayout | null = null;
     if (external > 0) {
       tracedLayout = this.gpu.device.createBindGroupLayout({ label: 'traced shapes', entries: Array.from({ length: external }, (_, binding) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' as const } })) });
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout] });
     }
-    const environment = scene.environment ?? DEFAULT_ENVIRONMENT, lit = (scene.beams?.length ?? 0) > 0, glow = lit && scene.medium !== undefined && scene.beamRegion !== undefined;
     if (lit) await (this.photons ??= new LightTracer(this.gpu)).prepare(scene, own, tracedLayout, { programs, environment, implicits, traced, maps: atlas !== null, holes });
     this.glowLayout = null; this.glowBind = null;
     if (glow) {
-      if (OWN + external + 1 > limit) throw new GenesisError({ severity: 'error', code: 'gpu.limit', message: `traced shapes bind ${external} storage buffers, and the path tracer ${OWN + 1} with a beam region, but maxStorageBuffersPerShaderStage is ${limit}`, hint: 'leave out the beam region or merge buffers' });
       const at = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } });
       this.glowLayout = this.gpu.device.createBindGroupLayout({ label: 'beam region', entries: [at(0, 'uniform'), at(1, 'read-only-storage')] });
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout ?? this.gpu.device.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), this.glowLayout] });
@@ -228,6 +229,7 @@ export class PathTracer {
     const guideBytes = width * height * (this.lit ? 80 : this.scene?.medium ? 48 : 32);   // a medium adds one plane for the light it scatters, and beams two more
     if (width !== this.width || height !== this.height || !this.accum || this.guide?.size !== guideBytes) {
       g.free(this.accum, this.guide);
+      this.accum = this.guide = null;   // the card may refuse the next ones
       this.accum = g.storage('pt accumulation', width * height * 16, GPUBufferUsage.COPY_SRC);
       this.guide = g.storage('pt guides', guideBytes, GPUBufferUsage.COPY_SRC);
       this.width = width; this.height = height;

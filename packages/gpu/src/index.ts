@@ -25,6 +25,8 @@ export class Scope implements ResourceScope {
 
 const OPTIONAL: readonly GPUFeatureName[] = ['timestamp-query', 'float32-filterable', 'float32-blendable', 'shader-f16', 'subgroups' as GPUFeatureName, 'rg11b10ufloat-renderable', 'bgra8unorm-storage', 'texture-compression-bc'];
 
+const megabytes = (n: number): string => `${Math.ceil(n / 2 ** 20)} MB`;
+
 /** One device shared by every backend. Tracks memory, compiles shaders with readable errors and reports device loss. */
 export class Gpu {
   readonly device: GPUDevice;
@@ -48,7 +50,7 @@ export class Gpu {
   }
 
   static async request(onLost?: (reason: string, message: string) => void): Promise<Gpu> {
-    if (!('gpu' in navigator) || !navigator.gpu) throw new GenesisError({ severity: 'error', code: 'gpu.unavailable', message: 'this browser has no WebGPU', hint: 'use a current Chrome or Edge. Genesis never falls back to WebGL' });
+    if (!('gpu' in navigator) || !navigator.gpu) throw new GenesisError({ severity: 'error', code: 'gpu.unavailable', message: 'this browser has no WebGPU', hint: 'use a current Chrome or Edge with hardware acceleration on. Genesis never falls back to WebGL' });
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) throw new GenesisError({ severity: 'error', code: 'gpu.no-adapter', message: 'WebGPU found no adapter', hint: 'check chrome://gpu for a blocked driver' });
     const l = adapter.limits;
@@ -61,7 +63,7 @@ export class Gpu {
         maxComputeWorkgroupStorageSize: l.maxComputeWorkgroupStorageSize, maxComputeInvocationsPerWorkgroup: l.maxComputeInvocationsPerWorkgroup,
         maxStorageTexturesPerShaderStage: l.maxStorageTexturesPerShaderStage, maxColorAttachmentBytesPerSample: l.maxColorAttachmentBytesPerSample,
       },
-    });
+    }).catch((e: unknown) => { throw new GenesisError({ severity: 'error', code: 'gpu.no-device', message: e instanceof Error ? e.message : String(e), hint: 'close other programs that use the graphics card, or update its driver' }); });
     const gpu = new Gpu(adapter, device);
     void device.lost.then((e) => { if (e.reason !== 'destroyed') onLost?.(e.reason, e.message); });
     return gpu;
@@ -89,8 +91,11 @@ export class Gpu {
     this.live.set(buffer, buffer.size);
     return buffer;
   }
+  /** Throws when the card allows no buffer of that size for a shader. A card would only refuse it later, with a black picture. */
   storage(label: string, data: ArrayBufferView<ArrayBuffer> | number, extra: GPUBufferUsageFlags = 0): GPUBuffer {
-    const b = this.buffer(label, typeof data === 'number' ? data : data.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | extra);
+    const size = typeof data === 'number' ? data : data.byteLength, most = Math.min(this.device.limits.maxStorageBufferBindingSize, this.device.limits.maxBufferSize);
+    if (size > most) throw new GenesisError({ severity: 'error', code: 'gpu.limit', message: `this picture needs ${megabytes(size)} in one piece for "${label}", and this graphics card allows ${megabytes(most)}`, hint: 'use a smaller picture or a lighter scene' });
+    const b = this.buffer(label, size, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | extra);
     if (typeof data !== 'number' && data.byteLength > 0) this.device.queue.writeBuffer(b, 0, data);
     return b;
   }

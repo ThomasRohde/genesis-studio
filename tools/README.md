@@ -25,6 +25,14 @@ Exit code 0 means that every check passed, 1 that one failed, 2 that the argumen
 | `host` | The command line, its errors and access rules, undo, saving, video, recovery, a source file that does not compile, and MCP. It uses a throw-away copy of the project with a clean install from the lock file. |
 | `window` | A person and an agent work in a real studio window: the start page and its pictures, a scene that the agent changes and the person corrects, a source file that changes and breaks, a GPU process that dies, a still, saving, and a window that was closed without saving. It uses a throw-away copy like `host`. |
 
+## A weaker computer
+```
+node tools/limits.ts                 # the messages, and two scenes. No GPU
+node tools/limits.ts all             # the messages and every main scene, some minutes
+node tools/limits.ts emergence       # only this scene
+```
+It opens the real studio window without WebGPU, without a card, with a card that refuses, stops or runs out of memory, and with the smallest limits that WebGPU promises. Each time a picture or a clear message must come. Liquid Alchemy needs 10 storage buffers, so with 8 it must say so. Chrome draws on the processor for this, so it runs beside work on the GPU. Pictures are in `out/quality/limits`.
+
 ## When a picture changed
 Open the difference picture that the check names (`out/quality/visual`): before, after, difference. If the change is wanted, run `visual --accept`, **look at the new pictures** in `baselines/`, and commit them with the change that caused them. Never accept to make a check pass.
 

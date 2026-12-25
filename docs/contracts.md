@@ -45,7 +45,7 @@ The types are the contract. This page says what the types cannot.
 
 The preview never leaves out an object in silence. A scene with a traced shape, or with hardly anything beside its implicit shapes, is traced with 24 samples where a preview was asked for (`needsTracing`). Beams of light and haze are named under the picture and in the answer to an agent (`notInPreview`).
 
-A traced shape owns its buffers through `context.scope.own`. The path tracer reads them and never destroys them. It binds 8 storage buffers itself and leaves the rest of `maxStorageBuffersPerShaderStage` (16 on the reference GPU) to traced shapes. More than that is refused with `gpu.limit`.
+A traced shape owns its buffers through `context.scope.own`. The path tracer reads them and never destroys them. It binds 5 storage buffers itself, 7 when materials show images, and leaves the rest of `maxStorageBuffersPerShaderStage` (16 on the reference GPU) to traced shapes. More than that is refused with `gpu.limit`.
 
 `ImplicitShape.detail` names the thinnest wall that a march must respect. Hit tolerance, normals and the distance that a ray skips when it leaves a surface all follow it. Set it when a large box holds fine detail: otherwise shadow rays pass through thin parts, and the same object leaks more light when it is small in its box.
 

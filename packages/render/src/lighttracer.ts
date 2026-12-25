@@ -92,7 +92,7 @@ export class LightTracer {
   /** Forgets the light so far. Call it with the size of the next picture. */
   reset(width: number, height: number): void {
     const size = (width * height * 2 + this.cellCount) * 16;
-    if (this.splats?.size !== size) { this.gpu.free(this.splats); this.splats = this.gpu.storage('photon splats', size); }
+    if (this.splats?.size !== size) { this.gpu.free(this.splats); this.splats = null; this.splats = this.gpu.storage('photon splats', size); }
     const e = this.gpu.device.createCommandEncoder();
     e.clearBuffer(this.splats!); if (this.cells) e.clearBuffer(this.cells);
     this.gpu.device.queue.submit([e.finish()]);
