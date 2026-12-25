@@ -41,3 +41,6 @@ The first command that needs it starts a render host in the background. The host
 - `node tools/quality.ts` checks pictures, physics and speed on the graphics card. See [Quality checks](tools/README.md).
 
 [Contracts](docs/contracts.md) · [Architecture](docs/architecture.md) · [Decisions](docs/adr) · [Evaluations](docs/evaluations) · [Roadmap](docs/roadmap.md) · [Guide for agents](AGENTS.md)
+
+## Licence and safety reports
+Genesis Studio is free under the [MIT licence](LICENSE). What it takes from others is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). If you find a way to harm people who run the studio, please report it in private: on GitHub, open "Security", then "Report a vulnerability".
