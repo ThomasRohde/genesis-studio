@@ -66,7 +66,9 @@ The code has changed since the film. From reading the differences between c33ed5
 | Path tracer | | New features that this scene does not use | Nothing |
 | Denoiser | Left white specks in blurred areas | Compares light over the blur disc of the lens, and has one more fine pass | The picture has less speckle and may be a little softer in blurred areas. This difference stays |
 
-So the bodies and the light should be those of the film, square patches in the glow at 12 s included, and only the noise should differ. This is expected from the code. Stills have not been compared with the film yet, and the changed vertical cameras (`dust` and `veins`) have not been looked at.
+Checked in pictures on 2026-12-25, at 347d2a2: seven stills (3, 8, 12, 18, 22.5, 27 and 30 s, 1600 × 900, 48 samples) beside the same frames of the film. Shape, light and framing look the same in all seven, single grains and the square patches at 12 s included. At 400 pixels wide, where the noise averages out, they lie 34 to 42 dB apart. An enlargement at 22.5 s shows the only difference that was found: the film has fine speckle in the blurred areas, and the still is smooth there.
+
+Four stills of the vertical scene (1 and 4 s in `dust`, 11 and 13 s in `veins`) are framed well. Its other cameras were not looked at again with this scene, and nobody has seen it move.
 
 ## Performance
 
