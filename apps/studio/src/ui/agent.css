@@ -15,6 +15,9 @@
 .agent-step .back { margin-top: 6px; height: 22px; padding: 0 8px; font-size: 12px; }
 .agent-step.undone p, .agent-step.rejected p, .agent-step.undone ul, .agent-step.rejected ul { text-decoration: line-through; color: var(--quiet); }
 .agent-step .picture { display: block; width: 100%; height: auto; margin-top: 6px; padding: 0; background: var(--surround); } .agent-step img { display: block; width: 100%; }
+dialog:has(.agent-code, .agent-large) { width: fit-content; }
+.agent-code { width: min(1240px, 88vw); box-sizing: border-box; height: min(680px, 66vh); margin: 10px 0 12px; border: 1px solid var(--line); }
+.agent-step .actions { display: flex; gap: 6px; }
 .agent-large { display: block; max-width: min(1200px, 86vw); max-height: 70vh; margin: 0 auto 12px; }
 .agent-note { background: #323232; margin: 0 -12px; padding-left: 58px !important; padding-right: 12px !important; } .agent-note time { left: 12px; } .agent-note p { white-space: pre-line; }
 .agent-note blockquote { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--track); }

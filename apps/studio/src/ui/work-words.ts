@@ -1,4 +1,4 @@
-import type { EditStep, WorkView } from '@genesis/agent/work';
+import type { EditStep, SourceStep, WorkView } from '@genesis/agent/work';
 import { changeText, overtaken, placeName } from '@genesis/agent/work-changes';
 import type { SceneDocument } from '@genesis/sdk';
 
@@ -18,6 +18,13 @@ export function statusOf(v: Pick<WorkView, 'round' | 'paused' | 'status' | 'seen
   if (ended) return { text: `${the} has ended its work`, tone: 'wait' };
   const quiet = now - Math.max(v.seen ?? 0, v.round.at);
   return quiet > QUIET_MS && v.listening === 0 ? { text: `No sign of ${name ?? 'the agent'} for ${span(quiet)}`, tone: 'wait' } : { text: `${the} works`, tone: 'on' };
+}
+/** What a change of code made, such as "New generator: Glass jellyfish". The name of a file says little to a person. */
+export function madeOf(x: Pick<SourceStep, 'generators' | 'before' | 'path'>): string {
+  const fresh = x.generators?.filter((g) => g.new) ?? [], old = x.generators?.filter((g) => !g.new) ?? [], names = (l: typeof fresh): string => l.map((g) => g.title).join(', ');
+  if (fresh.length) return `${fresh.length === 1 ? 'New generator' : 'New generators'}: ${names(fresh)}`;
+  if (old.length) return `New code for ${names(old)}`;
+  return `${x.before === null ? 'New file' : 'Changed file'}: ${x.path.split('/').at(-1)}`;
 }
 /** What became of a step, or nothing when it stands as it was made. */
 export function fateOf(x: Pick<EditStep, 'state' | 'reason'>): string {

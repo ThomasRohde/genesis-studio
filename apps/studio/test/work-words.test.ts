@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EditStep } from '@genesis/agent/work';
-import { fateOf, linesOf, statusOf } from '../src/ui/work-words.ts';
+import { fateOf, linesOf, madeOf, statusOf } from '../src/ui/work-words.ts';
 
 const now = 10_000_000, round = { at: now - 1000, words: 'x', task: 1, scene: 's', window: 'w' }, base = { round: null, paused: null, status: 'idle' as const, seen: null, listening: 0, tasks: [] };
 describe('what the Agent view says', () => {
@@ -28,4 +28,10 @@ it('says when an agent of the studio is gone', () => {
   expect(statusOf(v, 'Claude', 2000, true)).toEqual({ text: 'Claude has ended its work', tone: 'wait' });
   expect(statusOf({ ...v, round: null, status: 'idle' }, 'Claude', 2000, true).tone).toBe('off');
   expect(statusOf({ ...v, round: null, status: 'idle' }, 'Claude', 2000).tone).toBe('on');
+});
+
+it('names what code makes, not its file', () => {
+  const g = (title: string, fresh: boolean) => ({ id: 'made.x', title, new: fresh });
+  expect([madeOf({ path: 'a/glass.ts', before: null, generators: [g('Glass jellyfish', true)] }), madeOf({ path: 'a/glass.ts', before: 'x', generators: [g('Glass jellyfish', false)] }), madeOf({ path: 'a/noise.ts', before: 'x' })])
+    .toEqual(['New generator: Glass jellyfish', 'New code for Glass jellyfish', 'Changed file: noise.ts']);
 });

@@ -7,7 +7,7 @@ import { Dialog, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
 import { showRender } from './renders.tsx';
 import { workOf, type Work } from './work.ts';
-import { fateOf, laterOf, linesOf, statusOf, timeOf } from './work-words.ts';
+import { fateOf, laterOf, linesOf, madeOf, statusOf, timeOf } from './work-words.ts';
 import './agent.css';
 
 type Props = { session: Session };
@@ -48,7 +48,8 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
       {round && <section class="agent-task"><h3>{round.words ?? 'The agent changes the scene. It has not said why.'}</h3>{v.says && v.status !== 'review' && <p>{v.says}</p>}</section>}
       {!round && <Idle s={s} w={w} v={v} />}
       {round && <ol>{lines(v).map((x) => ('kind' in x ? <StepRow key={`s${x.n}`} s={s} w={w} x={x} /> : <NoteRow key={`n${x.n}`} w={w} n={x} />))}</ol>}
-      {round && v.steps.length === 0 && <p class="hint">Nothing has changed yet.</p>}
+      {round && v.steps.length === 0 && !v.draft && <p class="hint">Nothing has changed yet.</p>}
+      {round && v.draft && <p class="hint" title={v.draft.problem}>{v.draft.tries === 1 ? 'The new code did not work yet, so the studio did not take it. The agent sees what is wrong.' : `The new code did not work yet, after ${v.draft.tries} tries. The scene stays as it is.`}</p>}
       <Yours w={w} v={v} />
     </div>
     {w.message && <p class="agent-message" role="alert">{w.message}</p>}
@@ -64,7 +65,7 @@ function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
     {v.tasks.length > 0 && <section><h3>Waiting</h3><ul class="agent-tasks">{v.tasks.map((t) => <li key={t.n}><p>{t.text}</p>{t.about?.node && <small>About {w.labels(t.about.node) ?? t.about.node}</small>}<button disabled={w.busy} onClick={() => void w.act('work.drop', { task: t.n })}>Remove</button></li>)}</ul></section>}
     {v.listening === 0 && <section><h3>{chosenProgram(s) ? 'Give a task' : 'Start an agent'}</h3><p class="hint">{chosenProgram(s) ? `Write what you want below. The studio then starts ${chosenProgram(s)!.name}, and you see here what it does. It can change the scene and render, but not write code.` : 'Open your agent in the project folder and say: "Work in Genesis Studio and wait for my tasks." You then see here what it does.'}</p></section>}
     {v.listening > 0 && v.tasks.length === 0 && <p class="hint">Write what you want below. The agent works in the open scene, {s.document.title}. You can watch, stop it and change things yourself at any time.</p>}
-    {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small></li>)}</ul></section>}
+    {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small>{p.left && <small>These files stay, because they changed again or the scene needs them: {p.left.map((f) => f.split('/').at(-1)).join(', ')}</small>}</li>)}</ul></section>}
   </>;
 }
 
@@ -84,10 +85,13 @@ function EditRow({ s, w, x }: { s: Session; w: Work; x: EditStep }): JSX.Element
   </li>;
 }
 function SourceRow({ s, w, x }: { s: Session; w: Work; x: SourceStep }): JSX.Element {
-  const fate = fateOf(x), file = x.path.split('/').at(-1)!;
-  return <li class={`agent-step ${x.state}`}><time>{timeOf(x.at)}</time><p>{x.why || (x.before === null ? 'New code' : 'Changed code')}</p>
-    <ul><li><button class="link" title={x.path} onClick={() => s.reveal({ file: x.path, by: 'person', focus: true })}>{file}</button></li></ul>
-    {fate ? <small>{fate}</small> : x.before !== null && <button class="back" disabled={w.busy} onClick={() => void w.act('work.revert', { step: x.n })}>Take back</button>}
+  // The code editor is large, so it loads when somebody wants to read code.
+  const [View, setView] = useState<typeof import('./code-step.tsx').CodeStep | null>(null), fate = fateOf(x), made = madeOf(x);
+  return <li class={`agent-step ${x.state}`}><time>{timeOf(x.at)}</time><p>{x.why || made}</p>
+    {x.why && <ul><li>{made}</li></ul>}
+    <p class="actions"><button class="back" onClick={() => void import('./code-step.tsx').then((m) => setView(() => m.CodeStep), (e: Error) => s.tell({ text: `The code cannot be shown: ${e.message}` }))}>Show the code</button>{!fate && <button class="back" disabled={w.busy} onClick={() => void w.act('work.revert', { step: x.n })}>Take back</button>}</p>
+    {fate && <small>{fate}</small>}
+    {View && <View s={s} x={x} title={made} onClose={() => setView(null)} />}
   </li>;
 }
 const LOOKED = { frame: 'Looked at a picture', sheet: 'Compared pictures', film: 'Started a film' } as const;

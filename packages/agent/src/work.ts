@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type * as z from 'zod';
-import { GenesisError, type SceneDocument, type SceneEdit } from '@genesis/sdk';
+import { GenesisError, toDiagnostics, type SceneDocument, type SceneEdit } from '@genesis/sdk';
 import { hashOf, readSource, writeSource } from './source.ts';
 import { backEdits, changesOf, overtaken, placeName, type Change } from './work-changes.ts';
 import type { aboutSchema } from './work-commands.ts';
@@ -15,18 +15,22 @@ interface Base { readonly n: number; readonly at: number; readonly why: string; 
 /** `rejected` by the agent itself, `undone` by the person. */
 type Fate = 'done' | 'rejected' | 'undone';
 export interface EditStep extends Base { readonly kind: 'edit'; readonly changes: readonly Change[]; state: Fate; reason?: string }
-export interface SourceStep extends Base { readonly kind: 'source'; readonly path: string; readonly before: string | null; readonly after: string; state: Fate; reason?: string }
+/** A generator that a file makes. */
+export interface Made { readonly id: string; readonly title: string; /** It was not there before. */ readonly new: boolean }
+export interface SourceStep extends Base { readonly kind: 'source'; readonly path: string; /** Hashes of the texts. Null for a new file. */ readonly before: string | null; readonly after: string; readonly generators?: readonly Made[]; state: Fate; reason?: string }
 /** Another scene took the place of the one before. It can be taken back only with the whole round. */
 export interface SceneStep extends Base { readonly kind: 'scene'; readonly scene: string; readonly title: string }
 export interface LookStep extends Base { readonly kind: 'look'; readonly what: 'frame' | 'sheet' | 'film'; readonly path: string; readonly width: number; readonly height: number; readonly time?: number; readonly shot?: string; /** A small copy is kept. */ readonly copy: boolean }
 export type Step = EditStep | SourceStep | SceneStep | LookStep;
 export interface Focus { readonly at: number; readonly node?: string; readonly time?: number; readonly shot?: string; readonly file?: string }
-export interface Past { readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null }
+/** Code that did not pass its trial, so nothing was written. */
+export interface Draft { readonly at: number; readonly path: string; readonly tries: number; /** What was wrong, for a person who wants to know. */ readonly problem: string }
+export interface Past { readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Files that could not go back. */ readonly left?: readonly string[] }
 /** The scene in a window, such as when a round began. */
 export interface Start { readonly document: SceneDocument; readonly project: ProjectRef | null; /** The scene as it was opened or last saved, when that is another one. */ readonly clean: SceneDocument | null; readonly unsaved: boolean }
 export interface ProjectRef { readonly name: string; readonly hash: string }
 export interface WorkState {
-  tasks: Task[]; status: 'idle' | 'working' | 'review'; paused: number | null; says: string | null; focus: Focus | null;
+  tasks: Task[]; status: 'idle' | 'working' | 'review'; paused: number | null; says: string | null; focus: Focus | null; /** Since the last step. */ draft: Draft | null;
   round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; scene: string; /** Id of the window it happens in. */ window: string } | null;
   steps: Step[]; notes: Note[]; held: Record<string, Held>; past: Past[];
   /** Counts tasks and notes, so that a number never means two things. */
@@ -48,6 +52,8 @@ export interface Desk {
   /** Writes edits into the history of the window. */
   edit(window: string, edits: readonly SceneEdit[], label: string, author: string): Promise<void>;
   open(window: string, start: Start): Promise<void>;
+  /** Removes a file of the agent that still has this text, and fails when the studio must not. Without it new files always stay. */
+  remove?(path: string, hash: string): void;
   /** Tells every window that something about the work changed. */
   changed(): void;
 }
@@ -58,6 +64,8 @@ const aboutText = (a: About | null): string => { if (!a) return ''; const at = [
 /** Commands that change the scene or the code. Everything else an agent may do during a pause. */
 const CHANGES = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'scene.open', 'scene.create', 'scene.save', 'source.write']);
 const LOOKS: Readonly<Record<string, LookStep['what']>> = { 'render.frame': 'frame', 'render.sheet': 'sheet', 'render.video': 'film' };
+/** Code of the refusal when a draft does not work. */
+const TRIAL = 'source.trial';
 const LIMIT = 500, UNDONE = 'with undo';
 
 export class WorkDesk {
@@ -71,7 +79,7 @@ export class WorkDesk {
 
   // ---------------------------------------------------------------- state
   private load(): WorkState {
-    const s: WorkState = { tasks: [], status: 'idle', paused: null, says: null, focus: null, round: null, steps: [], notes: [], held: {}, past: [], count: 0, seen: null, agent: null, news: 0, last: [] }, file = join(this.dir, 'state.json');
+    const s: WorkState = { tasks: [], status: 'idle', paused: null, says: null, focus: null, draft: null, round: null, steps: [], notes: [], held: {}, past: [], count: 0, seen: null, agent: null, news: 0, last: [] }, file = join(this.dir, 'state.json');
     if (!existsSync(file)) return s;
     // An unreadable file must not silently free what the person holds. It is kept aside, and the pause stays until a person lifts it.
     try { return { ...s, ...(JSON.parse(readFileSync(file, 'utf8')) as WorkState) }; } catch { renameSync(file, join(this.dir, `state-unreadable-${Date.now()}.json`)); return { ...s, paused: Date.now() }; }
@@ -114,9 +122,10 @@ export class WorkDesk {
     }
     return this.inLane(async () => {
       this.mayChange();
+      // Files belong to the project and not to a window, so the open round has every change of code.
+      if (method === 'source.write') return this.wrote(window, params as { path: string; base: string | null; why?: string }, agent, go);
       // One round at a time. Work in another window stands in the history of that window.
       if (this.s.round && this.s.round.window !== window) return go();
-      if (method === 'source.write') return this.wrote(window, params as { path: string; base: string | null; why?: string }, agent, go);
       if (method === 'scene.save') return go();
       if (method === 'scene.open' || method === 'scene.create') return this.opened(window, agent, go);
       const start = await this.desk.scene(window), { document: before } = start;
@@ -152,7 +161,7 @@ export class WorkDesk {
   }
   /** An agent that changes something without a word still gets a round, so that the person sees it and can take it back. */
   private ensure(window: string, start: Start): void { if (!this.s.round) this.openRound(null, null, window, start); }
-  private add(step: Step): Step { this.s.steps.push(step); if (this.s.status !== 'idle') this.s.status = 'working'; this.alive(); this.save(); return step; }
+  private add(step: Step): Step { this.s.steps.push(step); this.s.draft = null; if (this.s.status !== 'idle') this.s.status = 'working'; this.alive(); this.save(); return step; }
   private next(why: string, agent: string | null): Base { return { n: (this.s.steps.at(-1)?.n ?? 0) + 1, at: Date.now(), why, agent }; }
   private edited(before: SceneDocument, after: SceneDocument, why: string, agent: string | null): void {
     const changes = changesOf(before, after);
@@ -162,10 +171,16 @@ export class WorkDesk {
   }
   private async wrote(window: string, p: { path: string; base: string | null; why?: string }, agent: string | null, go: () => Promise<unknown>): Promise<unknown> {
     const old = p.base === null ? null : readSource(p.path).text;
-    const r = (await go()) as { path: string; hash: string };
+    let r: { path: string; hash: string; generators?: readonly Made[] };
+    try { r = (await go()) as typeof r; } catch (e) {
+      const [first, ...more] = toDiagnostics(e), d = this.s.draft;
+      if (first.code === TRIAL && this.s.round) { this.s.draft = { at: Date.now(), path: p.path, tries: d?.path === p.path ? d.tries + 1 : 1, problem: (more[0] ?? first).message.slice(0, 400) }; this.alive(); this.save(); }
+      throw e;
+    }
     if (!this.s.round) this.ensure(window, await this.desk.scene(window));
     if (old !== null) this.keepText(old);
-    this.add({ ...this.next(p.why ?? '', agent), kind: 'source', path: r.path, before: old === null ? null : hashOf(old), after: r.hash, state: 'done' });
+    this.keepText(readSource(r.path).text);
+    this.add({ ...this.next(p.why ?? '', agent), kind: 'source', path: r.path, before: old === null ? null : hashOf(old), after: r.hash, ...(r.generators?.length ? { generators: r.generators } : {}), state: 'done' });
     return r;
   }
   private async opened(window: string, agent: string | null, go: () => Promise<unknown>): Promise<unknown> {
@@ -184,6 +199,16 @@ export class WorkDesk {
     if (copy) { mkdirSync(join(this.dir, 'looks'), { recursive: true }); copyFileSync(from, join(this.dir, 'looks', `${base.n}.png`)); }
     this.add({ ...base, kind: 'look', what, path: String(r['path'] ?? r['out'] ?? ''), width: Number(r['width'] ?? 0), height: Number(r['height'] ?? 0), copy, ...(what === 'frame' ? { time: Number(p['time'] ?? 0) } : {}), ...(typeof p['shot'] === 'string' ? { shot: p['shot'] } : {}) });
   }
+  code(n: number): { path: string; before: string | null; after: string } {
+    const x = this.s.steps.find((y) => y.n === n);
+    if (x?.kind !== 'source') throw fail('work.step', `step ${n} changed no code`);
+    return { path: x.path, before: x.before === null ? null : this.textOf(x.before), after: this.textOf(x.after) };
+  }
+  /** Nodes that need a generator which a step made. Its file cannot go while they are there. */
+  private users(x: SourceStep, d: SceneDocument): readonly string[] {
+    const made = new Set(x.generators?.filter((g) => g.new).map((g) => g.id));
+    return d.nodes.filter((n) => made.has(n.generator.split('@')[0])).map((n) => n.label ?? n.id);
+  }
   look(n: number): { png: string } {
     const x = this.s.steps.find((y) => y.n === n), file = join(this.dir, 'looks', `${n}.png`);
     if (x?.kind !== 'look' || !x.copy || !existsSync(file)) throw fail('work.look', `step ${n} has no picture`);
@@ -200,7 +225,7 @@ export class WorkDesk {
     // The pictures of the round before are no longer shown anywhere.
     rmSync(join(this.dir, 'looks'), { recursive: true, force: true });
     writeFileSync(join(this.dir, 'before.json'), JSON.stringify(start));
-    Object.assign(s, { round: { at: Date.now(), words, task, scene: start.document.name, window }, status: 'working', says: null, focus: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), held: {} });
+    Object.assign(s, { round: { at: Date.now(), words, task, scene: start.document.name, window }, status: 'working', says: null, focus: null, draft: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), held: {} });
     this.alive();
   }
   /** The window of the round and its scene, or nothing when no round is open. */
@@ -316,8 +341,12 @@ export class WorkDesk {
       } else {
         const now = readSource(x.path);
         if (now.hash !== x.after) throw fail('work.later', `${x.path} changed again after step ${n}`, later, x.path);
-        if (x.before === null) throw fail('work.new-file', `step ${n} made the file ${x.path}, and the studio never removes files`, 'remove it yourself if you do not want it');
-        writeSource(x.path, this.textOf(x.before), now.hash);
+        if (x.before === null) {
+          if (!this.desk.remove) throw fail('work.new-file', `step ${n} made the file ${x.path}, and the studio does not remove it`, 'remove it yourself if you do not want it');
+          const users = this.users(x, (await this.desk.scene(this.s.round!.window)).document);
+          if (users.length) throw fail('work.in-use', `the scene uses this generator in ${users.join(', ')}`, 'take that step back first');
+          this.desk.remove(x.path, now.hash);
+        } else writeSource(x.path, this.textOf(x.before), now.hash);
       }
       x.state = by === 'you' ? 'undone' : 'rejected'; if (why) x.reason = why;
       if (by === 'you') this.tell(`The person took step ${n} back${x.why ? `: ${x.why}` : ''}.`); else { this.alive(); this.save(); }
@@ -331,11 +360,6 @@ export class WorkDesk {
       this.needRound();
       const left: string[] = [];
       if (!keep) {
-        for (const x of [...s.steps].reverse()) if (x.kind === 'source' && x.state === 'done') {
-          const now = readSource(x.path);
-          if (x.before === null || now.hash !== x.after) { left.push(x.path); continue; }
-          writeSource(x.path, this.textOf(x.before), now.hash); x.state = 'undone';
-        }
         const { window } = s.round!, start = this.start(), { document: d } = await this.desk.scene(window);
         if (s.steps.some((x) => x.kind === 'scene')) await this.desk.open(window, start);
         else {
@@ -344,12 +368,20 @@ export class WorkDesk {
           if (edits.length) await this.desk.edit(window, edits, 'Take back the work of the agent', 'you');
         }
         for (const x of s.steps) if (x.kind === 'edit' && x.state === 'done') x.state = 'undone';
+        // The code goes after the scene, because the scene may have used it. One file that has to stay does not keep the others.
+        const { document: back } = s.steps.some((x) => x.kind === 'source') ? await this.desk.scene(window) : { document: d };
+        for (const x of [...s.steps].reverse()) if (x.kind === 'source' && x.state === 'done') try {
+          const now = readSource(x.path);
+          if (now.hash !== x.after || (x.before === null && (!this.desk.remove || this.users(x, back).length > 0))) { left.push(x.path); continue; }
+          if (x.before === null) this.desk.remove!(x.path, now.hash); else writeSource(x.path, this.textOf(x.before), now.hash);
+          x.state = 'undone';
+        } catch { left.push(x.path); }
       }
       const { round } = s;
-      s.past = [...s.past, { at: Date.now(), words: round!.words, verdict: keep ? 'kept' as const : 'undone' as const, steps: s.steps.filter((x) => x.kind !== 'look').length, says: s.says }].slice(-50);
-      Object.assign(s, { round: null, status: 'idle', says: null, focus: null, held: {}, steps: [] });
+      s.past = [...s.past, { at: Date.now(), words: round!.words, verdict: keep ? 'kept' as const : 'undone' as const, steps: s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50);
+      Object.assign(s, { round: null, status: 'idle', says: null, focus: null, draft: null, held: {}, steps: [] });
       this.tell(keep ? 'The person kept the round. It is finished.' : 'The person took the whole round back. It is finished.');
-      return { verdict: keep ? 'kept' : 'undone', left };
+      return { verdict: keep ? 'kept' : 'undone', left: [...new Set(left)] };
     });
   }
 }

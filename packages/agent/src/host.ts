@@ -385,6 +385,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'work.revert': async ({ step }, who) => { await goOn(who); return work.takeBack(step, 'you'); },
   'work.decide': async ({ keep }, who) => { if (!keep) await goOn(who); return work.decide(keep); },
   'work.before': async () => work.before(),
+  'work.code': async ({ step }) => work.code(step),
   'work.look': async ({ step }) => work.look(step),
   'renders.list': async (i, who) => { const l = await renders.list(i); return who.person ? withPictures(l) : l; },
   'renders.open': async ({ path }) => {
