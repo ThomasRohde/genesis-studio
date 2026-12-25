@@ -593,7 +593,8 @@ fn vndf(wi: vec3f, ax: f32, ay: f32, u: vec2f) -> vec3f {
 }
 
 fn fresnel(l: Lobe, c: f32) -> vec3f {
-  var f = l.f0 + (1.0 - l.f0) * pow5(1.0 - c);
+  // The mirror at the edge fades out with the surface: full from an index of 1.3, none at 1. Loose ground has no sheen.
+  var f = l.f0 + (max(l.metal, min(1.0, 60.0 * l.f0.x)) - l.f0) * pow5(1.0 - c);
   if (l.film > 0.0) { f = film_fresnel(max(c, 0.001), l.film, l.film_ior, l.f0); }
   return f;
 }

@@ -97,7 +97,7 @@ const DRESS = /* wgsl */ `
     if (map.w > 0.0) { s.emission *= map_seen(maps, u32(map.w), uv, dx, dy, true).rgb; }
     if (map.z > 0.0) { s.n = map_turn(s.n, map_frame(s.n, ox, oy, dx, dy), map_seen(maps, u32(map.z), uv, dx, dy, false).xyz, hold.x); s.shade_n = s.n; } }`;
 
-const behind = (fades: boolean, light: string): string => (fades ? `mix(${light}, surroundings(-wo, env_a, env_b), clamp(s.sky, 0.0, 1.0))` : light);
+const behind = (fades: boolean, light: string, rough: boolean): string => (fades ? `mix(${light}, surroundings${rough ? '_soft' : ''}(-wo, env_a, env_b), clamp(s.sky, 0.0, 1.0))` : light);
 /** What is seen past everything: one triangle over the whole picture, at the far end. */
 const BEHIND = /* wgsl */ `
 fn raster_behind(at: vec2f, right: vec3f, up: vec3f, ahead: vec3f, env_a: vec4f, env_b: vec4f, view_look: vec2f) -> vec4f {
@@ -105,7 +105,7 @@ fn raster_behind(at: vec2f, right: vec3f, up: vec3f, ahead: vec3f, env_a: vec4f,
   return vec4f(min(surroundings(normalize(ahead + right * at.x + up * at.y), env_a, env_b), vec3f(200.0)), 1.0);
 }`;
 
-const shade = (finish: string | null, unlit = false, maps = false, soft = false, fades = false, sheet = false): string => /* wgsl */ `
+const shade = (finish: string | null, unlit = false, maps = false, soft = false, fades = false, sheet = false, rough = false): string => /* wgsl */ `
 fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<storage, array<vec4f>, read>, id: u32, op: vec3f, on: vec3f, eye: vec3f,
                 base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool, view_look: vec2f, part: f32, env_a: vec4f, env_b: vec4f${maps ? ',\n                maps: ptr<storage, array<u32>, read>, map: vec4f, hold: vec4f, uv: vec2f' : ''}) -> vec4f {
   let m0 = rows[id * 3u]; let m1 = rows[id * 3u + 1u]; let m2 = rows[id * 3u + 2u];
@@ -124,7 +124,7 @@ fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<
   if (dot(t, t) < 1e-8) { t = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9); t -= n * dot(n, t); }
   t = normalize(t); let b = cross(n, t);
   if (view_look.x > 0.5) { return vec4f(data_look(i32(view_look.x), p, n, wo, s.base, s.roughness, dist / view_look.y, fract(part * 0.7548776662 + f32(id) * 0.61803398875)), 1.0); }
-${unlit ? `  return vec4f(min(${behind(fades, 's.emission')}, vec3f(200.0)), 1.0);` : /* wgsl */ `  let wl = vec3f(dot(wo, t), dot(wo, b), dot(wo, n));
+${unlit ? `  return vec4f(min(${behind(fades, 's.emission', rough)}, vec3f(200.0)), 1.0);` : /* wgsl */ `  let wl = vec3f(dot(wo, t), dot(wo, b), dot(wo, n));
   // Widen the lobe where a pixel covers many normals, so that small parts do not sparkle.
   let bend = min(0.18, 0.5 * dot(fwidth(n), fwidth(n)));
   let alpha = sqrt(s.roughness * s.roughness * s.roughness * s.roughness + bend); let aspect = sqrt(max(0.05, 1.0 - 0.9 * s.anisotropy));
@@ -138,18 +138,18 @@ ${unlit ? `  return vec4f(min(${behind(fades, 's.emission')}, vec3f(200.0)), 1.0
     if (dl.z <= 0.0) { continue; }
     let d = t * dl.x + b * dl.y + n * dl.z;
     let c = max(0.001, dot(normalize(wl + dl), wl));
-    var f = f0 + (1.0 - f0) * pow5(1.0 - c);
+    var f = f0 + (max(metal, min(1.0, 60.0 * f0.x)) - f0) * pow5(1.0 - c);
     if (s.film > 0.0) { f = film_fresnel(c, s.film, film.y, f0); }
     // Below the horizon a reflection meets other parts, not the studio. They are mostly dark and a little warm.
     let open = smoothstep(-0.35, 0.25, d.y);
-    spec += f * (lights_along(lights, count, p, d, 0.02 + 1.1 * ay) * open + ${soft ? 'around(d, ay, env_a, env_b)' : 'surroundings(d, env_a, env_b)'} + mix(vec3f(0.055, 0.047, 0.04), vec3f(0.0), open));
+    spec += f * (lights_along(lights, count, p, d, 0.02 + 1.1 * ay) * open + ${rough ? 'surroundings_soft(d, env_a, env_b)' : soft ? 'around(d, ay, env_a, env_b)' : 'surroundings(d, env_a, env_b)'} + mix(vec3f(0.055, 0.047, 0.04), vec3f(0.0), open));
   }
   spec /= f32(taps);
   var body = vec3f(0.0);
   if (metal < 0.5) {
     if (absorb.w > 0.5) {                               // clear stone: one refraction through, tinted by its depth
       let r = refract(-wo, n, 1.0 / look.w); let depth = size * 1.6 * abs(dot(n, r));
-      let through = lights_along(lights, count, p, r, 0.7) * 0.35 + lights_along(lights, count, p, reflect(r, n), 0.5) * 0.4 + surroundings(r, env_a, env_b) + 0.12;
+      let through = lights_along(lights, count, p, r, 0.7) * 0.35 + lights_along(lights, count, p, reflect(r, n), 0.5) * 0.4 + surroundings${rough ? '_soft' : ''}(r, env_a, env_b) + 0.12;
       body = through * exp(-absorb.rgb * depth);
     } else {
       for (var i = 0; i < 6; i++) {                     // cosine-weighted, wide cones
@@ -161,11 +161,11 @@ ${sheet ? /* wgsl */ `      var far = vec3f(0.0);                              /
         let u = fract(vec2f(0.5) + f32(i + 1) * vec2f(0.7548776662, 0.5698402910)); let r = sqrt(u.x); let a = 2.0 * PI * u.y;
         far += lights_along(lights, count, p, normalize(t * r * cos(a) + b * r * sin(a) - n * sqrt(1.0 - u.x)), 0.45);
       }
-      body = mix(s.base * mix(body / 6.0 + surroundings${soft ? '_soft' : ''}(n, env_a, env_b), far / 6.0 + surroundings${soft ? '_soft' : ''}(-n, env_a, env_b), absorb.x), surroundings(-wo, env_a, env_b), absorb.y);
+      body = mix(s.base * mix(body / 6.0 + surroundings${soft ? '_soft' : ''}(n, env_a, env_b), far / 6.0 + surroundings${soft ? '_soft' : ''}(-n, env_a, env_b), absorb.x), surroundings${rough ? '_soft' : ''}(-wo, env_a, env_b), absorb.y);
 ` : `      body = s.base * (body / 6.0 + surroundings${soft ? '_soft' : ''}(n, env_a, env_b));
 `}    }
   }
-  return vec4f(min(${behind(fades, 'spec + body + s.emission')}, vec3f(200.0)), 1.0);`}
+  return vec4f(min(${behind(fades, 'spec + body + s.emission', rough)}, vec3f(200.0)), 1.0);`}
 }`;
 
 /**
@@ -333,8 +333,10 @@ export class RasterPreview {
       const data = new Float32Array(set.count * 12);
       set.sample(0, data, 0);
       const attribute = new StorageBufferAttribute(data, 4), rows = storage(attribute, 'vec4').toReadOnly();
-      const m = set.material, f = m.finish, id = f?.program.id ?? '', unlit = unlitOf(m), flags = mapped(set) ? mapFlags(m, atlas) : 0, sheet = !unlit && sheetOf(m) !== 0, key = `${id}${unlit ? ' unlit' : ''}${flags ? ' maps' : ''}${sheet ? ' sheet' : ''}`;
-      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0, soft, f ? dissolves(f.program) : false, sheet), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
+      const m = set.material, f = m.finish, id = f?.program.id ?? '', unlit = unlitOf(m), flags = mapped(set) ? mapFlags(m, atlas) : 0, sheet = !unlit && sheetOf(m) !== 0,
+        // A rough thing shows no sharp reflection, so its shader does without the full surroundings. Clouds take seconds to compile, once for each finish.
+        rough = soft && !m.openness && m.roughness >= 0.5 && !m.coat, key = `${id}${unlit ? ' unlit' : ''}${flags ? ' maps' : ''}${sheet ? ' sheet' : ''}${rough ? ' rough' : ''}`;
+      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0, soft, f ? dissolves(f.program) : false, sheet, rough), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
       const at = instanceIndex.mul(3), h = vec4(positionGeometry, 1);
       const material = new NodeMaterial();
       let mirrored = false;

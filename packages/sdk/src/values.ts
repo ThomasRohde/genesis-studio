@@ -141,6 +141,7 @@ export interface Material {
   readonly roughness: number;
   /** 0 isotropic … 1 fully stretched along the surface tangent that the finish chooses. */
   readonly anisotropy?: number;
+  /** Index of refraction, 1.5 when left out. It sets how much a surface that is no metal mirrors. 1 = not at all, as loose earth or grass seen as a whole. */
   readonly ior?: number;
   /** 1 = solid dielectric that light refracts through. */
   readonly transmission?: number;
