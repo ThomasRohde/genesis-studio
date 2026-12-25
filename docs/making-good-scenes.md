@@ -36,6 +36,8 @@ Take these before you write your own. They are tested and good with their standa
 | Air with depth: mist, thick fog, smoke, dust, sunbeams | `surroundings.mist@1` | Stands beside the sky or beside your own lamps. `distance` is how far one can see, `height` where the fog ends. `shafts` makes sunbeams, and they make the picture slower. The quick preview does not show it: look at a rendered picture. |
 | Everything under water | `surroundings.underwater@1` | The whole light: rays, the net of light on the ground, the surface above, floating particles. No sky and no mist beside it. Its examples have a lagoon, the open sea, the deep sea and a lake. |
 | Still life, food, everyday things, a desk | `surroundings.room@1` | A table by a sunny window. The table top is at y = 0. It brings its own light, so take the studio light out. The camera stands in front, azimuth −40 to −130. Evening: `warmth` 2500, `sunHeight` 17, `sky` 0.4, `bounce` 0.6. |
+| A quiet interior, an old house, sun through a window | `surroundings.quiet-room@1` | Look at it straight on: camera at x 0, y 1000, z 5300, level, 50 mm, picture 6 to 5. It brings its own light, so take the studio light out. Switch the furniture off and put your own things into the light: the sun meets the floor 500 to 1500 in front of the window. |
+| Parts for a room of your own | `interior.panelled-wall@1`, `interior.curtain@1` | An old wall with a door and a window, and a thin curtain that glows when a light stands behind it. Neither brings a light. |
 | A product, a machine, jewellery | `lighting.product-studio@1` | The light of the empty stage. Black surroundings, soft boxes. |
 | Wood, stone, paper, cloth, ceramic, leaf, wax, water | `material` of every plain shape: oak, walnut, pine, paper, card, linen, cotton, denim, marble, granite, sandstone, slate, concrete, plaster, terracotta, ceramic, leaf, wax, frosted glass, water | Another colour or grain: the node `material.stock@1`, connected to the input `material`. In a generator: `import { stock } from '../surface/stock.ts'`, then `stock.oak({ grain: 'y' })`. |
 
@@ -60,12 +62,21 @@ Light decides more than shape. Decide the time and the place first: a grey studi
 - **Dark places are good.** About a third of the picture may be nearly black, but the subject must be readable at a glance.
 - **Metal and glass show what stands around them.** Give them large bright shapes and dark gaps to reflect. Clear glass needs something bright behind it, otherwise it turns grey or black. Wings and soap films: `thin`, with `transmission: 1`.
 - **Air.** A little mist gives distance and lets light beams be seen: `surroundings.mist@1`, or a `medium` of your own. The number of a medium is the share of light lost per scene unit, so 0.0005 is a haze over 1000 units.
-- **Curtains, leaves, petals, paper and lampshades glow** when the light stands behind them. Give their material `translucency` (begin with 0.4), and for open weave a little `openness`, and model them as one surface without thickness. Then the sun draws the window and the folds on the cloth by itself. Do not paint light into a finish: it stands still when the sun moves and ends in hard edges.
+- **Curtains, leaves, petals, paper and lampshades glow** when the light stands behind them. Give their material `translucency` (begin with 0.5), and for open weave a little `openness`, and model them as one surface without thickness. Then the sun draws the window and the folds on the cloth by itself. Do not paint light into a finish: it stands still when the sun moves and ends in hard edges.
 - **Lamps in the picture** need both: a body that glows, and an area light in the same place that lights the things around it.
 - **Tones before colours.** Imagine the picture in grey. It needs three or four clear steps, most of it in one of them, and a small place that is the brightest. The eye goes there, so put the idea there. No large area is pure white or pure black.
 - **Shadows have colour,** from the sky or from the walls near by. Greys lean to warm or cool. A dead grey looks like a computer.
 - **Soft edges.** The edge of a shadow gets softer with its distance. Not everything is equally sharp and equally clear.
 - Set the exposure with `set-grade`, bloom 0.05 to 0.15 for things that glow, and not more.
+
+### Numbers for a quiet picture
+For silence, old rooms, winter, portraits of light. They were measured in the finished picture of `surroundings.quiet-room@1`, in linear light, where white is 1. They are no rule for a fair or an explosion.
+- The brightest places are near 0.8, the lit wall 0.2, the floor 0.08, the darkest 0.01. Only 4 to 9 % of the picture is brighter than 0.6, and about 12 % is darker than 0.05.
+- A curtain in the sun is about twice as bright as the wall, a patch of sun 4 to 6 times as bright as the floor around it.
+- Two thirds to three quarters of the picture are quiet, with no clear edge in them.
+- Greys have about 10 % saturation, never 0. About 3 % of the picture has a strong colour, and it is one colour.
+- **Do not fill the room evenly, that makes it flat.** Take a weak cool light for the whole room, and one warm, soft, low light in front of the window, which stands for the sunny floor.
+- A sun 1.7° wide and 50° high, exposure 0.3, contrast 1.18, vignette 0.12, 50 mm, a level camera.
 
 ## 5. Things
 - **Nothing in the world is one colour and one roughness.** The ready materials vary both. For your own, a finish in WGSL that varies them by a few per cent does more than more triangles. Edges are round: give each a small radius.
