@@ -30,6 +30,8 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
   // New lines come into view, unless the person scrolled up to read.
   const low = useRef(true), top = useRef(0);
   useEffect(() => { const e = log.current; if (e && low.current) e.scrollTop = e.scrollHeight; }, [last]);
+  // A person who sends a note wants to see it, and what comes of it.
+  useEffect(() => { const e = log.current; low.current = true; if (e) e.scrollTop = e.scrollHeight; }, [v?.notes.length]);
   // Pictures arrive later than their line, and the question at the end takes room from the list.
   const there = v !== null;
   useEffect(() => {
@@ -85,14 +87,23 @@ function EditRow({ s, w, x }: { s: Session; w: Work; x: EditStep }): JSX.Element
   </li>;
 }
 function SourceRow({ s, w, x }: { s: Session; w: Work; x: SourceStep }): JSX.Element {
-  // The code editor is large, so it loads when somebody wants to read code.
-  const [View, setView] = useState<typeof import('./code-step.tsx').CodeStep | null>(null), fate = fateOf(x), made = madeOf(x);
+  const [open, setOpen] = useState(false), fate = fateOf(x), made = madeOf(x);
   return <li class={`agent-step ${x.state}`}><time>{timeOf(x.at)}</time><p>{x.why || made}</p>
     {x.why && <ul><li>{made}</li></ul>}
-    <p class="actions"><button class="back" onClick={() => void import('./code-step.tsx').then((m) => setView(() => m.CodeStep), (e: Error) => s.tell({ text: `The code cannot be shown: ${e.message}` }))}>Show the code</button>{!fate && <button class="back" disabled={w.busy} onClick={() => void w.act('work.revert', { step: x.n })}>Take back</button>}</p>
+    <p class="actions"><button class="back" onClick={() => setOpen(true)}>Show the code</button>{!fate && <button class="back" disabled={w.busy} onClick={() => void w.act('work.revert', { step: x.n })}>Take back</button>}</p>
     {fate && <small>{fate}</small>}
-    {View && <View s={s} x={x} title={made} onClose={() => setView(null)} />}
+    {open && <Dialog title={made} onClose={() => setOpen(false)}>
+      {x.why && <p>{x.why}</p>}<Code s={s} x={x} />
+      <p class="actions"><button onClick={() => { setOpen(false); s.reveal({ file: x.path, by: 'person', focus: true }); }}>Open it in the editor</button><code>{x.path}</code></p>
+    </Dialog>}
   </li>;
+}
+/** The code editor is large, so it loads when somebody wants to read code. The first time that takes some seconds. */
+function Code({ s, x }: { s: Session; x: SourceStep }): JSX.Element {
+  const [View, setView] = useState<typeof import('./code-step.tsx').CodeStep | null>(null), [problem, setProblem] = useState('');
+  useEffect(() => { let live = true; import('./code-step.tsx').then((m) => { if (live) setView(() => m.CodeStep); }, (e: Error) => { if (live) setProblem(`The code cannot be shown: ${e.message}`); }); return () => { live = false; }; }, []);
+  if (problem) return <p role="alert">{problem}</p>;
+  return View ? <View s={s} x={x} /> : <div class="agent-code" role="status"><p>The code editor is loading</p></div>;
 }
 const LOOKED = { frame: 'Looked at a picture', sheet: 'Compared pictures', film: 'Started a film' } as const;
 function LookRow({ s, w, x }: { s: Session; w: Work; x: LookStep }): JSX.Element {

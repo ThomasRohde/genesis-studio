@@ -340,7 +340,7 @@ export class WorkDesk {
         await this.desk.edit(window, edits, `Take back: ${x.why || `step ${n}`}`.slice(0, 120), by);
       } else {
         const now = readSource(x.path);
-        if (now.hash !== x.after) throw fail('work.later', `${x.path} changed again after step ${n}`, later, x.path);
+        if (now.hash !== x.after) throw fail('work.later', `${x.generators?.length ? `the code of "${x.generators.map((g) => g.title).join(', ')}"` : x.path} changed again after step ${n}`, later, x.path);
         if (x.before === null) {
           if (!this.desk.remove) throw fail('work.new-file', `step ${n} made the file ${x.path}, and the studio does not remove it`, 'remove it yourself if you do not want it');
           const users = this.users(x, (await this.desk.scene(this.s.round!.window)).document);

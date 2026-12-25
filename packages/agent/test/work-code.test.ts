@@ -45,6 +45,7 @@ it('takes a new generator back, but not while the scene uses it', async () => {
 });
 it('undoes a round: first the scene, then the code, through every version', async () => {
   await write(GLASS, 'glass 1'); await edit([jelly]); await write(GLASS, 'glass 2', [{ id: 'made.glass', title: 'Glass jellyfish', new: false }]); await write(METAL, 'new metal', []);
+  await expect(desk.takeBack(1, 'you')).rejects.toThrow('the code of "Glass jellyfish" changed again after step 1');
   const before = await desk.decide(false);
   expect(before).toEqual({ verdict: 'undone', left: [] }); expect([...files]).toEqual([[METAL, 'old metal']]);
   expect(order).toEqual(['scene', `remove ${GLASS}`]); expect(now.nodes).toHaveLength(1);
