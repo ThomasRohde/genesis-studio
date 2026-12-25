@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { toDiagnostics, type ParamTrack, type SceneDocument } from '@genesis/sdk';
+import { LIVE_QUALITIES } from '@genesis/runtime';
 import { QUICK_SAMPLES, labelOf, type Session } from './session.ts';
 import { useSession } from './parts.tsx';
 import type { ViewName } from './views.ts';
@@ -38,7 +39,7 @@ let running: Promise<void> = Promise.resolve();
 /** The scene itself is the ruler: real frames of the cut, redrawn when the scene rests. A simulation runs through once for them, in a copy of its own. */
 export function Strip({ session: s, view = 'film' }: { session: Session; view?: ViewName }): JSX.Element {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), drawn = useRef<SceneDocument | null>(null), [width, setWidth] = useState(0), [says, setSays] = useState<{ text: string; from: number } | null>(null);
-  const h = 54, w = Math.round(h * s.ratio), n = Math.max(1, Math.ceil(width / w)), doc = s.document;
+  const h = 54, w = Math.round(h * s.ratio), n = Math.max(1, Math.ceil(width / w)), doc = s.document, traced = s.refine && LIVE_QUALITIES[s.quality].traced;
   useEffect(() => { const o = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) setWidth(Math.round(e.contentRect.width)); }); o.observe(box.current!); return () => o.disconnect(); }, []);
   useEffect(() => {
     if (!width) return;
@@ -47,11 +48,11 @@ export function Strip({ session: s, view = 'film' }: { session: Session; view?: 
     // The pictures of another scene would be wrong here, so they go at once. After an edit the old ones stay until the new ones come.
     if (drawn.current?.name !== doc.name || s.waiting) paint.clearRect(0, 0, n * w * 2, h * 2);
     drawn.current = doc; setSays(null);
-    const made = doc.nodes.map((x) => { try { return s.generatorOf(x); } catch { return null; } }), stateful = made.some((g) => g?.temporal === 'stateful'), key = [markOf(doc), w, width, s.shot ?? ''].join(), shot = s.shot ? { shot: s.shot } : {};
+    const made = doc.nodes.map((x) => { try { return s.generatorOf(x); } catch { return null; } }), stateful = made.some((g) => g?.temporal === 'stateful'), key = [markOf(doc), w, width, s.shot ?? '', traced].join(), shot = s.shot ? { shot: s.shot } : {};
     const known = (): boolean => { const k = strips.get(key, made); if (k) { k.forEach(put); setSays(null); } return k !== null; };
     // The large picture comes first. Then it keeps still while the strip fills: it would take every turn on the card, and one tracer serves both.
     const turn = async (): Promise<boolean> => {
-      while (live && (s.playing || s.waiting || !s.views.shown.has(view) || (s.onlyTraced && s.readout.samples < QUICK_SAMPLES))) { s.stripping = false; await wait(400); }
+      while (live && (s.playing || s.waiting || !s.views.shown.has(view) || ((traced ? s.look === 'picture' : s.onlyTraced) && s.readout.samples < Math.min(QUICK_SAMPLES, s.mostSamples)))) { s.stripping = false; await wait(400); }
       s.stripping = live;
       return live;
     };
@@ -71,7 +72,7 @@ export function Strip({ session: s, view = 'film' }: { session: Session; view?: 
             await wait(Math.min(400, ms)); // half of the time belongs to the rest of the window, and to the fan
           }
           if (!(await turn())) return;
-          const px = await s.engine.thumbnail({ time, width: w * 2, height: h * 2, ...shot }, own ? doc : undefined, own ?? undefined);
+          const px = await s.engine.thumbnail({ time, width: w * 2, height: h * 2, traced, ...shot }, own ? doc : undefined, own ?? undefined);
           if (!live) return;
           pictures.push(new ImageData(new Uint8ClampedArray(px.buffer), w * 2, h * 2)); put(pictures[i], i);
           if (own) setSays((x) => x && { ...x, from: i + 1 });
@@ -88,7 +89,7 @@ export function Strip({ session: s, view = 'film' }: { session: Session; view?: 
     // An edit makes the simulation start over, so it waits until the hand rests.
     const t = known() ? 0 : setTimeout(() => void start().finally(() => { if (live) s.stripping = false; }), stateful && !s.waiting ? 2500 : 700);
     return () => { live = false; s.stripping = false; clearTimeout(t); };
-  }, [doc, width, s.format, s.shot]);
+  }, [doc, width, s.format, s.shot, traced]);
   return <div class="film" ref={box}><canvas ref={canvas} width={n * w * 2} height={h * 2} style={{ width: `${n * w}px`, height: `${h}px` }} />{says && says.from < n && <p style={{ left: `${says.from * w}px` }}>{says.text}</p>}</div>;
 }
 

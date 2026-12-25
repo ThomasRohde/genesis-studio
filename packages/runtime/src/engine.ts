@@ -31,6 +31,7 @@ export interface RenderOptions {
 /** RGBA in rows. With a depth of 16, every channel takes two bytes, low byte first. */
 export interface RenderedFrame { readonly width: number; readonly height: number; readonly depth: 8 | 16; readonly pixels: Uint8Array<ArrayBuffer>; readonly ms: number; readonly samples: number; /** Said when the picture was made in another way than asked. */ readonly note?: string }
 
+interface Small { readonly time: number; readonly width: number; readonly height: number; readonly shot?: string; readonly traced?: boolean }
 /** For a look at a scene that only the tracer can show. */
 const QUICK_SAMPLES = 24;
 
@@ -124,22 +125,22 @@ export class Engine {
   /** Compiles shaders and builds acceleration structures without drawing. Reports what the GPU objects to. */
   async check(cooked: CookedScene, transparent = false, live = false): Promise<void> { this.tracerOwner = null; await this.tracer.prepare(cooked.scene, transparent, live); }
 
-  /** Small preview of the open document, or of another one that stays closed. `from` builds that one, for a caller that runs its simulation. */
-  async thumbnail(o: { time: number; width: number; height: number; shot?: string }, doc?: SceneDocument, from = this.aside): Promise<Uint8Array<ArrayBuffer>> {
+  /** Small preview of the open document, or of another one that stays closed. `traced` gives it the light of the picture in the window, whose shaders are there already. `from` builds that one, for a caller that runs its simulation. */
+  async thumbnail(o: Small, doc?: SceneDocument, from = this.aside): Promise<Uint8Array<ArrayBuffer>> {
     // Building a scene and compiling its shaders can take seconds. The card is free for others meanwhile, and only one small picture is under way.
     const before = this.small; let done = (): void => {}; this.small = new Promise((r) => { done = r; });
     await before;
     try {
-      const { scene } = await this.exclusive(() => (doc ? from.cook(doc, o.time) : this.cook(o.time)), true); if (needsTracing(scene)) await this.tracer.compile(scene, false, !doc).catch(() => undefined);   // a fault comes again when it is drawn
+      const { scene } = await this.exclusive(() => (doc ? from.cook(doc, o.time) : this.cook(o.time)), true); if (needsTracing(scene) || o.traced) await this.tracer.compile(scene, false, !doc || o.traced).catch(() => undefined);   // a fault comes again when it is drawn
       return await this.shoot(o, doc, from);
     } finally { done(); }
   }
   private small: Promise<void> = Promise.resolve();
-  private shoot(o: { time: number; width: number; height: number; shot?: string }, doc: SceneDocument | undefined, from: Cooker): Promise<Uint8Array<ArrayBuffer>> {
+  private shoot(o: Small, doc: SceneDocument | undefined, from: Cooker): Promise<Uint8Array<ArrayBuffer>> {
     return this.exclusive(async () => {
       const cooked = doc ? await from.cook(doc, o.time) : await this.cook(o.time);
-      if (needsTracing(cooked.scene)) {
-        await this.check(cooked, false, !doc);   // the open scene has its kernel for motion already
+      if (needsTracing(cooked.scene) || o.traced) {
+        await this.check(cooked, false, !doc || o.traced);   // the open scene has its kernel for motion already
         this.tracer.reset(o.width, o.height);
         const view = this.view(cooked, o);
         for (let i = 0; i < QUICK_SAMPLES; i++) await this.tracer.sample(view, { seed: 1 });
