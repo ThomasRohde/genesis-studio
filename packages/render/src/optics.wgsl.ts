@@ -5,7 +5,8 @@ import { SPECTRUM_WGSL } from './spectrum.wgsl.ts';
  * scenes without such materials do not compile it. Mat.optic is the Abbe number of a solid, 0 for a solid without
  * dispersion, and −1 − lines per millimetre for a thin sheet.
  */
-export const OPTICS_WGSL = /* wgsl */ `
+/** A live kernel spreads the four paths of a pixel over both ways, see `fork`. */
+export const opticsWgsl = (live = false): string => /* wgsl */ `
 ${SPECTRUM_WGSL}
 struct Bend { d: vec3f, through: bool }
 fn optic_thin(m: Mat) -> bool { return m.optic < 0.0; }
@@ -21,7 +22,7 @@ fn optic_bend(m: Mat, film: f32, a: f32, d: vec3f, n: vec3f, gn: vec3f, tangent:
     if (film > 0.0) { r = clamp(film_fresnel(c, film, m.film_ior, vec3f(0.0)), vec3f(0.0), vec3f(1.0)); }
     else { let f = dielectric(c, 1.0 / m.ior); r = vec3f(2.0 * f / (1.0 + f)); }   // both faces, all echoes
     // A film sends back a few percent, and these make its colours. Paths follow them more often than the light does.
-    let q = clamp(lum(r), select(0.02, 0.4, film > 0.0), 0.98);
+    let q = ${live ? 'fork(' : ''}clamp(lum(r), select(0.02, 0.4, film > 0.0), 0.98)${live ? ')' : ''};
     if (u.x < q) { *beta *= r / q; return Bend(reflect(d, n), false); }
     *beta *= (1.0 - r) / (1.0 - q);
     let lines = -1.0 - m.optic; let order = optic_order(u.y);
@@ -36,7 +37,7 @@ fn optic_bend(m: Mat, film: f32, a: f32, d: vec3f, n: vec3f, gn: vec3f, tangent:
   if (a > 0.0005) { let b = basis(n, vec3f(0.0)); let wo = transpose(b) * -d; if (wo.z > 0.0) { h = b * vndf(wo, a, a, rand2()); } }
   // A white path is reflected for the index of the middle, and takes its wavelength only when it goes through.
   let before = optic_ior(m, *lambda); let c = clamp(dot(-d, h), 0.0, 1.0);
-  if (u.x < dielectric(c, select(before, 1.0 / before, entering))) { return Bend(reflect(d, h), false); }
+  ${live ? 'let f = dielectric(c, select(before, 1.0 / before, entering)); let q = fork(f); *beta *= select((1.0 - f) / max(1.0 - q, 1e-6), f / max(q, 1e-6), u.x < q);\n  if (u.x < q)' : 'if (u.x < dielectric(c, select(before, 1.0 / before, entering)))'} { return Bend(reflect(d, h), false); }
   if (m.optic > 0.0) { spec_pick(lambda, beta, rand1()); }
   let ior = optic_ior(m, *lambda); let r = refract(d, h, select(ior, 1.0 / ior, entering));
   if (dot(r, r) < 0.5) { return Bend(reflect(d, h), false); }

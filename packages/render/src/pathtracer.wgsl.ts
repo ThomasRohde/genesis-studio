@@ -1,7 +1,7 @@
 import { SURFACE_WGSL, type Environment, type Medium, type SurfaceProgram, type TracedShape } from '@genesis/sdk';
 import { FILM_WGSL } from './film.wgsl.ts';
 import { MAPS_WGSL } from './maps.wgsl.ts';
-import { OPTICS_WGSL } from './optics.wgsl.ts';
+import { opticsWgsl } from './optics.wgsl.ts';
 
 export const DEFAULT_ENVIRONMENT: Environment = {
   wgsl: /* wgsl */ `fn environment(d: vec3f) -> vec3f { return mix(vec3f(0.012, 0.013, 0.016), vec3f(0.05, 0.055, 0.065), smoothstep(-0.2, 1.0, d.y)); }`,
@@ -383,11 +383,17 @@ fn sobol_y(i: u32) -> u32 {
   var v = i; v ^= v << 16u; v ^= (v & 0x00ff00ffu) << 8u; v ^= (v & 0x0f0f0f0fu) << 4u; v ^= (v & 0x33333333u) << 2u; v ^= (v & 0x55555555u) << 1u; return v;
 }
 fn unit(x: u32) -> f32 { return min(f32(x) * 2.3283064365386963e-10, 0.99999994); }
-fn rand2() -> vec2f {
+${live ? `var<private> strand: u32; var<private> forks: bool;
+// Which share of four paths follows a mirror image, where 'f' of the light goes. At least one goes each way, so nothing is left to luck.
+fn fork(f: f32) -> f32 { return select(f, clamp(ceil(f * 4.0 - 0.25), 1.0, 3.0) * 0.25, forks && f < 0.999); }
+` : ''}fn rand2() -> vec2f {
   dim += 1u;
   let s = hash_u(px_seed ^ (dim * 0x9e3779b9u));
   let i = owen(${sampleIndex}, s);
-  return vec2f(unit(lk(i, hash_u(s ^ 0xa511e9b3u))), unit(lk(sobol_y_rev(i), hash_u(s ^ 0x63d83595u))));
+  ${live ? 'let v =' : 'return'} vec2f(unit(lk(i, hash_u(s ^ 0xa511e9b3u))), unit(lk(sobol_y_rev(i), hash_u(s ^ 0x63d83595u))));${live ? `
+  // The paths of one pixel share their numbers, but each stands in a quarter of its own.
+  var part = array<vec2f, 4>(vec2f(0.0), vec2f(0.5, 0.25), vec2f(0.25, 0.75), vec2f(0.75, 0.5));
+  return min(fract(v + part[strand & 3u] * select(vec2f(1.0), vec2f(3.0), vec2<bool>((s & 64u) != 0u, (s & 128u) != 0u))), vec2f(0.99999994));` : ''}
 }
 // reverseBits(sobol) cancels the outer reversal of the Owen scramble, so both axes stay in reversed form until here.
 fn sobol_y_rev(i: u32) -> u32 { return sobol_y(i); }
@@ -644,7 +650,7 @@ fn dielectric(c: f32, eta: f32) -> f32 {   // eta = n_incident / n_transmitted
 }
 
 fn clamp_lum(c: vec3f, m: f32) -> vec3f { let l = lum(c); return select(c, c * (m / l), l > m); }
-${optics ? OPTICS_WGSL : ''}`;
+${optics ? opticsWgsl(live) : ''}`;
 
 /** How far a point of an instance went since the picture before. Behind the instances stand their places in that picture, from object to world. */
 const movedWgsl = (traced: readonly TracedShape[]): string => /* wgsl */ `
@@ -675,7 +681,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
 ${live ? `  // Mirrors and glass cannot be smoothed afterwards, so they get more paths.
   let first_seed = px_seed; var l_sum = vec3f(0.0); var l_paths = 1u; var l_path = 0u;
-  loop { px_seed = hash_u(first_seed + l_path * 1664525u); if (l_path == 0u) { px_seed = first_seed; } dim = 0u;
+  loop { px_seed = first_seed; strand = l_path; dim = 0u;
 ` : ''}  // Tent-filtered pixel footprint, thin lens.
   let j = rand2(); let k = j * 2.0 - 1.0;
   ${live ? 'var' : 'let'} tent = sign(k) * (1.0 - sqrt(max(vec2f(0.0), 1.0 - abs(k)))) * 0.9;
@@ -758,7 +764,7 @@ ${fades ? '    s.sky = clamp(s.sky, 0.0, 1.0); s.emission *= 1.0 - s.sky;\n' : '
     if (!guided && (bounce == 0u || specular)) {
       g_albedo = mix(s.base, vec3f(1.0), m.transmission);
 ${unlit ? '      if ((it.flags & 16u) != 0u) { g_albedo = vec3f(1.0); }   // its light is no reflection, so there is no colour to divide by\n' : ''}${medium ? '      g_albedo = mix(medium_row().base, g_albedo, haze);   // the fog in front is not textured by the surface behind' : ''}
-${fades ? '      g_albedo = mix(g_albedo, vec3f(1.0), s.sky);\n' : ''}      g_normal = n; g_depth = log2(1.0 + travelled); guided = m.transmission < 0.5;
+${fades ? '      g_albedo = mix(g_albedo, vec3f(1.0), s.sky);\n' : ''}      g_normal = n; g_depth = log2(1.0 + travelled); guided = m.transmission < 0.5${live ? ' || frame.live.z > 0.5' : ''};${live ? '   // in motion, clear glass is a surface of its own' : ''}
     }
     if (any(s.emission > vec3f(0.0)) && ${unlit ? '(entering || (it.flags & 16u) != 0u)' : 'entering'}) {
       let c = beta * s.emission;
@@ -777,7 +783,7 @@ ${fades ? `    if (s.sky > 0.0) {
     let eps = slack + 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z)))) * 0.25;
 
     if (m.transmission > 0.5) {
-${optics ? `      let a = s.roughness * s.roughness;
+${live ? '      forks = bounce == 0u && l_paths == 4u;\n' : ''}${optics ? `      let a = s.roughness * s.roughness;
       let b = optic_bend(m, s.film, a, d, n, gn, to_world_t(it, s.tangent), entering, &lambda, &beta);
       d = b.d; o = p + gn * select(eps, -eps, b.through);
       if (b.through && !optic_thin(m)) { medium = select(vec3f(0.0), m.absorption, entering); }
@@ -787,8 +793,8 @@ ${optics ? `      let a = s.roughness * s.roughness;
       let a = s.roughness * s.roughness;
       if (a > 0.0005) { let b = basis(n, vec3f(0.0)); let wo = transpose(b) * -d; if (wo.z > 0.0) { h = b * vndf(wo, a, a, rand2()); } }
       let c = clamp(dot(-d, h), 0.0, 1.0);
-      let f = dielectric(c, eta);
-      if (u.x < f) { d = reflect(d, h); o = p + gn * eps; }
+      let f = dielectric(c, eta);${live ? ' let q = fork(f); beta *= select((1.0 - f) / max(1.0 - q, 1e-6), f / max(q, 1e-6), u.x < q);' : ''}
+      if (u.x < ${live ? 'q' : 'f'}) { d = reflect(d, h); o = p + gn * eps; }
       else {
         let r = refract(d, h, eta);
         if (dot(r, r) < 0.5) { d = reflect(d, h); o = p + gn * eps; }

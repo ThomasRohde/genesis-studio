@@ -159,7 +159,14 @@ export class PathTracer {
     try { await this.build(scene, transparent, atlas, live); } catch (e) { atlas?.release(); throw e; }
     this.atlas?.release(); this.atlas = atlas;
   }
-  private async build(scene: SceneValue, transparent: boolean, atlas: Atlas | null, live: boolean): Promise<void> {
+  /** Compiles what `prepare` will need, while something else draws. A scene with images waits for its turn, because its kernel depends on them. */
+  async compile(scene: SceneValue, transparent = false, live = false): Promise<void> {
+    if (this.maps.plan(scene)) return;
+    const k = this.kernels(scene, transparent, null);
+    await Promise.all([k.kernel(live), live ? k.outlines() : null, k.lit ? (this.photons ??= new LightTracer(this.gpu)).compile(scene, k.own, k.tracedLayout, k.parts) : null]);
+  }
+  /** The kernels of a scene and how they are bound. */
+  private kernels(scene: SceneValue, transparent: boolean, atlas: Atlas | null) {
     const programs = programsOf(scene), implicits = implicitsOf(scene), traced = tracedOf(scene);
     const external = tracedBuffers(traced).length, limit = this.gpu.device.limits.maxStorageBuffersPerShaderStage, OWN = OWN_STORAGE_BUFFERS + (atlas ? MAP_STORAGE_BUFFERS : 0);
     const own = atlas ? (this.mapLayout ??= this.ownLayout([6, 7])) : this.plainLayout, flagsOf = (s: InstanceSet): number => (mapped(s) ? mapFlags(s.material, atlas) : 0), holes = scene.instances.some((s) => (flagsOf(s) & 64) !== 0);
@@ -172,17 +179,22 @@ export class PathTracer {
       tracedLayout = this.gpu.device.createBindGroupLayout({ label: 'traced shapes', entries: Array.from({ length: external }, (_, binding) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' as const } })) });
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout] });
     }
-    if (lit) await (this.photons ??= new LightTracer(this.gpu)).prepare(scene, own, tracedLayout, { programs, environment, implicits, traced, maps: atlas !== null, holes });
-    this.glowLayout = null; this.glowBind = null;
+    let glowLayout: GPUBindGroupLayout | null = null;
     if (glow) {
       const at = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } });
-      this.glowLayout = this.gpu.device.createBindGroupLayout({ label: 'beam region', entries: [at(0, 'uniform'), at(1, 'read-only-storage')] });
-      layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout ?? this.gpu.device.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), this.glowLayout] });
+      glowLayout = this.gpu.device.createBindGroupLayout({ label: 'beam region', entries: [at(0, 'uniform'), at(1, 'read-only-storage')] });
+      layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout ?? this.gpu.device.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), glowLayout] });
     }
     const kernel = (live: boolean): Promise<GPUComputePipeline> => this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit, transparent, unlit: scene.instances.some((s) => unlitOf(s.material)), maps: atlas !== null, holes, live, volumes: live && traced.some((s) => s.volume) }), layout);
     // It binds nothing of the beams.
     const edges = this.gpu.device.createPipelineLayout({ bindGroupLayouts: tracedLayout ? [own, tracedLayout] : [own] });
     const outlines = (): Promise<GPUComputePipeline> => this.gpu.compute('outlines', edgesWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), unlit: scene.instances.some((s) => unlitOf(s.material)), maps: atlas !== null, holes, volumes: traced.some((s) => s.volume) }), edges);
+    return { programs, implicits, traced, flagsOf, own, tracedLayout, glowLayout, lit, kernel, outlines, parts: { programs, environment, implicits, traced, maps: atlas !== null, holes } };
+  }
+  private async build(scene: SceneValue, transparent: boolean, atlas: Atlas | null, live: boolean): Promise<void> {
+    const { programs, implicits, traced, flagsOf, own, tracedLayout, glowLayout, lit, kernel, outlines, parts } = this.kernels(scene, transparent, atlas);
+    if (lit) await (this.photons ??= new LightTracer(this.gpu)).prepare(scene, own, tracedLayout, parts);
+    this.glowLayout = glowLayout; this.glowBind = null;
     [this.pipeline, this.outlines] = await Promise.all([kernel(live), live ? outlines() : null]);
     this.warm = () => void Promise.all([kernel(true), outlines()]).catch(() => undefined);   // whoever needs it hears of the fault
     this.layout = own;

@@ -69,13 +69,17 @@ export class LightTracer {
     this.job = gpu.buffer('photon jobs', 256 * 256, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   }
 
-  async prepare(scene: SceneValue, own: GPUBindGroupLayout, tracedLayout: GPUBindGroupLayout | null, parts: { programs: readonly SurfaceProgram[]; environment: Environment; implicits: readonly SurfaceProgram[]; traced: readonly TracedShape[]; maps: boolean; holes: boolean }): Promise<void> {
-    const data = packBeams(scene.beams ?? []), region = scene.beamRegion && scene.medium ? scene.beamRegion : undefined;
-    const layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout ?? this.none, this.layout] });
-    [this.pipeline, this.merge] = await Promise.all([
+  /** Compiles both kernels, and changes nothing that is in use. */
+  compile(scene: SceneValue, own: GPUBindGroupLayout, tracedLayout: GPUBindGroupLayout | null, parts: { programs: readonly SurfaceProgram[]; environment: Environment; implicits: readonly SurfaceProgram[]; traced: readonly TracedShape[]; maps: boolean; holes: boolean }): Promise<[GPUComputePipeline, GPUComputePipeline]> {
+    const region = scene.beamRegion && scene.medium ? scene.beamRegion : undefined, layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout ?? this.none, this.layout] });
+    return Promise.all([
       this.gpu.compute('photons', lightTracerWgsl(parts.programs, parts.environment, parts.implicits, parts.traced, scene.medium, region !== undefined, scene.instances.some((s) => unlitOf(s.material)), parts.maps, parts.holes), layout),
       this.gpu.compute('photon merge', mergeWgsl(region !== undefined)),
     ]);
+  }
+  async prepare(scene: SceneValue, own: GPUBindGroupLayout, tracedLayout: GPUBindGroupLayout | null, parts: { programs: readonly SurfaceProgram[]; environment: Environment; implicits: readonly SurfaceProgram[]; traced: readonly TracedShape[]; maps: boolean; holes: boolean }): Promise<void> {
+    const data = packBeams(scene.beams ?? []), region = scene.beamRegion && scene.medium ? scene.beamRegion : undefined;
+    [this.pipeline, this.merge] = await this.compile(scene, own, tracedLayout, parts);
     this.release();
     this.beams = this.gpu.storage('photon beams', data.length ? data : 4 * BEAM_FLOATS);
     this.count = data.length / BEAM_FLOATS;
