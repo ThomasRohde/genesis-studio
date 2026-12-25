@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 /**
@@ -33,7 +35,12 @@ if (process.argv[2] === 'list') {
   mkdirSync(to, { recursive: true });
   for (const name of ['FFmpeg', 'x264', 'x265', 'the scripts that built it']) {
     const p = parts.find((x) => x.name === name)!, repo = p.from.replace(/\.git$/, ''), short = repo.split('/').pop()!, file = join(to, `source-${short}-${p.version.slice(0, 10)}.tar.gz`);
-    if (!existsSync(file)) writeFileSync(file, Buffer.from(await (await ask(repo.startsWith('https://github.com/') ? `${repo.replace('github.com', 'codeload.github.com')}/tar.gz/${p.version}` : `${repo}/-/archive/${p.version}/${short}-${p.version}.tar.gz`)).arrayBuffer()));
+    if (!existsSync(file) && repo.startsWith('https://github.com/')) writeFileSync(file, Buffer.from(await (await ask(`${repo.replace('github.com', 'codeload.github.com')}/tar.gz/${p.version}`)).arrayBuffer()));
+    // Other servers want Git for this. The commit is the hash of what it brings, so it is the right source or none.
+    else if (!existsSync(file)) {
+      const work = mkdtempSync(join(tmpdir(), 'genesis-source-')), git = (...args: string[]): void => { execFileSync('git', ['-C', work, ...args], { stdio: ['ignore', 'ignore', 'inherit'] }); };
+      try { git('init', '-q'); git('fetch', '-q', '--depth', '1', p.from, p.version); git('archive', '--format=tar.gz', `--prefix=${short}-${p.version}/`, '-o', file, p.version); } finally { rmSync(work, { recursive: true, force: true }); }
+    }
     console.log(`${file} ${(statSync(file).size / 1e6).toFixed(1)} MB sha256 ${createHash('sha256').update(readFileSync(file)).digest('hex')}`);
   }
 } else { console.error('node build/sources.ts list | get'); process.exitCode = 2; }
