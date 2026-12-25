@@ -125,5 +125,5 @@ describe('addresses of pictures and films', () => {
     expect(existsSync(join(root, '.genesis/.copies'))).toBe(false);
     expect(madeWith(join(root, 'out/a.png'))).toEqual({ scene: 'x', time: 3 });
     expect(await media.info('out/a.png')).toMatchObject({ width: 4, height: 2, seconds: null });
-  }, 30_000); // ffmpeg runs below normal priority here, so a busy computer makes it wait.
+  }); // ffmpeg runs below normal priority here, so a busy computer makes it wait.
 });

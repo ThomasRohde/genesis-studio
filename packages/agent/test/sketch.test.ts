@@ -22,4 +22,4 @@ it('knows the names of sketch origins', () => {
 it('bundles the frame into one script', async () => {
   const code = await (await fetch(`${at}/sketch.js`)).text();
   expect(code.length).toBeGreaterThan(200_000); expect(code).not.toMatch(/^import\s/m); expect(code).not.toContain('host.json');
-}, 60_000);
+});

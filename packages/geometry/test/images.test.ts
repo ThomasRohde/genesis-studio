@@ -103,7 +103,7 @@ describe('models with images', () => {
     const lost = read('box.glb', pictured({ ...base, normalTexture: { index: 1 }, occlusionTexture: { index: 0 } }, [text('GIF89a'), red.slice(0, 60)]));
     expect(lost.parts[0].material.maps).toBeUndefined(); expect(lost.parts[0].uvs).toBeUndefined(); expect(lost.parts[0].material.baseColor[0]).toBe(0.6);
     expect(lost.notes.join(' ')).toContain('something else'); expect(lost.notes.join(' ')).toContain('damaged'); expect(lost.notes.join(' ')).toContain('Shadows painted');
-  }, 30_000);
+  });
   it('are shown in their own proportions, and never in one huge step', () => {
     // Every size that the reader itself gives to an image.
     for (const [w, h] of [[8192, 8192], [3000, 1000], [8191, 3], [1, 700], [5000, 4999], [777, 8000]]) for (let side = 2048; side >= Math.max(1, Math.max(w, h) / 64); side /= 2) { const k = Math.min(1, side / Math.max(w, h)); expect(showable(w, h, Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))), `${w} ${h} ${side}`).toBe(true); }

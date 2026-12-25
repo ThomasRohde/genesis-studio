@@ -68,7 +68,7 @@ describe('cooked alone', () => {
   it.each(alone.map((g) => [g.id, g] as const))('%s either cooks or explains, wherever the variation explorer goes', async (_id, g) => {
     const now = resolveParams(g.params, {}).values as Record<string, ParamValue>;
     for (let seed = 0; seed < 12; seed++) await finite(g, varyParams(g.params, now, createRandom(seed), 0.25) as Record<string, ParamValue>).catch((e: unknown) => { if (!(e instanceof GenesisError)) throw e; });
-  }, 60_000);
+  });
   it('mechanics.wave-cam makes finite tappets for small balls, or says that the blades are too coarse', async () => {
     const g = registry.resolve('mechanics.wave-cam'), small = { lobes: 6, ballRadius: 4.7, lift: 10, width: 20, gap: 0.1 };
     await expect(finite(g, { ...small, tappetsPerLobe: 6 })).rejects.toThrow(/mechanics\.pitch/);

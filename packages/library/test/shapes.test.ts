@@ -79,7 +79,7 @@ describe('letters', () => {
       if (open > 0.05 || q.badNormals || q.volume < flat * 0.7 || q.volume > flat * 1.001) bad.push(`${sign} ${i} corners ${corners}: open ${open.toFixed(4)}, normals ${q.badNormals}, volume ${(q.volume / flat).toFixed(3)}`);
     }
     expect(bad).toEqual([]);
-  }, 60_000);
+  });
   it('have the number of parts and holes that they should', () => {
     const form = (c: string): number[] => { const g = glyph(c, { weight: 90, width: 1 }); return [g.regions.length, g.regions.reduce((n, r) => n + (r.holes?.length ?? 0), 0)]; };
     for (const [c, want] of Object.entries({ A: [1, 1], B: [1, 2], C: [1, 0], O: [1, 1], i: [2, 0], g: [1, 1], '8': [1, 2], '4': [1, 1], '%': [3, 2], å: [2, 2], é: [2, 1], Ø: [1, 2], '&': [1, 2], '1': [1, 0], '@': [1, 1] })) expect([c, ...form(c)]).toEqual([c, ...want]);

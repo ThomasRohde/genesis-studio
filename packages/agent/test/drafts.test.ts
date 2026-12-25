@@ -15,7 +15,7 @@ const ROOT = box.dir, NAME = 'zz-test-drop', FILE = `${MADE}/${NAME}.ts`, LIST =
 const example = /```ts\n([\s\S]+?)```/.exec(readFileSync('docs/writing-generators.md', 'utf8').replaceAll('\r\n', '\n'))![1], draft = example.replaceAll('made.rippled-drop', 'made.zz-test-drop').replaceAll('made_drop', 'made_zz_test_drop');
 const clean = (): void => { if (existsSync(join(ROOT, FILE))) removeMade(FILE, readSource(FILE).hash); };
 afterEach(clean);
-afterAll(async () => { stopChecker(); await new Promise((r) => setTimeout(r, 500)); box.remove(); }, 60_000);
+afterAll(async () => { stopChecker(); await new Promise((r) => setTimeout(r, 500)); box.remove(); });
 const codesOf = async (f: () => unknown): Promise<string[]> => { try { await f(); return []; } catch (e) { return e instanceof GenesisError ? e.diagnostics.map((d) => d.code) : [String(e)]; } };
 /** Pages that take new code at once, with answers that a test can choose. */
 const pages = (o: Partial<Pages> = {}): Pages => { let n = 0; return { trial: async () => ({ problems: [], alone: [], skipped: [] }), libraries: async () => [++n], errors: async () => [], ...o }; };
@@ -52,7 +52,7 @@ describe('the folder for new generators', () => {
     expect('code' in r && r.code).toContain('made.zz-test-drop');
     if ('code' in r) expect(r.map.sources.filter((s) => s === FILE)).toHaveLength(1);
     expect(existsSync(join(ROOT, FILE))).toBe(false);
-  }, 40_000);
+  });
 });
 
 describe('code that leads out of the picture', () => {
@@ -73,14 +73,14 @@ describe('a draft of an agent', () => {
     const next = draft.replace('radius: p.float(30', 'radius: p.float(31');
     expect((await writeTried(FILE, next, r.hash, pages())).generators).toEqual([{ id: 'made.zz-test-drop', title: 'Rippled drop', new: false }]);
     expect(await codesOf(() => writeTried(FILE, draft, r.hash, pages()))).toEqual(['source.conflict']);
-  }, 40_000);
+  });
   it('stays off the disk when its types, its names or its trial are wrong', async () => {
     expect(await codesOf(() => writeTried(FILE, draft.replace('p.float(30,', "p.float('30',"), null, pages()))).toEqual(['source.trial', 'TS2345']);
     expect(await codesOf(() => writeTried(FILE, `${draft}\nfetch('x');\n`, null, pages()))).toEqual(['source.trial', 'source.outside-name']);
     const bad = pages({ trial: async () => ({ problems: [{ severity: 'error', message: 'unresolved value', line: 9, column: 3 }], alone: [], skipped: [] }) });
     await expect(writeTried(FILE, draft, null, bad)).rejects.toMatchObject({ diagnostics: [{ code: 'source.trial' }, { path: `${FILE}:9:3`, message: 'unresolved value' }] });
     expect(existsSync(join(ROOT, FILE))).toBe(false);
-  }, 40_000);
+  });
   it('is taken back when the open scene breaks', async () => {
     let calls = 0;
     const wrong: Diagnostic = { severity: 'error', code: 'x', message: 'the scene broke' }, breaks = (): Pages => pages({ errors: async () => (calls++ % 2 ? [wrong] : []) });
@@ -89,5 +89,5 @@ describe('a draft of an agent', () => {
     const { hash } = writeSource(FILE, draft, null);
     expect(await codesOf(() => writeTried(FILE, `${draft}// more\n`, hash, breaks()))).toEqual(['source.trial', 'x']);
     expect(readSource(FILE).hash).toBe(hash);
-  }, 40_000);
+  });
 });

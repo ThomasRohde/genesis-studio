@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createLibrary } from '@genesis/library';
 import { Engine } from '@genesis/runtime';
 import { toDiagnostics, type SceneDocument, type SceneEdit } from '@genesis/sdk';
@@ -14,7 +14,6 @@ import { Kept } from '../src/kept.ts';
 import { Windows } from '../src/windows.ts';
 
 // Every test talks to a real host, which takes its time while the computer renders.
-vi.setConfig({ testTimeout: 30_000 });
 
 const library = createLibrary();
 /** The document side of an engine, without a GPU. */
@@ -79,7 +78,7 @@ describe('where an agent works', () => {
     w.open(a); await w.place(agent('one'), true); w.open(b); w.close(a);
     await expect(w.place(agent('one'), true)).rejects.toThrow(/was closed/);
     expect(await w.place(agent('one'), true)).toBe(b);
-  }, 15_000);
+  });
 });
 
 /** A real host in a disposable copy of the project. Its pages are played by this test, so nothing touches the GPU. */
@@ -122,9 +121,9 @@ describe('two windows and two agents at one host', () => {
     if (!existsSync(file)) throw new Error(`the host did not start: ${log.slice(-600)}`);
     at = JSON.parse(readFileSync(file, 'utf8')) as typeof at;
     await page('render');
-  }, 120_000);
+  });
   afterEach(async () => { for (const p of pages.filter((x) => x.view)) await shut(p); });
-  afterAll(async () => { for (const p of [...pages]) p.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); }, 120_000);
+  afterAll(async () => { for (const p of [...pages]) p.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); });
 
   it('gives each agent without a window an open scene of its own', async () => {
     await good('a1', 'scene.open', { scene: 'calibration' }); await good('a2', 'scene.open', { scene: 'perpetual-machine' });

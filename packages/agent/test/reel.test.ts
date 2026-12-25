@@ -24,7 +24,7 @@ beforeAll(() => {
   ffmpeg(...frames, '-c:v', 'ffv1', '-pix_fmt', 'bgr0', join(home, 'rgb.mkv'));
   ffmpeg(...frames, '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '4', '-bf', '3', '-g', '30', join(home, 'yuv.mp4'));
   ffmpeg('-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=2', join(home, 'tone.wav'));
-}, 30_000);
+});
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
 describe('a reel', () => {
@@ -36,21 +36,21 @@ describe('a reel', () => {
     expect(made).toMatchObject({ sound: false, seconds: 0.875, clips: 4 });
     expect((JSON.parse(readFileSync(made.cues, 'utf8')) as { cues: unknown[] }).cues[1]).toEqual({ frame: 6, at: 0.25, until: 0.5, film: 'a.frames', from: 1, to: 1.25, why: 'b' });
     expect(readdirSync(home).some((f) => f.includes('.part'))).toBe(false);
-  }, 30_000);
+  });
   it('cuts the sound with the picture, mixes a score, and fades', async () => {
     const r = reel({ fadeIn: 0.25, fadeOut: 0.25, sound: 'tone.wav', clips: [{ film: 'rgb.mkv', from: 1, to: 1.5, why: 'a', sound: 'tone.wav' }, { film: 'a.frames', from: 1, to: 1.5, why: 'b' }] });
     const { out, sound } = await makeReel(r, 'h264', join(home, 's.mp4'), home), g = greys(out), pcm = ffmpeg('-i', out, '-ac', '1', '-f', 's16le', '-ar', '48000', '-');
     const loud = (from: number, to: number): number => { let s = 0; for (let i = from * 48000; i < to * 48000; i++) s += pcm.readInt16LE(Math.round(i) * 2) ** 2; return Math.sqrt(s / ((to - from) * 48000)); };
     expect(sound).toBe(true); expect(g).toHaveLength(24); expect(g[0]).toBeLessThan(4); expect(g[23]).toBeLessThan(level(35) / 3); expect(Math.abs(g[10] - level(34))).toBeLessThan(3);
     expect(loud(0.1, 0.4)).toBeGreaterThan(1.8 * loud(0.55, 0.7)); expect(loud(0.55, 0.7)).toBeGreaterThan(500); expect(pcm.length / 2 / 48000).toBeCloseTo(1, 1);
-  }, 30_000);
+  });
   it('says everything that is wrong at once, and leaves no file', async () => {
     const r = reel({ height: 64, clips: [{ film: 'none.mkv', from: 0, to: 1, why: 'a' }, { film: 'rgb.mkv', from: 1, to: 3, why: 'b', sound: 'none.wav' }] });
     await expect(makeReel(r, 'h264', join(home, 'bad.mp4'), home)).rejects.toMatchObject({ diagnostics: [{ message: expect.stringMatching(/clip 1 .* no film none/) }, { message: expect.stringMatching(/clip 2 .* no sound file/) }, { message: expect.stringMatching(/another shape/) }, { message: expect.stringMatching(/after the end/) }] });
     expect(existsSync(join(home, 'bad.mp4'))).toBe(false);
     rmSync(join(home, 'a.frames/f000030.png'));
     await expect(makeReel(reel({ clips: [{ film: 'a.frames', from: 1, to: 2, why: 'a' }] }), 'h264', join(home, 'bad.mp4'), home)).rejects.toThrow(/frame 30, which is not rendered yet/);
-  }, 30_000);
+  });
   it.each(readdirSync('reels'))('%s can be read, and its cuts follow one another', (file) => {
     const r = readReel(join('reels', file)), cues = cuesOf(r);
     cues.slice(1).forEach((c, i) => expect(c.at).toBeCloseTo(cues[i].until, 4));

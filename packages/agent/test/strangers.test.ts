@@ -22,7 +22,7 @@ describe('a stranger asks the host', () => {
     host = spawn(process.execPath, [join(ROOT, 'packages/agent/src/host.ts')], { cwd: ROOT, stdio: 'ignore', windowsHide: true, env: { ...process.env, GENESIS_HOST: NAME, GENESIS_FROZEN: '', GENESIS_PORT: '', GENESIS_CHROME: process.execPath } });
     for (let i = 0; i < 240 && !existsSync(join(STATE, 'host.json')); i++) await new Promise((r) => setTimeout(r, 250));
     ({ port, token } = JSON.parse(readFileSync(join(STATE, 'host.json'), 'utf8')) as { port: number; token: string });
-  }, 70_000);
+  });
   afterAll(async () => { const gone = new Promise((r) => host.once('exit', r)); host.kill(); await gone; rmSync(STATE, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
   it('never gets the token or other files of the project', async () => {

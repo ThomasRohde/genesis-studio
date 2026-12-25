@@ -184,8 +184,8 @@ describe('the host and a project from somebody else', () => {
         try { ws.send(JSON.stringify({ id: x.id, reply: { ok: true, result: x.method === 'page.known' ? knownPart(x.params.document, library, x.params.except) : {} } })); } catch (e) { ws.send(JSON.stringify({ id: x.id, reply: { ok: false, diagnostics: toDiagnostics(e) } })); }
       });
     });
-  }, 120_000);
-  afterAll(async () => { ws?.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); }, 120_000);
+  });
+  afterAll(async () => { ws?.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); });
 
   it('listens only to the person at the window', async () => {
     const body = pack(withDrop, ['code/rippled-drop.ts', DROP]);

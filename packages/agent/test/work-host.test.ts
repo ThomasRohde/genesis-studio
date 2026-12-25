@@ -66,9 +66,9 @@ describe('an agent works while a person watches', () => {
     if (!existsSync(file)) throw new Error(`the host did not start: ${log.slice(-600)}`);
     at = JSON.parse(readFileSync(file, 'utf8')) as typeof at;
     render = await window(undefined, undefined, undefined, 'render'); w = await window(); await w.view.open('calibration');
-  }, 120_000);
+  });
   afterEach(async () => { await call(w, 'work.pause', { on: false }); if ((await state()).round) await good(w, 'work.decide', { keep: false }); await w.view.open('calibration'); });
-  afterAll(async () => { w?.ws.close(); render?.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); }, 120_000);
+  afterAll(async () => { w?.ws.close(); render?.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); });
 
   it('takes a task, shows its steps with reasons, and the person takes it all back', async () => {
     const before = light(), waits = good<{ tasks: { task: number }[] }>('codex-1', 'work.wait', { since: (await state()).news, seconds: 20 });
@@ -84,7 +84,7 @@ describe('an agent works while a person watches', () => {
     await good(w, 'work.decide', { keep: false });
     expect([light(), (await state()).past.at(-1)?.verdict]).toEqual([before, 'undone']);
     expect(w.engine.timeline.entries.at(-1)?.author).toBe('you');
-  }, 30_000);
+  });
   it('stops at a pause, for every agent in a window, and only a person can lift it', async () => {
     await good('a', 'scene.get'); await good(w, 'work.pause', { on: true });
     expect([await code('a', 'scene.edit', { edits: exposure(1) }), await code('b', 'scene.edit', { edits: exposure(1) }), await code('a', 'source.write', { path: CODE, text: 'export {};\n', base: null })]).toEqual(['work.paused', 'work.paused', 'work.paused']);
@@ -106,7 +106,7 @@ describe('an agent works while a person watches', () => {
     await good('a', 'source.write', { path: made, text: 'export const b = 1;\n', base: null, why: 'New generator' }); expect(list()).toContain('./work-test.ts');
     await good(w, 'work.revert', { step: 3 });
     expect([existsSync(join(box.dir, made)), list().includes('./work-test.ts')]).toEqual([false, false]);
-  }, 60_000); // the type checker reads the whole project first
+  }); // the type checker reads the whole project first
   it('goes back to the first scene after another one was opened', async () => {
     await good('a', 'work.begin', { words: 'Look at the machine' }); await good('a', 'scene.open', { scene: 'perpetual-machine' });
     expect((await state()).steps).toMatchObject([{ kind: 'scene', scene: 'perpetual-machine' }]);
@@ -126,7 +126,7 @@ describe('an agent works while a person watches', () => {
     const { engine, view } = w; w.ws.close(); await new Promise((r) => setTimeout(r, 200));
     w = await window(undefined, engine, view);
     await good(w, 'work.decide', { keep: false }); expect([light(), (await state()).round]).toEqual([before, null]);
-  }, 30_000);
+  });
   it('one pause holds picture and sound, and a scene without sound is no error', async () => {
     const sound = async (): Promise<boolean> => (await good<{ paused: number | null }>('a', 'sound.state', { scene: 'perpetual-machine' })).paused !== null;
     expect([await code(w, 'work.pause', { on: true }), await code(w, 'work.pause', { on: false })]).toEqual(['accepted', 'accepted']);
@@ -138,5 +138,5 @@ describe('an agent works while a person watches', () => {
     await good(w, 'sound.pause', { scene: 'perpetual-machine', on: true }); expect((await state()).paused).not.toBeNull();
     await good(w, 'sound.pause', { scene: 'perpetual-machine', on: false }); expect((await state()).paused).toBeNull();
     expect(await code('a', 'sound.pause', { scene: 'perpetual-machine', on: true })).toBe('command.person');
-  }, 60_000);
+  });
 });

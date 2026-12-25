@@ -46,7 +46,7 @@ describe('drafts', () => {
     const bad = await checkSource(SCENE, `${text}\nexport const wrong: number = 'a';\n`);
     expect(bad).toMatchObject([{ severity: 'error', code: 'TS2322', line: text.split('\n').length + 1, column: 14 }]);
     expect(readSource(SCENE).text).toBe(text);
-  }, 40_000);
+  });
   it('are bundled in the place of the file', async () => {
     const r = await bundleTrial(FILE, gyroid.replace(/summary: '/, "summary: 'a draft that nobody saved "));
     expect('code' in r && r.code).toContain('a draft that nobody saved');
@@ -55,7 +55,7 @@ describe('drafts', () => {
     expect(r.map.sources.filter((s) => s === FILE)).toHaveLength(1);
     const summary = /summary: '([^']+)'/.exec(gyroid)![1];
     expect(r.code.split('a draft that nobody saved').length).toBe(r.code.split(summary).length);
-  }, 40_000);
+  });
   const up = '../../../..';
   it.each([
     ['a file of the host', `import x from '${up}/.genesis/studio/host.json'; console.log(x);`, 'source.import'],
@@ -71,5 +71,5 @@ describe('drafts', () => {
   ])('cannot pull in %s', async (_, line, code) => {
     const r = await bundleTrial(FILE, `${line}\n${gyroid}`);
     expect('diagnostics' in r ? r.diagnostics.map((d) => d.code) : 'bundled').toContain(code);
-  }, 40_000);
+  });
 });

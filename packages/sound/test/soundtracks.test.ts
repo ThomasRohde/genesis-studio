@@ -23,5 +23,5 @@ describe.each([['Perpetual Machine', scene, track], ['Perfect Order', order, ord
     if (process.env['SOUND_REPORT']) { console.log({ plan: t1 - t0, voices: t2 - t1, mix: t3 - t2, measure: performance.now() - t3, bytes: JSON.stringify(plan).length }); console.log('mix', m); for (const v of plan.voices) console.log(v.id, measure(mixDown(plan, voices, v.id))); }
     expect(m.peak).toBeLessThan(-1); expect(m.loudness).toBeGreaterThan(-40);
     expect(networkOf(track, stage.stream, stage.value).boxes.every((b) => !b.says.includes('does not have'))).toBe(true);
-  }, 60_000);
+  });
 });

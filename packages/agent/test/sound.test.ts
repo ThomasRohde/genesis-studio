@@ -58,8 +58,8 @@ describe('the rules between a person and an agent', () => {
     for (let i = 0; i < 240 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 250));
     at = JSON.parse(readFileSync(file, 'utf8')) as typeof at;
     await openWindow();
-  }, 120_000);
-  afterAll(async () => { for (const w of windows) w.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); }, 60_000);
+  });
+  afterAll(async () => { for (const w of windows) w.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); });
 
   it('tell a window from an agent, and end with the connection', async () => {
     expect(await refused(agent('pause', { on: true }))).toBe('command.person');
@@ -80,7 +80,7 @@ describe('the rules between a person and an agent', () => {
     const files = JSON.stringify(await good(call('source.read', { path: 'packages/sound/src/plan.ts' })));
     expect(files.includes('"writable":false')).toBe(true);
     for (const w of windows) expect(log.includes(w.ticket)).toBe(false);
-  }, 60_000);
+  });
 
   it('a round: a change is measured, a held value and a pause stop the agent, and only the person decides', async () => {
     expect(await refused(agent('set', { id: 'teeth.hardness', to: 0.6, why: 'too sharp' }))).toBe('sound.round');
@@ -134,7 +134,7 @@ describe('the rules between a person and an agent', () => {
     await good(person('release', { id: 'teeth.hardness', back: true }));
     expect(await state()).toMatchObject({ held: {}, round: false });
     expect(windows.at(-1)!.events).toContain('sound perpetual-machine');
-  }, 120_000);
+  });
 
   it('writes the same WAV each time, and the state before the round', async () => {
     await good(agent('begin', { task: 'Shorter bars' }));
@@ -145,7 +145,7 @@ describe('the rules between a person and an agent', () => {
     const [x, y, z, tall] = ['a', 'b', 'c', 'd'].map((n) => readFileSync(join(box.dir, `out/${n}.wav`)));
     expect(a.path).toBe('out/a.wav'); expect(x.length).toBe(44 + 6 * 48000 * 6); expect(x.equals(y)).toBe(true); expect(x.equals(z)).toBe(false); expect(tall.length).toBe(x.length); expect(tall.equals(z)).toBe(false);
     await good(person('decide', { keep: true })); expect(await value('bars.ring')).toBe(1);
-  }, 180_000);
+  });
 
   it('gives sound code no files, no network, no programs and no secrets', async () => {
     const path = join(box.dir, BODIES), old = text(BODIES), tries = {
@@ -158,5 +158,5 @@ describe('the rules between a person and an agent', () => {
     }
     writeFileSync(path, old);
     expect(seen).toEqual(Object.fromEntries(Object.keys(tries).map((k) => [k, 'ERR_ACCESS_DENIED secret undefined'])));
-  }, 60_000);
+  });
 });
