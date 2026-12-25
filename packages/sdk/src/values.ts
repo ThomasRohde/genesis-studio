@@ -264,6 +264,12 @@ export type FourNumbers = readonly [number, number, number, number];
 /**
  * Fog, dust or haze that fills the scene. The WGSL must define `fn <id>(p: vec3f, a: vec4f, b: vec4f) -> f32`, the
  * extinction per scene unit at a world-space point. It must not be negative. Light scatters once per path segment.
+ * It may read `frame.time`, the time in seconds, so fog drifts without cooking anything again.
+ *
+ * Two more functions are optional and save marching. `fn <id>_depth(o: vec3f, d: vec3f, t: f32, a: vec4f, b: vec4f) -> f32` says how
+ * much stands between a point and a light that is `t` away in the direction `d`. Light of the surroundings has `t` = 1e30. It may add
+ * a pattern far away, such as the waves of a surface of water, which then falls through the fog as shafts of light.
+ * `fn <id>_reach(o: vec3f, d: vec3f, a: vec4f, b: vec4f) -> f32` says how far along a ray there is anything.
  */
 export interface Medium {
   readonly program: SurfaceProgram;

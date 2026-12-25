@@ -126,15 +126,17 @@ const MEDIUM_SHADOW_STEPS = 5;
  * reach. Optical depth is marched in a few jittered steps, so transmittance carries a small bias where the density
  * changes quickly. Each segment scatters light once, from one light, with one shadow ray.
  */
+const knows = (m: Medium, what: 'depth' | 'reach'): boolean => new RegExp(`\\bfn\\s+${m.program.id}_${what}\\s*\\(`).test(m.program.wgsl);
 const mediumWgsl = (medium: Medium, maps: boolean, soft: boolean): string => /* wgsl */ `
 ${medium.program.wgsl}
 struct Segment { through: f32, light: vec3f }
 fn medium_row() -> Mat { return mat_row(frame.lights_at - ${matRows(maps)}u); }
 fn medium_depth(o: vec3f, d: vec3f, t: f32) -> f32 {
-  let m = medium_row(); let step = min(t, m.film) / ${MEDIUM_SHADOW_STEPS}.0; let j = rand1(); var tau = 0.0;
+${knows(medium, 'depth') ? `  let m = medium_row(); return ${medium.program.id}_depth(o, d, t, m.a, m.b);
+}` : /* wgsl */ `  let m = medium_row(); let step = min(t, m.film) / ${MEDIUM_SHADOW_STEPS}.0; let j = rand1(); var tau = 0.0;
   for (var i = 0; i < ${MEDIUM_SHADOW_STEPS}; i++) { tau += ${medium.program.id}(o + d * (f32(i) + j) * step, m.a, m.b); }
   return tau * step;
-}
+}`}
 // The part of a segment that the cone of a grid can light. Empty when y <= x. A disc or rectangle of radius r lights
 // what a point lights that sits r / tan(half angle) behind it.
 fn light_span(l: Light, o: vec3f, d: vec3f, t1: f32) -> vec2f {
@@ -148,19 +150,20 @@ fn light_span(l: Light, o: vec3f, d: vec3f, t1: f32) -> vec2f {
   return select(vec2f(0.0, min(mid - s, t1)), vec2f(max(mid + s, 0.0), t1), a > 0.0);
 }
 fn medium_segment(o: vec3f, d: vec3f, t_hit: f32, scatter: bool) -> Segment {
-  let m = medium_row(); let t1 = min(t_hit, m.film); let step = t1 / ${MEDIUM_STEPS}.0; let j = rand1();
+  let m = medium_row(); let t1 = min(${knows(medium, 'reach') ? `min(t_hit, ${medium.program.id}_reach(o, d, m.a, m.b))` : 't_hit'}, m.film); let step = t1 / ${MEDIUM_STEPS}.0; let j = rand1();
   var sigma: array<f32, ${MEDIUM_STEPS}>; var total = 0.0;
   for (var i = 0; i < ${MEDIUM_STEPS}; i++) { sigma[i] = max(${medium.program.id}(o + d * (f32(i) + j) * step, m.a, m.b), 0.0); total += sigma[i] * step; }
   let through = exp(-total); var out = Segment(through, vec3f(0.0));
   if (!scatter || total < 1e-5) { return out; }
 ${medium.sky ? /* wgsl */ `
   // Light of the surroundings, met at one point and from one direction, which follows the phase function. Thick haze hands light on
-  // many times, and this ray counts only the first. So the haze on its way takes less of it, the more so the whiter it is.
+  // many times, and this ray counts only the first. So the haze on its way takes less of it, the more so the whiter it is, and
+  // what is scattered again comes on top. A thick white fog is then about as bright as the sky round it, as it is outside.
   { let u = rand2(); let v = rand2(); let goal = -log(1.0 - u.x * (1.0 - through)); var tau = 0.0; var t = t1;
     for (var i = 0; i < ${MEDIUM_STEPS}; i++) { let more = sigma[i] * step; if (tau + more >= goal && more > 0.0) { t = (f32(i) + (goal - tau) / more) * step; break; } tau += more; }
     let g = m.metallic; var c = 2.0 * u.y - 1.0; if (abs(g) > 1e-3) { let q = (1.0 - g * g) / (1.0 + g * c); c = (1.0 + g * g - q * q) / (2.0 * g); }
     let s = sqrt(max(0.0, 1.0 - c * c)); let wi = basis(d, vec3f(0.0)) * vec3f(s * cos(2.0 * PI * v.x), s * sin(2.0 * PI * v.x), c); let p = o + d * t;
-    out.light = m.base * ((1.0 - through) * exp(-medium_depth(p, wi, INF) * (1.0 - 0.8 * min(lum(m.base), 1.0)))) * surroundings${soft ? '_soft' : ''}(wi, frame.env_a, frame.env_b) * visibility(p, wi, INF); }
+    out.light = m.base * ((1.0 - through) * exp(-medium_depth(p, wi, INF) * (1.0 - 0.8 * min(lum(m.base), 1.0)))) * surroundings${soft ? '_soft' : ''}(wi, frame.env_a, frame.env_b) * visibility(p, wi, INF) / (1.0 - 0.62 * m.base * (1.0 - through)); }
 ` : ''}
   // Pick a light by what it could send to the segment at most: power times the integral of 1 / distance².
   var chosen = 0xffffffffu; var chosen_w = 0.0; var sum = 0.0;

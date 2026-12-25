@@ -68,11 +68,11 @@ fn sky_clouds(s: sky_Now, d: vec3f, behind: vec3f) -> vec4f {
   // Long steps through clear air, and short ones in and near a cloud.
   let far = (t1 - t0) / 16.0; var t = t0; var dt = 0.0; let j = fract(sin(dot(d, vec3f(12.9898, 78.233, 37.719)) * 917.0) * 43758.5453);
   var through = 1.0; var sum = vec3f(0.0); var way = 0.0;
-  t += j * far * 0.3; var cell = vec2f(0.0, -9.0);
+  t += j * far; var cell = vec2f(0.0, -9.0);
   for (var i = 0; i < 56; i++) {
-    dt = far * select(1.0, 0.3, cell.y > -0.7); t += dt; if (t > t1) { break; }
+    dt = far * select(1.0, 0.3, cell.y > -1.0); t += dt; if (t > t1) { break; }
     var p = d * t; p.y += (t * t - p.y * p.y) / (2.0 * r); let before = cell.y; cell = sky_density(s, l, p, 5);
-    if (before < -0.7 && cell.y > 0.0) { t -= dt * 0.7; cell = vec2f(0.0, -0.5); continue; }
+    if (before < -1.0 && cell.y > 0.0) { t -= dt * 0.7; cell = vec2f(0.0, -0.5); continue; }
     let k = cell.x; if (k <= 0.0) { continue; }
     let sigma = 9.0 * k; var tau = 0.0; var g = 0.09;
     for (var q = 0; q < 4; q++) { p += to * g; tau += sky_density(s, l, p, 2 - q / 2).x * g * 9.0; g *= 1.9; }

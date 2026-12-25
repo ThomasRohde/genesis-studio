@@ -24,6 +24,8 @@ import { worldGenerators } from './world/index.ts';
 import { madeGenerators } from './made.ts';
 import { shapeGenerators } from './shapes/index.ts';
 import { sky } from './surroundings/sky.ts';
+import { mist } from './surroundings/mist.ts';
+import { underwater } from './surroundings/underwater.ts';
 
 export * from './surface/finishes.ts';
 export * from './surface/metals.ts';
@@ -40,4 +42,4 @@ export { audible } from './audible.ts';
 
 export const generators: readonly AnyGenerator[] = [waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, rayToStone, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera, framing, move, rackFocus, handheld, blendCameras, pathCamera, spectrumEngine, opticsLight, moveInScene, importedModel];
 const orderGenerators: readonly AnyGenerator[] = [perfectOrder, daylightStudio];
-export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators, ...orderGenerators, ...simulationGenerators, ...worldGenerators, ...shapeGenerators, ...stockGenerators, room, sky, ...madeGenerators);
+export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators, ...orderGenerators, ...simulationGenerators, ...worldGenerators, ...shapeGenerators, ...stockGenerators, room, sky, mist, underwater, ...madeGenerators);
