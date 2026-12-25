@@ -4,6 +4,7 @@ import { inspectCamera, inspectSight, objectsOf } from '@genesis/library';
 import type { CommandInput, PageRender, PageRenderResult, RpcResult } from '@genesis/agent';
 import type { Start } from '@genesis/agent/work';
 import { plainEdits } from '@genesis/agent/work-changes';
+import { knownPart } from './known.ts';
 import { findScene, listScenes } from './scenes.ts';
 import { runTrial, type Problem, type TrialBundle } from './ui/sandbox.ts';
 import { checkKernel } from './ui/shader.ts';
@@ -141,6 +142,8 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
       if (!problems.some((p) => p.severity === 'error')) for (const k of t.kernels) for (const p of await checkKernel(engine.gpu.device, k.code, new Map(all.filter(([id]) => k.programs.includes(id))), text)) if (!problems.some((q) => q.message === p.message && q.line === p.line)) problems.push(p);
       return { problems, alone: t.alone, skipped: t.skipped };
     },
+    /** What this studio can make of a scene from somebody else. */
+    'page.known': ({ document: doc }: { document: SceneDocument }) => knownPart(doc, engine.registry),
     /** Another number after each change of the library, also after a reload. */
     'page.library': () => libraryStamp(),
     'page.render': async (i: PageRender): Promise<PageRenderResult> => {

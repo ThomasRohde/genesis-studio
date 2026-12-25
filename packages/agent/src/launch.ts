@@ -1,11 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { GenesisError } from '@genesis/sdk';
 import { ROOT } from './client.ts';
+import { removeFolder } from './remove.ts';
 import type { ProgramId } from './launch-commands.ts';
 
 /**
@@ -147,7 +148,7 @@ export class Launcher {
     child.stderr!.on('data', (b: Buffer) => { errors = (errors + String(b)).slice(-4000); note(String(b)); });
     child.stdin!.on('error', () => { /* It ended before it read everything. The exit says why. */ });
     child.on('error', (e) => finish('failed', `${p.name} could not start: ${plain(e.message)}`));
-    child.on('close', (code) => { if (code === 0 && !said) finish('ended'); else finish('failed', reasonOf(p, said || errors)); setTimeout(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 3 }), 1000).unref(); });
+    child.on('close', (code) => { if (code === 0 && !said) finish('ended'); else finish('failed', reasonOf(p, said || errors)); setTimeout(() => removeFolder(cwd), 1000).unref(); });
     const prompt = this.options.prompt ?? PROMPT;
     if (p.acp) void converse(child, cwd, server, prompt, note).then((stop) => (stop === 'end_turn' ? finish('ended') : finish('failed', `${p.name} stopped early (${plain(stop)}).`)), (e: Error) => finish('failed', reasonOf(p, e.message)));
     else {

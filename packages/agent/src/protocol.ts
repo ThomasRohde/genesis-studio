@@ -84,6 +84,8 @@ export const commands = {
   'project.versions': { on: 'host', about: 'Earlier versions of a project, newest first.', input: z.object({ name: projectName }) },
   'project.read': { on: 'host', about: 'The document of a project or of one of its versions, and the hash to save with.', input: z.object({ name: projectName, version: z.string().optional() }) },
   'project.remove': { on: 'host', about: 'Moves a project to scenes/saved/.removed. Nothing is deleted.', destroys: true, input: z.object({ name: projectName }) },
+  'project.accept': { on: 'host', by: 'person', about: 'Brings in a project file that the person has looked at, with or without its code.', input: z.object({ id: z.string().regex(/^[0-9a-f]{64}$/), code: z.boolean() }) },
+  'project.refuse': { on: 'host', by: 'person', about: 'Forgets a project file that waits for an answer.', input: z.object({ id: z.string().regex(/^[0-9a-f]{64}$/) }) },
   'source.list': { on: 'host', about: 'Source files that can be read, which of them can be written, and the generators they define.', input: z.object({}) },
   'source.read': { on: 'host', about: 'Text and hash of a source file.', input: z.object({ path: sourcePath }) },
   'source.check': { on: 'host', about: 'Type-checks a draft of a source file without saving it.', input: z.object({ path: sourcePath, text: draftText }) },

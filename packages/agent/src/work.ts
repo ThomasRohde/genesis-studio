@@ -1,7 +1,8 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type * as z from 'zod';
 import { GenesisError, toDiagnostics, type SceneDocument, type SceneEdit } from '@genesis/sdk';
+import { removeFolder } from './remove.ts';
 import { hashOf, readSource, writeSource } from './source.ts';
 import { backEdits, changesOf, overtaken, placeName, type Change } from './work-changes.ts';
 import type { aboutSchema } from './work-commands.ts';
@@ -225,7 +226,7 @@ export class WorkDesk {
     const { s } = this;
     mkdirSync(this.dir, { recursive: true });
     // The pictures of the round before are no longer shown anywhere.
-    rmSync(join(this.dir, 'looks'), { recursive: true, force: true });
+    removeFolder(join(this.dir, 'looks'));
     writeFileSync(join(this.dir, 'before.json'), JSON.stringify(start));
     Object.assign(s, { round: { at: Date.now(), words, task, scene: start.document.name, window }, status: 'working', says: null, focus: null, draft: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), held: {} });
     this.alive();

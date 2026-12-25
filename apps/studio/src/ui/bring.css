@@ -1,0 +1,5 @@
+dialog:has(.bring) { width: min(960px, 94vw); } .bring h3 { margin: 14px 18px 8px; } .bring > p { max-width: 74ch; line-height: 1.5; }
+.bring-code { display: grid; grid-template-columns: minmax(180px, 260px) 1fr; margin: 0 18px 18px; border: 1px solid var(--line); height: 42vh; }
+.bring-code ul { margin: 0; overflow-y: auto; border-right: 1px solid var(--line); } .bring-code li { border: 0; padding: 0; } .bring-code li button { width: 100%; height: auto; padding: 8px 10px; background: none; text-align: left; border-radius: 0; overflow-wrap: anywhere; white-space: normal; } .bring-code li button[aria-pressed=true] { background: var(--line); color: var(--ink); } .bring-code li small { display: block; color: var(--quiet); }
+.bring-code pre { margin: 0; padding: 10px 12px; overflow: auto; background: #1a1a1a; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; tab-size: 2; unicode-bidi: plaintext; }
+@media (max-width: 700px) { .bring-code { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: 60vh; } .bring-code ul { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); } }

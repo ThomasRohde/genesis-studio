@@ -67,6 +67,12 @@ export class Models {
     this.busy = next.catch(() => undefined);
     return next;
   }
+  /** Puts in a file that is a model already, from a project that somebody shared. Its content was checked. */
+  keep(id: string, bytes: Uint8Array): void {
+    if (hashOf(bytes) !== id.slice(-12)) throw fail('model.damaged', `the file of the model "${id}" is not the one that it says`);
+    const file = this.file(id);
+    if (!existsSync(file) || hashOf(readFileSync(file)) !== id.slice(-12)) { mkdirSync(this.root, { recursive: true }); const half = join(this.root, `.${randomBytes(6).toString('hex')}.part`); writeFileSync(half, bytes); renameSync(half, file); }
+  }
   /** Moves the file aside. */
   remove(id: string, anyway: boolean): { readonly movedTo: string } {
     const file = this.file(id);

@@ -2,6 +2,8 @@ import type { JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { toDiagnostics } from '@genesis/sdk';
 import { listScenes } from '../scenes.ts';
+import { bringing } from './bring-desk.ts';
+import { BringButton } from './bring.tsx';
 import { Dialog, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
 
@@ -54,12 +56,13 @@ function Shelf({ session, setAsk }: { session: Session; setAsk: (a: Ask | null) 
   const show = (name: string): void => { if (open === name) { setOpen(null); return; } setVersions([]); setOpen(name); s.call<Version[]>('project.versions', { name }).then(setVersions, (e: unknown) => setWrong(said(e))); };
   const remove = (name: string): void => { s.call<{ movedTo: string }>('project.remove', { name }).then((r) => { if (s.project?.name === name) { s.project = null; s.clean = null; s.changed(); } setRemoving(null); s.tell({ text: `Moved to ${r.movedTo}.` }); load(); }, (e: unknown) => setWrong(said(e))); };
   return <Dialog title="Projects" onClose={() => setAsk(null)}><div class="projects">
-    <p class="actions"><button onClick={() => leave(() => s.blank())}>New project</button><button onClick={() => setAsk({ what: 'save-as' })}>{s.project ? 'Save a copy' : 'Save this scene as a project'}</button></p>
+    <p class="actions"><button onClick={() => leave(() => s.blank())}>New project</button><button onClick={() => setAsk({ what: 'save-as' })}>{s.project ? 'Save a copy' : 'Save this scene as a project'}</button><BringButton session={s} done={() => setAsk(null)} /></p>
     {list?.length === 0 && <p class="hint">No projects yet. Save a scene to keep your own version of it. The scenes in source stay as they are.</p>}
     <ul>{list?.map((p) => <li key={p.name} class={s.project?.name === p.name ? 'on' : ''}>
       <div><b>{p.title}</b><small>Saved {when(p.savedAt)}</small></div>
       <button onClick={() => leave(() => void s.open(p.name))}>Open</button>
       <button disabled={p.versions === 0} aria-expanded={open === p.name} onClick={() => show(p.name)}>{p.versions === 1 ? '1 earlier version' : `${p.versions} earlier versions`}</button>
+      <button title="To give the project to somebody. Its models and the code it needs go with it." onClick={() => { setAsk(null); void bringing(s).saveAsFile(p.name, p.title); }}>Save as a file</button>
       {removing === p.name ? <button onClick={() => remove(p.name)}>Yes, remove it</button> : <button onClick={() => setRemoving(p.name)}>Remove</button>}
       {open === p.name && <ol>{versions.map((v) => <li key={v.version}><span>{when(v.savedAt)}, {v.title}</span><button onClick={() => leave(() => void s.open(p.name, v.version))}>Open this version</button></li>)}</ol>}
     </li>)}</ul>

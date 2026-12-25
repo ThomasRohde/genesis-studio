@@ -1,5 +1,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useReducer, useRef } from 'preact/hooks';
+import { bringing } from './bring-desk.ts';
+import { isProjectFile } from './bring-text.ts';
 import { modelsIn, PICKED, type ModelDesk } from './model-desk.ts';
 import { Picture } from './parts.tsx';
 import type { Session } from './session.ts';
@@ -30,17 +32,17 @@ export function Models({ session: s, find, portrait }: Props & { find: string; p
 }
 
 /** Lies over the picture while a file is held above it. */
-export function ModelDrop({ session: s }: Props): JSX.Element { const box = useRef<HTMLDivElement>(null); useEffect(() => watchDrops(box.current?.ownerDocument, s)); return <div ref={box} class="models-drop" aria-hidden="true"><p>Drop the model here to add it to the scene</p></div>; }
+export function ModelDrop({ session: s }: Props): JSX.Element { const box = useRef<HTMLDivElement>(null); useEffect(() => watchDrops(box.current?.ownerDocument, s)); return <div ref={box} class="models-drop" aria-hidden="true"><p>Drop a model to add it to the scene, or a project to open it</p></div>; }
 
 const watched = new WeakSet<Document>();
 /** A file that is dropped beside the picture must not make the browser leave the studio and open it. */
-function watchDrops(doc: Document | undefined, s: Session): void {
+export function watchDrops(doc: Document | undefined, s: Session): void {
   if (!doc || watched.has(doc)) return;
   watched.add(doc);
   let over: Element | null = null;
   const mark = (at: Element | null): void => { if (at !== over) { over?.classList.remove('models-over'); at?.classList.add('models-over'); over = at; } };
-  const placeOf = (e: DragEvent): Element | null => (e.target as Element | null)?.closest?.('.stage, .library') ?? null, files = (e: DragEvent): boolean => e.dataTransfer?.types.includes('Files') ?? false;
+  const placeOf = (e: DragEvent): Element | null => (e.target as Element | null)?.closest?.('.stage, .library, dialog.welcome') ?? null, files = (e: DragEvent): boolean => e.dataTransfer?.types.includes('Files') ?? false;
   doc.addEventListener('dragover', (e) => { if (!files(e)) return; e.preventDefault(); e.stopPropagation(); const at = placeOf(e); e.dataTransfer!.dropEffect = at ? 'copy' : 'none'; mark(at); }, true);
   doc.addEventListener('dragleave', (e) => { if (e.relatedTarget === null) mark(null); }, true);
-  doc.addEventListener('drop', (e) => { if (!files(e)) return; e.preventDefault(); e.stopPropagation(); const at = placeOf(e), given = [...e.dataTransfer!.files]; mark(null); if (at) void modelsIn(s).bringIn(given, at.matches('.stage')); }, true);
+  doc.addEventListener('drop', (e) => { if (!files(e)) return; e.preventDefault(); e.stopPropagation(); const at = placeOf(e), given = [...e.dataTransfer!.files]; mark(null); if (at && given.some((f) => isProjectFile(f.name))) void bringing(s).bringIn(given); else if (at) void modelsIn(s).bringIn(given, at.matches('.stage')); }, true);
 }

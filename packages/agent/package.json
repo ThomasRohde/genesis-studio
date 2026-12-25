@@ -11,6 +11,8 @@
     "./launch": "./src/launch.ts",
     "./models": "./src/models.ts",
     "./model-files": "./src/model-files.ts",
+    "./remove": "./src/remove.ts",
+    "./share": "./src/share.ts",
     "./sound": "./src/sound.ts",
     "./work": "./src/work.ts",
     "./work-changes": "./src/work-changes.ts"

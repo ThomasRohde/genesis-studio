@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { createLogger, createServer, type Plugin, type ViteDevServer } from 'vite';
+import { removeFolder } from '../packages/agent/src/remove.ts';
 import type { Lab } from './lab/page.ts';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,7 +27,7 @@ export interface SnapshotOptions { /** Git revision. Leave it out for the files 
 function snapshot(id: string, { rev, patches = [] }: SnapshotOptions): { dir: string; source: string } {
   const all = join(HOME, 'snapshots'), dir = join(all, id);
   mkdirSync(dir, { recursive: true });
-  for (const old of readdirSync(all)) if (!running(Number(old.split('-')[0]))) rmSync(join(all, old), { recursive: true, force: true }); // left by a crash
+  for (const old of readdirSync(all)) if (!running(Number(old.split('-')[0]))) removeFolder(join(all, old)); // left by a crash
   let source: string;
   if (rev) {
     const tar = join(HOME, `${id}.tar`);
@@ -52,7 +53,7 @@ function snapshot(id: string, { rev, patches = [] }: SnapshotOptions): { dir: st
 /** A disposable copy of the whole project with its own dependencies, installed from the lock file. For tests that write into the project. */
 export function sandbox(): { dir: string; source: string; installMs: number; remove: () => void } {
   const { dir, source } = snapshot(`${process.pid}-sandbox`, {}), t = performance.now();
-  const remove = (): void => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  const remove = (): void => removeFolder(dir, 20);
   for (const f of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'vite.config.ts']) cpSync(join(ROOT, f), join(dir, f));
   const r = spawnSync('pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --reporter=append-only', { cwd: dir, encoding: 'utf8', shell: true, windowsHide: true });
   if (r.status !== 0) { remove(); throw new Error(`a clean install from the lock file fails: ${(r.stdout + r.stderr).slice(-800)}`); }
@@ -124,7 +125,7 @@ export class LabBrowser {
       return new LabBrowser(source, dir, server, browser, page, log);
     } catch (e) {
       await browser?.close(); await server?.close();
-      rmSync(dir, { recursive: true, force: true });
+      removeFolder(dir);
       throw e;
     }
   }
@@ -140,7 +141,7 @@ export class LabBrowser {
   }
   async close(): Promise<void> {
     await this.browser.close(); await this.server.close();
-    rmSync(this.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    removeFolder(this.dir);
   }
 }
 

@@ -14,12 +14,12 @@ export function packFiles(files: readonly NamedBytes[]): Uint8Array<ArrayBuffer>
   return out;
 }
 /** Null when the body is not what `packFiles` makes. */
-export function unpackFiles(body: Uint8Array): NamedBytes[] | null {
+export function unpackFiles(body: Uint8Array, most = MODEL_FILES): NamedBytes[] | null {
   const size = body.length < 4 ? 0 : new DataView(body.buffer, body.byteOffset, 4).getUint32(0, true);
   if (size === 0 || size > HEAD || 4 + size > body.length) return null;
   let list: unknown;
   try { list = JSON.parse(new TextDecoder().decode(body.subarray(4, 4 + size))); } catch { return null; }
-  if (!Array.isArray(list) || list.length === 0 || list.length > MODEL_FILES) return null;
+  if (!Array.isArray(list) || list.length === 0 || list.length > most) return null;
   const files: NamedBytes[] = [];
   let at = 4 + size;
   for (const x of list as ({ name?: unknown; size?: unknown } | null)[]) {

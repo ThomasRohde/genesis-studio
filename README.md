@@ -23,6 +23,10 @@ The studio begins with a start page. It has all scenes, your projects and "New s
 
 To use a 3D model of your own, open the Library and press "Bring in a model", or drop the file on the picture. The studio reads .glb, .gltf, .obj and .stl files with up to 500,000 triangles and 256 MB. It takes the shape and the plain colours and values of the materials. Textures, movement, cameras and lights of the file stay out, and the studio tells you so. The model is then in the folder `models/`, so take that folder along when you move the project.
 
+To give a project to somebody, press "Save as a file" in the Projects dialog. The `.genesis` file holds the saved scene, its models, and the code of the generators that you or an agent made for it. Its sound and earlier versions stay with you. To take one in, press "Bring in a project", or drop the file on the picture.
+
+Scenes and models are only data. Code is a program, and code that runs in the studio can do there what you can do: read and change your projects, and start agents. So if a project brings code, the studio says so, shows you every file, and runs nothing before you say yes. Without the code the project still opens, and the studio names the parts that are missing. The studio also refuses code that openly reaches for the network or for files, but somebody who hides it well can get past that check. Say yes only to people you trust. The same holds for a whole folder or repository of the studio that you get from somebody else: whoever starts it runs its code, and there the studio cannot ask first.
+
 You can also work without the window. This renders a picture. It is saved in `out/`, which is not part of the repository:
 ```
 pnpm genesis render.frame --scene perpetual-machine --samples 128 --out out/hero.png

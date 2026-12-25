@@ -1,0 +1,41 @@
+import type { JSX } from 'preact';
+import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { bringing, type BringDesk, type Offer } from './bring-desk.ts';
+import { inSight, listed, PROJECT_ENDING, shortName, sizeOf } from './bring-text.ts';
+import { Dialog } from './parts.tsx';
+import type { Session } from './session.ts';
+import './bring.css';
+
+function useBringing(s: Session): BringDesk { const d = bringing(s), [, tick] = useReducer((n: number) => n + 1, 0); useEffect(() => d.subscribe(() => tick(undefined as never)), [d]); return d; }
+
+export function BringButton({ session: s, done }: { session: Session; done?: () => void }): JSX.Element | null {
+  const d = useBringing(s), pick = useRef<HTMLInputElement>(null);
+  if (!s.token) return null;
+  return <><button disabled={d.busy !== null} title="A .genesis file. You can also drop it on the picture." onClick={() => pick.current!.click()}>{d.busy === 'reading' ? 'Reading the file' : 'Bring in a project'}</button>
+    <input ref={pick} type="file" hidden accept={PROJECT_ENDING} aria-label="File of a project" onChange={(e) => { const files = [...e.currentTarget.files!]; e.currentTarget.value = ''; if (files.length) { done?.(); void d.bringIn(files); } }} /></>;
+}
+
+/** Stands in the app once, over everything else. */
+export function Bringing({ session: s, leave }: { session: Session; leave: BringDesk['leave'] }): JSX.Element | null {
+  const d = useBringing(s);
+  d.leave = leave;
+  return d.offer && d.offer.code.length > 0 ? <Question key={d.offer.id} d={d} offer={d.offer} /> : null;
+}
+
+/** Foreign code runs only after this question. The safe answer is the one that Enter gives, and closing the window is a no. */
+function Question({ d, offer }: { d: BringDesk; offer: Offer }): JSX.Element {
+  const [open, setOpen] = useState(0), file = offer.code[Math.min(open, offer.code.length - 1)], seen = inSight(file.text), busy = d.busy !== null, never = offer.code.filter((c) => c.notes.length > 0), main = useRef<HTMLButtonElement>(null), hidden = offer.code.reduce((n, c) => n + inSight(c.text).hidden + inSight(c.path).hidden, 0);
+  useEffect(() => main.current?.focus(), []);
+  return <Dialog title="This project brings its own code" onClose={() => d.refuse()}><div class="bring">
+    <p><b>{shortName(offer.title)}</b> was written by somebody else. Its code can do in the studio what you can do: read and change your projects, and start agents. Run it only if you trust the person it comes from.</p>
+    <p>{offer.opens ? 'Without the code the project still opens.' : 'Without the code nothing of this project can be shown.'}{offer.opens && offer.without.length > 0 && ` ${offer.without.length === 1 ? 'This part is' : 'These parts are'} then missing: ${listed(offer.without)}.`}</p>
+    <p class="actions">{offer.opens ? <button ref={main} class="main" disabled={busy} onClick={() => void d.accept(false)}>Open without the code</button> : <button ref={main} class="main" disabled={busy} onClick={() => d.refuse()}>Do not open it</button>}<button disabled={busy || never.length > 0} onClick={() => void d.accept(true)}>Run the code and open</button></p>
+    {never.length > 0 && <p class="error">The studio will not run this code, because it uses what a picture has no need for. {never.slice(0, 3).map((c) => `${shortName(c.path.split('/').at(-1)!, 40)}, ${shortName(c.notes[0], 120)}.`).join(' ')}</p>}
+    {busy && <p role="status">{d.busy === 'trying' ? 'The studio tries each file first. This can take half a minute.' : 'The project opens.'}</p>}
+    {d.error && <p class="error" role="alert">{d.error}</p>}
+    <h3>{offer.code.length === 1 ? 'The file with code' : `The ${offer.code.length} files with code`}</h3>
+    {hidden > 0 && <p class="error">The code has {hidden === 1 ? 'one character that an editor would not show. Here it stands' : `${hidden} characters that an editor would not show. Here they stand`} as [U+...]. Honest code rarely needs them.</p>}
+    <div class="bring-code"><ul aria-label="Files">{offer.code.map((c, i) => <li key={c.path}><button aria-pressed={i === open} onClick={() => setOpen(i)}>{shortName(c.path, 120)}<small>{sizeOf(new Blob([c.text]).size)}{c.generators.length > 0 && `, makes ${listed(c.generators.map((g) => `${g.title} (${g.id})`), 3)}`}</small></button></li>)}</ul>
+      <pre key={file.path} tabIndex={0} aria-label={`Text of ${shortName(file.path, 120)}`}>{seen.text}</pre></div>
+  </div></Dialog>;
+}

@@ -1,0 +1,86 @@
+import { GenesisError, toDiagnostics, type Diagnostic } from '@genesis/sdk';
+import { isProjectFile, listed, shortName } from './bring-text.ts';
+import type { Session } from './session.ts';
+
+/** One file of code in a project from somebody else. `text` is only ever shown. */
+export interface ForeignCode { readonly path: string; readonly text: string; readonly generators: readonly { readonly id: string; readonly title: string }[]; /** Why the studio will not run it. */ readonly notes: readonly string[] }
+/** What the host found in the file. Nothing of it is in the project yet. */
+export interface Offer { readonly id: string; readonly title: string; readonly models: number; readonly code: readonly ForeignCode[]; /** Parts that need the code. */ readonly without: readonly string[]; /** False when nothing can be shown without the code. */ readonly opens: boolean }
+type Then = (then: () => void) => void;
+
+const MOST_BYTES = 256 * 2 ** 20, LOAD_MS = 20_000;
+export const inWords = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message.replace(/^./, (x) => x.toUpperCase())}.${d.hint ? ` ${d.hint.replace(/^./, (x) => x.toUpperCase())}.` : ''}`).join(' ');
+
+/** Projects that come from a file and go into one. Foreign code waits here for the answer of the person. */
+export class BringDesk {
+  /** The project that waits for an answer. */
+  offer: Offer | null = null;
+  busy: 'reading' | 'opening' | 'trying' | null = null;
+  error = '';
+  /** Asks about unsaved changes before another scene opens. The app sets it. */
+  leave: Then = (then) => then();
+  /** The person closed the question while the project was opening. */
+  private closed = false;
+  private readonly s: Session;
+  private readonly hear = new Set<() => void>();
+  constructor(s: Session) { this.s = s; }
+  subscribe(f: () => void): () => void { this.hear.add(f); return () => { this.hear.delete(f); }; }
+  private set(x: Partial<Pick<BringDesk, 'offer' | 'busy' | 'error'>>): void { Object.assign(this, x); for (const f of this.hear) f(); }
+
+  async bringIn(files: readonly File[]): Promise<void> {
+    const file = files.find((f) => isProjectFile(f.name)), { s } = this;
+    if (!file) { s.tell({ text: 'This is not a project. The file of a project ends with .genesis.' }); return; }
+    if (this.busy || this.offer) { s.tell({ text: 'Another project waits for your answer. Try again after that.' }); return; }
+    if (files.length > 1) { s.tell({ text: 'Bring in one project at a time.' }); return; }
+    if (file.size > MOST_BYTES) { s.tell({ text: `${shortName(file.name)} is too large for a project.` }); return; }
+    this.set({ busy: 'reading', error: '' });
+    try {
+      const answer = (await (await s.bytes('/genesis/projects', file)).json()) as { ok?: boolean; result: Offer; diagnostics?: Diagnostic[] };
+      if (!answer.ok) throw new GenesisError(answer.diagnostics ?? { severity: 'error', code: 'project.upload', message: 'the host refused the file' });
+      this.set({ busy: null, offer: answer.result });
+      if (answer.result.code.length === 0) await this.accept(false);
+    } catch (e) { this.set({ busy: null }); s.tell({ text: `${shortName(file.name)} did not come in. ${inWords(e)}` }); }
+  }
+  /** The answer of the person. Only a press of the button in the question gives `code: true`. */
+  async accept(code: boolean): Promise<void> {
+    const { offer, s } = this;
+    if (!offer || this.busy) return;
+    this.closed = false; this.set({ busy: code ? 'trying' : 'opening', error: '' });
+    try {
+      const r = await s.call<{ name: string; title: string; left: readonly string[] }>('project.accept', { id: offer.id, code }), { name, left } = r, title = shortName(r.title);
+      // The library loads new code by itself, a moment after the files are there.
+      const missing = code ? await this.loaded(offer.code.flatMap((c) => c.generators.map((g) => g.id))) : [];
+      this.set({ busy: null, offer: null });
+      if (missing.length) { s.tell({ text: `${title} is in your projects, but its code did not load: ${listed(missing)}.`, action: { label: 'Open the editor', run: () => s.views.show('code') } }); return; }
+      this.leave(() => void s.open(name).then((ok) => s.tell({ text: !ok ? `${title} is in your projects, but it does not open. ${s.problems[0]?.message ?? ''}` : left.length ? `${title} is open without its code. ${left.length === 1 ? 'This part is' : 'These parts are'} missing: ${listed(left)}.` : `${title} is in your projects.` })));
+    } catch (e) {
+      this.set({ busy: null, error: inWords(e) });
+      // Without a question on the screen the answer has to stand in the notice.
+      if (offer.code.length === 0 || this.closed || toDiagnostics(e).some((d) => d.code === 'share.gone')) { s.tell({ text: `${shortName(offer.title)} did not come in. ${inWords(e)}` }); this.refuse(); }
+    }
+  }
+  /** No answer is a no. The host forgets the file. */
+  refuse(): void {
+    const { offer } = this;
+    if (this.busy) { this.closed = true; return; }
+    if (!offer) return;
+    this.set({ offer: null, error: '' });
+    this.s.call('project.refuse', { id: offer.id }).catch(() => undefined);
+  }
+  private async loaded(ids: readonly string[]): Promise<readonly string[]> {
+    const missing = (): string[] => ids.filter((id) => { try { this.s.engine.registry.resolve(id.split('@')[0]); return false; } catch { return true; } });
+    for (const until = performance.now() + LOAD_MS; missing().length && performance.now() < until;) await new Promise((r) => setTimeout(r, 200));
+    return missing();
+  }
+  /** Gives a saved project to the person as a file, as the browser gives any download. */
+  async saveAsFile(name: string, title: string): Promise<void> {
+    const { s } = this;
+    try {
+      const url = URL.createObjectURL(await (await s.bytes(`/genesis/projects/${encodeURIComponent(name)}`)).blob()), a = Object.assign(document.createElement('a'), { href: url, download: `${name}.genesis` });
+      a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      s.tell({ text: `${name}.genesis is in your downloads.${s.project?.name === name && s.unsaved ? ` It holds the last saved version of ${title}, without your latest changes.` : ''}` });
+    } catch (e) { s.tell({ text: `${title} could not become a file. ${inWords(e)}` }); }
+  }
+}
+const desks = new WeakMap<Session, BringDesk>();
+export const bringing = (s: Session): BringDesk => { let d = desks.get(s); if (!d) desks.set(s, (d = new BringDesk(s))); return d; };

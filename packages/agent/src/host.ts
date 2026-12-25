@@ -18,9 +18,10 @@ import { makeReel, readReel } from './reel.ts';
 import { playsHere, Renders, type RenderEntry, type RenderItem, type RenderJob } from './renders.ts';
 import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './png.ts';
 import { Projects } from './project.ts';
+import { Share, type Known, type Window as ShareWindow } from './share.ts';
 import { isSketch, serveSketch } from './sketch.ts';
 import { isSoundPath, runSound, SoundDesk } from './sound.ts';
-import { bundleTrial, checkSource, listSource, locate, MADE, readSource, removeMade, stopChecker, writeSource } from './source.ts';
+import { bundleTrial, checkSource, generatorsIn, listSource, locate, MADE, readSource, removeMade, stopChecker, writeSource } from './source.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 import { Kept } from './kept.ts';
 import { WorkDesk, type Start } from './work.ts';
@@ -250,6 +251,16 @@ const base = (i: (CommandInput<'render.frame'> | CommandInput<'render.sheet'>) &
   clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode }) as Omit<PageRender, 'upload' | 'time'>;
 
 const projects = new Projects(), models = new Models();
+const madeText = (path: string): string | null => { try { return readSource(path).text; } catch (e) { if (codeOf(e) === 'source.missing') return null; throw e; } };
+/** Projects as files, to give to somebody and to get from somebody. */
+const share = new Share({
+  made: MADE, text: madeText, generators: () => listSource().flatMap((f) => f.generators.map((id) => ({ id, path: f.path }))), generatorsIn,
+  model: (id) => models.read(id), addModel: (id, bytes) => models.keep(id, bytes), scene: (name) => projects.read(name).document, save: (wanted, document) => projects.add(wanted, document),
+});
+const shareWindow = (who: Caller): ShareWindow => {
+  if (!who.person) throw fail('command.person', 'only the person at the studio window brings in a project');
+  return { known: async (document) => (await askWindow(who.window, 'page.known', { document })) as Known, write: (path, text) => writeTried(path, text, null, pagesOf(who)), takeBack: removeMade };
+};
 const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); });
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
@@ -352,6 +363,8 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'project.versions': async ({ name }) => projects.versions(name),
   'project.read': async ({ name, version }) => projects.read(name, version),
   'project.remove': async ({ name }) => projects.remove(name),
+  'project.accept': async ({ id, code }, who) => { const r = await share.accept(id, code, shareWindow(who)); windows.tell('models', null); return r; },
+  'project.refuse': async ({ id }) => { share.refuse(id); return {}; },
   'source.list': async () => listSource(),
   'source.read': async ({ path }) => readSource(path),
   'source.check': async ({ path, text }) => checkSource(path, text),
@@ -657,6 +670,12 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
       const model = models.read(url.pathname.slice(16));
       if (!model) { send(404, { error: 'the project has no such model' }); return; }
       r.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); r.end(model); return;
+    }
+    // A project file from somebody else. It is read and shown to the person, and nothing of it is written or run before the answer.
+    if (q.method === 'POST' && url.pathname === '/genesis/projects') { const by = shareWindow(callerOf(q)); Share.roomFor(Number(q.headers['content-length'])); const r = await share.offer(await read(q, Share.LIMIT), by); touch(); send(200, { ok: true, result: r }); return; }
+    if (q.method === 'GET' && url.pathname.startsWith('/genesis/projects/')) {
+      const file = share.pack(url.pathname.slice(18));
+      r.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); r.end(file); return;
     }
     if (q.method === 'POST' && url.pathname === '/genesis/rpc' && q.headers['content-type'] === 'application/json') {
       const { method, params } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown };

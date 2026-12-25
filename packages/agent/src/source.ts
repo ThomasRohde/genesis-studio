@@ -33,8 +33,8 @@ const relist = (): void => { const full = join(HOME, MADE_LIST), text = madeList
 /** Ids of the generators in a text. */
 const idsIn = (text: string): string[] => [...new Set([...text.matchAll(/^\s*id: '([a-z0-9-]+(?:\.[a-z0-9-]+)+)'/gm)].map((m) => m[1]))];
 /** The generators that a file defines, with their titles. */
-export function generatorsOf(path: string): { readonly id: string; readonly title: string }[] {
-  const text = readSource(path).text;
+export const generatorsOf = (path: string): { readonly id: string; readonly title: string }[] => generatorsIn(readSource(path).text);
+export function generatorsIn(text: string): { readonly id: string; readonly title: string }[] {
   return idsIn(text).map((id) => ({ id, title: /\btitle: '((?:[^'\\]|\\.)+)'/.exec(text.slice(text.indexOf(`id: '${id}'`)))?.[1].replaceAll("\\'", "'") ?? id }));
 }
 export const hashOf = (text: string): string => createHash('sha256').update(text).digest('hex');

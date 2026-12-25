@@ -45,6 +45,13 @@ export class Projects {
     if (there !== text) writeFileSync(file, text);
     return { name, hash: hashOf(text), path: `scenes/saved/${name}.scene.json` };
   }
+  /** Saves under this name, or under the next free one. Nothing is replaced. */
+  add(wanted: string, document: SceneDocument): string {
+    const stem = wanted.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'project', taken = (n: string): boolean => existsSync(this.file(n)) || existsSync(join(this.root, `${n}.scene.ts`));
+    let name = stem;
+    for (let i = 2; taken(name); i++) name = `${stem}-${i}`;
+    return this.save(name, document, null).name;
+  }
   versions(name: string): ProjectVersion[] { this.existing(name); return this.stamps(name).map((version) => ({ version, title: Projects.title(join(this.shelf(name), `${version}.scene.json`)), savedAt: timeOf(version) })); }
   /** The hash always belongs to the current file, so that an old version can be saved over it. */
   read(name: string, version?: string): { document: SceneDocument; hash: string } {

@@ -1,4 +1,6 @@
 import { AgentLamp } from './agent-lamp.tsx';
+import { Bringing } from './bring.tsx';
+import { watchDrops } from './models.tsx';
 import type { JSX } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { Look } from '@genesis/render';
@@ -43,12 +45,14 @@ export function App({ session }: Props): JSX.Element {
     w.addEventListener('keydown', keys); w.addEventListener('keyup', up); w.addEventListener('blur', blur); w.document.addEventListener('fullscreenchange', left);
     return () => { w.removeEventListener('keydown', keys); w.removeEventListener('keyup', up); w.removeEventListener('blur', blur); w.document.removeEventListener('fullscreenchange', left); };
   }, [s]);
-  useEffect(() => listen(window), [listen]);
+  useEffect(() => listen(window), [listen]); useEffect(() => watchDrops(document, s), [s]);
+  const leave = (then: () => void): void => { if (s.unsaved) setAsk({ what: 'leave', then }); else then(); };
   return <div class="studio">
     <Bar session={s} onExport={() => setExporting(true)} ask={setAsk} onStart={() => setStart(true)} />
     {worked.current ? <Workspace session={s} onWindow={listen} /> : <div class="workspace" />}
     <Transport session={s} />
-    {start && <Welcome session={s} leave={(then) => { if (s.unsaved) setAsk({ what: 'leave', then }); else then(); }} onClose={() => { worked.current = true; setStart(false); }} />}
+    {start && <Welcome session={s} leave={leave} onClose={() => { worked.current = true; setStart(false); }} />}
+    <Bringing session={s} leave={leave} />
     {ask && <ProjectDialogs key={ask.what} session={s} ask={ask} setAsk={setAsk} />}
     {exporting && <Export session={s} onClose={() => setExporting(false)} />}
   </div>;

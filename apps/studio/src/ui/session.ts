@@ -659,6 +659,13 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     if (!reply.ok) throw new GenesisError(reply.diagnostics as never);
     return reply.result as T;
   }
+  /** Gives bytes to the host, or takes some from it, with the same proof as a call. `path` is a fixed address of the host. */
+  async bytes(path: `/genesis/${string}`, body?: Blob): Promise<Response> {
+    const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { ...(body ? { 'content-type': 'application/octet-stream' } : {}), authorization: `Bearer ${this.token}`, ...(this.ticket ? { 'x-genesis-window': this.ticket } : {}) }, ...(body ? { body } : {}) });
+    if (r.ok) return r;
+    const reply = (await r.json().catch(() => null)) as { diagnostics?: Diagnostic[] } | null;
+    throw new GenesisError(reply?.diagnostics ?? { severity: 'error', code: 'host.bytes', message: `the host answered with ${r.status}` });
+  }
 }
 
 export const labelOf = (name: string, d: ParamDef): string => d.label ?? name.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()).replace(/ ([A-Z])/g, (_, c: string) => ` ${c.toLowerCase()}`);

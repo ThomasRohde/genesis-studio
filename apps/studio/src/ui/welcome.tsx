@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { toDiagnostics, type SceneDocument } from '@genesis/sdk';
 import { brokenScenes, findScene, isSaved, listScenes } from '../scenes.ts';
+import { BringButton } from './bring.tsx';
 import { useSession } from './parts.tsx';
 import { keepPoster, keptPoster, markOf, posterSize, posterTime } from './posters.ts';
 import type { Session } from './session.ts';
@@ -69,6 +70,7 @@ export function Welcome({ session, leave, onClose }: { session: Session; leave: 
       <h1>Genesis Studio</h1>
       <button class="main" autofocus onClick={close}>Continue with {s.document.title}</button>
       <button onClick={() => leave(() => { s.blank(); s.views.show('library'); close(); })}>New scene</button>
+      <BringButton session={s} />
       <h2>In this window</h2>
       <ul>
         <li><b>Look.</b> Space plays the scene. Drag in the picture to turn the camera. Look around does the same and leaves the shots as they are.</li>
