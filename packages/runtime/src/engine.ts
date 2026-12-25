@@ -70,7 +70,10 @@ export class Engine {
   }
   get timeline(): History['list'] { return this.history?.list ?? { entries: [], cursor: 0 }; }
 
-  open(doc: SceneDocument): void { this.assertValid(doc); this.history = new History(doc); this.emit(); }
+  /** `author` is set when the document is somebody's new work and not a scene that exists elsewhere. */
+  open(doc: SceneDocument, author?: string): void { this.assertValid(doc); this.history = new History(doc, undefined, author); this.emit(); }
+  /** Puts another open scene with its steps in place of this one and returns this one. The render page holds one for each agent. Nobody is told. */
+  hold(next: History | null): History | null { const now = this.history; this.history = next; return now; }
 
   /** All or nothing. An edit that would break the document is refused and leaves no trace. */
   edit(edits: readonly SceneEdit[], author = 'agent', label = describeEdits(edits), gesture?: number): SceneDocument {

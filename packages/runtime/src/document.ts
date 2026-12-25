@@ -138,9 +138,10 @@ export class History {
   /** False after a step through the history. An edit then never replaces the entry that the person stepped to. */
   private open = false;
   private readonly limit: number;
-  constructor(document: SceneDocument, limit = 200) {
+  constructor(document: SceneDocument, limit = 200, author = 'system') {
     this.limit = limit;
-    this.entries = [{ label: 'Open', author: 'system', at: Date.now(), document }]; }
+    this.entries = [{ label: 'Open', author, at: Date.now(), document }];
+  }
   get current(): SceneDocument { return this.entries[this.cursor].document; }
   get list(): { entries: readonly HistoryEntry[]; cursor: number } { return { entries: this.entries, cursor: this.cursor }; }
   /** Edits of one gesture are one step, however long it takes. Without a gesture, edits with the same label collapse when they follow within a second. */

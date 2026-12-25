@@ -181,6 +181,27 @@ export class Session {
     this.engine.open(d); this.waiting = true; this.drawn = ''; this.clean = d; this.project = project; this.notice = null; this.problems = [];
     this.set({ selected: d.nodes[0]?.id ?? null, shot: null, playing: false, free: null, format }); this.seek(0);
   }
+  /** Shows a document that is the new work of `author`. It counts as unsaved, because no file stands behind it. */
+  take(d: SceneDocument, author: string): void { this.show(d, null); this.engine.open(d, author); this.clean = null; this.changed(); }
+  /** An agent saved `d` under this name. The window goes on with that project, so that a later save lands there too. */
+  saved(d: SceneDocument, name: string, hash: string): void {
+    const whole = this.document === d;
+    if (this.document.name !== name) this.engine.edit([{ op: 'set-scene', value: { name } }], 'agent', 'Name the project');
+    this.project = { name, hash }; this.clean = whole ? this.document : d;
+    localStorage.setItem('genesis.scene', name);
+    this.changed();
+  }
+  /** Offers unsaved edits of a window that was closed or stopped. They stay on the disk until somebody takes or drops them. */
+  async offerKept(): Promise<void> {
+    type Info = { id: string; title: string; at: string; from: string };
+    const lost = (await this.call<Info[]>('scene.kept', {}).catch(() => [])).filter((k) => k.from === 'window')[0];
+    if (!lost || this.unsaved || this.notice) return;
+    const when = new Date(lost.at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+    this.tell({ text: `"${lost.title}" from ${when} has edits that were not saved.`, action: { label: 'Open it', run: () => {
+      if (this.unsaved) { this.tell({ text: 'Save this scene first. The other one waits.' }); return; }
+      void this.call<SceneDocument>('scene.kept', { id: lost.id }).then(async (d) => { this.take(d, 'you'); await this.call('scene.forget', { id: lost.id }); }).catch((e: unknown) => { this.problems = toDiagnostics(e); this.changed(); });
+    } } });
+  }
   get unsaved(): boolean { return this.document !== this.clean; }
   /** An empty stage: a light and a camera, ready for generators from the library. */
   blank(): void {
@@ -591,7 +612,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
   onHost(f: (event: string, data: unknown) => void): () => void { this.hostListeners.add(f); return () => { this.hostListeners.delete(f); }; }
   /** Takes what the host says over the bridge. Null means that the connection ended, and the ticket with it. */
   readonly hear = (event: string | null, data?: unknown): void => {
-    if (event === null) this.ticket = null; else if (event === 'ticket') { this.ticket = String(data); for (const f of this.hostListeners) f('ready', null); } else for (const f of this.hostListeners) f(event, data);
+    if (event === null) this.ticket = null; else if (event === 'ticket') { this.ticket = String(data); for (const f of this.hostListeners) f('ready', null); void this.offerKept(); } else for (const f of this.hostListeners) f(event, data);
   };
   async call<T>(method: string, params: unknown): Promise<T> {
     if (!this.token) throw new GenesisError({ severity: 'error', code: 'host.none', message: 'this window has no render host', hint: 'open the studio with: pnpm genesis studio.open' });

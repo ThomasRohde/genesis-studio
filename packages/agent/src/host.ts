@@ -8,7 +8,7 @@ import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path
 import { build, createServer as createVite, type Plugin } from 'vite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
-import { FROZEN, ROOT, STATE_DIR, STATE_FILE } from './client.ts';
+import { FROZEN, readState, ROOT, STATE_DIR, STATE_FILE } from './client.ts';
 import { assertCodec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
 import { makeReel, readReel } from './reel.ts';
 import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './png.ts';
@@ -17,7 +17,8 @@ import { isSketch, serveSketch } from './sketch.ts';
 import { isSoundPath, runSound, SoundDesk } from './sound.ts';
 import { bundleTrial, checkSource, listSource, locate, readSource, stopChecker, writeSource } from './source.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
-import { sameSecret, Windows } from './windows.ts';
+import { Kept } from './kept.ts';
+import { sameSecret, Windows, type Caller as CallerOf, type WindowState } from './windows.ts';
 
 /**
  * Render host. Serves the studio, keeps a warm headless Chrome on the real GPU and exposes one RPC endpoint.
@@ -68,9 +69,17 @@ async function snapshot(): Promise<(q: IncomingMessage, r: ServerResponse) => vo
 
 // ---------------------------------------------------------------- page bridge
 let page: WebSocket | null = null;
-/** An open studio window owns the open scene. Agents then edit what the person sees, while renders stay in the headless page. */
-let studio: WebSocket | null = null;
-const windows = new Windows();
+/** Agents edit what the person sees in a studio window, while renders stay in the headless page. */
+const windows = new Windows<WebSocket>();
+type Caller = CallerOf<WebSocket>;
+/** Copies of unsaved scenes, also of windows that are gone. */
+const kept = new Kept(join(STATE_DIR, 'kept'));
+/** The scene that each agent has open in the render page. A page that starts again gets it back, without its steps. */
+const desks = new Map<string, { document: SceneDocument; unsaved: boolean }>();
+/** Agents whose scene a render page has. */
+const has = new WeakMap<WebSocket, Set<string>>();
+/** Name of the open scene that each agent worked on last. */
+const saw = new Map<string, string>();
 let waiting: { yes: (ws: WebSocket) => void; no: (e: GenesisError) => void }[] = [];
 /** Set while the render page sits there without having started. It belongs to the socket of that page and goes with it. */
 let broken: { ws: WebSocket; error: GenesisError } | null = null;
@@ -80,7 +89,7 @@ const pageBroken = (given: unknown): GenesisError => {
   return fail('page.broken', `the render page cannot start: ${where ? `${where}: ` : ''}${text(f.message, 600) || 'no reason given'}`, FROZEN ? 'a frozen host keeps the source it started with. Repair the file, stop this host and start it again' : 'repair the file and save it. The page then starts again on its own');
 };
 let gpuInfo: unknown = null;
-const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
+const pending = new Map<string, { ws: WebSocket; agent: string | null; resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
 const uploads = new Map<string, (b: Buffer) => void>();
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 });
 
@@ -91,13 +100,16 @@ http.on('upgrade', (q, socket, head) => {
   if (q.headers.host !== `127.0.0.1:${port}` || q.headers.origin !== origin || !sameToken(url.searchParams.get('token'))) { socket.destroy(); return; }
   wss.handleUpgrade(q, socket, head, (ws) => {
     ws.on('message', (raw) => {
-      const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; failed?: unknown; id?: string; reply?: RpcResult };
+      const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; failed?: unknown; id?: string; reply?: RpcResult; scene?: string; desk?: { document: SceneDocument; unsaved: boolean }; front?: true; state?: WindowState; document?: SceneDocument };
       if (m.log) say('[page]', m.log);
-      if (m.ready && url.searchParams.get('role') === 'studio') { studio = ws; windows.open(ws); say('studio connected'); } else if (m.ready) {
+      if (m.ready && url.searchParams.get('role') === 'studio') { say('studio connected', windows.open(ws, url.searchParams.get('window'))); } else if (m.ready) {
         gpuInfo = m.ready; page = ws; broken = null;
         say('page ready', JSON.stringify(m.ready).slice(0, 200));
         waiting.forEach((f) => f.yes(ws)); waiting = [];
       }
+      const id = windows.idOf(ws);
+      if (id && m.front) windows.toFront(ws);
+      if (id && m.state) { windows.tellState(ws, m.state); if (m.document) kept.put(`window-${id}`, m.document); else if (!m.state.unsaved) kept.drop(`window-${id}`); }
       if (m.failed && !page) {
         broken = { ws, error: pageBroken(m.failed) };
         say('page broken', broken.error.message);
@@ -107,37 +119,59 @@ http.on('upgrade', (q, socket, head) => {
       if (m.id && m.reply) {
         const p = pending.get(m.id);
         pending.delete(m.id);
+        if (p?.agent && m.scene) saw.set(p.agent, m.scene);
+        if (p?.agent && m.desk) {
+          desks.set(p.agent, m.desk); windows.working(p.agent, m.desk.unsaved);
+          if (m.desk.unsaved) kept.put(`agent-${p.agent}`, m.desk.document); else kept.drop(`agent-${p.agent}`);
+        }
         if (m.reply.ok) p?.resolve(m.reply.result); else p?.reject(new GenesisError(m.reply.diagnostics as never));
       }
     });
     ws.on('close', () => {
-      windows.close(ws);
-      if (studio === ws) { studio = null; say('studio closed'); }
+      if (windows.idOf(ws)) { windows.close(ws); touch(); say('studio closed'); }
+      for (const [id, p] of pending) if (p.ws === ws) { pending.delete(id); p.reject(ws === page ? fail('page.closed', 'the render page went away during the call', 'source changed or the GPU was lost. Try again') : fail('window.closed', 'the studio window went away during the call', 'it may have reloaded. Look at the scene with scene.get before you try again')); }
       if (broken?.ws === ws) broken = null;
-      if (page !== ws) return;
-      page = null;
-      for (const p of pending.values()) p.reject(fail('page.closed', 'the render page went away during the call', 'source changed or the GPU was lost. Try again'));
-      pending.clear();
+      if (page === ws) page = null;
     });
   });
 });
-async function ask(method: string, params: unknown): Promise<unknown> {
-  const wantsOpenScene = (method.startsWith('scene.') || method === 'page.document') && (method === 'scene.open' || !(params as { scene?: string }).scene);
-  if (!(studio && wantsOpenScene)) ensureChrome();
-  if (broken && !(wantsOpenScene && studio)) throw broken.error;
-  const ws = (wantsOpenScene ? studio : null) ?? page ?? (await Promise.race([
+const CHANGES = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'page.saving']);
+/** Calls about the open scene go to the place of the caller. All others go to the render page. */
+async function ask(method: string, params: unknown, who: Caller): Promise<unknown> {
+  const wantsOpenScene = method === 'scene.open' || method === 'scene.create' || (/^(scene|camera)\.|^page\.(document|saving|saved)$/.test(method) && method !== 'scene.list' && !(params as { scene?: string }).scene);
+  const window = wantsOpenScene ? await windows.place(who, CHANGES.has(method) || method === 'scene.open' || method === 'scene.create') : null;
+  return send(window ?? (await renderPage()), method, params, who);
+}
+/** Asks one certain window, whoever has it in front. */
+const askWindow = (window: WebSocket, method: string, params: unknown): Promise<unknown> => send(window, method, params, { person: true, window });
+async function renderPage(): Promise<WebSocket> {
+  ensureChrome();
+  if (broken) throw broken.error;
+  return page ?? (await Promise.race([
     new Promise<WebSocket>((yes, no) => waiting.push({ yes, no })),
     new Promise<never>((_, no) => setTimeout(() => no(fail('page.timeout', 'the render page did not start within 60 s', `see ${join(STATE_DIR, 'host.log')}`)), 60_000)),
   ]));
-  const id = randomBytes(8).toString('hex');
-  return new Promise((ok, no) => { pending.set(id, { resolve: ok, reject: no }); ws.send(JSON.stringify({ id, method, params })); });
 }
-async function pixels(given: Omit<PageRender, 'upload'>): Promise<PageRenderResult & { rgba: Buffer }> {
-  // The headless page does not know the scene that is open in the studio, so it travels with the request.
-  const request = studio && !given.scene && !given.document ? { ...given, document: (await ask('scene.get', {})) as SceneDocument } : given;
+async function send(ws: WebSocket, method: string, params: unknown, who: Caller): Promise<unknown> {
+  const id = randomBytes(8).toString('hex'), agent = who.person ? null : who.agent, inWindow = windows.idOf(ws) !== null;
+  let notes: object = {};
+  if (agent !== null) {
+    const known = has.get(ws) ?? new Set(), scene = saw.get(agent), desk = desks.get(agent);
+    if (!inWindow) has.set(ws, known);
+    notes = { by: agent, ...(CHANGES.has(method) && scene !== undefined ? { saw: scene } : {}), ...(!inWindow && !known.has(agent) && desk ? { restore: desk } : {}) };
+    known.add(agent);
+  }
+  const result = await new Promise<unknown>((ok, no) => { pending.set(id, { ws, agent, resolve: ok, reject: no }); ws.send(JSON.stringify({ id, method, params, notes })); });
+  // A scene that made room for another one had unsaved edits of this agent.
+  const { replaced, ...rest } = (result ?? {}) as { replaced?: SceneDocument };
+  return replaced ? { ...rest, kept: kept.put(`replaced-${randomBytes(4).toString('hex')}`, replaced), note: 'the scene that was open had unsaved edits of yours. scene.kept gives it back' } : result;
+}
+async function pixels(given: Omit<PageRender, 'upload'>, who: Caller): Promise<PageRenderResult & { rgba: Buffer }> {
+  // The open scene belongs to a window or to one agent, so it travels with the request.
+  const request = !given.scene && !given.document ? { ...given, document: (await ask('page.document', {}, who)) as SceneDocument } : given;
   const upload = randomBytes(16).toString('hex');
   const body = new Promise<Buffer>((r) => uploads.set(upload, r));
-  try { const result = (await ask('page.render', { ...request, upload })) as PageRenderResult; return { ...result, rgba: sized(await body, given) }; } finally { uploads.delete(upload); }
+  try { const result = (await ask('page.render', { ...request, upload }, who)) as PageRenderResult; return { ...result, rgba: sized(await body, given) }; } finally { uploads.delete(upload); }
 }
 
 /** A page from before a source change may not know every option. Its picture must not end up in a file as something else. */
@@ -163,7 +197,8 @@ function ensureChrome(): void {
     '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     `${origin}/headless.html#${token}`,
   ], { stdio: 'ignore', windowsHide: true });
-  chrome.on('exit', (code) => { say('chrome exited', code); page = null; broken = null; });
+  // Its page goes when the socket closes, which happens with the process.
+  chrome.on('exit', (code) => say('chrome exited', code));
 }
 
 // ---------------------------------------------------------------- commands
@@ -191,9 +226,9 @@ const stamp = (): string => new Date().toISOString().replace(/[-:]/g, '').replac
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 interface Size { readonly width: number; readonly height: number }
 /** The size that was asked for. What is missing follows from the shape that the cameras of the scene were made for. */
-async function sizeOf(i: { scene?: string | undefined; edits?: unknown[] | undefined; width?: number | undefined; height?: number | undefined }, long: number, doc?: SceneDocument): Promise<Size> {
+async function sizeOf(i: { scene?: string | undefined; edits?: unknown[] | undefined; width?: number | undefined; height?: number | undefined }, long: number, who: Caller, doc?: SceneDocument): Promise<Size> {
   if (i.width !== undefined && i.height !== undefined) return { width: i.width, height: i.height };
-  const { aspect } = doc ?? ((await ask('page.document', clean({ scene: i.scene, edits: i.edits }))) as SceneDocument);
+  const { aspect } = doc ?? ((await ask('page.document', clean({ scene: i.scene, edits: i.edits }), who)) as SceneDocument);
   return fitSize(aspect, long, i.width, i.height);
 }
 const base = (i: (CommandInput<'render.frame'> | CommandInput<'render.sheet'> | CommandInput<'render.video'>) & Size): Omit<PageRender, 'upload' | 'time'> =>
@@ -202,16 +237,30 @@ const base = (i: (CommandInput<'render.frame'> | CommandInput<'render.sheet'> | 
 const projects = new Projects();
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
-  open: async () => (studio ? ((await ask('scene.get', {})) as SceneDocument) : null),
+  open: async () => { const w = windows.front; return w ? ((await askWindow(w, 'scene.get', {})) as SceneDocument) : null; },
 });
-/** `person` is true for calls from a studio window. */
-const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, person: boolean) => Promise<unknown> } = {
-  'host.status': async () => ({ origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: studio !== null, jobs: [...jobs.values()].map(report) }),
+const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
+  'host.status': async () => ({ origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: windows.size > 0, windows: windows.list(), jobs: [...jobs.values()].map(report) }),
   'studio.open': async () => { spawn(browser(), [`--app=${origin}/#${token}`, '--start-maximized'], { detached: true, stdio: 'ignore' }).unref(); return { opened: `${origin}/` }; },
-  'host.stop': async () => { setTimeout(shutdown, 100); return { stopping: true }; },
-  'scene.save': async ({ name }) => {
-    const doc = (await ask('scene.get', {})) as SceneDocument;
-    return { path: projects.save(name, doc).path };
+  'host.stop': async ({ force }, who) => {
+    if (windows.size > 0 && !force && !who.person) throw fail('host.in-use', `${windows.size === 1 ? 'a studio window is' : `${windows.size} studio windows are`} open, and a person may be working there`, 'close the window first, or add --force. Unsaved edits are kept and offered in the next window');
+    setTimeout(shutdown, 100); return { stopping: true };
+  },
+  'scene.use': async ({ window, bring }, who) => {
+    if (who.person) throw fail('command.agent', 'a window always works on its own scene');
+    const to = window === 'beside' ? null : window;
+    if (to !== null && !windows.byId(to)) windows.use(who.agent, to);
+    const doc = bring ? ((await ask('scene.get', {}, who)) as SceneDocument) : null;
+    windows.use(who.agent, to); saw.delete(who.agent);
+    if (to !== null) windows.working(who.agent, false);
+    return { window, ...(doc ? ((await ask('scene.create', { document: doc }, who)) as object) : {}) };
+  },
+  'scene.kept': async ({ id }) => { if (id !== undefined) return kept.read(id); return kept.list().filter((k) => k.from !== 'window' || !windows.byId(k.id.slice(7))); },
+  'scene.forget': async ({ id }) => { kept.drop(id); return {}; },
+  'scene.save': async ({ name }, who) => {
+    const made = projects.save(name, (await ask('page.saving', {}, who)) as SceneDocument);
+    await ask('page.saved', { name, hash: made.hash }, who);
+    return { path: made.path };
   },
   'project.list': async () => projects.list(),
   'project.save': async ({ name, document, base }) => projects.save(name, document as unknown as SceneDocument, base),
@@ -222,7 +271,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'source.read': async ({ path }) => readSource(path),
   'source.check': async ({ path, text }) => checkSource(path, text),
   'source.trial': async ({ path, text }) => bundleTrial(path, text),
-  'source.write': async ({ path, text, base }, person) => {
+  'source.write': async ({ path, text, base }, { person }) => {
     // The real path counts, so another spelling does not get around the rule.
     const at = locate(path, 'write').path;
     if (!isSoundPath(at)) { const r = writeSource(path, text, base); say('source written', r.path); return r; }
@@ -252,15 +301,15 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.note': async ({ scene, part, text }) => sound.note(scene, part, text),
   'sound.revert': async ({ scene, step }) => sound.revert(scene, step),
   'sound.decide': async ({ scene, keep }) => sound.decide(scene, keep),
-  'render.frame': async (given) => {
-    const i = { ...given, ...(await sizeOf(given, 960)) };
-    const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }), screen = toScreen(r.rgba, i.depth);
+  'render.frame': async (given, who) => {
+    const i = { ...given, ...(await sizeOf(given, 960, who)) };
+    const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }, who), screen = toScreen(r.rgba, i.depth);
     const out = inside(i.out ?? `out/frames/${i.scene ?? 'open'}-${stamp()}.png`);
     writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }, { depth: i.depth, alpha: i.transparent }));
     return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, i.transparent ? overBoard(i.width, i.height, screen) : screen, i.transparent), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
   },
-  'render.sheet': async (given) => {
-    const i = { ...given, ...(await sizeOf(given, 480)) };
+  'render.sheet': async (given, who) => {
+    const i = { ...given, ...(await sizeOf(given, 480, who)) };
     type Tile = { label: string; request: Omit<PageRender, 'upload'> };
     const b = { ...base(i), time: i.time };
     const tiles: Tile[] = [
@@ -271,15 +320,15 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     ];
     if (tiles.length === 0 || tiles.length > 64) throw fail('sheet.size', `a sheet needs 1 to 64 pictures, got ${tiles.length}`, 'give times, shots, variations or sweep');
     const images: Buffer[] = [], legend: object[] = [];
-    for (const t of tiles) { const r = await pixels(t.request); images.push(r.rgba); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); }
+    for (const t of tiles) { const r = await pixels(t.request, who); images.push(r.rgba); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); }
     const sheet = composeSheet(images, i.width, i.height, i.columns ?? Math.ceil(Math.sqrt(tiles.length)));
     const out = inside(i.out ?? `out/sheets/${i.scene ?? 'open'}-${stamp()}.png`);
     writeFileSync(out, encodePng(sheet.width, sheet.height, sheet.rgba));
     return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, sheet.width, sheet.height, sheet.rgba), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend };
   },
-  'render.video': async (given) => {
+  'render.video': async (given, who) => {
     assertCodec(given.codec, given.transparent);
-    const doc = (await ask('page.document', clean({ scene: given.scene, edits: given.edits }))) as SceneDocument, i = { ...given, ...(await sizeOf(given, 1280, doc)) };
+    const doc = (await ask('page.document', clean({ scene: given.scene, edits: given.edits }), who)) as SceneDocument, i = { ...given, ...(await sizeOf(given, 1280, who, doc)) };
     const fps = i.fps ?? doc.fps, first = Math.round(i.from * fps), last = Math.round((i.to ?? doc.duration) * fps);
     if (last <= first) throw fail('video.range', 'the range holds no frames');
     const out = inside(i.out ?? `out/video/${doc.name}-${stamp()}.${EXTENSION[i.codec]}`);
@@ -315,6 +364,8 @@ const machine = (): FilmMachine => {
   return { source: FROZEN ? frozenSource : sourceHash(ROOT), browser: g.browser ?? '', gpu: [g.vendor, g.architecture].filter(Boolean).join(' '), driver: g.driver ?? '' };
 };
 const LOST_IN_A_ROW = 3;
+/** A film goes on by itself, whatever the one who started it does meanwhile. */
+const FILMS: Caller = { person: false, agent: 'film' };
 
 /**
  * Renders the frames that are missing and makes the video from all of them. Before it adds to frames of an earlier run,
@@ -323,7 +374,7 @@ const LOST_IN_A_ROW = 3;
  */
 async function produce(job: Job, i: CommandInput<'render.video'> & Size, film: Film, first: number, last: number, out: string): Promise<void> {
   const { plan } = film, doc = plan.document;
-  const draw = async (frame: number): Promise<Buffer> => (await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, scene: undefined, edits: undefined, document: doc, time: frame / plan.fps })).rgba;
+  const draw = async (frame: number): Promise<Buffer> => (await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, scene: undefined, edits: undefined, document: doc, time: frame / plan.fps }, FILMS)).rgba;
   let entry = null as FilmRun | null, before = film.lastRun?.machine, inARow = 0;
   /** The page that has shown that it draws this film as before. Any other page has to show it first. */
   let proved: WebSocket | null = null;
@@ -375,18 +426,18 @@ async function produce(job: Job, i: CommandInput<'render.video'> & Size, film: F
   if (job.state === 'cancelled') job.notes.push(`the video holds the first ${count} frames. Run the same command with --out ${job.out} to continue`);
 }
 const simulated = async (doc: SceneDocument): Promise<boolean> => {
-  const list = (await ask('generators.list', {})) as { id: string; temporal?: string }[];
+  const list = (await ask('generators.list', {}, FILMS)) as { id: string; temporal?: string }[];
   return doc.nodes.some((n) => list.find((g) => g.id === n.generator.split('@')[0])?.temporal === 'stateful');
 };
 
-async function run(method: string, params: unknown, person: boolean): Promise<RpcResult> {
+async function run(method: string, params: unknown, who: Caller): Promise<RpcResult> {
   try {
     if (!Object.hasOwn(commands, method)) throw fail('command.unknown', `there is no command "${method}"`, `commands: ${Object.keys(commands).join(', ')}`);
     const spec = commands[method as CommandName];
-    if ('by' in spec && !person) throw fail('command.person', `${method} is for the person at the studio window`, 'agents read sound.state and wait with sound.wait');
+    if ('by' in spec && !who.person) throw fail('command.person', `${method} is for the person at the studio window`, 'agents read sound.state and wait with sound.wait');
     const parsed = spec.input.safeParse(params ?? {});
     if (!parsed.success) throw new GenesisError(parsed.error.issues.map((x) => ({ severity: 'error' as const, code: 'command.input', message: x.message, path: x.path.join('.') })));
-    const result = spec.on === 'host' ? await (handlers as Record<string, (i: unknown, person: boolean) => Promise<unknown>>)[method](parsed.data, person) : await ask(method, parsed.data);
+    const result = spec.on === 'host' ? await (handlers as Record<string, (i: unknown, who: Caller) => Promise<unknown>>)[method](parsed.data, who) : await ask(method, parsed.data, who);
     return { ok: true, result };
   } catch (e) { return { ok: false, diagnostics: toDiagnostics(e) }; }
 }
@@ -398,6 +449,11 @@ const read = async (q: IncomingMessage, limit: number): Promise<Buffer> => {
   let size = 0;
   for await (const c of q) { size += (c as Buffer).length; if (size > limit) throw fail('http.too-large', 'request body is too large'); parts.push(c as Buffer); }
   return Buffer.concat(parts);
+};
+/** Names are not checked, because they only keep honest agents apart. */
+const callerOf = (q: IncomingMessage): Caller => {
+  const window = windows.holder(q.headers['x-genesis-window']), agent = q.headers['x-genesis-agent'];
+  return window ? { person: true, window } : { person: false, agent: typeof agent === 'string' && /^[A-Za-z0-9-]{1,40}$/.test(agent) ? agent : 'agent' };
 };
 async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
   const send = (status: number, body: unknown): void => { r.writeHead(status, { 'content-type': 'application/json' }); r.end(JSON.stringify(body)); };
@@ -422,7 +478,7 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
     }
     if (q.method === 'POST' && url.pathname === '/genesis/rpc' && q.headers['content-type'] === 'application/json') {
       const { method, params } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown };
-      send(200, await run(method, params, windows.person(q.headers['x-genesis-window']))); touch(); return;
+      send(200, await run(method, params, callerOf(q))); touch(); return;
     }
     send(404, { error: 'not found' });
   } catch (e) { if (!r.headersSent) send(500, { ok: false, diagnostics: toDiagnostics(e) }); }
@@ -434,10 +490,10 @@ function touch(): void { lastUse = Date.now(); }
 function shutdown(): void {
   chrome?.kill();
   stopChecker();
-  rmSync(STATE_FILE, { force: true });
+  if (readState()?.pid === process.pid) rmSync(STATE_FILE, { force: true });
   process.exit(0);
 }
-setInterval(() => { if (Date.now() - lastUse > IDLE_MS && ![...jobs.values()].some((j) => j.state === 'running')) { say('idle, stopping'); shutdown(); } }, 60_000);
+setInterval(() => { if (windows.size > 0) touch(); if (Date.now() - lastUse > IDLE_MS && ![...jobs.values()].some((j) => j.state === 'running')) { say('idle, stopping'); shutdown(); } }, 60_000);
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
 process.on('unhandledRejection', (e) => say('unhandled', e));
 

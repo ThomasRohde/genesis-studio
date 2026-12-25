@@ -24,7 +24,7 @@ Render a picture. It is saved in `out/`, which is not part of the repository:
 pnpm genesis render.frame --scene perpetual-machine --samples 128 --out out/hero.png
 ```
 
-The first `pnpm genesis` command that needs it starts a render host in the background. The host stops by itself after 30 idle minutes, and `pnpm genesis host.stop` stops it at once. If something does not start, look in `.genesis/dev/host.log`.
+The first `pnpm genesis` command that needs it starts a render host in the background. The host stops by itself after 30 idle minutes, but never while a studio window is open. `pnpm genesis host.stop` stops it at once, and with an open window it needs `--force`. If something does not start, look in `.genesis/dev/host.log`.
 
 ## Find your way
 - `pnpm genesis --help` lists all commands, and `pnpm genesis <command> --help` shows the arguments of one.

@@ -93,5 +93,5 @@ export function Steps({ session }: Props): JSX.Element {
   const s = useSession(session);
   const h = s.engine.timeline;
   const go = (i: number): void => { for (let k = s.engine.timeline.cursor; k > i; k--) s.engine.undo(); for (let k = s.engine.timeline.cursor; k < i; k++) s.engine.redo(); };
-  return <ol class="tree">{h.entries.map((e, i) => <li key={i} class={`${i === h.cursor ? 'on' : ''}${i > h.cursor ? ' off' : ''}`}><button onClick={() => go(i)}><b>{e.label}</b><small>{e.author === 'you' ? 'You' : e.author === 'agent' ? 'Agent' : 'Start'}, {new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></button></li>)}</ol>;
+  return <ol class="tree">{h.entries.map((e, i) => <li key={i} class={`${i === h.cursor ? 'on' : ''}${i > h.cursor ? ' off' : ''}`}><button onClick={() => go(i)}><b>{e.label}</b><small>{e.author === 'you' ? 'You' : e.author === 'agent' ? 'Agent' : e.author === 'system' ? 'Start' : `Agent ${e.author}`}, {new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></button></li>)}</ol>;
 }

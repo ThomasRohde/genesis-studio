@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { call, connect, ROOT } from './client.ts';
+import { randomBytes } from 'node:crypto';
+import { call, connect, nameAgent, ROOT } from './client.ts';
 import { commands, type CommandName } from './protocol.ts';
 
 /**
@@ -12,10 +13,12 @@ import { commands, type CommandName } from './protocol.ts';
  */
 const READS = /\.(status|list|get|history|validate|inspect|describe|read|check|trial|versions|state|measure|wait)$/;
 const instructions = `Genesis Studio makes pictures and films from code. Work in a loop: edit the scene, validate it, render a small frame, look at it, criticise it, refine it.
-Start with scene_list and generators_list. generators_describe gives the parameters of a generator. scene_open and scene_edit work on the open scene, which a person may be watching in the studio window.
+Start with scene_list and generators_list. generators_describe gives the parameters of a generator. scene_open and scene_edit work on the open scene. When a studio window is open, that is the scene in it, a person may be watching, and other agents may be there too. scene_use with window "beside" gives you a scene of your own. Undo takes back only your own steps.
 render_frame with mode "preview" is instant. mode "final" is path traced: 16 to 32 samples for a look, 128 or more for judging. render_sheet compares times, shots, variations or parameter values in one picture.
 Never call a picture good before you have looked at it.
 Sound is code under scenes/sound. Work in rounds: sound_begin with the person's words, sound_work to say where you are, sound_set and sound_write for changes, sound_listen to ask the person. They watch, may pause you, hold values and leave notes: read each answer's "news", call sound_wait, and answer every note with sound_answer. You measure sound but cannot hear it, so never call it good. Only the person can keep a round.`;
+
+nameAgent(`mcp-${randomBytes(3).toString('hex')}`);
 
 async function run(command: CommandName, input: unknown): Promise<CallToolResult> {
   const reply = await call(await connect(), command, input);

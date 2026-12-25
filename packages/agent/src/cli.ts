@@ -19,8 +19,7 @@ for (let i = 0; i < rest.length; i++) {
   if (!m) { console.error(`expected --name value, got "${rest[i]}"`); process.exit(2); }
   if (m[1] === 'detach') { detach = true; continue; }
   if (m[1] === 'frozen') { frozen = true; continue; }
-  const text = m[2] ?? rest[++i];
-  if (text === undefined) { console.error(`--${m[1]} needs a value`); process.exit(2); }
+  const next = rest[i + 1], text = m[2] ?? (next === undefined || next.startsWith('--') ? 'true' : rest[++i]); // a name on its own is a switch
   let v: unknown = text;
   try { v = JSON.parse(text); } catch { /* plain text */ }
   if (m[1] === 'json') Object.assign(params, v); else params[m[1]] = v;

@@ -72,6 +72,13 @@ A camera is a node like any other: a pure function of time that returns a pose. 
 ### Agents and sound
 Sound is worked on in rounds: `sound.begin` with the task in the person's words, `sound.work` to say where, `sound.set` and `sound.write` for changes, `sound.wait` and `sound.answer` for what the person says, `sound.listen` to ask them to decide. `source.write` refuses files under `scenes/sound` to agents, because a person may have paused the work or hold a value there. See [ADR 0004](adr/0004-sound.md). `sound.render` writes a WAV to `out/sound/`, or where `--out` says.
 
+### Several windows and agents
+- **A caller** is a person, known by the ticket of a studio window, or an agent, known by its name in `x-genesis-agent`. The name comes from `GENESIS_AGENT`. The MCP server makes one up for each connection, and the command line is `agent`. Names keep honest agents apart and protect nothing.
+- **Place.** `Windows.place` decides where a call about the open scene goes. An agent stays with the window that was in front when it began, also when that window reloads. If the window was closed, its next change is refused once, so that it cannot land in another window. Without a window, or after `scene.use --window beside`, an agent has an open scene of its own in the render page (`createExecutor` keeps one history for each).
+- **Whose work.** Every step carries its author. An agent undoes only its own steps, and it cannot open another scene over unsaved steps of somebody else (`scene.unsaved`). A change is refused when another scene is open than the one the agent worked on last (`scene.changed`).
+- **Nothing is lost.** Unsaved scenes of windows and agents are copied to `.genesis/<host>/kept`, 50 at most, and the copy goes when the scene is saved. A new window offers the last one of a closed window. The render page gets the scenes of the agents back after a reload, without their steps.
+- **One host.** The host stays on while a window is open, and `host.stop` then needs `--force`. When several programs need a host at the same moment, only one starts it.
+
 ## The studio window
 
 Everything between the bar and the play controls is a view in a dockview layout: it can move, float, open in a window of its own (`popout.html`) or close. `ui/views.ts` lists the views and is all that the rest of the studio knows about them, so a test or an agent can open one with `genesis.views.show('code')`. The View menu brings closed views back. Each starting layout keeps its own arrangement in this browser.

@@ -17,9 +17,10 @@ pnpm genesis scene.validate --scene perpetual-machine
 pnpm genesis render.frame --scene perpetual-machine --shot cradle --samples 32 --out out/look.png
 pnpm genesis render.sheet --scene perpetual-machine --sweep '{"node":"light","param":"key","values":[6,14,24]}'
 ```
-The first command starts a render host that stops by itself after 30 idle minutes. `pnpm genesis host.stop` stops it now. Editing source reloads its page, so a running render fails; run it again.
+The first command starts a render host that stops by itself after 30 idle minutes, but never while a studio window is open. `pnpm genesis host.stop` stops it now. Editing source reloads its page, so a running render fails; run it again.
 
 ## Working side by side
+- Agents that share a host set `GENESIS_AGENT` to a name of their own. Each then has its own open scene, or stays in the studio window where it began (`scene.use`), and undoes only its own steps. See "Several windows and agents" in docs/architecture.md.
 - Add `--frozen` to any command for a second host that works from a snapshot of the source. Use it for long renders. `host.stop --frozen` ends it, and the next start takes a new snapshot.
 - A film that stopped continues when you run the same `render.video` command with the same `--out`. Its frames are in `<out>.frames`. See "Films" in docs/architecture.md.
 - `--mode preview` draws with the real-time backend. A whole film takes about a minute, so check motion with it before any path-traced film.

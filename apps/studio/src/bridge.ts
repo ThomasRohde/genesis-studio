@@ -1,11 +1,59 @@
-import { GenesisError, toDiagnostics, type SceneDocument, type SceneEdit } from '@genesis/sdk';
-import { applyEdit, checkLoop, validateDocument, type Engine } from '@genesis/runtime';
+import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument, type SceneEdit } from '@genesis/sdk';
+import { applyEdit, checkLoop, validateDocument, type Engine, type History } from '@genesis/runtime';
 import { inspectCamera } from '@genesis/library';
 import type { CommandInput, PageRender, PageRenderResult, RpcResult } from '@genesis/agent';
 import { findScene, listScenes } from './scenes.ts';
 
-/** Executes protocol commands against an engine. The headless page and the studio use the same code. */
-export function createExecutor(engine: Engine, token: string): (method: string, params: never) => Promise<unknown> {
+/** What the host adds to a call. */
+export interface CallNotes {
+  /** Name of the agent. It signs its steps, and in the render page it has an open scene of its own. */
+  readonly by?: string;
+  /** The scene that the agent worked on last. If another one is open by now, a change is refused, because it was meant for that one. */
+  readonly saw?: string;
+  /** The open scene of this agent, for a render page that started again. */
+  readonly restore?: { readonly document: SceneDocument; readonly unsaved: boolean };
+}
+/** The side of a studio window that agents meet. */
+export interface StudioView {
+  /** The document as it was opened or last saved. Null when nothing on disk stands behind it. */
+  readonly clean: SceneDocument | null;
+  readonly unsaved: boolean;
+  /** Why the last call did not work. */
+  readonly problems: readonly Diagnostic[];
+  hear(event: string | null, data?: unknown): void;
+  /** Called whenever something about the window changes. */
+  subscribe(f: () => void): () => void;
+  open(scene: string): Promise<boolean>;
+  /** Shows a document that is somebody's new work. */
+  take(document: SceneDocument, author: string): void;
+  /** An agent saved `document` under this name. */
+  saved(document: SceneDocument, name: string, hash: string): void;
+}
+interface Desk { history: History | null; clean: SceneDocument | null; told: SceneDocument | null }
+/** What a command leaves behind: its result, the name of the open scene, and in the render page the open scene itself when it changed, because a reload would lose it. */
+export interface Outcome { readonly result: unknown; readonly scene?: string; readonly desk?: { readonly document: SceneDocument; readonly unsaved: boolean } }
+
+/**
+ * Executes protocol commands against an engine. The headless page and the studio use the same code.
+ * A studio window has one open scene, which the person and the agents in it share. The render page has one for each agent.
+ */
+export function createExecutor(engine: Engine, token: string, view?: StudioView): (method: string, params: never, notes?: CallNotes) => Promise<Outcome> {
+  const desks = new Map<string, Desk>();
+  /** Set for the first, synchronous part of a command. */
+  let me = 'agent', clean: SceneDocument | null = null, saving: SceneDocument | null = null;
+  const cleanNow = (): SceneDocument | null => (view ? view.clean : clean);
+  /** Steps since the scene was opened or saved. */
+  const open = (): { author: string }[] => { const { entries, cursor } = engine.timeline, steps = entries.slice(0, cursor + 1); return steps.slice(steps.findLastIndex((e) => e.document === cleanNow()) + 1); };
+  /** Makes room for another scene. Work of somebody else stays where it is. Unsaved work of the agent itself goes to the host, which keeps a copy. */
+  const leave = (): { replaced?: SceneDocument } => {
+    const steps = open();
+    if (steps.length === 0) return {};
+    if (steps.some((s) => s.author !== me)) throw new GenesisError({ severity: 'error', code: 'scene.unsaved', message: `"${engine.document.title}" has unsaved changes that are not yours, so it stays open`, hint: 'ask the person to save it, or use scene.use --window beside to work on a scene of your own beside the window' });
+    return { replaced: engine.document };
+  };
+  const mine = (e: { author: string } | undefined, what: string): void => {
+    if (e && e.author !== me) throw new GenesisError({ severity: 'error', code: 'step.not-yours', message: `the ${what} step was made by ${e.author === 'you' ? 'the person' : 'somebody else'}, so you cannot take it over`, hint: 'scene.history shows who did what. Change values with scene.edit instead' });
+  };
   const pick = (scene?: string, edits?: readonly unknown[], given?: SceneDocument): SceneDocument => {
     const doc = ((edits ?? []) as SceneEdit[]).reduce(applyEdit, given ?? (scene ? findScene(scene) : engine.document));
     const errors = validateDocument(doc, engine.registry).filter((d) => d.severity === 'error');
@@ -14,40 +62,52 @@ export function createExecutor(engine: Engine, token: string): (method: string, 
   };
   const table: Record<string, (i: never) => unknown> = {
     'scene.list': () => listScenes(),
-    'scene.open': ({ scene }: CommandInput<'scene.open'>) => { engine.open(findScene(scene)); return { opened: scene }; },
-    'scene.create': ({ document }: CommandInput<'scene.create'>) => { engine.open(document as unknown as SceneDocument); return { opened: engine.document.name }; },
+    'scene.open': ({ scene }: CommandInput<'scene.open'>) => {
+      const left = leave();
+      if (view) return view.open(scene).then((ok) => { if (!ok) throw new GenesisError([...view.problems]); return { opened: scene, ...left }; });
+      engine.open(findScene(scene)); clean = engine.document;
+      return { opened: scene, ...left };
+    },
+    'scene.create': ({ document }: CommandInput<'scene.create'>) => {
+      const left = leave(), doc = document as unknown as SceneDocument;
+      if (view) view.take(doc, me); else { engine.open(doc, me); clean = null; }
+      return { opened: engine.document.name, ...left };
+    },
     'scene.get': () => engine.document,
-    'scene.edit': ({ edits, label }: CommandInput<'scene.edit'>) => { 
-      engine.edit(edits as SceneEdit[], 'agent', label);
+    'scene.edit': ({ edits, label }: CommandInput<'scene.edit'>) => {
+      engine.edit(edits as SceneEdit[], me, label);
       const h = engine.timeline, tracks = engine.document.tracks ?? [];
       // Without this note the edit seems to do nothing, because the keys win.
       const hidden = (edits as SceneEdit[]).flatMap((x) => (x.op === 'set-param' && tracks.some((t) => t.node === x.node && t.param === x.param) ? [`${x.node}.${x.param}`] : []));
       return { applied: edits.length, step: h.cursor, label: h.entries[h.cursor].label, ...(hidden.length ? { note: `${hidden.join(', ')} has keys, and they win over the value you set. Use set-track or remove-track.` } : {}) };
     },
-    'scene.undo': () => ({ undone: engine.undo() }),
-    'scene.redo': () => ({ redone: engine.redo() }),
+    'scene.undo': () => { const h = engine.timeline; if (h.cursor > 0) mine(h.entries[h.cursor], 'last'); return { undone: engine.undo() }; },
+    'scene.redo': () => { const h = engine.timeline; mine(h.entries[h.cursor + 1], 'next'); return { redone: engine.redo() }; },
     'scene.history': () => { const h = engine.timeline; return { cursor: h.cursor, steps: h.entries.map((e, i) => ({ step: i, label: e.label, author: e.author, at: new Date(e.at).toISOString() })) }; },
-    'scene.validate': async ({ scene }: CommandInput<'scene.validate'>) => engine.exclusive(async () => {
-      const cooked = await engine.cook(0, pick(scene));
+    'scene.validate': async ({ scene }: CommandInput<'scene.validate'>) => { const doc = pick(scene); return engine.exclusive(async () => {
+      const cooked = await engine.cook(0, doc);
       await engine.check(cooked); // compiles every shader of the scene
       const diagnostics = [...cooked.diagnostics, ...checkLoop(cooked), ...engine.gpu.errors];
       return { ok: !diagnostics.some((d) => d.severity === 'error'), diagnostics };
-    }),
-    'scene.inspect': async ({ scene }: CommandInput<'scene.inspect'>) => engine.exclusive(async () => {
-      const cooked = await engine.cook(0, pick(scene));
+    }); },
+    'scene.inspect': async ({ scene }: CommandInput<'scene.inspect'>) => { const doc = pick(scene); return engine.exclusive(async () => {
+      const cooked = await engine.cook(0, doc);
       await engine.check(cooked);
       return {
         nodes: cooked.nodes, lights: cooked.scene.lights.map((l) => l.name), ...engine.stats(),
         instances: cooked.scene.instances.map((s) => ({ name: s.name, count: s.count, trianglesEach: s.shape.kind === 'mesh' ? s.shape.indices.length / 3 : s.shape.kind === 'sphere' ? 'exact sphere' : s.shape.kind, material: s.material.name, moves: s.dynamic })),
       };
-    }),
-    'camera.inspect': async ({ scene, shot, edits }: CommandInput<'camera.inspect'>) => engine.exclusive(async () => {
-      const cooked = await engine.cook(0, pick(scene, edits)), d = cooked.document, shots = d.shots.filter((s) => !shot || s.id === shot);
+    }); },
+    'camera.inspect': async ({ scene, shot, edits }: CommandInput<'camera.inspect'>) => { const doc = pick(scene, edits); return engine.exclusive(async () => {
+      const cooked = await engine.cook(0, doc), d = cooked.document, shots = d.shots.filter((s) => !shot || s.id === shot);
       if (!shots.length) throw new GenesisError({ severity: 'error', code: 'shot.unknown', message: `there is no shot "${shot}"`, hint: `shots: ${d.shots.map((s) => s.id).join(', ')}` });
       return Object.fromEntries(shots.map((s) => [s.id, inspectCamera((t) => cooked.pose(s, t), s.start, s.end, d.fps, d.metresPerUnit, d.loop && d.shots.length === 1)]));
-    }),
+    }); },
     'generators.list': ({ category }: CommandInput<'generators.list'>) => engine.registry.list().filter((g) => !category || g.category === category).map((g) => ({ id: g.id, version: g.version, category: g.category, title: g.title, summary: g.summary, temporal: g.temporal })),
     'generators.describe': ({ id }: CommandInput<'generators.describe'>) => engine.registry.describe(engine.registry.resolve(id)),
+    /** The host writes the file between these two. Edits made meanwhile are not in it and stay unsaved. */
+    'page.saving': () => (saving = engine.document),
+    'page.saved': ({ name, hash }: { name: string; hash: string }) => { if (saving) { if (view) view.saved(saving, name, hash); else clean = saving; } return {}; },
     'page.document': ({ scene, edits }: { scene?: string; edits?: unknown[] }) => pick(scene, edits),
     'page.render': async (i: PageRender): Promise<PageRenderResult> => {
       const from = pick(i.scene, i.edits, i.document as SceneDocument | undefined);
@@ -58,10 +118,28 @@ export function createExecutor(engine: Engine, token: string): (method: string, 
       return { ms: f.ms, samples: f.samples, ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };
     },
   };
-  return async (method, params) => {
+  const run = (method: string, params: never, saw?: string): unknown => {
     const f = table[method];
     if (!f) throw new GenesisError({ severity: 'error', code: 'command.unknown', message: `the page cannot run "${method}"` });
+    if (saw !== undefined && engine.timeline.entries.length && engine.document.name !== saw) throw new GenesisError({ severity: 'error', code: 'scene.changed', message: `"${engine.document.name}" is open now, and you worked on "${saw}", so nothing was changed`, hint: 'look at the open scene with scene.get, or work on a scene of your own with scene.use --window beside' });
     return f(params);
+  };
+  return async (method, params, { by, saw, restore } = {}) => {
+    me = by ?? 'agent';
+    const named = (): { scene?: string } => (engine.timeline.entries.length ? { scene: engine.document.name } : {});
+    if (view || by === undefined) { const result = await run(method, params, saw); return { result, ...named() }; }
+    let desk = desks.get(by);
+    if (!desk) { desks.set(by, (desk = { history: null, clean: null, told: null })); }
+    const others = engine.hold(desk.history);
+    clean = desk.clean;
+    let result: unknown, left: Omit<Outcome, 'result'> = {};
+    // No command reads the open scene after its first wait, so the scenes can be exchanged as soon as it returns.
+    try {
+      if (restore && !desk.history) { engine.open(restore.document, restore.unsaved ? by : undefined); clean = restore.unsaved ? null : engine.document; }
+      result = run(method, params, saw);
+      if (engine.timeline.entries.length) { left = { ...named(), ...(desk.told === engine.document && method !== 'page.saved' ? {} : { desk: { document: engine.document, unsaved: open().length > 0 } }) }; desk.told = engine.document; }
+    } finally { desk.clean = clean; desk.history = engine.hold(others); }
+    return { result: await result, ...left };
   };
 }
 
@@ -74,18 +152,37 @@ async function versions(engine: Engine): Promise<{ browser: string; driver: stri
   return { browser: list.filter((b) => !/not.?a.?brand/i.test(b.brand)).map((b) => `${b.brand} ${b.version}`).sort().join(', '), driver: info.driver || info.description };
 }
 
-/** Connects a page to the host. Returns a function that closes the connection. The host may also tell a studio window about events, and null means that the connection ended. */
-export function connectBridge(engine: Engine, token: string, role: 'render' | 'studio' = 'render', onEvent: (event: string | null, data?: unknown) => void = () => undefined): () => void {
-  const execute = createExecutor(engine, token);
-  const ws = new WebSocket(`ws://${location.host}/genesis/bridge?role=${role}&token=${token}`);
-  ws.onopen = async () => ws.send(JSON.stringify({ ready: { ...engine.gpu.info, ...(await versions(engine)) } }));
-  ws.onmessage = async (e) => {
-    const { event, data, id, method, params } = JSON.parse(String(e.data)) as { event?: string; data?: unknown; id: string; method: string; params: never };
-    if (event !== undefined) { onEvent(event, data); return; }
-    let reply: RpcResult;
-    try { reply = { ok: true, result: await execute(method, params) }; } catch (error) { reply = { ok: false, diagnostics: toDiagnostics(error) }; }
-    ws.send(JSON.stringify({ id, reply }));
+/** The window keeps its id over a reload, so that an agent finds it again. */
+const WINDOW = 'genesis.window';
+const TELL_MS = 700;
+
+/** Connects a page to the host. Returns a function that closes the connection. With a view the page is a studio window, and the host also tells it about events. Null means that the connection ended. */
+export function connectBridge(engine: Engine, token: string, view?: StudioView): () => void {
+  const execute = createExecutor(engine, token, view), known = view ? sessionStorage.getItem(WINDOW) : null;
+  const ws = new WebSocket(`ws://${location.host}/genesis/bridge?role=${view ? 'studio' : 'render'}&token=${token}${known ? `&window=${known}` : ''}`);
+  const send = (m: object): void => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
+  let told = { document: null as SceneDocument | null, unsaved: false }, timer = 0;
+  // The host keeps a copy of unsaved edits, for a window that closes or stops.
+  const tell = (): void => {
+    if (!view) return;
+    clearTimeout(timer); timer = 0;
+    const { document } = engine, { unsaved } = view;
+    if (told.document === document && told.unsaved === unsaved) return;
+    told = { document, unsaved };
+    send({ state: { scene: document.name, title: document.title, unsaved }, ...(unsaved ? { document } : {}) });
   };
-  ws.onclose = () => onEvent(null);
+  const front = (): void => send({ front: true });
+  const ends = view ? [view.subscribe(() => { timer ||= window.setTimeout(tell, TELL_MS); })] : [];
+  if (view) { addEventListener('focus', front); addEventListener('pointerdown', front, true); addEventListener('pagehide', tell); }
+  ws.onopen = async () => { send({ ready: { ...engine.gpu.info, ...(await versions(engine)) } }); if (document.hasFocus()) front(); tell(); };
+  ws.onmessage = async (e) => {
+    const { event, data, id, method, params, notes } = JSON.parse(String(e.data)) as { event?: string; data?: unknown; id: string; method: string; params: never; notes?: CallNotes };
+    if (event === 'window') { sessionStorage.setItem(WINDOW, String(data)); return; }
+    if (event !== undefined) { view?.hear(event, data); return; }
+    let reply: RpcResult, left: Omit<Outcome, 'result'> = {};
+    try { const { result, ...rest } = await execute(method, params, notes); left = rest; reply = { ok: true, result }; } catch (error) { reply = { ok: false, diagnostics: toDiagnostics(error) }; }
+    send({ id, reply, ...left });
+  };
+  ws.onclose = () => { for (const f of ends) f(); if (view) { removeEventListener('focus', front); removeEventListener('pointerdown', front, true); removeEventListener('pagehide', tell); } view?.hear(null); };
   return () => ws.close();
 }
