@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, DoubleSide, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, Scene, SphereGeometry, StorageBufferAttribute, Vector2, WebGPURenderer, type Node } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, DoubleSide, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, Scene, SphereGeometry, StorageBufferAttribute, Vector2, Vector4, WebGPURenderer, type Node } from 'three/webgpu';
 import { cameraPosition, context, frontFacing, instanceIndex, normalGeometry, positionGeometry, storage, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
 import { SURFACE_WGSL, type AreaLight, type InstanceSet, type SceneValue, type Shape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
@@ -215,7 +215,8 @@ export class RasterPreview {
       material.side = m.transmission ? FrontSide : DoubleSide;
       const world = (k: number): Node<'float'> => (rows.element(at.add(k)) as unknown as Node<'vec4'>).dot(h) as unknown as Node<'float'>;
       material.positionNode = vec4(world(0) as never, world(1) as never, world(2) as never, 1).xyz as never;
-      const c = (x: readonly number[], w = 0): Node => vec4(x[0], x[1], x[2], x[3] ?? w) as unknown as Node;
+      // Uniforms and not constants: a constant would become part of the shader, and every material would compile one of its own.
+      const c = (x: readonly number[], w = 0): Node => uniform(new Vector4(x[0], x[1], x[2], x[3] ?? w)) as unknown as Node;
       material.fragmentNode = fn(
         lightNode, count, rows, varying(instanceIndex).toUint(), varying(positionGeometry), varying(normalGeometry), cameraPosition,
         c(m.baseColor, m.metallic), c([m.roughness, m.anisotropy ?? 0, m.coat ?? 0, m.ior ?? 1.5]), c([m.filmThickness ?? 0, m.filmIor ?? 1.5, 0, 0]),
