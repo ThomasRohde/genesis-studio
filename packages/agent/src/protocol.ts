@@ -64,6 +64,7 @@ export const commands = {
   'project.remove': { on: 'host', about: 'Moves a project to scenes/saved/.removed. Nothing is deleted.', destroys: true, input: z.object({ name: projectName }) },
   'project.accept': { on: 'host', by: 'person', about: 'Brings in a project file that the person has looked at, with or without its code.', input: z.object({ id: z.string().regex(/^[0-9a-f]{64}$/), code: z.boolean() }) },
   'project.refuse': { on: 'host', by: 'person', about: 'Forgets a project file that waits for an answer.', input: z.object({ id: z.string().regex(/^[0-9a-f]{64}$/) }) },
+  'scene.guide': { on: 'host', about: 'How to make a scene that people love: a rough version within a minute, then idea, framing, light, materials, movement and what to look for. Read it before you begin a new scene.', input: z.object({}) },
   'source.list': { on: 'host', about: 'Source files that can be read, which of them can be written, and the generators they define.', input: z.object({}) },
   'source.read': { on: 'host', about: 'Text and hash of a source file.', input: z.object({ path: sourcePath }) },
   'source.remove': { on: 'host', by: 'person', about: 'Takes a file out of packages/library/src/made, so that its code no longer runs. Its text stays in packages/library/.removed. Refused while something uses it.', input: z.object({ path: sourcePath, anyway: z.boolean().default(false).describe('Although projects or other files use it.') }) },

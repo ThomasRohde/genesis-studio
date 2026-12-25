@@ -15,7 +15,7 @@ const NEEDS: Readonly<Record<string, Permission>> = {
 export const FREE: readonly string[] = [
   'host.status', 'host.stop', 'studio.open', 'settings.get', 'job.status', 'job.cancel', 'model.list', 'renders.list', 'render.frame', 'render.sheet', 'web.save',
   'scene.list', 'scene.get', 'scene.use', 'scene.kept', 'scene.history', 'scene.validate', 'scene.inspect', 'camera.inspect', 'project.list', 'project.versions', 'project.read',
-  'source.list', 'source.read', 'source.check', 'source.trial', 'source.guide', 'generators.list', 'generators.describe',
+  'source.list', 'source.read', 'source.check', 'source.trial', 'source.guide', 'scene.guide', 'generators.list', 'generators.describe',
   // Words, waiting, and taking back what the agent did itself.
   'sound.list', 'sound.state', 'sound.begin', 'sound.work', 'sound.undo', 'sound.measure', 'sound.render', 'sound.listen', 'sound.wait', 'sound.answer',
   'work.state', 'work.wait', 'work.begin', 'work.say', 'work.answer', 'work.reject', 'work.show',

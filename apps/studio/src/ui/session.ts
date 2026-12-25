@@ -1,6 +1,7 @@
 import { limitsOf, partsOf, shiftKeys } from './tracks.ts';
-import { defineScene, GenesisError, ref, resolveParams, toDiagnostics, sampleTrack, type AnyGenerator, type Diagnostic, type ParamDef, type ParamTrack, type ParamValue, type SceneDocument, type SceneEdit, type SceneNode, type SceneValue, type Shot } from '@genesis/sdk';
+import { GenesisError, resolveParams, toDiagnostics, sampleTrack, type AnyGenerator, type Diagnostic, type ParamDef, type ParamTrack, type ParamValue, type SceneDocument, type SceneEdit, type SceneNode, type SceneValue, type Shot } from '@genesis/sdk';
 import type { ComponentChild } from 'preact';
+import { blankScene } from './blank.ts';
 import { LIVE_QUALITIES, LivePicture, type CookedScene, type Engine, type LiveQuality } from '@genesis/runtime';
 import type { RpcResult, WindowNews, WindowReport } from '@genesis/agent';
 import type { Start } from '@genesis/agent/work';
@@ -253,20 +254,7 @@ export class Session {
     } } });
   }
   get unsaved(): boolean { return this.document !== this.clean; }
-  /** An empty stage that is ready for its first piece: a low plinth with a line of brass round it, in the light of a photo studio. */
-  blank(): void {
-    this.show(defineScene({
-      name: 'untitled', title: 'Untitled', seed: 1, duration: 12, fps: 24, loop: true, metresPerUnit: 0.001,
-      nodes: [
-        { id: 'plinth', label: 'Plinth', generator: 'shape.cylinder@1', params: { diameter: 250, height: 22, rounding: 2, material: 'paint', color: [0.045, 0.043, 0.041], roughness: 0.5 } },
-        { id: 'line', label: 'Line of brass', generator: 'shape.tube@1', params: { diameter: 330, wall: 2.4, height: 1.2, rounding: 0.4, material: 'brass' } },
-        { id: 'light', label: 'Studio light', generator: 'lighting.product-studio@1' },
-        { id: 'camera', label: 'Camera', generator: 'camera.orbit@1', params: { elevation: 14, distance: 1150, targetY: 38, focalLength: 80, sway: 9 } },
-      ],
-      output: [ref('plinth', 'scene'), ref('line', 'scene'), ref('light', 'scene')],
-      shots: [{ id: 'main', label: 'Main', start: 0, end: 12, camera: ref('camera', 'camera') }],
-    }), null);
-  }
+  blank(): void { this.show(blankScene(), null); }
   /** Saves under the project's own name, or as a new project when a name is given. */
   async save(name?: string, title?: string): Promise<void> {
     const to = name ?? this.project?.name;

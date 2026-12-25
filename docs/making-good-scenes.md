@@ -1,0 +1,73 @@
+# Making a scene that people love
+
+For agents. `scene.guide` gives you this page. Read it before you begin a new scene. It says how to work so that a person sees something at once, and what makes the difference between a correct picture and one that they show to somebody.
+
+## 1. Something to see within a minute
+A person sits in front of an empty stage and waits. Build a rough version of the **whole** picture first, in one `scene.edit`, only from what is there: the plain shapes, a light, a camera. Do not read code and do not write a generator before that. It takes about a minute and it already answers the hardest questions: what stands where, how large, from which side, in which light.
+
+This turns the empty stage into a small rocket on a moon at dusk. Change the shapes, the places, the light and the words to fit the task:
+
+```json
+[
+  { "op": "set-scene", "value": { "title": "Ready to leave", "duration": 12 } },
+  { "op": "add-node", "value": { "id": "ground", "label": "Dusty ground", "generator": "shape.sphere@1", "params": { "diameter": 1900, "y": -1900, "material": "paint", "color": [0.16, 0.14, 0.15], "roughness": 0.95 } } },
+  { "op": "add-node", "value": { "id": "hull", "label": "Hull", "generator": "shape.capsule@1", "params": { "diameter": 90, "height": 260, "y": 40, "material": "lacquer", "color": [0.75, 0.7, 0.62] } } },
+  { "op": "add-node", "value": { "id": "nose", "label": "Red nose", "generator": "shape.cone@1", "params": { "bottom": 84, "height": 90, "y": 255, "rounding": 12, "material": "lacquer", "color": [0.5, 0.03, 0.02] } } },
+  { "op": "add-node", "value": { "id": "window", "label": "Lit window", "generator": "shape.sphere@1", "params": { "diameter": 34, "y": 185, "z": 34, "material": "glow", "color": [1, 0.62, 0.25], "glow": 6 } } },
+  { "op": "add-node", "value": { "id": "fins", "label": "Fins", "generator": "shape.prism@1", "params": { "sides": 3, "star": 0.55, "diameter": 230, "height": 78, "y": -10, "material": "lacquer", "color": [0.5, 0.03, 0.02] } } },
+  { "op": "update-node", "node": "light", "value": { "params": { "floor": false, "flags": false, "key": 6, "keyTemperature": 3200, "strip": 40, "fill": 0.4, "ambient": 0.05 } } },
+  { "op": "add-node", "value": { "id": "view", "label": "Camera", "generator": "camera.framing@1", "params": { "subject": [0, 160, 0], "size": 330, "fill": 0.42, "elevation": 4, "azimuth": -72, "focalLength": 50, "fStop": 4 } } },
+  { "op": "set-output", "value": [{ "node": "ground", "output": "scene" }, { "node": "hull", "output": "scene" }, { "node": "nose", "output": "scene" }, { "node": "window", "output": "scene" }, { "node": "fins", "output": "scene" }, { "node": "light", "output": "scene" }] },
+  { "op": "set-shots", "value": [{ "id": "main", "label": "Main", "start": 0, "end": 12, "camera": { "node": "view", "output": "camera" } }] },
+  { "op": "remove-node", "node": "plinth" },
+  { "op": "remove-node", "node": "line" },
+  { "op": "remove-node", "node": "camera" }
+]
+```
+
+Then replace it piece by piece, the most important piece first. Write several small generators instead of one large one, and put each into the scene as soon as it works, so that the picture grows every minute or two. Keep the names of the nodes that you replace. Give a file at most about 150 lines. You can always write the next one.
+
+## 2. One idea
+Say to yourself in one sentence what a person will remember. "The beam finds a ship." "The last petal opens and it lights up." Everything in the picture serves that sentence, and what does not serve it goes. A request leaves much open. Fill it with a decision, never with an average.
+
+## 3. The picture
+- **Large enough.** The subject fills 50 to 80 % of the height, unless loneliness is the point. Too small is the most common mistake.
+- **Not in the dead middle,** unless it is symmetrical. Leave room in the direction in which it looks or moves.
+- **Three depths:** something near and out of focus, the subject, something far. It gives space at once.
+- **Lens:** 24 to 35 mm for places and size, 50 mm for a natural view, 85 to 135 mm for objects and jewels. Low cameras make things grand, high ones make them small.
+- **Sharpness:** `fStop` 1.4 to 4 for small things, 8 or more for landscapes. The subject itself is sharp.
+- **A quiet background.** It is darker or lighter than the outline of the subject, and never a plain grey room, unless the task is about a studio.
+
+## 4. Light
+Light decides more than shape. Decide the time and the place first: a grey studio is right only for a product.
+- **One main light, from the side or from behind.** Light from the camera makes everything flat. A light behind the subject draws its edge and makes glass, leaves, water and smoke glow.
+- **Warm against cool.** A warm key and a cool sky, or the other way round. Neutral light on neutral things looks like a test.
+- **Dark places are good.** About a third of the picture may be nearly black, but the subject must be readable at a glance.
+- **Metal and glass show what stands around them.** Give them large bright shapes and dark gaps to reflect. Clear glass needs something bright behind it, otherwise it turns grey or black. Thin petals and wings: use `thin` materials.
+- **Air.** A little mist (`medium`) gives distance and lets light beams be seen. Its number is the share of light lost per scene unit, so 0.0005 is a haze over 1000 units.
+- **Lamps in the picture** need both: a body that glows, and an area light in the same place that lights the things around it.
+- Set the exposure with `set-grade`, bloom 0.05 to 0.15 for things that glow, and not more.
+
+## 5. Things
+- **Nothing in the world is one colour and one roughness.** A finish in WGSL that varies both by a few per cent does more than more triangles. Edges are round: give each a small radius.
+- Colours are linear light. Snow is 0.85, paper 0.7, skin about 0.45, grass 0.08, asphalt 0.04. Nothing is 0 or 1. Pick three colours, one of them for a small accent.
+- **Three sizes of detail:** a clear outline, parts, and fine texture. An outline that says at once what it is comes first.
+- Many similar things differ in size, turn, colour and phase. Use `context.random` with a name.
+- Things stand on something, hang on something or fly. Let them sink in a little where they touch, so that no gap shows.
+
+## 6. Movement
+- Something moves from the first second, also when it is slow. The camera alone is not enough, and a constant turn on a plate is the last choice.
+- **Weight:** large things are slow, small ones quick. Start and stop softly. Parts of one thing follow each other by a tenth of a second or more instead of moving together.
+- **Purpose:** prepare, happen, come to rest. One moment is the highest point.
+- **Loop:** whole turns and whole waves within `context.duration`. Compare the pictures at 0 and at the end.
+- The camera moves slowly and in one direction, 5 to 15° or a gentle push. It never passes through anything: ask `camera.inspect`.
+
+## 7. Look at it like a stranger
+Render, and look at the picture before you read your own code. Ask in this order:
+1. Would a person who does not know the task say what this is?
+2. What is the first thing that the eye finds? Is it the idea?
+3. Is anything floating, cut through, empty, flickering, black or burnt out? Look closely at one place where parts touch, with a second camera or `edits` of `render.frame`.
+4. Is it still good at other times? `render.sheet` with five times over the whole length, and two pictures a tenth of a second apart.
+5. What is the weakest thing in it? Improve that, and look again. Do this at least twice. The first version that works is never the good one.
+
+Then show it. Say honestly what is not as good as you wanted.

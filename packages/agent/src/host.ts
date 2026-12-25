@@ -11,7 +11,7 @@ import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument } from
 import { call, FROZEN, readState, ROOT, STATE_DIR, STATE_FILE, type HostState } from './client.ts';
 import { assertCodec, type Codec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
 import { readCode } from './code-apart.ts';
-import { guide, writeTried, type Pages } from './drafts.ts';
+import { guide, sceneGuide, writeTried, type Pages } from './drafts.ts';
 import { Launcher } from './launch.ts';
 import { madeWith, Media, reveal } from './media.ts';
 import { Models } from './models.ts';
@@ -443,6 +443,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'source.check': async ({ path, text }) => checkSource(path, text),
   'source.trial': async ({ path, text }) => bundleTrial(path, text),
   'source.guide': async () => guide(),
+  'scene.guide': async () => sceneGuide(),
   'source.write': async ({ path, text, base }, who) => {
     const { person } = who;
     // The real path counts, so another spelling does not get around the rule.

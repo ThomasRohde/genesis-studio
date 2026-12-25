@@ -72,4 +72,7 @@ async function arrived(pages: Pages, before: readonly number[]): Promise<boolean
   }
   return false;
 }
-export const guide = (): { text: string } => { const file = join(ROOT, 'docs/writing-generators.md'); return { text: existsSync(file) ? readFileSync(file, 'utf8') : 'The guide is missing. Read a generator with source.read instead.' }; };
+/** A page of advice for agents. The packaged app has them too. */
+const page = (name: string, without: string): { text: string } => { const file = join(ROOT, 'docs', name); return { text: existsSync(file) ? readFileSync(file, 'utf8') : without }; };
+export const guide = (): { text: string } => page('writing-generators.md', 'The guide is missing. Read a generator with source.read instead.');
+export const sceneGuide = (): { text: string } => page('making-good-scenes.md', 'The guide is missing. Build a rough version from the plain shapes first, then make it better piece by piece.');
