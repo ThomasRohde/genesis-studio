@@ -6,6 +6,8 @@
 
 Everything that comes with it is made by code: no models, no textures, no pictures. You can bring in 3D models of your own.
 
+![The window of the studio with Perpetual Machine open: the picture in the middle, the parts of the scene and their settings on the right, the film with its keys below](docs/images/window.webp)
+
 <table>
 <tr><td width="50%"><img src="docs/images/perpetual-machine.webp" alt="A round machine of steel, brass and copper gears that carries black balls and one red ball along a wave"><br><b>Perpetual Machine</b></td><td width="50%"><img src="docs/images/infinite-cathedral.webp" alt="A Gothic cathedral of pale stone with coloured windows, where one arch leads to the next"><br><b>Infinite Cathedral</b></td></tr>
 <tr><td width="50%"><img src="docs/images/perfect-order.webp" alt="Thousands of small golden pieces that form a part of a ring above a fine drawing"><br><b>Perfect Order</b></td><td width="50%"><img src="docs/images/light-laboratory.webp" alt="White light that a cut crystal splits into rainbows on a dark optical table"><br><b>The Light Laboratory</b></td></tr>
