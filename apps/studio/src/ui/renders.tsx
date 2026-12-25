@@ -14,7 +14,7 @@ interface List { running: Job[]; stopped: Job[]; items: Item[]; total: number }
 interface Opened extends MediaInfo { path: string; address: string; playable: boolean; cuts: { label: string; at: number }[]; scene?: string; made: { scene?: string; time?: number; shot?: string; samples?: number; tiles?: string[] } | null }
 const KINDS = { all: 'All', film: 'Films', still: 'Pictures', sheet: 'Contact sheets' } as const;
 type Kind = keyof typeof KINDS;
-const said = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message}${d.hint ? `. ${d.hint}` : ''}`).join(' ');
+const said = (e: unknown): string => toDiagnostics(e).map((d) => [d.message, d.hint].filter(Boolean).map((t) => `${t![0].toUpperCase()}${t!.slice(1)}`).join('. ')).join(' ');
 const PAGE = 60, CHOICE = 'genesis.renders';
 
 /** What the Renders view shows. One for each window, so that the view keeps its place when it is closed or moved. */

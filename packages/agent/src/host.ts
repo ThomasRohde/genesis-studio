@@ -433,13 +433,15 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (j.kind !== 'film' || j.first === undefined || !j.codec) throw fail('job.continue', 'only a film can continue');
     if (j.state === 'running') throw fail('film.busy', 'this film is running');
     if (j.copy) throw fail('job.copy', `this film belongs to the copy of the project in ${j.copy}, whose code may differ`, 'continue it from there');
-    const out = inside(j.out), { plan } = JSON.parse(readFileSync(join(Film.folder(out), 'film.json'), 'utf8')) as { plan: FilmPlan };
+    const out = inside(j.out), file = join(Film.folder(out), 'film.json');
+    if (!existsSync(file)) throw fail('film.gone', 'the frames of this film and its plan are gone, so it cannot continue', 'take it off the list and render it again');
+    const { plan } = JSON.parse(readFileSync(file, 'utf8')) as { plan: FilmPlan };
     return startFilm(plan, j.codec as Codec, j.first, j.first + j.total, out, 'person');
   },
   'renders.dismiss': async ({ id }) => { renders.dismiss(await jobFor(id)); return { dismissed: id }; },
   'render.frame': async (given, who) => {
-    const out = inside(given.out ?? `out/frames/${given.scene ?? 'open'}-${stamp()}.png`), i = { ...given, ...(await sizeOf(given, 960, who)) };
-    const entry = renders.begin({ kind: 'still', by: by(who), ...(await called(i, who)), ...sizeAndLook(i), total: 1, time: i.time, ...(i.shot ? { shot: i.shot } : {}), out: shown(out) });
+    const from = await called(given, who), out = inside(given.out ?? `out/frames/${from.scene}-${stamp()}.png`), i = { ...given, ...(await sizeOf(given, 960, who)) };
+    const entry = renders.begin({ kind: 'still', by: by(who), ...from, ...sizeAndLook(i), total: 1, time: i.time, ...(i.shot ? { shot: i.shot } : {}), out: shown(out) });
     return recorded(entry, async () => {
       const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }, who), screen = toScreen(r.rgba, i.depth);
       writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }, { depth: i.depth, alpha: i.transparent }));
@@ -447,7 +449,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     });
   },
   'render.sheet': async (given, who) => {
-    const out = inside(given.out ?? `out/sheets/${given.scene ?? 'open'}-${stamp()}.png`), i = { ...given, ...(await sizeOf(given, 480, who)) };
+    const from = await called(given, who), out = inside(given.out ?? `out/sheets/${from.scene}-${stamp()}.png`), i = { ...given, ...(await sizeOf(given, 480, who)) };
     type Tile = { label: string; request: Omit<PageRender, 'upload'> };
     const b = { ...base(i), time: i.time };
     const tiles: Tile[] = [
@@ -458,7 +460,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     ];
     if (tiles.length === 0 || tiles.length > 64) throw fail('sheet.size', `a sheet needs 1 to 64 pictures, got ${tiles.length}`, 'give times, shots, variations or sweep');
     const images: Buffer[] = [], legend: object[] = [];
-    const entry = renders.begin({ kind: 'sheet', by: by(who), ...(await called(i, who)), ...sizeAndLook(i), total: tiles.length, time: i.time, out: shown(out) });
+    const entry = renders.begin({ kind: 'sheet', by: by(who), ...from, ...sizeAndLook(i), total: tiles.length, time: i.time, out: shown(out) });
     return recorded(entry, async () => {
       for (const t of tiles) { const r = await pixels(t.request, who); images.push(r.rgba); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); entry.update({ done: images.length }); }
       const sheet = composeSheet(images, i.width, i.height, i.columns ?? Math.ceil(Math.sqrt(tiles.length)));
@@ -566,7 +568,8 @@ async function produce(job: Job, codec: Codec, film: Film, first: number, last: 
     inARow = 0; f++; job.done++;
     if (entry) entry.rendered++;
     const ms = Date.now() - began;
-    job.msPerFrame = job.msPerFrame ? job.msPerFrame * 0.9 + ms * 0.1 : ms;
+    // The first frame of a run also waits for the page and its programs, so it says nothing about the others.
+    if (job.done - job.reused > 1) job.msPerFrame = job.msPerFrame ? job.msPerFrame * 0.9 + ms * 0.1 : ms;
     job.entry.update({ done: job.done, msPerFrame: job.msPerFrame });
     touch();
   }

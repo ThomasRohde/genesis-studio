@@ -47,6 +47,12 @@ describe('the record of renders', () => {
     expect((await r.list(all)).running).toMatchObject([{ id: 'abcd1234' }]);
     film1.end('cancelled');
   });
+  it('tells at once that the last frame is there, because making the video takes a while', async () => {
+    const r = new Renders(root, 'dev'), e = r.begin({ ...film, by: 'person', out: 'out/films/a.mp4' });
+    e.update({ done: 9 }); e.update({ done: 10 });
+    expect((await r.list(all)).running).toMatchObject([{ done: 10, total: 10 }]);
+    e.end('cancelled');
+  });
   it('names the failed pictures of a person, not those that an agent tries again anyway', async () => {
     const r = new Renders(root, 'dev'), still = { ...film, kind: 'still' as const, total: 1 };
     r.begin({ ...still, by: 'agent', out: 'out/a.png' }).end('failed', { error: 'no' });
@@ -59,7 +65,9 @@ describe('the record of renders', () => {
     put('out/copy/out/b.frames/film.json', JSON.stringify({ format: 1, plan, runs: [{ startedAt: new Date().toISOString() }] })); put('out/copy/out/b.frames/film.lock', '');
     for (let i = 0; i < 5; i++) put(`out/copy/out/b.frames/f00000${i}.png`, 'x', 50 - i * 10);
     const before = new Renders(root, 'dev');
-    expect((await before.list(all)).running).toMatchObject([{ by: null, title: 'Perfect Order', done: 5, total: 48, secondsLeft: 430, copy: 'out/copy' }]);
+    const [seen] = (await before.list(all)).running;
+    expect(seen).toMatchObject({ by: null, title: 'Perfect Order', done: 5, total: 48, copy: 'out/copy' });
+    expect(Math.abs(seen.secondsLeft! - 430)).toBeLessThan(10); // The files are written one after the other, so their ages are not exact.
     new Renders(join(root, 'out/copy'), 'cinema').begin({ ...film, id: 'beef0001', by: 'agent', out: 'out/b.mp4', frames: 'out/b.frames' });
     const l = await before.list(all);
     expect(l.running).toMatchObject([{ id: 'beef0001', copy: 'out/copy', out: 'out/copy/out/b.mp4' }]);

@@ -49,8 +49,8 @@ export class RenderEntry {
     this.beat.unref();
     this.write(); changed();
   }
-  /** Writes at most once a second, because a preview film finishes twenty frames in that time. */
-  update(p: Partial<Pick<RenderRecord, 'done' | 'total' | 'msPerFrame' | 'notes'>>): void { Object.assign(this.record, p); if (Date.now() - this.written >= 1000) this.write(); }
+  /** Writes at most once a second, because a preview film finishes twenty frames in that time. The last frame is written at once, since the video is made after it and that takes a while. */
+  update(p: Partial<Pick<RenderRecord, 'done' | 'total' | 'msPerFrame' | 'notes'>>): void { Object.assign(this.record, p); if (Date.now() - this.written >= 1000 || this.record.done >= this.record.total) this.write(); }
   end(state: 'done' | 'cancelled' | 'failed', p: Partial<Pick<RenderRecord, 'done' | 'notes' | 'error' | 'out'>> = {}): void { clearInterval(this.beat); Object.assign(this.record, p, { state, endedAt: Date.now() }); this.write(); this.changed(); }
   /** A list must never stop a render. Windows refuses to replace a file while another host reads it, so the write is tried again a moment later. */
   private write(tries = 0): void {
