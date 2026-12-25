@@ -1,15 +1,18 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { GenesisError } from '@genesis/sdk';
-import { ROOT } from '../src/client.ts';
-import { bundleTrial, checkSource, hashOf, listSource, locate, readSource, stopChecker, writeSource } from '../src/source.ts';
+
+/** These tests write into the source folders, so they work in a disposable copy of the project, as in drafts.test.ts. Other tests copy the real folders at the same time. */
+const box = await vi.hoisted(async () => (await import('../../../tools/lab.ts')).sandbox());
+vi.mock('../src/client.ts', async (actual) => ({ ...await actual<object>(), ROOT: box.dir }));
+const { bundleTrial, checkSource, hashOf, listSource, locate, readSource, stopChecker, writeSource } = await import('../src/source.ts');
+const ROOT = box.dir;
 
 const codeOf = (f: () => unknown): string => { try { f(); return 'allowed'; } catch (e) { return e instanceof GenesisError ? e.diagnostics[0].code : String(e); } };
 const SCENE = 'scenes/calibration.scene.ts', FILE = 'packages/library/src/implicit/gyroid.ts';
-// The tests need files inside the source folders. They live in one folder of their own, which goes away afterwards.
 const own = mkdtempSync(join(ROOT, 'packages/library/src/zz-test-')), folder = `packages/library/src/${own.replaceAll('\\', '/').split('/').at(-1)!}`;
-afterAll(() => { stopChecker(); rmSync(own, { recursive: true, force: true }); });
+afterAll(async () => { stopChecker(); rmSync(own, { recursive: true, force: true }); await new Promise((r) => setTimeout(r, 500)); box.remove(); });
 
 describe('source files', () => {
   it('are listed with the generators that they define', () => {
