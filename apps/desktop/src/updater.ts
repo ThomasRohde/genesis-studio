@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createWriteStream, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { join } from 'node:path';
-import { app, dialog, net, shell, type BrowserWindow } from 'electron';
+import { app, dialog, net, session, shell, type BrowserWindow } from 'electron';
 import { wipe } from './layout.ts';
 import { REPOSITORY, type Places } from './place.ts';
 import { RELEASE_KEY } from './release-key.ts';
@@ -16,7 +16,7 @@ interface Choice { check: boolean; skip?: string }
 async function get(url: string, limit: number, into: (b: Buffer) => void | Promise<void>): Promise<boolean> {
   if (!allowed(url)) throw new Error('the address is not on GitHub');
   return new Promise((resolve, reject) => {
-    const q = net.request({ url, redirect: 'manual', credentials: 'omit', cache: 'no-store' }), stop = (): void => { q.abort(); reject(new Error('GitHub did not answer')); };
+    const q = net.request({ url, session: session.fromPartition('updates'), redirect: 'manual', credentials: 'omit', cache: 'no-store' }), stop = (): void => { q.abort(); reject(new Error('GitHub did not answer')); };
     let slow = setTimeout(stop, 30_000);
     q.on('redirect', (_status, _method, to) => { if (allowed(to)) q.followRedirect(); else { q.abort(); reject(new Error('GitHub sent the download to an unknown address')); } });
     q.on('error', (e) => { clearTimeout(slow); reject(e); });

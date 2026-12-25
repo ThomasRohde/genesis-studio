@@ -27,8 +27,8 @@ function renderPage(): void {
   const url = local(process.argv.at(-1));
   if (!url) { app.exit(2); return; }
   origin = url.origin;
-  void app.whenReady().then(() => {
-    guardSession(session.defaultSession, rules);
+  void app.whenReady().then(async () => {
+    await guardSession(session.defaultSession, rules);
     const w = new BrowserWindow({ show: false, width: 800, height: 600, webPreferences: { ...PAGE, backgroundThrottling: false } });
     w.webContents.on('render-process-gone', () => app.exit(3));
     void w.loadURL(url.href).catch(() => app.exit(4));
@@ -116,7 +116,7 @@ function studio(): void {
       const s = await host.status(), at = local(s.studio);
       if (!at) throw new Error('the host gave no address');
       address = s.studio; origin = at.origin;
-      guardSession(session.defaultSession, rules);
+      await guardSession(session.defaultSession, rules);
       main = open();
       main.once('show', () => { if (!wait.isDestroyed()) wait.destroy(); });
       for (const f of WATCHED) watch(join(studioOf(places), f), { recursive: true }, soon).on('error', (e) => console.error('watching stopped', f, e));

@@ -70,6 +70,11 @@ describe('the person keeps', () => {
 });
 describe('changes in either place', () => {
   it('takes in files that the person puts into their folder', async () => { write(mine('Projects/gift.scene.json'), 'gift'); write(mine('Generators/gift.ts'), 'code'); keepUp(p); expect(read(inStudio('scenes/saved/gift.scene.json'))).toBe('gift'); expect(read(inStudio('packages/library/src/made/index.ts'))).toContain('gift'); });
+  it('a generator that was taken out in the studio stays out after an update, and its code is kept aside', async () => {
+    write(inStudio(JELLY), 'jelly'); keepUp(p); rmSync(inStudio(JELLY)); await update('2', {});
+    expect([existsSync(inStudio(JELLY)), existsSync(mine('Generators/jelly.ts'))]).toEqual([false, false]);
+    const kept = readdirSync(mine('.removed'), { recursive: true }).map(String).find((f) => f.endsWith('.ts'))!; expect(read(mine(join('.removed', kept)))).toBe('jelly');
+  });
   it('moves aside what the studio removed', async () => { write(inStudio(JELLY), 'jelly'); keepUp(p); rmSync(inStudio(JELLY)); keepUp(p); expect(existsSync(mine('Generators/jelly.ts'))).toBe(false); expect(readdirSync(mine('.removed/Generators'))).toHaveLength(1); });
   it('removes in the studio what the person removed, and brings the shipped file back', async () => { write(inStudio(JELLY), 'jelly'); write(inStudio(METALS), 'my brass'); keepUp(p); rmSync(mine('Generators/jelly.ts')); rmSync(mine(`Changed/${METALS}`)); keepUp(p); expect(existsSync(inStudio(JELLY))).toBe(false); expect(read(inStudio(METALS))).toBe('brass 1'); });
   it('forgets a change that was taken back', async () => { write(inStudio(METALS), 'my brass'); keepUp(p); write(inStudio(METALS), 'brass 1'); keepUp(p); expect(existsSync(mine(`Changed/${METALS}`))).toBe(false); expect(keepUp(p)).toEqual({ conflicts: [], toPerson: 0, toStudio: 0 }); });

@@ -24,16 +24,22 @@ export function belongs(url: string, origin: string, sketches = true): boolean {
     return ['http:', 'ws:'].includes(u.protocol) && u.port === o.port && (u.hostname === o.hostname || (sketches && /^s[a-z0-9]{1,12}\.localhost$/.test(u.hostname)));
   } catch { return false; }
 }
-/** Nothing leaves this computer from a page, and a page gets no camera, microphone, files or devices. */
-export function guardSession(s: Session, { origin }: Rules): void {
+/**
+ * A page reaches only the studio, and gets no camera, microphone, files or devices. WebRTC passes `onBeforeRequest` by. So the page has a
+ * proxy that does not exist for every other address, and `guardPage` forbids WebRTC to go around a proxy. Measured: either one alone
+ * leaves a way out, UDP or TCP. The update check has a session of its own, because this one would stop it too.
+ */
+export async function guardSession(s: Session, { origin }: Rules): Promise<void> {
   s.webRequest.onBeforeRequest((d, answer) => answer({ cancel: !(d.url.startsWith('devtools:') || belongs(d.url, origin())) }));
   const may = (permission: string, from: string): boolean => ['clipboard-sanitized-write', 'fullscreen', 'pointerLock'].includes(permission) && belongs(from, origin(), false);
   s.setPermissionRequestHandler((_c, permission, answer, d) => answer(may(permission, d.requestingUrl)));
   s.setPermissionCheckHandler((_c, permission, from) => may(permission, from));
   s.setDevicePermissionHandler(() => false);
   s.on('will-download', (e, item) => { if (!belongs(item.getURL(), origin(), false)) e.preventDefault(); });
+  await s.setProxy({ mode: 'fixed_servers', proxyRules: '127.0.0.1:9', proxyBypassRules: '127.0.0.1,*.localhost' });
 }
 export function guardPage(c: WebContents, { origin }: Rules): void {
+  c.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
   c.on('will-attach-webview', (e) => e.preventDefault());
   c.on('will-frame-navigate', (e) => { if (!(e.isMainFrame ? belongs(e.url, origin(), false) && e.url.startsWith(`${origin()}/`) : belongs(e.url, origin()) || e.url === 'about:srcdoc' || e.url === 'about:blank')) { e.preventDefault(); if (e.isMainFrame && isWeb(e.url) && !belongs(e.url, origin())) void visit(e.url); } });
   c.setWindowOpenHandler(({ url }) => {
