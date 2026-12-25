@@ -99,12 +99,20 @@ export async function giveTask(s: Session, words: string, scene: 'new' | 'open')
   const run = d.state.run, p = chosenProgram(s);
   // An agent that has no work waits for more, so it takes the words without another start.
   const waits = (w.view?.listening ?? 0) > 0 || run?.state === 'running';
-  if (w.view?.tasks.length && waits) return 'The agent is about to begin with your last task. Remove that task or stop the agent first.';
   if (w.round) return 'The last work of an agent waits for you. Keep it or undo it in the Agent view first.';
   if (scene === 'new') s.blank();
   s.views.show('agent');
   if (!await w.act('work.ask', { text, about: { scene: s.document.name } })) return w.message ?? 'The studio did not take the task.';
   return waits || !p ? null : startChosen(s);
+}
+/** Whether somebody is there already who takes the tasks that wait. */
+export function takesTasks(s: Session): boolean { return (workOf(s).view?.listening ?? 0) > 0 || deskOf(s).state?.run?.state === 'running'; }
+/** Starts the chosen agent with one of the tasks that wait. An agent takes the newest, so an older one is given once more. */
+export async function startTask(s: Session, n: number): Promise<void> {
+  const w = workOf(s), tasks = w.view?.tasks ?? [], t = tasks.find((x) => x.n === n);
+  if (!t || takesTasks(s)) return;
+  if (t !== tasks.at(-1) && !(await w.act('work.ask', { text: t.text, about: t.about }) && await w.act('work.drop', { task: n }))) return;
+  await startChosen(s);
 }
 /** When the started agent gave its last sign, or 0. Its signs come far more often than its commands. */
 export function signOf(s: Session): number { const { state } = deskOf(s); return state?.run?.state === 'running' ? state.live?.sign ?? 0 : 0; }
@@ -166,6 +174,6 @@ export function AgentStart({ session: s }: { session: Session }) {
     </div>
     {works && <p class="hint">{run.name} works for you and uses your {run.name} account.</p>}
     {!works && failed && <p class="hint" role="alert">{failed} {chosen && <button class="link" onClick={() => void startChosen(s)}>Start {chosen.name}{run?.program === chosen.id ? ' again' : ''}</button>}</p>}
-    {!works && !failed && !signsIn(s) && run && <p class="hint">{run.state === 'stopped' ? `You stopped ${run.name}.` : `${run.name} has finished${run.until ? ` after ${spent(run.until - run.since)}` : ''}.`}{(workOf(s).view?.tasks.length ?? 0) > 0 && chosen && <> Your task still waits. <button class="link" onClick={() => void startChosen(s)}>Start {chosen.name}</button></>}</p>}
+    {!works && !failed && !signsIn(s) && run && <p class="hint">{run.state === 'stopped' ? `You stopped ${run.name}.` : `${run.name} has finished${run.until ? ` after ${spent(run.until - run.since)}` : ''}.`}</p>}
   </div>;
 }

@@ -4,7 +4,7 @@ import type { About, EditStep, LookStep, Note, SourceStep, Step, WorkView } from
 import { Agent as SoundAgent, statusOf as soundStatus, useRoom } from '../sound/panels.tsx';
 import { GetAgents, noAgent, OwnAgent, SignIn } from './agent-help.tsx';
 import { AgentClock, AgentNow } from './agent-now.tsx';
-import { AgentStart, chosenProgram, nameOfAgent, signOf, signsIn, startChosen, statusHere, useDesk } from './agent-start.tsx';
+import { AgentStart, chosenProgram, nameOfAgent, signOf, signsIn, startChosen, startTask, statusHere, takesTasks, useDesk } from './agent-start.tsx';
 import { Says } from './says.tsx';
 import { Dialog, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
@@ -89,10 +89,12 @@ function Ideas({ s, w, v, ideas }: { s: Session; w: Work; v: WorkView; ideas: re
 const lines = (v: WorkView): (Step | Note)[] => [...v.steps, ...v.notes.filter((n) => n.at >= v.round!.at || n.answer === undefined)].sort((a, b) => a.at - b.at);
 
 function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
+  // A task outlives the studio, and the agent that was to take it does not.
+  const program = takesTasks(s) || signsIn(s) ? null : chosenProgram(s);
   return <>
     {v.tasks.length === 0 && <Ideas s={s} w={w} v={v} ideas={v.past.at(-1)?.verdict === 'kept' ? v.past.at(-1)!.next ?? [] : []} />}
-    {v.tasks.length > 0 && <section><h3>Waiting</h3><ul class="agent-tasks">{v.tasks.map((t) => <li key={t.n}><p>{t.text}</p>{t.about?.node && <small>About {w.labels(t.about.node) ?? t.about.node}</small>}<button disabled={w.busy} onClick={() => void w.act('work.drop', { task: t.n })}>Remove</button></li>)}</ul></section>}
-    {v.listening === 0 && !works(s) && !signsIn(s) && (chosenProgram(s) ? <section><h3>Give a task</h3><p class="hint">Write what you want below. The studio then starts {chosenProgram(s)!.name}, and you see here what it does. It can change the scene, write new generators, and render. You can take every change back.</p></section>
+    {v.tasks.length > 0 && <section><h3>Waiting</h3><ul class="agent-tasks">{v.tasks.map((t) => <li key={t.n}><p>{t.text}</p>{t.about?.node && <small>About {w.labels(t.about.node) ?? t.about.node}</small>}<button disabled={w.busy} onClick={() => void w.act('work.drop', { task: t.n })}>Remove</button>{program && <button class="main" disabled={w.busy} title={`${program.name} begins with this task in the open scene`} onClick={() => void startTask(s, t.n)}>Start {program.name}</button>}</li>)}</ul></section>}
+    {v.listening === 0 && !works(s) && !signsIn(s) && (chosenProgram(s) ? v.tasks.length === 0 && <section><h3>Give a task</h3><p class="hint">Write what you want below. The studio then starts {chosenProgram(s)!.name}, and you see here what it does. It can change the scene, write new generators, and render. You can take every change back.</p></section>
       : noAgent(s) ? <section><h3>Get an agent</h3><p class="hint">You say what you want, and an agent on this computer builds it in front of you. The studio works with these three, through the account that you have there, and found none yet.</p><GetAgents session={s} /></section>
       : <section><h3>Start your own agent</h3><OwnAgent session={s} /></section>)}
     {v.listening > 0 && v.tasks.length === 0 && <p class="hint">Write what you want below. The agent works in the open scene, {s.document.title}. You can watch, stop it and change things yourself at any time.</p>}

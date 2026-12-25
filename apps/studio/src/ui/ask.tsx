@@ -1,7 +1,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { GetAgents, noAgent } from './agent-help.tsx';
-import { AgentChoice, chosenProgram, giveTask, useDesk } from './agent-start.tsx';
+import { AgentChoice, chosenProgram, giveTask, takesTasks, useDesk } from './agent-start.tsx';
 import { IDEAS, ideasFrom, type Idea } from './ideas.ts';
 import type { ParamValue } from '@genesis/sdk';
 import type { Session } from './session.ts';
@@ -81,7 +81,9 @@ function ByHand({ s, scene, leave, onStart }: { s: Session; scene: 'new' | 'open
 /** Lies over the picture of a new scene until something is in it or an agent has a task. */
 export function FirstStep({ session: s }: { session: Session }): JSX.Element | null {
   const [gone, setGone] = useState<unknown>(null), d = s.document, v = workOf(s).view;
-  if (d.name !== 'untitled' || s.unsaved || s.presenting || s.engine.timeline.entries.length > 1 || gone === d || v?.round || v?.tasks.length) return null;
+  useDesk(s);
+  // An old task may wait for days. Only one that somebody is about to take hides this.
+  if (d.name !== 'untitled' || s.unsaved || s.presenting || s.engine.timeline.entries.length > 1 || gone === d || v?.round || (v?.tasks.length && takesTasks(s))) return null;
   return <section class="first-step" aria-label="New scene">
     <Ask session={s} scene="open" leave={(then) => then()} onStart={() => setGone(d)} />
     <p class="wish-row"><button onClick={() => { s.views.show('library'); setGone(d); }}>Choose parts myself</button><button onClick={() => setGone(d)}>Hide this</button></p>

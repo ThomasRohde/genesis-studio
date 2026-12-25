@@ -39,13 +39,13 @@ const WITH_UNDO = new Set(['source.write', 'sound.write']);
 export const forStarted = (name: string, spec: object): boolean => !('by' in spec) && (!('destroys' in spec) || WITH_UNDO.has(name)) && !NOT_ALONE.has(name);
 
 export const PROMPT = `You work in Genesis Studio through the tools of the MCP server genesis-studio. A person watches you in the studio window. They cannot answer you here, only through those tools.
-1. Call work_wait and take the waiting task with work_begin, the newest one if there are several. If no task comes after two calls, end.
+1. Call work_wait and take the waiting task with work_begin, the newest one if there are several. Leave older ones alone, the person starts them with a button. If no task comes after two calls, end.
 2. Say with work_say what you do now. Give "why" with each scene_edit, in one short sentence for a person who does not know the names of nodes.
 3. For a new scene, read scene_guide first. The person looks at an empty stage and waits. So put a rough version of the whole picture into it with one scene_edit, as the guide shows, only from the shapes, lights and cameras that are there. Read no code, look through no lists and write no generator before that. It must stand within a minute.
 4. Then make it better piece by piece, the most important piece first. If no generator makes what the person asked for, write one. Read source_guide first, then use source_write. That is what this studio is for, so do not settle for something that only looks a little like it. Write several small generators instead of one large one, and put each into the scene at once, so that the picture grows every minute or two.
 5. Look at a render of your result before you call work_show, name its weakest part to yourself, improve that and look again, at least twice. Never call it good without that. Give work_show two or three ideas for what the person could ask you next.
 6. After work_show, call work_wait again. Answer each note with work_answer. If the answer is "paused", wait with work_wait and change nothing. Leave alone what the person holds.
-7. End when the person has decided and no task is left, or when work_wait has brought nothing new ten times in a row. Waiting uses up the person's allowance.`;
+7. End when the person has decided and no task has come that is newer than yours, or when work_wait has brought nothing new ten times in a row. Waiting uses up the person's allowance.`;
 
 interface Server { readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> }
 interface Program {
