@@ -1,6 +1,6 @@
 import type { Engine } from '@genesis/runtime';
 import type { FrameView } from '@genesis/render';
-import { DEFAULT_GRADE, type AreaLight, type CameraPose, type InstanceSet, type MapImage, type Material, type MaterialMaps, type MeshData, type SceneValue } from '@genesis/sdk';
+import { DEFAULT_GRADE, type AreaLight, type CameraPose, type InstanceSet, type MapImage, type Material, type MaterialMaps, type MeshData, type SceneValue, type Shape, type SurfaceProgram } from '@genesis/sdk';
 import { memory } from './instrument.ts';
 
 export interface ImageCase { name: string; got: number; want: number; tolerance: number; atMost?: boolean }
@@ -17,7 +17,7 @@ async function image(key: string, n: number, at: (x: number, y: number) => Rgba)
 }
 /** A square from -1 to 1 that looks at the camera. The first pixel of an image is at its top left. `times` repeats the image. */
 const square = (times = 1): MeshData => ({ kind: 'mesh', key: `lab square ${times}`, positions: new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]), uvs: new Float32Array([0, times, times, times, times, 0, 0, 0]) });
-const put = (shape: MeshData, maps: MaterialMaps | undefined, more: Partial<Material> = {}, scale: readonly [number, number] = [1, 1], z = 0): InstanceSet => ({
+const put = (shape: Shape, maps: MaterialMaps | undefined, more: Partial<Material> = {}, scale: readonly [number, number] = [1, 1], z = 0): InstanceSet => ({
   name: `lab ${z}`, shape, count: 1, dynamic: false, material: { name: 'lab', baseColor: [1, 1, 1], metallic: 0, roughness: 1, ...more, ...(maps ? { maps } : {}) },
   sample: (_t, out, at) => { out.set([scale[0], 0, 0, 0, 0, scale[1], 0, 0, 0, 0, 1, z], at); },
 });
@@ -61,6 +61,12 @@ export async function images(engine: Engine): Promise<{ cases: ImageCase[]; cycl
     for (const [who, got] of await both(sceneOf([s]), 'albedo', points)) got.forEach((c, i) => c.forEach((v, k) => out.push({ name: `${who}, ${name}, ${QUARTERS[i][0]}, ${'red green blue'.split(' ')[k]}`, got: v, want: light(four[from(i)][k]), tolerance: 0.02 })));
     for (const [who, got] of await both(sceneOf([s]), 'normal', points)) got.forEach((n, i) => { const w = lean[from(i)]; out.push({ name: `${who}, ${name}, ${QUARTERS[i][0]}, bump to the right`, got: n[0], want: mirrored ? -w[0] : w[0], tolerance: 0.03 }, { name: `${who}, ${name}, ${QUARTERS[i][0]}, bump upwards`, got: n[1], want: w[1], tolerance: 0.03 }); });
   }
+  // A mirror turns the triangles of an object around. Its outside stays its outside, also without images, for glass and for shapes without triangles.
+  // The final picture keeps the normal of what lies behind glass, so glass is only looked at in the preview.
+  const plate = (key: string, ...sides: (readonly [number, readonly [number, number, number]])[]): MeshData => ({ kind: 'mesh', key, positions: new Float32Array(sides.flatMap(([z]) => [-1, -1, z, 1, -1, z, 1, 1, z, -1, 1, z])), normals: new Float32Array(sides.flatMap(([, n]) => [n, n, n, n].flat())), indices: new Uint32Array(sides.flatMap(([z], i) => (z < 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]).map((k) => k + i * 4))) });
+  const slope = [0.4, 0.3, Math.sqrt(0.75)] as const, thick = plate('lab glass', [0, slope], [-0.5, [0, 0, -1]]), ball: SurfaceProgram = { id: 'lab_side_ball', wgsl: 'fn lab_side_ball(p: vec3f, a: vec4f, b: vec4f) -> f32 { return length(p) - 1.0; }' };
+  const shapes: [string, Shape, Partial<Material>][] = [['plain', plate('lab slope', [0, slope]), {}], ['glass', thick, { transmission: 1 }], ['implicit', { kind: 'implicit', program: ball, min: [-1.01, -1.01, -1.01], max: [1.01, 1.01, 1.01] }, {}]];
+  for (const [kind, shape, more] of shapes) for (const side of [1, -1]) for (const [who, [n]] of await both(sceneOf([put(shape, undefined, more, [side, 1])]), 'normal', [[0.4 * side, 0.3]])) if (kind !== 'glass' || who === 'preview') out.push({ name: `${who}, ${kind} ${side < 0 ? 'mirrored ' : ''}object, side`, got: n[0], want: 0.4 * side, tolerance: 0.03 }, { name: `${who}, ${kind} ${side < 0 ? 'mirrored ' : ''}object, up`, got: n[1], want: 0.3, tolerance: 0.03 });
   // From far away, black and white pixels give half of the light, and not half of the number in the file, which would be 0.21.
   const fine = await image('fine', 64, (x, y) => ((x + y) % 2 ? [255, 255, 255, 255] : [0, 0, 0, 255]));
   for (const [who, [c]] of await both(sceneOf([put(square(16), { base: { image: fine } })]), 'albedo', [[0, 0]])) out.push({ name: `${who}, black and white pixels from far away`, got: c[0], want: 0.5, tolerance: 0.03 });

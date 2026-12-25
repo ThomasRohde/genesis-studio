@@ -109,7 +109,7 @@ fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<
   ${finish ? `${finish}(&s, fa, fb);` : ''}
   let wo = normalize(eye - p);
   // Instances scale uniformly enough that the direct transform serves normals too.
-  var n = normalize(row_vec(m0, m1, m2, s.shade_n)); if (${maps ? 'facing == (dot(cross(m0.xyz, m1.xyz), m2.xyz) < 0.0)' : '!facing'}) { n = -n; }${maps ? '   // a mirror turns the triangles around' : ''}
+  var n = normalize(row_vec(m0, m1, m2, s.shade_n)); if (!facing) { n = -n; }
   if (dot(n, wo) < 0.02) { n = normalize(n + wo * (0.02 - dot(n, wo))); }
   var t = row_vec(m0, m1, m2, s.tangent); t -= n * dot(n, t);
   if (dot(t, t) < 1e-8) { t = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9); t -= n * dot(n, t); }
@@ -181,6 +181,12 @@ fn raster_normal(hit: vec4f, lo: vec4f, hi: vec4f, a: vec4f, b: vec4f, pixel: f3
   let p = hit.xyz; let k = vec2f(1.0, -1.0); let h = max(length(hi.xyz - lo.xyz) * 1e-5, hit.w * pixel * 0.5);
   return normalize(k.xyy * ${id}(p + k.xyy * h, a, b) + k.yyx * ${id}(p + k.yyx * h, a, b) + k.yxy * ${id}(p + k.yxy * h, a, b) + k.xxx * ${id}(p + k.xxx * h, a, b) + 1e-20);
 }`;
+/** Which side of a triangle is seen. A mirrored instance turns its triangles around, so their backs lie outside. */
+const OUTER_SIDE = /* wgsl */ `
+fn raster_outer(rows: ptr<storage, array<vec4f>, read>, id: u32, front: bool) -> bool {
+  return front != (dot(cross(rows[id * 3u].xyz, rows[id * 3u + 1u].xyz), rows[id * 3u + 2u].xyz) < 0.0);
+}`;
+const isMirrored = (m: Float32Array, o: number): boolean => m[o] * (m[o + 5] * m[o + 10] - m[o + 6] * m[o + 9]) - m[o + 1] * (m[o + 4] * m[o + 10] - m[o + 6] * m[o + 8]) + m[o + 2] * (m[o + 4] * m[o + 9] - m[o + 5] * m[o + 8]) < 0;
 const MARCHED_DEPTH = /* wgsl */ `
 fn raster_depth(rows: ptr<storage, array<vec4f>, read>, id: u32, hit: vec4f, view: mat4x4f, projection: mat4x4f) -> f32 {
   let h = vec4f(hit.xyz, 1.0); let c = projection * view * vec4f(dot(rows[id * 3u], h), dot(rows[id * 3u + 1u], h), dot(rows[id * 3u + 2u], h), 1.0);
@@ -303,18 +309,20 @@ export class RasterPreview {
       const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
       const at = instanceIndex.mul(3), h = vec4(positionGeometry, 1);
       const material = new NodeMaterial();
-      material.side = m.transmission ? FrontSide : DoubleSide;
+      let mirrored = false;
+      for (let i = 0; i < set.count && !mirrored; i++) mirrored = isMirrored(data, i * 12);
+      material.side = m.transmission && !mirrored ? FrontSide : DoubleSide;
       const world = (k: number): Node<'float'> => (rows.element(at.add(k)) as unknown as Node<'vec4'>).dot(h) as unknown as Node<'float'>;
       material.positionNode = vec4(world(0) as never, world(1) as never, world(2) as never, 1).xyz as never;
       // Uniforms and not constants: a constant would become part of the shader, and every material would compile one of its own.
       const c = (x: readonly number[], w = 0): Node => uniform(new Vector4(x[0], x[1], x[2], x[3] ?? w)) as unknown as Node;
       const row = varying(instanceIndex).toUint(), solid = set.shape.kind === 'implicit' ? set.shape : null;
-      let place: unknown = varying(positionGeometry), normal: unknown = varying(normalGeometry), front: unknown = frontFacing;
+      let place: unknown = varying(positionGeometry), normal: unknown = varying(normalGeometry), front: unknown = once('outer', () => wgslFn(OUTER_SIDE))(rows, row, frontFacing);
       if (solid) {
         const { program: { id: of, wgsl: code }, min, max } = solid, lo = c(min, solid.relaxation ?? 1), hi = c(max, solid.maxSteps ?? 192), a = c(solid.a ?? [0, 0, 0, 0]), b = c(solid.b ?? [0, 0, 0, 0]), body = once(`body ${of}`, () => wgsl(code));
         const hit = (once(`march ${of}`, () => wgslFn(march(of), [body as never]))(rows, row, place, cameraPosition, lo, hi, a, b, this.pixel) as unknown as Node<'vec4'>).toVar();
         // The far side of the box, so that the shape is there with the camera inside it too.
-        material.side = BackSide;
+        material.side = mirrored ? DoubleSide : BackSide;
         material.depthNode = once('depth', () => wgslFn(MARCHED_DEPTH))(rows, row, hit, cameraViewMatrix, cameraProjectionMatrix) as never;
         place = hit.xyz; normal = once(`normal ${of}`, () => wgslFn(marchedNormal(of), [body as never]))(hit, lo, hi, a, b, this.pixel); front = bool(true);
       }
