@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encodeModel, type RawModel } from '@genesis/geometry/model';
 import { createLibrary } from '@genesis/library';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
@@ -14,7 +14,6 @@ import { packFiles, unpackFiles, type NamedBytes } from '../src/model-files.ts';
 import { Share, type Offer, type Studio, type Taken, type Window } from '../src/share.ts';
 import { generatorsIn } from '../src/source.ts';
 
-vi.setConfig({ testTimeout: 60_000 });
 const MADE = 'packages/library/src/made', utf8 = new TextEncoder(), library = createLibrary();
 const guide = readFileSync('docs/writing-generators.md', 'utf8'), DROP = /```ts\n(import \{ defineGenerator[\s\S]*?)```/.exec(guide)![1];
 const plain = findScene('calibration');

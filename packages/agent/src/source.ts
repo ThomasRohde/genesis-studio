@@ -163,7 +163,7 @@ class Checker {
   private ask(method: string, params: unknown): Promise<unknown> {
     const id = this.next++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(fail('source.checker', 'the type checker did not answer within 20 s')); this.child?.kill(); }, 20_000);
+      const timer = setTimeout(() => { this.pending.delete(id); reject(fail('source.checker', 'the type checker did not answer within a minute')); this.child?.kill(); }, 60_000);
       this.pending.set(id, { resolve: (v) => { clearTimeout(timer); resolve(v); }, reject: (e) => { clearTimeout(timer); reject(e); } });
       this.send({ id, method, params });
     });
