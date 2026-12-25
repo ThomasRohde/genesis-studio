@@ -24,7 +24,7 @@ The types are the contract. This page says what the types cannot.
 7. **WGSL is the shared shading language.** A `SurfaceProgram` or an implicit shape is a WGSL function with a globally unique id. Its helpers carry that id as a prefix. Backends compose the functions into their own kernels.
 8. **Nothing is imported.** No meshes, textures, HDRIs, trained weights or pictures.
 9. **Own what you allocate.** GPU memory goes through `context.scope.own(...)`.
-- A node that is switched off (`enabled: false`) shows nothing, also through the nodes that change its scene. A node that takes one scene and gives a scene is such a changer. Switched off, it passes the scene on as it came.
+10. **Off means out of the picture.** A node that is switched off (`enabled: false`) shows nothing, also through the nodes that change its scene. A node that takes one scene and gives a scene is such a changer. Switched off, it passes the scene on as it came.
 
 ## Conventions
 
