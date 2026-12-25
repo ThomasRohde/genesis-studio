@@ -122,10 +122,10 @@ export class Engine {
   /** Compiles shaders and builds acceleration structures without drawing. Reports what the GPU objects to. */
   async check(cooked: CookedScene, transparent = false): Promise<void> { this.tracerOwner = null; await this.tracer.prepare(cooked.scene, transparent); }
 
-  /** Small preview of the open document, or of another one that stays closed. */
-  thumbnail(o: { time: number; width: number; height: number; shot?: string }, doc?: SceneDocument): Promise<Uint8Array<ArrayBuffer>> {
+  /** Small preview of the open document, or of another one that stays closed. `from` builds that one, for a caller that runs its simulation. */
+  thumbnail(o: { time: number; width: number; height: number; shot?: string }, doc?: SceneDocument, from = this.aside): Promise<Uint8Array<ArrayBuffer>> {
     return this.exclusive(async () => {
-      const cooked = doc ? await this.aside.cook(doc, o.time) : await this.cook(o.time);
+      const cooked = doc ? await from.cook(doc, o.time) : await this.cook(o.time);
       if (needsTracing(cooked.scene)) {
         await this.check(cooked);
         this.tracer.reset(o.width, o.height);

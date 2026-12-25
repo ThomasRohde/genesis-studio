@@ -1,9 +1,11 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { ParamTrack } from '@genesis/sdk';
+import { toDiagnostics, type ParamTrack, type SceneDocument } from '@genesis/sdk';
 import { QUICK_SAMPLES, labelOf, type Session } from './session.ts';
 import { useSession } from './parts.tsx';
 import type { ViewName } from './views.ts';
+import { markOf } from './posters.ts';
+import { momentsOf, MOST_WORK, stopsTo, Strips } from './strip.ts';
 
 export const clock = (t: number, fps: number): string => { const f = Math.round(t * fps), s = Math.floor(f / fps); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}:${String(f % fps).padStart(2, '0')}`; };
 
@@ -29,31 +31,65 @@ export function Film({ session }: { session: Session }): JSX.Element {
   );
 }
 
-/** The scene itself is the ruler: real frames of the cut, redrawn when the scene rests. */
+const strips = new Strips(), wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** One strip at a time runs a simulation. A second view of the same strip then finds the pictures. */
+let running: Promise<void> = Promise.resolve();
+
+/** The scene itself is the ruler: real frames of the cut, redrawn when the scene rests. A simulation runs through once for them, in a copy of its own. */
 export function Strip({ session: s, view = 'film' }: { session: Session; view?: ViewName }): JSX.Element {
-  const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), [width, setWidth] = useState(0);
+  const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), drawn = useRef<SceneDocument | null>(null), [width, setWidth] = useState(0), [says, setSays] = useState<{ text: string; from: number } | null>(null);
   const h = 54, w = Math.round(h * s.ratio), n = Math.max(1, Math.ceil(width / w)), doc = s.document;
   useEffect(() => { const o = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) setWidth(Math.round(e.contentRect.width)); }); o.observe(box.current!); return () => o.disconnect(); }, []);
   useEffect(() => {
     if (!width) return;
     let live = true;
-    const run = async (): Promise<void> => {
-      const stateful = doc.nodes.some((x) => s.generatorOf(x).temporal === 'stateful');
-      for (let i = 0; i < n && live; i++) {
-        // One tracer serves both pictures. The large one comes first, and it keeps still while the strip fills.
-        while (live && (s.playing || !s.views.shown.has(view) || (s.onlyTraced && s.readout.samples < QUICK_SAMPLES))) { s.stripping = false; await new Promise((r) => setTimeout(r, 400)); }
-        s.stripping = live && s.onlyTraced;
-        const time = Math.min(doc.duration - 1 / doc.fps, ((i + 0.5) * w * doc.duration) / width);
-        if (!live || stateful) return; // stepping a simulation back and forth for a ruler costs too much
-        const shot = s.shot ? { shot: s.shot } : {};
-        try { const px = await s.engine.thumbnail({ time, width: w * 2, height: h * 2, ...shot }); if (live) canvas.current?.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w * 2, h * 2), i * w * 2, 0); } catch { return; }
-        await new Promise((r) => setTimeout(r, 8));
-      }
+    const paint = canvas.current!.getContext('2d')!, put = (px: ImageData, i: number): void => paint.putImageData(px, i * w * 2, 0);
+    // The pictures of another scene would be wrong here, so they go at once. After an edit the old ones stay until the new ones come.
+    if (drawn.current?.name !== doc.name || s.waiting) paint.clearRect(0, 0, n * w * 2, h * 2);
+    drawn.current = doc; setSays(null);
+    const made = doc.nodes.map((x) => { try { return s.generatorOf(x); } catch { return null; } }), stateful = made.some((g) => g?.temporal === 'stateful'), key = [markOf(doc), w, width, s.shot ?? ''].join(), shot = s.shot ? { shot: s.shot } : {};
+    const known = (): boolean => { const k = strips.get(key, made); if (k) { k.forEach(put); setSays(null); } return k !== null; };
+    // The large picture comes first. Then it keeps still while the strip fills: it would take every turn on the card, and one tracer serves both.
+    const turn = async (): Promise<boolean> => {
+      while (live && (s.playing || s.waiting || !s.views.shown.has(view) || (s.onlyTraced && s.readout.samples < QUICK_SAMPLES))) { s.stripping = false; await wait(400); }
+      s.stripping = live;
+      return live;
     };
-    const t = setTimeout(() => void run().finally(() => { if (live) s.stripping = false; }), 700);
+    const fill = async (): Promise<void> => {
+      if (!live || known()) return;
+      const own = stateful ? s.engine.newCooker() : null, pictures: ImageData[] = [];
+      let at = 0, work = 0;
+      try {
+        if (own && await turn()) { paint.fillStyle = '#111b'; paint.fillRect(0, 0, n * w * 2, h * 2); setSays({ text: 'The simulation runs through once for these pictures, while the scene rests', from: 0 }); }
+        for (const [i, time] of momentsOf(n, w, width, doc).entries()) {
+          if (own) for (const t of stopsTo(at, time)) {
+            if (!(await turn())) return;
+            const began = performance.now();
+            await s.engine.exclusive(async () => { await own.cook(doc, t); await own.advance(t, undefined, true); }, true);
+            const ms = performance.now() - began; work += ms; at = t;
+            if (work > MOST_WORK) { setSays({ text: 'The other pictures would take too long on this graphics card', from: i }); return; }
+            await wait(Math.min(400, ms)); // half of the time belongs to the rest of the window, and to the fan
+          }
+          if (!(await turn())) return;
+          const px = await s.engine.thumbnail({ time, width: w * 2, height: h * 2, ...shot }, own ? doc : undefined, own ?? undefined);
+          if (!live) return;
+          pictures.push(new ImageData(new Uint8ClampedArray(px.buffer), w * 2, h * 2)); put(pictures[i], i);
+          if (own) setSays((x) => x && { ...x, from: i + 1 });
+          await wait(8);
+        }
+        strips.put(key, made, pictures); setSays(null);
+      } catch (e) { if (live) setSays({ text: `No more pictures: ${toDiagnostics(e)[0].message.split('\n')[0]}`, from: pictures.length }); } finally { own?.dispose(); }
+    };
+    const start = async (): Promise<void> => {
+      if (!stateful) return fill();
+      const before = running; let done = (): void => {}; running = new Promise((r) => { done = r; });
+      try { await before; await fill(); } finally { done(); }
+    };
+    // An edit makes the simulation start over, so it waits until the hand rests.
+    const t = known() ? 0 : setTimeout(() => void start().finally(() => { if (live) s.stripping = false; }), stateful && !s.waiting ? 2500 : 700);
     return () => { live = false; s.stripping = false; clearTimeout(t); };
   }, [doc, width, s.format, s.shot]);
-  return <div class="film" ref={box}><canvas ref={canvas} width={n * w * 2} height={h * 2} style={{ width: `${n * w}px`, height: `${h}px` }} /></div>;
+  return <div class="film" ref={box}><canvas ref={canvas} width={n * w * 2} height={h * 2} style={{ width: `${n * w}px`, height: `${h}px` }} />{says && says.from < n && <p style={{ left: `${says.from * w}px` }}>{says.text}</p>}</div>;
 }
 
 function Track({ session: s, track: t, rail }: { session: Session; track: ParamTrack; rail: { current: HTMLDivElement | null } }): JSX.Element {
