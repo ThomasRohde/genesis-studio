@@ -3,7 +3,7 @@
 Procedural graphics and cinematic production on WebGPU, for people and coding agents. Everything that comes with it is made by code: no models, no textures, no pictures. You can bring in 3D models of your own.
 
 ## The program for Windows
-The first release is not out yet. Until then, start the studio from its source, as described below. When it is out, the installer is on the [release page](https://github.com/ThomasRohde/genesis-studio/releases). It brings everything with it, so you need no Node, no Chrome and no terminal. You need Windows 11, a graphics card that supports WebGPU, and about 1.2 GB on the disk. The download has about 210 MB.
+Download the installer from the [release page](https://github.com/ThomasRohde/genesis-studio/releases/latest). It brings everything with it, so you need no Node, no Chrome and no terminal. You need Windows 11, a graphics card that supports WebGPU, and about 1.2 GB on the disk. The download has about 210 MB.
 
 **The program is not signed.** Windows does not know who made it and warns you:
 - Your browser may say that the file is not often downloaded. Choose to keep it.
