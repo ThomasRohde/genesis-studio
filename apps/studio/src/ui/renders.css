@@ -1,4 +1,6 @@
-.view-renders { background: var(--surround); container: renders / size; }
+/* Everything here ends at the edge of the Renders view, so short names cannot reach other views. */
+@scope (.view-renders) {
+:scope { background: var(--surround); container: renders / size; }
 .renders { padding-bottom: 14px; } .renders section { padding: 0 12px; } .renders h3 { margin: 12px 0 6px; } .renders > .error, .render-body > .error { color: var(--alarm); padding: 12px; }
 .renders .empty, .render-detail .empty { padding: 18px 12px; }
 .renders-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -7,9 +9,9 @@
 .thumb.moving::after { content: ""; position: absolute; left: 8px; bottom: 8px; border: solid transparent; border-width: 5px 0 5px 9px; border-left-color: #fff; filter: drop-shadow(0 0 2px #000); }
 .jobs li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); } .jobs li:first-child { border-top: 0; padding-top: 0; }
 .jobs .thumb { flex: 0 0 176px; } .jobs .about { flex: 1; min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; } .jobs button { flex: none; } .jobs .error { color: var(--alarm); }
-.view-renders progress { appearance: none; height: 4px; margin: 2px 0; background: var(--track); border: 0; } .view-renders progress::-webkit-progress-bar { background: var(--track); } .view-renders progress::-webkit-progress-value { background: var(--ruby); }
-.view-renders progress:indeterminate { background: linear-gradient(90deg, var(--track) 35%, #9a9a9a 50%, var(--track) 65%) 0 / 300% 100%; animation: at-work 2.4s linear infinite; } .view-renders progress:indeterminate::-webkit-progress-bar { background: none; } @keyframes at-work { from { background-position: 100% 0; } to { background-position: -50% 0; } }
-@media (prefers-reduced-motion: reduce) { .view-renders progress:indeterminate { animation: none; } }
+progress { appearance: none; height: 4px; margin: 2px 0; background: var(--track); border: 0; } progress::-webkit-progress-bar { background: var(--track); } progress::-webkit-progress-value { background: var(--ruby); }
+progress:indeterminate { background: linear-gradient(90deg, var(--track) 35%, #9a9a9a 50%, var(--track) 65%) 0 / 300% 100%; animation: at-work 2.4s linear infinite; } progress:indeterminate::-webkit-progress-bar { background: none; }
+@media (prefers-reduced-motion: reduce) { progress:indeterminate { animation: none; } }
 .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px 10px; margin-top: 10px; }
 .shots button { display: grid; gap: 2px; width: 100%; height: auto; padding: 0 0 4px; background: none; text-align: left; } .shots button:hover:not(:disabled) { background: none; } .shots button:hover .thumb { outline: 1px solid #8a8a8a; }
 .shots .thumb { margin-bottom: 3px; } .shots b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -24,4 +26,6 @@
 .player-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; background: var(--panel); } .player-bar .main { min-width: 62px; } .player-bar output { font-size: 12px; color: var(--quiet); white-space: nowrap; min-width: 190px; }
 .player-time { position: relative; flex: 1 1 160px; min-width: 120px; display: grid; align-items: center; } .player-time input { width: 100%; margin: 0; } .player-time i { position: absolute; top: -3px; width: 1px; height: 5px; background: #bdbdbd; pointer-events: none; }
 @container renders (max-width: 640px) { .render-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(200px, 1fr) auto; overflow-y: auto; } .render-body aside { border-left: 0; border-top: 1px solid var(--line); overflow: visible; } .jobs .thumb { flex-basis: 110px; } .jobs li { flex-wrap: wrap; } }
-.note { display: grid; justify-items: start; gap: 6px; margin-top: 10px; padding: 8px 10px; background: var(--raised); border-radius: 3px; } .note button { background: #505050; }
+.render-note { display: grid; justify-items: start; gap: 6px; margin-top: 10px; padding: 8px 10px; background: var(--raised); border-radius: 3px; } .render-note button { background: #505050; }
+}
+@keyframes at-work { from { background-position: 100% 0; } to { background-position: -50% 0; } }

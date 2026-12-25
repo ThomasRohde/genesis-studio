@@ -182,7 +182,7 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
       {wrong ? <p class="error" role="alert">{wrong}</p> : !open ? <p class="hint empty">Opening</p> : film ? <Player session={s} open={open} time={time} /> : <Still open={open} />}
       <aside>
         <p class="actions">{known && start !== undefined && <button onClick={visit}>{film ? 'Go to this moment in the scene' : 'Go to this moment'}</button>}<button onClick={() => void s.call('renders.reveal', { path }).catch((e: unknown) => setNote({ text: said(e) }))}>Show in folder</button><button onClick={copy}>Copy path</button></p>
-        {note && <p class="note" role="status">{note.text}{note.go && <button onClick={() => { setNote(null); note.go!(); }}>Drop the changes and go there</button>}</p>}
+        {note && <p class="render-note" role="status">{note.text}{note.go && <button onClick={() => { setNote(null); note.go!(); }}>Drop the changes and go there</button>}</p>}
         {open && <dl>
           {scene && <><dt>Scene</dt><dd>{known?.title ?? item?.title ?? scene}</dd></>}
           {!film && start !== undefined && !open.made?.tiles && <><dt>Moment</dt><dd>{timeOf(start)}</dd></>}
