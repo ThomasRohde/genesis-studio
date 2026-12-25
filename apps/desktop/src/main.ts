@@ -1,10 +1,11 @@
-import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, session, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, session, shell, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { guardPage, guardSession, PAGE } from './guard.ts';
+import { belongs, guardPage, guardSession, PAGE } from './guard.ts';
 import { Host } from './host.ts';
 import { clashes, settle, WATCHED } from './keep.ts';
 import { build, isCurrent, keepUp, leave, recordOf, shippedIn, tools } from './layout.ts';
+import { isOrder, Presses, type Order } from './orders.ts';
 import { launcherOf, nodeOf, placesOf, REPOSITORY, studioOf } from './place.ts';
 import { Updater } from './updater.ts';
 import { carry } from './wish.ts';
@@ -40,6 +41,7 @@ function renderPage(): void {
 }
 
 function studio(): void {
+  app.on('web-contents-created', (_e, c) => { if (c.getType() === 'window') textMenu(c); });
   const places = placesOf(process.resourcesPath), host = new Host(places, process.execPath);
   app.setPath('userData', join(places.data, 'window'));
   nativeTheme.themeSource = 'dark';
@@ -54,13 +56,35 @@ function studio(): void {
   const soon = (): void => { clearTimeout(timer); timer = setTimeout(keep, 400); };
 
   function open(): BrowserWindow {
-    const w = new BrowserWindow({ width: 1600, height: 1000, show: false, backgroundColor: '#0b0b0b', title: 'Genesis Studio', webPreferences: { ...PAGE } });
+    const w = new BrowserWindow({ width: 1600, height: 1000, show: false, backgroundColor: '#0b0b0b', title: 'Genesis Studio', webPreferences: { ...PAGE, preload: join(import.meta.dirname, 'preload.cjs') } }), presses = new Presses();
+    w.webContents.on('input-event', (_e, i) => presses.see(i, Date.now()));
+    w.webContents.ipc.on('order', (e, name: unknown) => { if (e.senderFrame === w.webContents.mainFrame && belongs(e.senderFrame.url, origin, false) && isOrder(name) && presses.take(Date.now())) carryOut(name, w); });
     w.once('ready-to-show', () => { w.maximize(); w.show(); });
     w.on('focus', soon);
+    w.on('close', (e) => { if (sure.has(w)) return; e.preventDefault(); void mayLose([w]).then((yes) => { if (yes && !w.isDestroyed()) { sure.add(w); w.close(); } }); });
     w.on('closed', () => { if (main === w) main = BrowserWindow.getAllWindows()[0] ?? null; });
     w.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') void dialog.showMessageBox(w, { type: 'warning', message: 'The studio window stopped.', detail: 'Unsaved edits are kept and offered again.', buttons: ['Load it again', 'Close'] }).then((a) => { if (a.response === 0) w.reload(); else w.close(); }); });
     void w.loadURL(address);
     return w;
+  }
+  /** Windows that may close now. */
+  const sure = new WeakSet<BrowserWindow>();
+  let losing = false;
+  /** Scenes are kept when a window closes, but changes in the code editor are not. False when the person wants to stay because of them. */
+  async function mayLose(all: readonly BrowserWindow[]): Promise<boolean> {
+    if (losing) return false;
+    losing = true;
+    try {
+      for (const w of all) {
+        if (w.isDestroyed() || sure.has(w)) continue;
+        // A page that hangs gives no answer and can still be closed.
+        const n = await Promise.race([w.webContents.executeJavaScript('Number(window.genesis?.unsavedFiles ?? 0)').catch(() => 0) as Promise<unknown>, new Promise<number>((y) => setTimeout(y, 2000, 0))]);
+        if (typeof n !== 'number' || !(n > 0) || w.isDestroyed()) continue;
+        const a = await dialog.showMessageBox(w, { type: 'question', message: n === 1 ? 'A file in the code editor is not saved.' : `${n} files in the code editor are not saved.`, detail: 'These changes to the code are lost when the window closes.', buttons: ['Go back', 'Close without saving'], defaultId: 0, cancelId: 0, noLink: true });
+        if (a.response !== 1) return false;
+      }
+      return true;
+    } finally { losing = false; }
   }
   /** False when the person wants to stay because of a film. */
   async function mayQuit(): Promise<boolean> {
@@ -71,7 +95,7 @@ function studio(): void {
   }
   /** A page writes down what it has when its window closes, so it gets a moment for that. */
   async function closeAll(): Promise<void> {
-    for (const w of BrowserWindow.getAllWindows()) w.close();
+    for (const w of BrowserWindow.getAllWindows()) { sure.add(w); w.close(); }
     for (let i = 0; i < 30 && BrowserWindow.getAllWindows().length; i++) await new Promise((r) => setTimeout(r, 100));
     for (const w of BrowserWindow.getAllWindows()) w.destroy();
   }
@@ -104,7 +128,7 @@ function studio(): void {
   app.on('before-quit', (e) => {
     if (leaving || !address) return;
     e.preventDefault();
-    void (async () => { if (!(await mayQuit())) { main ??= open(); return; } leaving = true; await closeAll(); await host.stop().catch((x: unknown) => console.error(x)); keep(); app.quit(); })();
+    void (async () => { if (!(await mayLose(BrowserWindow.getAllWindows()))) return; if (!(await mayQuit())) { main ??= open(); return; } leaving = true; await closeAll(); await host.stop().catch((x: unknown) => console.error(x)); keep(); app.quit(); })();
   });
   app.on('window-all-closed', () => { if (!leaving) app.quit(); });
 
@@ -130,22 +154,50 @@ function studio(): void {
     }
   });
 
+  /** The person asked for this in window `w`. Each one is harmless when a scene asks instead, see src/orders.ts. */
+  function carryOut(order: Order, w: BrowserWindow): void {
+    const server = { command: nodeOf(places), args: [launcherOf(places)] }, c = w.webContents;
+    const say = (message: string, detail: string): void => void dialog.showMessageBox(w, { type: 'info', message, detail });
+    const copy = (text: string): void => { clipboard.writeText(text); say('It is in the clipboard.', text); };
+    const zoom = (level: number): void => { c.zoomLevel = Math.max(-4, Math.min(4, level)); };
+    switch (order) {
+      case 'window.new': main = open(); break;
+      case 'folder.open': void shell.openPath(places.person); break;
+      case 'quit': app.quit(); break;
+      case 'view.reload': w.reload(); break;
+      case 'zoom.in': zoom(c.zoomLevel + 0.5); break;
+      case 'zoom.out': zoom(c.zoomLevel - 0.5); break;
+      case 'zoom.reset': zoom(0); break;
+      case 'fullscreen': w.setFullScreen(!w.isFullScreen()); break;
+      case 'devtools': c.toggleDevTools(); break;
+      case 'agents.claude': copy(`claude mcp add --scope user genesis-studio -- "${server.command}" "${server.args[0]}"`); break;
+      case 'agents.codex': copy(`codex mcp add genesis-studio -- "${server.command}" "${server.args[0]}"`); break;
+      case 'agents.json': copy(JSON.stringify({ mcpServers: { 'genesis-studio': server } }, null, 2)); break;
+      case 'updates.search': void updater.check(true); break;
+      case 'licences.open': void shell.openPath(join(places.program, 'licences')); break;
+      case 'about': say(`Genesis Studio ${app.getVersion()}`, `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}\n\nThis program is not signed with a Windows certificate.`); break;
+    }
+  }
   function menu(): MenuItemConstructorOptions[] {
-    const server = { command: nodeOf(places), args: [launcherOf(places)] };
-    const copy = (label: string, text: string): MenuItemConstructorOptions => ({ label, click: () => { clipboard.writeText(text); void dialog.showMessageBox({ type: 'info', message: 'It is in the clipboard.', detail: text }); } });
+    const item = (label: string, order: Order): MenuItemConstructorOptions => ({ label, click: () => { const w = front(); if (w && address) carryOut(order, w); } });
     return [
-      { label: 'File', submenu: [{ label: 'New window', click: () => { if (address) main = open(); } }, { label: 'Open my folder', click: () => void shell.openPath(places.person) }, { type: 'separator' }, { role: 'quit' }] },
+      { label: 'File', submenu: [item('New window', 'window.new'), item('Open my folder', 'folder.open'), { type: 'separator' }, { role: 'quit' }] },
       { role: 'editMenu' },
-      { label: 'View', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'toggleDevTools' }] },
-      { label: 'Agents', submenu: [copy('Copy the command for Claude Code', `claude mcp add --scope user genesis-studio -- "${server.command}" "${server.args[0]}"`), copy('Copy the command for Codex', `codex mcp add genesis-studio -- "${server.command}" "${server.args[0]}"`), copy('Copy the settings as JSON', JSON.stringify({ mcpServers: { 'genesis-studio': server } }, null, 2))] },
-      { label: 'Help', submenu: [
-        { label: 'Search for updates', click: () => void updater.check(true) },
-        { type: 'separator' }, { label: 'Page of the project', click: () => void shell.openExternal(REPOSITORY) },
-        { label: 'Licences', click: () => void shell.openPath(join(places.program, 'licences')) },
-        { label: 'About', click: () => void dialog.showMessageBox({ type: 'info', message: `Genesis Studio ${app.getVersion()}`, detail: `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}\n\nThis program is not signed with a Windows certificate.` }) },
-      ] },
+      { label: 'View', submenu: KEYS },
+      { label: 'Agents', submenu: [item('Copy the command for Claude Code', 'agents.claude'), item('Copy the command for Codex', 'agents.codex'), item('Copy the settings as JSON', 'agents.json')] },
+      { label: 'Help', submenu: [item('Search for updates', 'updates.search'), { type: 'separator' }, { label: 'Page of the project', click: () => void shell.openExternal(REPOSITORY) }, item('Licences', 'licences.open'), item('About', 'about')] },
     ];
   }
+}
+/** The keys of the window itself. */
+const KEYS: MenuItemConstructorOptions[] = [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'toggleDevTools' }];
+/** Cut, copy and paste with the mouse. The code editor has a menu of its own. */
+function textMenu(c: WebContents): void {
+  c.on('context-menu', (_e, p) => {
+    if (!p.isEditable && !p.selectionText.trim()) return;
+    const can = p.editFlags;
+    Menu.buildFromTemplate([...(p.isEditable ? [{ role: 'cut', enabled: can.canCut }] as const : []), { role: 'copy', enabled: can.canCopy }, ...(p.isEditable ? [{ role: 'paste', enabled: can.canPaste }, { role: 'selectAll' }] as const : [])]).popup();
+  });
 }
 
 const ABOUT_FOLDER = `This folder holds what you made in Genesis Studio.
