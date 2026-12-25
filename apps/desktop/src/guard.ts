@@ -44,7 +44,7 @@ export function guardPage(c: WebContents, { origin }: Rules): void {
   c.on('will-frame-navigate', (e) => { if (!(e.isMainFrame ? belongs(e.url, origin(), false) && e.url.startsWith(`${origin()}/`) : belongs(e.url, origin()) || e.url === 'about:srcdoc' || e.url === 'about:blank')) { e.preventDefault(); if (e.isMainFrame && isWeb(e.url) && !belongs(e.url, origin())) void visit(e.url); } });
   c.setWindowOpenHandler(({ url }) => {
     // A view that moves into a window of its own.
-    if (url.split(/[?#]/)[0] === `${origin()}/popout.html`) return { action: 'allow', overrideBrowserWindowOptions: { backgroundColor: '#0b0b0b', autoHideMenuBar: true, webPreferences: { ...PAGE } } };
+    if (url.split(/[?#]/)[0] === `${origin()}/popout.html`) return { action: 'allow', overrideBrowserWindowOptions: { backgroundColor: '#0b0b0b', webPreferences: { ...PAGE } } };
     if (isWeb(url) && !belongs(url, origin())) void visit(url);
     return { action: 'deny' };
   });

@@ -6,7 +6,7 @@ import { Host } from './host.ts';
 import { clashes, settle, WATCHED } from './keep.ts';
 import { build, isCurrent, keepUp, leave, recordOf, shippedIn, tools } from './layout.ts';
 import { isOrder, Presses, type Order } from './orders.ts';
-import { launcherOf, nodeOf, placesOf, REPOSITORY, studioOf } from './place.ts';
+import { launcherOf, nodeOf, placesOf, studioOf } from './place.ts';
 import { Updater } from './updater.ts';
 import { carry } from './wish.ts';
 
@@ -42,6 +42,7 @@ function renderPage(): void {
 
 function studio(): void {
   app.on('web-contents-created', (_e, c) => { if (c.getType() === 'window') textMenu(c); });
+  app.on('browser-window-created', (_e, w) => w.setMenuBarVisibility(false));
   const places = placesOf(process.resourcesPath), host = new Host(places, process.execPath);
   app.setPath('userData', join(places.data, 'window'));
   nativeTheme.themeSource = 'dark';
@@ -76,11 +77,11 @@ function studio(): void {
     losing = true;
     try {
       for (const w of all) {
-        if (w.isDestroyed() || sure.has(w)) continue;
-        // A page that hangs gives no answer and can still be closed.
-        const n = await Promise.race([w.webContents.executeJavaScript('Number(window.genesis?.unsavedFiles ?? 0)').catch(() => 0) as Promise<unknown>, new Promise<number>((y) => setTimeout(y, 2000, 0))]);
-        if (typeof n !== 'number' || !(n > 0) || w.isDestroyed()) continue;
-        const a = await dialog.showMessageBox(w, { type: 'question', message: n === 1 ? 'A file in the code editor is not saved.' : `${n} files in the code editor are not saved.`, detail: 'These changes to the code are lost when the window closes.', buttons: ['Go back', 'Close without saving'], defaultId: 0, cancelId: 0, noLink: true });
+        if (w.isDestroyed() || sure.has(w) || w.webContents.isCrashed()) continue;
+        // A page that is busy or hangs gives no answer. Then nobody knows, so the person decides.
+        const n = await Promise.race([w.webContents.executeJavaScript('Number(window.genesis?.unsavedFiles ?? 0)').catch(() => null) as Promise<unknown>, new Promise<null>((y) => setTimeout(y, 3000, null))]);
+        if (w.isDestroyed() || (n !== null && !(typeof n === 'number' && n > 0))) continue;
+        const a = await dialog.showMessageBox(w, { type: 'question', message: n === null ? 'The studio window does not answer.' : n === 1 ? 'A file in the code editor is not saved.' : `${n} files in the code editor are not saved.`, detail: n === null ? 'It may only be busy. Changes in the code editor that are not saved are lost when it closes.' : 'These changes to the code are lost when the window closes.', buttons: ['Go back', n === null ? 'Close it' : 'Close without saving'], defaultId: 0, cancelId: 0, noLink: true });
         if (a.response !== 1) return false;
       }
       return true;
@@ -133,7 +134,7 @@ function studio(): void {
   app.on('window-all-closed', () => { if (!leaving) app.quit(); });
 
   void app.whenReady().then(async () => {
-    Menu.setApplicationMenu(Menu.buildFromTemplate(menu()));
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Keys', submenu: KEYS }]));
     const wait = new BrowserWindow({ width: 440, height: 170, frame: false, resizable: false, show: false, backgroundColor: '#0b0b0b', title: 'Genesis Studio', webPreferences: { ...PAGE, javascript: false } });
     wait.once('ready-to-show', () => wait.show());
     await wait.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<body style="margin:0;height:100vh;display:grid;place-content:center;gap:8px;text-align:center;background:#0b0b0b;color:#ddd;font:15px system-ui"><b>Genesis Studio</b><span style="color:#999">${isCurrent(places) ? 'The studio starts.' : 'The studio is set up. This takes a moment, only this once.'}</span>`)}`);
@@ -164,7 +165,6 @@ function studio(): void {
       case 'window.new': main = open(); break;
       case 'folder.open': void shell.openPath(places.person); break;
       case 'quit': app.quit(); break;
-      case 'view.reload': w.reload(); break;
       case 'zoom.in': zoom(c.zoomLevel + 0.5); break;
       case 'zoom.out': zoom(c.zoomLevel - 0.5); break;
       case 'zoom.reset': zoom(0); break;
@@ -178,18 +178,8 @@ function studio(): void {
       case 'about': say(`Genesis Studio ${app.getVersion()}`, `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}\n\nThis program is not signed with a Windows certificate.`); break;
     }
   }
-  function menu(): MenuItemConstructorOptions[] {
-    const item = (label: string, order: Order): MenuItemConstructorOptions => ({ label, click: () => { const w = front(); if (w && address) carryOut(order, w); } });
-    return [
-      { label: 'File', submenu: [item('New window', 'window.new'), item('Open my folder', 'folder.open'), { type: 'separator' }, { role: 'quit' }] },
-      { role: 'editMenu' },
-      { label: 'View', submenu: KEYS },
-      { label: 'Agents', submenu: [item('Copy the command for Claude Code', 'agents.claude'), item('Copy the command for Codex', 'agents.codex'), item('Copy the settings as JSON', 'agents.json')] },
-      { label: 'Help', submenu: [item('Search for updates', 'updates.search'), { type: 'separator' }, { label: 'Page of the project', click: () => void shell.openExternal(REPOSITORY) }, item('Licences', 'licences.open'), item('About', 'about')] },
-    ];
-  }
 }
-/** The keys of the window itself. */
+/** The keys of the window itself. Nobody sees this menu, because the page draws the only one. */
 const KEYS: MenuItemConstructorOptions[] = [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'toggleDevTools' }];
 /** Cut, copy and paste with the mouse. The code editor has a menu of its own. */
 function textMenu(c: WebContents): void {
