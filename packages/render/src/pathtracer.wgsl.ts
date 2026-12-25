@@ -849,7 +849,9 @@ ${sheets ? /* wgsl */ `      // What shines through leaves as evenly as what com
       l.film = s.film; l.film_ior = m.film_ior;
       let fv = lum(fresnel(l, clamp(wo.z, 0.0, 1.0)));
       l.p_spec = select(clamp(fv / max(1e-4, fv + lum(l.diffuse${sheets ? ' + beyond * PI' : ''})), 0.15, 0.95), 1.0, m.metallic > 0.999);
-      l.p_coat = select(0.0, clamp(l.coat * (0.04 + 0.96 * pow5(1.0 - wo.z)) + 0.1, 0.1, 0.8), l.coat > 0.0);
+${live && mirrors ? `      // The two paths of water share the work: one reflects, the other takes the colour, where both matter. Chance would leave grain.
+      let split = bounce == 0u && l_sharp && l_paths == 2u && (it.flags & 2048u) != 0u && l.p_spec < 0.92; if (split) { l.p_spec = 0.5; }
+` : ''}      l.p_coat = select(0.0, clamp(l.coat * (0.04 + 0.96 * pow5(1.0 - wo.z)) + 0.1, 0.1, 0.8), l.coat > 0.0);
       let start = p + gn * eps;
 ${sheets ? '      let p_far = 0.9 * sheer * (1.0 - l.p_spec); let behind = p - gn * eps;\n' : ''}
       // One sample on every light, then a single shadow ray for one of them, chosen by contribution.
@@ -887,7 +889,7 @@ ${sheets ? /* wgsl */ `      gone = 0.0;
         beta *= beyond * PI / p_far; pdf_prev = p_far * z / PI; specular = false; o = behind; cone += alpha * hit.t;
         ${live ? '' : 'if (bounce >= 2u) { let q = clamp(max(beta.x, max(beta.y, beta.z)), 0.05, 0.98); if (rand1() > q) { break; } beta /= q; }\n        '}continue;
       }
-` : ''}      let wi = sample_bsdf(l, wo, rand2(), rand2());
+` : ''}      ${live && mirrors ? 'let turn = rand2(); var choice = rand2(); if (split) { choice.x = f32(l_path); } let wi = sample_bsdf(l, wo, turn, choice);' : 'let wi = sample_bsdf(l, wo, rand2(), rand2());'}
       if (wi.z <= 0.0) { break; }
       var pdf = 0.0;
       let f = eval_bsdf(l, wo, wi, &pdf);${sheets ? ' pdf *= 1.0 - p_far;' : ''}
