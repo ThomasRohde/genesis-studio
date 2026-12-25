@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, type Plugin } from 'vite';
@@ -25,7 +25,7 @@ const MADE_LIST = `${MADE}/index.ts`;
 const isMade = (path: string): boolean => path.startsWith(`${MADE}/`) && path !== MADE_LIST;
 /** The text of the list, for the files on disk and one more that is only a draft. */
 export function madeList(...drafts: readonly string[]): string {
-  const files = existsSync(join(HOME, MADE)) ? readdirSync(join(HOME, MADE)).filter((f) => isMade(`${MADE}/${f}`) && editable(`${MADE}/${f}`)) : [];
+  const files = existsSync(join(HOME, MADE)) ? readdirSync(join(HOME, MADE)).filter((f) => f.endsWith('.ts') && isMade(`${MADE}/${f}`) && editable(`${MADE}/${f}`)) : [];
   const names = [...new Set([...files, ...drafts.map((d) => d.slice(MADE.length + 1))])].sort();
   return `// The studio writes this list when a file of this folder comes or goes. Do not edit it.\n${names.map((f) => `export * as ${f.slice(0, -3).replaceAll('-', '_')} from './${f}';\n`).join('') || 'export {};\n'}`;
 }
@@ -100,6 +100,23 @@ export function removeMade(path: string, hash: string): void {
   const full = join(HOME, MADE_LIST), left = readFileSync(full, 'utf8').split('\n').filter((l) => !l.endsWith(`from './${at.path.slice(MADE.length + 1)}';`)).join('\n');
   writeFileSync(full, left.includes('\nexport') ? left : `${left}export {};\n`);
   unlinkSync(at.full);
+}
+
+/** Outside of the sources, so that nothing lists or loads it. */
+const ASIDE = 'packages/library/.removed';
+/** Takes the code of a generator out of the studio for the person. The text stays, under a name that nothing loads. */
+export function putAside(path: string, anyway: boolean): { readonly movedTo: string } {
+  const { path: real, text, hash } = readSource(path);
+  if (!isMade(real)) throw fail('source.keep', `${path} is not in ${MADE}, and the studio removes files only there`);
+  const name = real.slice(MADE.length + 1), ids = idsIn(text), saved = join(HOME, 'scenes/saved');
+  const files = listSource().map((f) => f.path).filter((p) => p !== real && p !== MADE_LIST && (p.startsWith(`${MADE}/`) || p.startsWith('scenes/'))).filter((p) => { const t = there(() => readFileSync(join(HOME, p), 'utf8')) ?? ''; return (p.startsWith(`${MADE}/`) && t.includes(`/${name}'`)) || ids.some((id) => t.includes(`'${id}'`) || t.includes(`'${id}@`)); });
+  const projects = (existsSync(saved) ? readdirSync(saved) : []).filter((f) => f.endsWith('.scene.json')).filter((f) => { const t = there(() => readFileSync(join(saved, f), 'utf8')) ?? ''; return ids.some((id) => t.includes(`"${id}"`) || t.includes(`"${id}@`)); }).map((f) => f.slice(0, -11));
+  const users = [...projects, ...files];
+  if (users.length && !anyway) throw fail('source.in-use', `${users.slice(0, 6).join(', ')}${users.length > 6 ? ` and ${users.length - 6} more` : ''} ${users.length === 1 ? 'needs' : 'need'} ${name}`, 'take it out of there first');
+  const folder = join(HOME, ASIDE), kept = `${name}.${new Date().toISOString().replace(/[-:.TZ]/g, '')}.txt`;
+  mkdirSync(folder, { recursive: true }); writeFileSync(join(folder, kept), text, { flag: 'wx' });
+  removeMade(real, hash);
+  return { movedTo: `${ASIDE}/${kept}` };
 }
 
 // ---------------------------------------------------------------- types

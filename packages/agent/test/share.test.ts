@@ -29,10 +29,10 @@ function studio(files: Record<string, string> = {}, models: Record<string, Uint8
     made: MADE, text: (p) => files[p] ?? null, generators: () => [...library.list().map((g) => ({ id: g.id, path: 'packages/library/src/index.ts' })), ...Object.entries(files).flatMap(([path, t]) => generatorsIn(t).map(({ id }) => ({ id, path })))], generatorsIn,
     model: (id) => models[id] ?? null, addModel: (id, b) => { models[id] = b; }, scene: (n) => scenes[n], save: (wanted, d) => { const name = scenes[wanted] ? `${wanted}-2` : wanted; scenes[name] = d; return name; },
   };
-  const known: Window['known'] = async (d) => {
+  const known: Window['known'] = async (d, except) => {
     const made = Object.values(files).flatMap((t) => generatorsIn(t).map((g) => g.id)), stands = library.list().find((g) => g.outputs['scene'] && Object.values(g.inputs).every((i) => i.optional || i.many))!;
     // The drop itself cannot run here, so another generator lends it its ports.
-    return knownPart(d, { resolve: (id: string, at?: string) => (made.includes(id) ? { ...stands, id, params: { radius: { kind: 'float', default: 30 } } } : library.resolve(id, at)) } as never);
+    return knownPart(d, { resolve: (id: string, at?: string) => (made.includes(id) ? { ...stands, id, params: { radius: { kind: 'float', default: 30 } } } : library.resolve(id, at)) } as never, except);
   };
   const w: Window = { known, write: async (path, text) => { files[path] = text; return { path, hash: text }; }, takeBack: (path, hash) => { if (files[path] !== hash) throw new Error('changed'); delete files[path]; } };
   return { share: new Share(s), w, files, models, scenes };
@@ -73,6 +73,8 @@ describe('a project from somebody else', () => {
     expect(await codeOf(() => other.share.accept(a.id, true, other.w))).toBe('share.clash'); expect(other.files[`${MADE}/rippled-drop.ts`]).toBe('// mine');
     const twin = studio({ [`${MADE}/mine.ts`]: DROP }), b = await twin.share.offer(pack(withDrop, ['code/rippled-drop.ts', DROP]), twin.w);
     expect(await codeOf(() => twin.share.accept(b.id, true, twin.w))).toBe('share.clash');
+    // Its own part of that name would show something else, so it does not take the place.
+    expect(b.without).toEqual(['The drop']); expect((await twin.share.accept(b.id, false, twin.w)).left).toEqual(['The drop']);
     const s = studio(), c = await s.share.offer(pack(withDrop, ['code/rippled-drop.ts', `import { half } from './half.ts';\n${DROP}`], ['code/half.ts', 'export const half = 0.5;\n']), s.w), order: string[] = [];
     const breaks: Window = { ...s.w, write: async (path, text) => { order.push(path); if (order.length === 2) throw new GenesisError({ severity: 'error', code: 'source.trial', message: 'no' }); return s.w.write(path, text); } };
     expect(await codeOf(() => s.share.accept(c.id, true, breaks))).toBe('source.trial');
@@ -91,7 +93,7 @@ describe('a project from somebody else', () => {
   it('refuses what is no project, or hides something', async () => {
     const { share, w } = studio(), said = (body: Uint8Array) => codeOf(() => share.offer(body, w)), changed = stone.slice(); changed[changed.length - 1] ^= 1;
     for (const body of [new Uint8Array(0), utf8.encode('PK\u0003\u0004 something else'), pack('no json'), pack({ ...plain, nodes: 'x' }), pack({ ...plain, genesis: 2 }), pack(plain).subarray(0, 900), packFiles([{ name: 'code/a.ts', bytes: utf8.encode(DROP) }]),
-      ...['../a.ts', 'code/../../host.ts', 'code/A.ts', 'code/index.ts', 'code/a.js', 'code/a.scene.ts', 'code\\a.ts', '/code/a.ts', 'scenes/a.scene.ts', 'package.json', 'code/con/a.ts'].map((name) => pack(plain, [name, DROP])),
+      ...['../a.ts', 'code/../../host.ts', 'code/A.ts', 'code/index.ts', 'code/a.js', 'code/a.scene.ts', 'code\\a.ts', '/code/a.ts', 'scenes/a.scene.ts', 'package.json', 'code/con/a.ts', 'code/con.ts', 'code/lpt1.ts', 'code/C:a.ts', 'C:/a.ts'].map((name) => pack(plain, [name, DROP])),
       pack(plain, ['code/a.ts', DROP], ['code/a.ts', DROP]), pack(plain, ['code/a.ts', new Uint8Array([0xff, 0xfe, 0x41])]), pack(plain, [`models/${STONE}.model`, changed]), pack(plain, ['models/stone-000000000000.model', stone])]) expect(await said(body)).toBe('share.file');
     for (const sign of ['\u202e', '\u200b', '\u2028', '\ufeff', '\u0000', '\u{e0041}']) expect(await said(pack(plain, ['code/a.ts', `// a${sign}b\n${DROP}`]))).toBe('share.hidden');
     expect(await said(pack(plain, ['code/a.ts', `${DROP}// ${'x'.repeat(520 << 10)}`]))).toBe('share.size');
@@ -100,6 +102,8 @@ describe('a project from somebody else', () => {
   it('says what in the code leads out of a picture', async () => {
     const { share, w } = studio(), o = await share.offer(pack(plain, ['code/a.ts', `${DROP}\nvoid fetch('/genesis/rpc');\n`]), w);
     expect(o.code[0].notes).toEqual([expect.stringMatching(/^line \d+: "fetch" has no place in the code of a picture$/)]);
+    expect(await codeOf(() => share.accept(o.id, true, w))).toBe('share.outside');
+    const t = await share.offer(pack({ ...plain, title: 'Good\nPress \u202e"Run"', nodes: plain.nodes.map((n) => ({ ...n, label: 'a\u200bb' })) }), w); expect(t.title).toBe('Good Press "Run"');
   });
   it('packs a project with its models and only the code that it uses', async () => {
     const scene = { ...withDrop, nodes: [...withDrop.nodes, { id: 'stone', generator: 'model.imported', params: { model: STONE } }], output: [...withDrop.output, { node: 'stone', output: 'scene' }] };
@@ -129,10 +133,10 @@ describe('the host and a project from somebody else', () => {
     await new Promise<void>((done, no) => {
       ws.on('error', no); ws.on('open', () => { ws.send(JSON.stringify({ ready: {} })); });
       ws.on('message', (m) => {
-        const x = JSON.parse(String(m)) as { event?: string; data: string; id: string; method: string; params: { document: SceneDocument } };
+        const x = JSON.parse(String(m)) as { event?: string; data: string; id: string; method: string; params: { document: SceneDocument; except: string[] } };
         if (x.event === 'ticket') { ticket = x.data; done(); }
         if (x.event) return;
-        try { ws.send(JSON.stringify({ id: x.id, reply: { ok: true, result: x.method === 'page.known' ? knownPart(x.params.document, library) : {} } })); } catch (e) { ws.send(JSON.stringify({ id: x.id, reply: { ok: false, diagnostics: toDiagnostics(e) } })); }
+        try { ws.send(JSON.stringify({ id: x.id, reply: { ok: true, result: x.method === 'page.known' ? knownPart(x.params.document, library, x.params.except) : {} } })); } catch (e) { ws.send(JSON.stringify({ id: x.id, reply: { ok: false, diagnostics: toDiagnostics(e) } })); }
       });
     });
   }, 120_000);
@@ -145,6 +149,7 @@ describe('the host and a project from somebody else', () => {
     const o = (await send(body)).result as Offer;
     for (const who of [{}, { 'x-genesis-agent': 'codex-1' }] as Record<string, string>[]) for (const [method, params] of [['project.accept', { id: o.id, code: true }], ['project.refuse', { id: o.id }]] as const) expect((await call(method, params, who)).diagnostics[0].code).toBe('command.person');
     expect(await fetch(`http://127.0.0.1:${at.port}/genesis/projects`, { method: 'POST', body }).then((r) => r.status)).toBe(401);
+    expect(await fetch(`http://127.0.0.1:${at.port}/genesis/projects/gift`, { headers: { authorization: `Bearer ${at.token}`, 'x-genesis-agent': 'codex-1' } }).then(async (r) => ((await r.json()) as any).diagnostics[0].code)).toBe('command.person');
     expect((await call('project.refuse', { id: o.id })).ok).toBe(true);
   });
   it('writes no code before the yes, and saves the rest under a free name', async () => {
@@ -154,7 +159,7 @@ describe('the host and a project from somebody else', () => {
     expect(o.code.map((c) => c.path)).toEqual([`${MADE}/rippled-drop.ts`]); expect(made()).toEqual(before);
     expect((await call('project.accept', { id: o.id, code: false })).result as Taken).toEqual({ name: 'gift-2', title: 'A gift', left: ['The drop'] });
     expect(made()).toEqual(before); expect(JSON.parse(readFileSync(join(saved, 'gift.scene.json'), 'utf8')).title).toBe(plain.title);
-    const file = new Uint8Array((await fetch(`http://127.0.0.1:${at.port}/genesis/projects/gift-2`, { headers: { authorization: `Bearer ${at.token}` } }).then((r) => r.arrayBuffer())) as ArrayBuffer);
+    const file = new Uint8Array((await fetch(`http://127.0.0.1:${at.port}/genesis/projects/gift-2`, { headers: { authorization: `Bearer ${at.token}`, 'x-genesis-window': ticket } }).then((r) => r.arrayBuffer())) as ArrayBuffer);
     expect(unpackFiles(file)!.map((f) => f.name)).toEqual(['genesis-project-1.json']);
   });
 });

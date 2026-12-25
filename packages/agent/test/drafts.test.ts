@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { GenesisError, type Diagnostic } from '@genesis/sdk';
@@ -8,7 +8,7 @@ import type { Pages } from '../src/drafts.ts';
 const box = await vi.hoisted(async () => (await import('../../../tools/lab.ts')).sandbox());
 vi.mock('../src/client.ts', async (actual) => ({ ...await actual<object>(), ROOT: box.dir }));
 const { outside, writeTried } = await import('../src/drafts.ts');
-const { bundleTrial, generatorsOf, hashOf, listSource, locate, MADE, madeList, readSource, removeMade, stopChecker, writeSource } = await import('../src/source.ts');
+const { bundleTrial, generatorsOf, hashOf, listSource, locate, MADE, madeList, putAside, readSource, removeMade, stopChecker, writeSource } = await import('../src/source.ts');
 
 const ROOT = box.dir, NAME = 'zz-test-drop', FILE = `${MADE}/${NAME}.ts`, LIST = join(ROOT, MADE, 'index.ts');
 const example = /```ts\n([\s\S]+?)```/.exec(readFileSync('docs/writing-generators.md', 'utf8').replaceAll('\r\n', '\n'))![1], draft = example.replaceAll('made.rippled-drop', 'made.zz-test-drop').replaceAll('made_drop', 'made_zz_test_drop');
@@ -30,11 +30,21 @@ describe('the folder for new generators', () => {
     expect(existsSync(join(ROOT, FILE))).toBe(false);
     expect(readFileSync(LIST, 'utf8')).toBe(before);
   });
+  it('puts a file aside for the person, unless something uses it', async () => {
+    writeSource(FILE, draft, null);
+    const saved = join(ROOT, 'scenes/saved'), scene = join(saved, 'zz-test.scene.json'); mkdirSync(saved, { recursive: true }); writeFileSync(scene, '{"nodes":[{"id":"a","generator":"made.zz-test-drop@1"}]}');
+    try { expect(await codesOf(() => putAside(FILE, false))).toEqual(['source.in-use']); expect(existsSync(join(ROOT, FILE))).toBe(true); } finally { rmSync(scene); }
+    const { movedTo } = putAside(FILE, false);
+    expect([existsSync(join(ROOT, FILE)), readFileSync(LIST, 'utf8').includes(NAME), readFileSync(join(ROOT, movedTo), 'utf8')]).toEqual([false, false, draft]);
+    expect(listSource().some((f) => f.path.includes('.removed'))).toBe(false);
+    // The next one comes in as before.
+    removeMade(FILE, writeSource(FILE, draft, null).hash); expect(readFileSync(LIST, 'utf8').replaceAll('\r\n', '\n')).toBe(madeList()); rmSync(join(ROOT, movedTo));
+  });
   it('takes no id twice, no odd names, and nobody writes its list', async () => {
     expect(await codesOf(() => writeSource(FILE, draft.replace('made.zz-test-drop', 'implicit.gyroid-orb'), null))).toEqual(['source.id']);
     expect(await codesOf(() => locate(`${MADE}/Big_Name.ts`, 'write'))).toEqual(['source.name']);
     expect(await codesOf(() => locate(`${MADE}/index.ts`, 'write'))).toEqual(['source.list']);
-    expect(await codesOf(() => removeMade('packages/library/src/implicit/gyroid.ts', ''))).toEqual(['source.keep']);
+    expect(await codesOf(() => removeMade('packages/library/src/implicit/gyroid.ts', ''))).toEqual(['source.keep']); expect(await codesOf(() => putAside('packages/library/src/implicit/gyroid.ts', true))).toEqual(['source.keep']);
   });
   it('is bundled with a draft that is not on disk', async () => {
     const r = await bundleTrial(FILE, draft);

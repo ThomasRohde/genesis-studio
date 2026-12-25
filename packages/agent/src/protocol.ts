@@ -88,6 +88,7 @@ export const commands = {
   'project.refuse': { on: 'host', by: 'person', about: 'Forgets a project file that waits for an answer.', input: z.object({ id: z.string().regex(/^[0-9a-f]{64}$/) }) },
   'source.list': { on: 'host', about: 'Source files that can be read, which of them can be written, and the generators they define.', input: z.object({}) },
   'source.read': { on: 'host', about: 'Text and hash of a source file.', input: z.object({ path: sourcePath }) },
+  'source.remove': { on: 'host', by: 'person', about: 'Takes a file out of packages/library/src/made, so that its code no longer runs. Its text stays in packages/library/.removed. Refused while something uses it.', input: z.object({ path: sourcePath, anyway: z.boolean().default(false).describe('Although projects or other files use it.') }) },
   'source.check': { on: 'host', about: 'Type-checks a draft of a source file without saving it.', input: z.object({ path: sourcePath, text: draftText }) },
   'source.trial': { on: 'host', about: 'Bundles the library with a draft of one file, for the sandbox of the studio. The host does not run it.', input: z.object({ path: sourcePath, text: draftText }) },
   'source.guide': { on: 'host', about: 'How to write a new generator: the steps, a whole example, the rules, and where to read on. Read it before you write code.', input: z.object({}) },

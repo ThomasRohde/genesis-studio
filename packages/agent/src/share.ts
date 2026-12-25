@@ -11,17 +11,21 @@ import { outside, type Written } from './drafts.ts';
  * Scene and models are data. Generators are programs, and they run in the studio with everything that the person may do there. So a file
  * from somebody else is only read. It waits in the memory of the host until the person has seen its code and said yes or no.
  */
-const SCENE = 'genesis-project-1.json', MOST = { bytes: 256 << 20, scene: 16 << 20, code: 32, text: 512 << 10, models: 32, waiting: 4 }, WAITS_MS = 30 * 60_000;
+const SCENE = 'genesis-project-1.json', MOST = { bytes: 256 << 20, scene: 16 << 20, code: 32, text: 512 << 10, models: 32, waiting: 4, memory: 512 << 20 }, WAITS_MS = 30 * 60_000;
 const fail = (code: string, message: string, hint?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(hint ? { hint } : {}) });
 const damaged = (why: string): GenesisError => fail('share.file', `this is not a project of the studio, or it is damaged: ${why}`, 'ask for the file again');
 /** Text that shows something else than it does: controls, directions of writing, and signs without a width. */
 const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb]|[\u{e0000}-\u{e0fff}]/u;
+/** Names that Windows gives to devices. */
+const DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)\.ts$/;
+/** Words that the studio shows as its own text. A stranger wrote them, so they stay on one line and hide nothing. */
+const words = (most: number) => z.string().max(most).transform((x) => x.replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim());
 const reference = z.object({ node: z.string().max(200), output: z.string().max(200) });
 /** Only what the host and the first look at the scene rely on. The studio checks the rest against its generators. */
 const scene = z.looseObject({
-  genesis: z.literal(1), name: z.string().max(200), title: z.string().min(1).max(200),
-  nodes: z.array(z.looseObject({ id: z.string().max(200), generator: z.string().max(200), label: z.string().max(400).optional(), params: z.record(z.string(), z.unknown()).optional(), inputs: z.record(z.string(), z.union([reference, z.array(reference)])).optional() })).max(5000),
-  output: z.array(reference).max(5000), shots: z.array(z.looseObject({ id: z.string().max(200), start: z.number(), end: z.number(), camera: reference })).max(1000),
+  genesis: z.literal(1), name: z.string().max(200), title: words(200).transform((x) => x || 'Without a title'), description: words(4000).optional(),
+  nodes: z.array(z.looseObject({ id: z.string().max(200), generator: z.string().max(200), label: words(400).optional(), params: z.record(z.string(), z.unknown()).optional(), inputs: z.record(z.string(), z.union([reference, z.array(reference)])).optional() })).max(5000),
+  output: z.array(reference).max(5000), shots: z.array(z.looseObject({ id: z.string().max(200), label: words(400).optional(), start: z.number(), end: z.number(), camera: reference })).max(1000),
   tracks: z.array(z.looseObject({ node: z.string(), param: z.string(), keys: z.array(z.unknown()) })).max(5000).optional(),
 });
 
@@ -30,7 +34,7 @@ export interface Code {
   /** Why the studio will not run it: what in it leads out of a picture. */
   readonly notes: readonly string[];
 }
-interface Package { readonly document: SceneDocument; readonly models: readonly { readonly id: string; readonly bytes: Uint8Array<ArrayBuffer> }[]; readonly code: readonly Code[] }
+interface Package { readonly size: number; readonly document: SceneDocument; readonly models: readonly { readonly id: string; readonly bytes: Uint8Array<ArrayBuffer> }[]; readonly code: readonly Code[] }
 /** What is left of a scene in this studio, and the parts that it cannot make. Null when nothing can be shown. */
 export interface Known { readonly document: SceneDocument | null; readonly left: readonly string[] }
 export interface Offer { readonly id: string; readonly title: string; readonly models: number; readonly code: readonly Code[]; readonly without: readonly string[]; readonly opens: boolean }
@@ -50,8 +54,9 @@ export interface Studio {
   save(wanted: string, document: SceneDocument): string;
 }
 /** What needs the window of the person: its generators, and a trial of new ones. */
-export interface Window { known(document: SceneDocument): Promise<Known>; write(path: string, text: string): Promise<Pick<Written, 'path' | 'hash'>>; takeBack(path: string, hash: string): void }
+export interface Window { /** Generators in `except` count as missing, although the studio may have some of that name. */ known(document: SceneDocument, except: readonly string[]): Promise<Known>; write(path: string, text: string): Promise<Pick<Written, 'path' | 'hash'>>; takeBack(path: string, hash: string): void }
 
+const idsOf = (code: readonly Code[]): string[] => code.flatMap((c) => c.generators.map((g) => g.id));
 const importsOf = (path: string, text: string): string[] => [...text.matchAll(/\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]/g)].map((m) => posix.join(posix.dirname(path), m[1]));
 
 export class Share {
@@ -77,10 +82,10 @@ export class Share {
   async offer(body: Uint8Array, window: Pick<Window, 'known'>): Promise<Offer> {
     Share.roomFor(body.length);
     // A copy, because the parts point into it and nobody else may change it later.
-    const bytes = new Uint8Array(body), id = createHash('sha256').update(bytes).digest('hex'), given = this.read(bytes), known = await window.known(given.document);
+    const bytes = new Uint8Array(body), id = createHash('sha256').update(bytes).digest('hex'), given = this.read(bytes), known = await window.known(given.document, idsOf(given.code));
     this.tidy();
     this.waiting.delete(id); this.waiting.set(id, { given, until: this.now() + WAITS_MS, busy: false });
-    while (this.waiting.size > MOST.waiting) this.waiting.delete([...this.waiting].find(([, w]) => !w.busy)?.[0] ?? this.waiting.keys().next().value!);
+    while (this.waiting.size > 1 && (this.waiting.size > MOST.waiting || [...this.waiting.values()].reduce((n, w) => n + w.given.size, 0) > MOST.memory)) this.waiting.delete([...this.waiting].find(([, w]) => !w.busy)?.[0] ?? this.waiting.keys().next().value!);
     return { id, title: given.document.title, models: given.models.length, code: given.code, without: known.left, opens: known.document !== null };
   }
   refuse(id: string): void { if (!this.waiting.get(id)?.busy) this.waiting.delete(id); }
@@ -94,10 +99,13 @@ export class Share {
     const { document, models, code: files } = w.given, written: { path: string; hash: string }[] = [];
     try {
       if (code) {
+        const never = files.find((f) => f.notes.length > 0);
+        if (never) throw fail('share.outside', `the studio does not run ${posix.basename(never.path)}, because it leads out of a picture: ${never.notes[0]}`, 'open the project without its code');
         this.clashes(files);
         for (const f of inOrder(files)) written.push(await window.write(f.path, f.text));
       }
-      const known = await window.known(document);
+      // Without its code a part is missing, also when the studio has another one of that name. That one would show something else.
+      const known = await window.known(document, code ? [] : idsOf(files));
       if (!known.document) throw fail('share.empty', code ? 'this project shows nothing in this studio, also with its code' : 'without its code nothing of this project can be shown');
       for (const m of models) this.studio.addModel(m.id, m.bytes);
       const name = this.studio.save(document.name, known.document);
@@ -117,7 +125,7 @@ export class Share {
     for (const f of files) {
       if (this.studio.text(f.path) !== null) throw fail('share.clash', `your studio has another file ${posix.basename(f.path)} already`, 'open the project without its code, or rename your own file first');
       const own = this.studio.generators().find((g) => f.generators.some((x) => x.id === g.id));
-      if (own) throw fail('share.clash', `your studio has another generator "${own.id}" already`, 'open the project without its code. It then uses yours');
+      if (own) throw fail('share.clash', `your studio has another generator "${own.id}" already`, 'open the project without its code. That part is then missing');
     }
   }
   private read(bytes: Uint8Array<ArrayBuffer>): Package {
@@ -138,7 +146,7 @@ export class Share {
         if (createHash('sha256').update(own).digest('hex').slice(0, 12) !== model.slice(-12)) throw damaged(`the model "${model}" is not the one that it says`);
         try { decodeModel(model, own); } catch (e) { throw damaged(toDiagnostics(e)[0].message); }
         models.push({ id: model, bytes: own });
-      } else if (file !== undefined && file !== 'index.ts') {
+      } else if (file !== undefined && file !== 'index.ts' && !DEVICE.test(file)) {
         const text = textOf(f.bytes), path = `${this.studio.made}/${file}`;
         if (f.bytes.length > MOST.text) throw fail('share.size', `${file} is larger than ${MOST.text >> 10} kB`);
         if (HIDDEN.test(text)) throw fail('share.hidden', `${file} holds invisible characters, so it may do something else than it shows`, 'do not trust this file. Ask the person who sent it');
@@ -147,7 +155,7 @@ export class Share {
       } else throw damaged('it holds a part that the studio does not know');
     }
     if (models.length > MOST.models || code.length > MOST.code) throw fail('share.size', `a project may bring ${MOST.models} models and ${MOST.code} files of code`);
-    return { document: parsed.data as unknown as SceneDocument, models, code };
+    return { size: bytes.length, document: parsed.data as unknown as SceneDocument, models, code };
   }
 }
 

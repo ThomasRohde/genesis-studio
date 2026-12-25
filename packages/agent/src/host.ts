@@ -21,7 +21,7 @@ import { Projects } from './project.ts';
 import { Share, type Known, type Window as ShareWindow } from './share.ts';
 import { isSketch, serveSketch } from './sketch.ts';
 import { isSoundPath, runSound, SoundDesk } from './sound.ts';
-import { bundleTrial, checkSource, generatorsIn, listSource, locate, MADE, readSource, removeMade, stopChecker, writeSource } from './source.ts';
+import { bundleTrial, checkSource, generatorsIn, listSource, locate, MADE, putAside, readSource, removeMade, stopChecker, writeSource } from './source.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 import { Kept } from './kept.ts';
 import { WorkDesk, type Start } from './work.ts';
@@ -259,7 +259,7 @@ const share = new Share({
 });
 const shareWindow = (who: Caller): ShareWindow => {
   if (!who.person) throw fail('command.person', 'only the person at the studio window brings in a project');
-  return { known: async (document) => (await askWindow(who.window, 'page.known', { document })) as Known, write: (path, text) => writeTried(path, text, null, pagesOf(who)), takeBack: removeMade };
+  return { known: async (document, except) => (await askWindow(who.window, 'page.known', { document, except })) as Known, write: (path, text) => writeTried(path, text, null, pagesOf(who)), takeBack: removeMade };
 };
 const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); });
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
@@ -366,6 +366,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'project.accept': async ({ id, code }, who) => { const r = await share.accept(id, code, shareWindow(who)); windows.tell('models', null); return r; },
   'project.refuse': async ({ id }) => { share.refuse(id); return {}; },
   'source.list': async () => listSource(),
+  'source.remove': async ({ path, anyway }) => putAside(path, anyway),
   'source.read': async ({ path }) => readSource(path),
   'source.check': async ({ path, text }) => checkSource(path, text),
   'source.trial': async ({ path, text }) => bundleTrial(path, text),
@@ -674,6 +675,7 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
     // A project file from somebody else. It is read and shown to the person, and nothing of it is written or run before the answer.
     if (q.method === 'POST' && url.pathname === '/genesis/projects') { const by = shareWindow(callerOf(q)); Share.roomFor(Number(q.headers['content-length'])); const r = await share.offer(await read(q, Share.LIMIT), by); touch(); send(200, { ok: true, result: r }); return; }
     if (q.method === 'GET' && url.pathname.startsWith('/genesis/projects/')) {
+      shareWindow(callerOf(q)); // An agent gives nothing away.
       const file = share.pack(url.pathname.slice(18));
       r.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); r.end(file); return;
     }

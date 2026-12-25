@@ -2,11 +2,11 @@ import { validateDocument } from '@genesis/runtime';
 import { GenesisError, type GeneratorRegistry, type NodeRef, type SceneDocument } from '@genesis/sdk';
 
 /**
- * The part of a scene that this studio can make. Nodes whose generator is missing go, and then those that cannot work without them. Shots keep
+ * The part of a scene that this studio can make. Nodes whose generator is missing, or stands in `except`, go, and then those that cannot work without them. Shots keep
  * their time and borrow another camera. `left` names what is gone. The document is null when nothing remains to be seen.
  */
-export function knownPart(scene: SceneDocument, registry: GeneratorRegistry): { document: SceneDocument | null; left: string[] } {
-  const has = (generator: string): boolean => { try { registry.resolve(generator); return true; } catch { return false; } };
+export function knownPart(scene: SceneDocument, registry: GeneratorRegistry, except: readonly string[] = []): { document: SceneDocument | null; left: string[] } {
+  const has = (generator: string): boolean => { if (except.includes(generator.split('@')[0])) return false; try { registry.resolve(generator); return true; } catch { return false; } };
   const gone = new Set(scene.nodes.filter((n) => !has(n.generator)).map((n) => n.id));
   for (;;) {
     const here = (r: NodeRef): boolean => !gone.has(r.node), nodes = scene.nodes.filter((n) => !gone.has(n.id)).map((n) => (n.inputs ? { ...n, inputs: Object.fromEntries(Object.entries(n.inputs).flatMap(([k, r]) => { if (Array.isArray(r)) return [[k, (r as NodeRef[]).filter(here)]]; return here(r as NodeRef) ? [[k, r]] : []; })) } : n));

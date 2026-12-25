@@ -143,7 +143,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
       return { problems, alone: t.alone, skipped: t.skipped };
     },
     /** What this studio can make of a scene from somebody else. */
-    'page.known': ({ document: doc }: { document: SceneDocument }) => knownPart(doc, engine.registry),
+    'page.known': ({ document: doc, except }: { document: SceneDocument; except: readonly string[] }) => knownPart(doc, engine.registry, except),
     /** Another number after each change of the library, also after a reload. */
     'page.library': () => libraryStamp(),
     'page.render': async (i: PageRender): Promise<PageRenderResult> => {

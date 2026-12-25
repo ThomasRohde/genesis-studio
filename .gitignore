@@ -3,6 +3,7 @@ dist/
 out/
 .genesis/
 models/.removed/
+packages/library/.removed/
 models/*.part
 *.log
 *.tsbuildinfo
