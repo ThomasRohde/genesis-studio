@@ -70,3 +70,24 @@ The fifth version, with these corrections, has not been scored.
 ## Does the loop close?
 
 The end of the film is the start at a third of the size. `camera.offset` = 1 at 0 s gives the last pose. At 480 × 270 with 100 samples it differs from the first by 32.5 dB. Two moments 0.05 s apart differed by 26.9 dB in the second version. What remains is mostly noise.
+
+## The final film
+
+Rendered at 10d65fd: 480 frames, 1280 × 720, 24 frames per second, 64 samples, 4 bounces, noise filter 4. It took 4 h 45 min on an RTX 4060 laptop card that slows itself at 85 °C, about 35 s per frame, two planned stops included.
+
+| Check | Result |
+|---|---|
+| Frames | All 480 are there. Frames rendered again after a stop were identical |
+| Grid from the noise filter | 0 of 48 frames, `tools/frames.ts` |
+| Step from the last frame to the first | 23.6 dB. The two steps before it are 23.3 and 20.6 dB, the two after it 23.8 and 21.1 dB. The median of all steps is 24.6 dB |
+| Looked at | Twelve frames, one every 40, and enlarged crops at 11.5 s |
+
+Samples per pixel were chosen on 48 test frames at 2 s and 13 s, against 96 samples:
+
+| Samples | Seconds per frame | Difference from 96 samples |
+|---|---|---|
+| 48 | 37.5 and 41.7, card partly shared | 41.5 and 41.3 dB |
+| 64 | 34.8 and 34.9 | 42.6 and 42.7 dB |
+| 96 | 50.6 and 49.0 | |
+
+Seven bounces instead of four took the same time, and the picture differed by only 58 dB. The scene does not run in real time in this quality.
