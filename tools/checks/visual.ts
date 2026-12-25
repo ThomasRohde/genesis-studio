@@ -16,7 +16,8 @@ export const PICTURES: Readonly<Record<string, PictureSpec>> = {
   'calibration-lens': { ...small, scene: 'calibration', time: 1.3, edits: [{ op: 'set-param', node: 'camera', param: 'fStop', value: 1.4 }, { op: 'set-param', node: 'camera', param: 'focusOffset', value: -40 }, { op: 'set-param', node: 'orb', param: 'turns', value: 8 }, { op: 'set-scene', value: { shutter: 1 } }] },
   'machine-heart': { width: 384, height: 216, samples: 32, denoise: 2.5, scene: 'perpetual-machine', shot: 'heart', time: 17 },
   'cathedral-fog': { width: 384, height: 216, samples: 32, denoise: 3.5, scene: 'infinite-cathedral', time: 2 },
-  'calibration-preview': { ...small, scene: 'calibration', time: 0, mode: 'preview' },
+  // Not calibration: its few objects around an implicit shape are path traced, also when a quick picture is asked for.
+  'machine-preview': { ...small, scene: 'perpetual-machine', shot: 'hero', time: 7.5, mode: 'preview' },
 };
 /** Pictures whose name starts with `only`. */
 const chosen = (only: string): [string, PictureSpec][] => Object.entries(PICTURES).filter(([name]) => name.startsWith(only));

@@ -1,9 +1,21 @@
 # Genesis Studio
 
-Procedural graphics and cinematic production on WebGPU, for people and coding agents. Everything that comes with it is made by code: no models, no textures, no pictures. You can bring in 3D models of your own.
+**Say what you want to see, and watch it being built.** Genesis Studio makes moving 3D scenes, pictures and films from code. You work in it alone, or an agent such as Claude, Codex or Antigravity builds in front of you while you watch, change and undo.
+
+**[Download it for Windows](https://github.com/ThomasRohde/genesis-studio/releases/latest)** · [Start from the source](#start-from-the-source) · [Find your way](#find-your-way)
+
+Everything that comes with it is made by code: no models, no textures, no pictures. You can bring in 3D models of your own.
+
+<table>
+<tr><td width="50%"><img src="docs/images/perpetual-machine.webp" alt="A round machine of steel, brass and copper gears that carries black balls and one red ball along a wave"><br><b>Perpetual Machine</b></td><td width="50%"><img src="docs/images/infinite-cathedral.webp" alt="A Gothic cathedral of pale stone with coloured windows, where one arch leads to the next"><br><b>Infinite Cathedral</b></td></tr>
+<tr><td width="50%"><img src="docs/images/perfect-order.webp" alt="Thousands of small golden pieces that form a part of a ring above a fine drawing"><br><b>Perfect Order</b></td><td width="50%"><img src="docs/images/light-laboratory.webp" alt="White light that a cut crystal splits into rainbows on a dark optical table"><br><b>The Light Laboratory</b></td></tr>
+<tr><td width="50%"><img src="docs/images/world-engine.webp" alt="A volcano island in a glass basin, cut open to show the lava below, with an ash cloud and lightning"><br><b>World Engine</b></td><td width="50%"><img src="docs/images/emergence.webp" alt="A colony of 1.4 million bodies that has grown into a glowing ball of veins"><br><b>Emergence</b></td></tr>
+</table>
+
+These scenes come with the studio, and it drew every picture on this page itself. You can open them, change every number, and play them.
 
 ## The program for Windows
-Download the installer from the [release page](https://github.com/ThomasRohde/genesis-studio/releases/latest). It brings everything with it, so you need no Node, no Chrome and no terminal. You need Windows 11, a graphics card that supports WebGPU, and about 1.2 GB on the disk. The download has about 210 MB.
+Download the installer from the [release page](https://github.com/ThomasRohde/genesis-studio/releases/latest). It brings everything with it, so you need no Node, no Chrome and no terminal. You need Windows 11, a graphics card, and about 1.2 GB on the disk. Nearly every card of the last years should do. A weaker one draws the same scenes, only more slowly. The download has about 210 MB. Installing it and the first start take about two minutes together, later starts a few seconds.
 
 **The program is not signed.** Windows does not know who made it and warns you:
 - Your browser may say that the file is not often downloaded. Choose to keep it.
@@ -54,6 +66,14 @@ pnpm genesis render.frame --scene perpetual-machine --samples 128 --out out/hero
 ```
 
 The first command that needs it starts a render host in the background. The host stops by itself after 30 idle minutes, but never while a studio window is open. `pnpm genesis host.stop` stops it at once, and with an open window it needs `--force`. If something does not start, look in `.genesis/dev/host.log`.
+
+## If the picture does not come
+The studio draws everything on the graphics card, through WebGPU. If that does not work, it says why in the window:
+- **No graphics card was found**, or the studio **needs WebGPU**: install the newest driver from the web page of the maker of your card. In Chrome, "Use graphics acceleration when available" must be on (Settings, System).
+- **This graphics card allows less than the scene needs**: open another scene. Liquid Alchemy asks most of a card. The other scenes also draw on cards that offer only what WebGPU guarantees.
+- **The graphics card keeps stopping**, or **has no memory left**: close other programs that use it, such as games, and start with the small test scene.
+
+The studio was developed on a laptop with an RTX 4060.
 
 ## Find your way
 - `pnpm genesis --help` lists all commands, and `pnpm genesis <command> --help` shows the arguments of one.
