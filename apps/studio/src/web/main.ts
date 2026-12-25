@@ -10,10 +10,10 @@ import { Sound } from './sound.ts';
 /** One scene in a page of its own. It draws the scene from its code, live, and needs neither the studio nor the net. */
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const stage = $('stage'), canvas = $<HTMLCanvasElement>('picture'), play = $<HTMLButtonElement>('play'), when = $<HTMLInputElement>('time'), hear = $<HTMLButtonElement>('sound'), film = $<HTMLButtonElement>('film'), full = $<HTMLButtonElement>('full');
-const TURNING_MS = 250, HIDE_MS = 2500, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const HIDE_MS = 2500, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const tell = (text: string): void => { $('says').textContent = text; $('says').hidden = !text; };
 
-let time = from, playing = !still, free: FreeCamera | null = null, touched = -1e9, held = false;
+let time = from, playing = !still, free: FreeCamera | null = null, held = false;
 const pressed = (b: HTMLButtonElement, on: boolean, name: string): void => { b.dataset['on'] = String(on); b.title = name; b.setAttribute('aria-label', name); };
 function show(): void {
   pressed(play, playing, playing ? 'Stop' : 'Play'); film.hidden = !free;
@@ -36,7 +36,6 @@ async function start(): Promise<void> {
 
   // ---------------------------------------------------------------- what a person does
   const steer = (f: (c: FreeCamera) => FreeCamera): void => {
-    touched = performance.now();
     if (free) { free = f(free); return; }
     void engine.exclusive(async () => { const c = await engine.cook(time); free ??= freeFrom(c.pose(c.shotAt(time)!, time)); }).then(() => { free = f(free!); show(); });
   };
@@ -57,7 +56,7 @@ async function start(): Promise<void> {
   const back = (): void => { free = null; show(); };
   const screen = (): void => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => undefined); };
   play.onclick = toggle; film.onclick = back; full.onclick = screen;
-  when.oninput = () => { time = Math.min(duration - 1 / scene.fps, Number(when.value)); touched = performance.now(); };
+  when.oninput = () => { time = Math.min(duration - 1 / scene.fps, Number(when.value)); };
   when.onpointerdown = () => { held = true; }; when.onpointerup = when.onpointercancel = () => { held = false; };
   hear.hidden = !sound;
   const listen = async (): Promise<void> => {
@@ -87,9 +86,9 @@ async function start(): Promise<void> {
     if (runs) time = (led ?? time + dt) % duration;
     if (!held) when.value = String(time);
     const at = playing ? time : Math.round(time * scene.fps) / scene.fps;
-    const busy = await engine.exclusive(() => picture.draw({ time: at, playing, turning: now - touched < TURNING_MS, camera: free && poseOf(free) }));
-    if (first) { first = false; last = performance.now(); document.body.classList.add('live'); tell(''); wake(); }
-    if (!busy) await new Promise((r) => setTimeout(r, 60));
+    const { shown, more } = await engine.exclusive(() => picture.draw({ time: at, playing, camera: free && poseOf(free) }));
+    if (first && shown) { first = false; last = performance.now(); document.body.classList.add('live'); tell(''); wake(); }
+    if (!more && !playing) await new Promise((r) => setTimeout(r, 60));
   }
 }
 fit(); show();
