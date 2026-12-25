@@ -1,23 +1,29 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { basename, dirname, join } from 'node:path';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { madeList } from '../../../packages/agent/src/source.ts';
 import { clashes, hashOf, inside, outside, relist, settle, type Shipped } from '../src/keep.ts';
 import { build, current, isCurrent, keepUp, leave, recordOf, removeCopy, shippedIn } from '../src/layout.ts';
 import { pack, unpackOne } from '../src/pack.ts';
-import { studioOf, type Places } from '../src/place.ts';
+import { nodeOf, studioOf, type Places } from '../src/place.ts';
 
 let base = '', p: Places;
 const write = (file: string, text: string): void => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
 const read = (file: string): string => readFileSync(file, 'utf8');
 const METALS = 'packages/library/src/surface/metals.ts', JELLY = 'packages/library/src/made/jelly.ts', SAVED = 'scenes/saved/mine.scene.json';
+/** The Node that unpacks the project. One copy serves all tests, and each program folder has a second name of it. */
+const nodes = mkdtempSync(join(tmpdir(), 'genesis-node-')), node = join(nodes, basename(process.execPath));
+copyFileSync(process.execPath, node);
+afterAll(() => rmSync(nodes, { recursive: true, force: true }));
 /** A program folder as the installer leaves it. */
 function program(version: string, files: Record<string, string>): void {
   rmSync(p.program, { recursive: true, force: true }); rmSync(join(base, 'project'), { recursive: true, force: true });
   const all: Record<string, string> = { 'package.json': '{}', 'packages/library/src/made/index.ts': 'export {};\n', 'packages/sdk/src/index.ts': version, 'node_modules/three/index.js': version, ...files };
   for (const [f, t] of Object.entries(all)) write(join(base, 'project', f), t);
-  mkdirSync(p.program, { recursive: true }); pack(join(base, 'project'), join(p.program, 'project.pack'));
+  for (const d of ['node', 'app']) mkdirSync(join(p.program, d), { recursive: true });
+  linkSync(node, join(p.program, 'node', basename(nodeOf(p)))); for (const f of ['pack.ts', 'ready.ts', 'unpack.ts']) copyFileSync(join(import.meta.dirname, '../src', f), join(p.program, 'app', f));
+  pack(join(base, 'project'), join(p.program, 'project.pack'));
   const shipped: Shipped = { id: version, version, files: Object.fromEntries(Object.entries(all).filter(([f]) => outside(f) !== null).map(([f, t]) => [f, hashOf(Buffer.from(t))])) };
   write(join(p.program, 'shipped.json'), JSON.stringify(shipped));
 }

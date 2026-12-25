@@ -7,6 +7,7 @@ import { outside, WATCHED } from '../src/keep.ts';
 import { pack } from '../src/pack.ts';
 import { writeIcon } from './icon.ts';
 import { posters } from './posters.ts';
+import { ready } from './ready.ts';
 
 /**
  * Puts together what the installer brings besides Electron, in `out/installer/studio`:
@@ -48,7 +49,7 @@ interface Manifest { name: string; version: string; license?: string | { type?: 
 /** Only for work on the studio itself. */
 const NOT = new Set(['vitest', 'playwright-core']);
 /** Parts of packages that nobody loads. */
-const WASTE = /^monaco-editor\/(dev|min|min-maps)\/|\.map$|^three\/(examples\/(fonts|jsm\/libs)|src)\//;
+const WASTE = /^monaco-editor\/(dev|min|min-maps)\/|\.map$|^three\/(examples\/(fonts|jsm\/libs)|src)\/|^zod\/src\/|^@opentelemetry\/api\/build\/(esm|esnext)\/|^dockview-core\/dist\/cjs\/.*\.js$/;
 const needed = new Map<string, Manifest>();
 const add = (name: string, from: string, optional: boolean): void => {
   if (name.startsWith('@genesis/') || NOT.has(name)) return;
@@ -107,6 +108,9 @@ writeFileSync(join(LICENCES, 'FFmpeg.txt'), `${version}\n\nGenesis Studio starts
 // Drawn only when a scene or the code behind it changed since the last build, which then takes about ten minutes.
 if (given['no-posters']) say('without pictures for the start page. Not for other people'); else say(`${await posters(PROJECT, join(STUDIO, 'ffmpeg/ffmpeg.exe'))} pictures for the start page`);
 
+// ---------------------------------------------------------------- what Vite would do at the first start
+say(`the packages of the page are prepared, ${await ready(PROJECT)} parts of it loaded`);
+
 // ---------------------------------------------------------------- licences of the packages
 const LICENCE = /^(licen[cs]e|copying|notice|third.?party.?notices?|thirdpartynotices)([-.].*)?$/i, texts: string[] = [], bare: string[] = [];
 for (const [key, m] of [...needed].sort(([a], [b]) => a.localeCompare(b))) {
@@ -121,7 +125,7 @@ if (bare.length) say(`without a licence text: ${bare.join(', ')}`);
 
 // The uninstaller cannot read the archive of the app.
 mkdirSync(join(STUDIO, 'app'));
-for (const f of ['clean.ts', 'layout.ts', 'keep.ts', 'pack.ts', 'place.ts', 'signin.ts']) copyFileSync(join(import.meta.dirname, '../src', f), join(STUDIO, 'app', f));
+for (const f of ['clean.ts', 'layout.ts', 'keep.ts', 'pack.ts', 'place.ts', 'ready.ts', 'signin.ts', 'unpack.ts']) copyFileSync(join(import.meta.dirname, '../src', f), join(STUDIO, 'app', f));
 
 // ---------------------------------------------------------------- no secrets
 // Whatever way a private key came here, it must not go to other people.
@@ -132,7 +136,7 @@ for (const [root, list] of [[PROJECT, files(PROJECT)], [STUDIO, files(STUDIO)], 
 
 // ---------------------------------------------------------------- what the app compares with
 const shipped: Record<string, string> = {}, all = createHash('sha256');
-for (const f of [...files(PROJECT)].sort()) { if (f.startsWith('node_modules/')) continue; const h = sha(join(PROJECT, f)); all.update(`${f}\0${h}\0`); if (WATCHED.some((w) => f.startsWith(`${w}/`)) && outside(f) !== null) shipped[f] = h; }
+for (const f of [...files(PROJECT)].sort()) { if (/(^|\/)node_modules\//.test(f)) continue; const h = sha(join(PROJECT, f)); all.update(`${f}\0${h}\0`); if (WATCHED.some((w) => f.startsWith(`${w}/`)) && outside(f) !== null) shipped[f] = h; }
 writeFileSync(join(STUDIO, 'shipped.json'), JSON.stringify({ id: all.digest('hex').slice(0, 24), version: json<Manifest>(join(import.meta.dirname, '../package.json')).version, files: shipped }));
 say(`${pack(PROJECT, join(STUDIO, 'project.pack'))} files in one`);
 writeIcon(join(OUT, 'icon.ico'));

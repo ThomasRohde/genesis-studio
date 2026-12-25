@@ -9,6 +9,7 @@ import { isOrder, type Order } from './orders.ts';
 import { launcherOf, nodeOf, placesOf, studioOf } from './place.ts';
 import { signIn, SIGNINS, type Agent } from './signin.ts';
 import { Updater } from './updater.ts';
+import { waiting, type Step } from './waiting.ts';
 import { carry } from './wish.ts';
 
 /**
@@ -102,7 +103,7 @@ function studio(): void {
   }
   const updater = new Updater(places, front, mayQuit);
 
-  async function prepare(): Promise<void> {
+  async function prepare(said: (s: Step) => void): Promise<void> {
     mkdirSync(places.data, { recursive: true });
     if (!isCurrent(places) || !existsSync(nodeOf(places))) {
       await host.stop();
@@ -112,7 +113,7 @@ function studio(): void {
         const a = await dialog.showMessageBox({ type: 'question', message: both.length === 1 ? 'You changed a file of the studio that this version changes too.' : `You changed ${both.length} files of the studio that this version changes too.`, detail: `${both.slice(0, 12).join('\n')}${both.length > 12 ? `\nand ${both.length - 12} more` : ''}\n\nYour versions were made for the older studio and may not fit. If you take the new ones, yours are moved to the folder ".removed" in ${places.person}.`, buttons: ['Take the new files', 'Keep mine'], defaultId: 0, cancelId: 0, noLink: true });
         settle({ person: places.person, record: recordOf(places), shipped }, both, a.response === 1);
       }
-      await build(places);
+      await build(places, (done, all) => said({ at: 1, of: 2, text: 'The studio is set up, only this once', part: done / all }));
       writeFileSync(join(places.person, 'READ ME.txt'), ABOUT_FOLDER);
     }
     tools(places);
@@ -135,21 +136,21 @@ function studio(): void {
 
   void app.whenReady().then(async () => {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Keys', submenu: KEYS }]));
-    const wait = new BrowserWindow({ width: 440, height: 170, frame: false, resizable: false, show: false, backgroundColor: '#0b0b0b', title: 'Genesis Studio', webPreferences: { ...PAGE, javascript: false } });
-    wait.once('ready-to-show', () => wait.show());
-    await wait.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<body style="margin:0;height:100vh;display:grid;place-content:center;gap:8px;text-align:center;background:#0b0b0b;color:#ddd;font:15px system-ui"><b>Genesis Studio</b><span style="color:#999">${isCurrent(places) ? 'The studio starts.' : 'The studio is set up. This takes a moment, only this once.'}</span>`)}`);
+    const first = !isCurrent(places), starts: Step = { at: 2, of: first ? 2 : 1, text: 'The studio starts' };
+    const wait = await waiting(first ? { at: 1, of: 2, text: 'The studio is set up, only this once' } : starts);
     try {
-      await prepare();
+      await prepare(wait.show);
+      wait.show(starts);
       const s = await host.status(), at = local(s.studio);
       if (!at) throw new Error('the host gave no address');
       address = s.studio; origin = at.origin;
       await guardSession(session.defaultSession, rules);
       main = open();
-      main.once('show', () => { if (!wait.isDestroyed()) wait.destroy(); });
+      main.once('show', wait.close);
       for (const f of WATCHED) watch(join(studioOf(places), f), { recursive: true }, soon).on('error', (e) => console.error('watching stopped', f, e));
       updater.start();
     } catch (e) {
-      wait.destroy();
+      wait.close();
       dialog.showErrorBox('Genesis Studio did not start', `${e instanceof Error ? e.message : String(e)}\n\nThe log is here:\n${host.log}`);
       leaving = true; await host.stop().catch(() => undefined); app.quit();
     }

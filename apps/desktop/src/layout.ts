@@ -1,7 +1,9 @@
+import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { hashOf, isWhole, relist, sync, type Kinds, type Report, type Shipped } from './keep.ts';
-import { unpack, unpackOne } from './pack.ts';
+import { unpackOne } from './pack.ts';
 import { launcherOf, nodeOf, studioOf, type Places } from './place.ts';
 import { withAgents } from './signin.ts';
 
@@ -41,6 +43,7 @@ export function removeCopy(folder: string): void {
   }
   wipe(folder);
 }
+const nodeIn = (p: Places): string => join(p.program, 'node', basename(nodeOf(p)));
 const packOf = (p: Places): string => join(p.program, 'project.pack');
 const kinds = (p: Places, root: string, shipped: Shipped): Kinds => ({ root, person: p.person, record: recordOf(p), shipped, original: (path) => unpackOne(packOf(p), path) });
 
@@ -55,10 +58,18 @@ export function leave(p: Places): void {
   if (old) sync({ ...kinds(p, studioOf(p), old), original: (path) => readFileSync(join(studioOf(p), path)) });
 }
 
-export async function build(p: Places): Promise<Report> {
+/** See unpack.ts for why another program does this. */
+function unpackWithNode(p: Places, to: string, root: string, said: (done: number, all: number) => void): Promise<void> {
+  const node = spawn(nodeIn(p), ['--no-warnings', join(p.program, 'app/unpack.ts'), packOf(p), to, root], { env: cleanOf(process.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  let wrong = '';
+  node.stderr.on('data', (b: Buffer) => { wrong += b; });
+  createInterface({ input: node.stdout }).on('line', (l) => { const [done, all] = l.split(' ').map(Number); if (all > 0) said(done, all); });
+  return new Promise((ok, no) => node.once('error', no).once('close', (code) => { if (code === 0) ok(); else no(new Error(`the studio could not be unpacked. ${wrong.trim().slice(-600)}`)); }));
+}
+export async function build(p: Places, said: (done: number, all: number) => void = () => undefined): Promise<Report> {
   const shipped = shippedIn(p.program), to = studioOf(p), fresh = `${to}.new`, old = `${to}.old`;
   removeCopy(fresh); removeCopy(old);
-  await unpack(packOf(p), fresh);
+  await unpackWithNode(p, fresh, to, said);
   relist(fresh);
   mkdirSync(p.person, { recursive: true });
   const report = sync({ ...kinds(p, fresh, shipped), fresh: true });
@@ -75,7 +86,7 @@ export async function build(p: Places): Promise<Report> {
 
 /** Node and the start file for agents outside the app, at addresses that stay the same after an update. */
 export function tools(p: Places): void {
-  const node = nodeOf(p), brought = join(p.program, 'node', relative(dirname(node), node)), aside = `${node}.old`;
+  const node = nodeOf(p), brought = nodeIn(p), aside = `${node}.old`;
   mkdirSync(dirname(node), { recursive: true });
   try { rmSync(aside, { force: true }); } catch { /* an agent still runs with it */ }
   if (!existsSync(node) || hashOf(readFileSync(node)) !== hashOf(readFileSync(brought))) {

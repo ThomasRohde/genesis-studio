@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 
 /**
  * The project and its packages in one file. An installer copies files one by one, and thousands of small ones take many minutes
- * on Windows. The app unpacks this at its first start instead, which takes seconds.
+ * on Windows. The app unpacks this at its first start instead, see unpack.ts.
  * The file has a mark, the length of the list, the list of names and sizes as JSON, and then the files one after the other.
  */
 const MARK = 'GENPACK1', HEAD = MARK.length + 4;
@@ -30,12 +30,12 @@ function open(file: string): Open {
   } catch (e) { close(); throw e; }
 }
 /** Several files at once, because Windows looks into each new file before it lets go. One by one takes six times as long. */
-export async function unpack(file: string, to: string): Promise<void> {
+export async function unpack(file: string, to: string, said?: (done: number, all: number) => void): Promise<void> {
   const { list, read, close } = open(file);
   try {
     for (const d of new Set(list.map(([p]) => dirname(p)))) mkdirSync(join(to, d), { recursive: true });
-    let next = 0;
-    const done = await Promise.allSettled(Array.from({ length: 4 }, async () => { while (next < list.length) { const [p, at, size] = list[next++]; await writeFile(join(to, p), read(at, size)); } }));
+    let next = 0, ready = 0;
+    const done = await Promise.allSettled(Array.from({ length: 4 }, async () => { while (next < list.length) { const [p, at, size] = list[next++]; await writeFile(join(to, p), read(at, size)); said?.(++ready, list.length); } }));
     for (const d of done) if (d.status === 'rejected') throw d.reason;
   } finally { close(); }
 }
