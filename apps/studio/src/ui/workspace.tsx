@@ -52,13 +52,13 @@ function starting(name: LayoutName, w: number, h: number): readonly Place[] {
         : [{ views: ['sketch', 'sketch-wgsl'] }, { views: ['sketch-picture', 'explain'], side: 'below', h: Math.round(h * 0.4) }];
   const side = Math.round(Math.min(560, w * 0.3));
   if (name === 'picture') return [
-    { views: ['picture', 'renders'] }, { views: ['film', 'curves', 'performance'], side: 'below', h: 200 },
-    // The agent works on the left, and the person sets things on the right.
-    { views: ['agent'], at: 'picture', side: 'left', w: 300 }, { views: ['scene', 'library', 'variations', 'history'], at: 'picture', side: 'right', w: 304 }, { views: ['settings'], at: 'scene', side: 'below', h: Math.round((h - 200) * 0.6) },
+    // The agent works on the left, over the whole height, and the person sets things on the right.
+    { views: ['picture', 'renders'] }, { views: ['agent'], side: 'left', w: 316 }, { views: ['film', 'curves', 'performance'], at: 'picture', side: 'below', h: 200 },
+    { views: ['scene', 'library', 'variations', 'history'], at: 'picture', side: 'right', w: 304 }, { views: ['settings'], at: 'scene', side: 'below', h: Math.round((h - 200) * 0.6) },
   ];
   if (name === 'code') return [
     { views: ['code'] }, { views: ['film', 'curves', 'problems'], side: 'below', h: 132 },
-    { views: ['files', 'scene'], at: 'code', side: 'left', w: 210 }, { views: ['picture'], at: 'code', side: 'right', w: side }, { views: ['explain', 'settings'], at: 'picture', side: 'below', h: Math.round(h * 0.42) },
+    { views: ['files', 'scene', 'agent'], at: 'code', side: 'left', w: 260 }, { views: ['picture'], at: 'code', side: 'right', w: side }, { views: ['explain', 'settings'], at: 'picture', side: 'below', h: Math.round(h * 0.42) },
   ];
   if (name === 'sound') {
     // The agent works in the middle. The person reads on the left what it does.

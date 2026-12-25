@@ -2,7 +2,7 @@ import type { JSX } from 'preact';
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import type { About, EditStep, LookStep, Note, SourceStep, Step, WorkView } from '@genesis/agent/work';
 import { Agent as SoundAgent, statusOf as soundStatus, useRoom } from '../sound/panels.tsx';
-import { AgentStart, chosenProgram, nameOfAgent, startChosen } from './agent-start.tsx';
+import { AgentStart, chosenProgram, hasEnded, nameOfAgent, startChosen } from './agent-start.tsx';
 import { Dialog, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
 import { showRender } from './renders.tsx';
@@ -28,14 +28,23 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
   // The silence of an agent grows without any event.
   useEffect(() => { const t = setInterval(() => again(undefined as never), 15_000); return () => clearInterval(t); }, []);
   // New lines come into view, unless the person scrolled up to read.
-  const low = useRef(true);
+  const low = useRef(true), top = useRef(0);
   useEffect(() => { const e = log.current; if (e && low.current) e.scrollTop = e.scrollHeight; }, [last]);
+  // Pictures arrive later than their line, and the question at the end takes room from the list.
+  const there = v !== null;
+  useEffect(() => {
+    const e = log.current;
+    if (!e) return;
+    const down = (): void => { if (low.current) e.scrollTop = e.scrollHeight; }, sizes = new ResizeObserver(down);
+    sizes.observe(e); e.addEventListener('load', down, true);
+    return () => { sizes.disconnect(); e.removeEventListener('load', down, true); };
+  }, [there]);
   if (!v) return <p class="hint agent-empty">{w.offline ?? 'Asking the host'}</p>;
-  const status = statusOf(v, nameOfAgent(s, v.agent)), { round } = v, changed = v.steps.some((x) => x.kind !== 'look');
+  const status = statusOf(v, nameOfAgent(s, v.agent), undefined, hasEnded(s, v.agent)), { round } = v, changed = v.steps.some((x) => x.kind !== 'look');
   return <>
     <header class="agent-head"><p role="status"><i class={`lamp ${status.tone}`} />{status.text}</p>
       {(round || v.paused !== null || v.listening > 0) && <button disabled={w.busy} onClick={() => void w.act('work.pause', { on: v.paused === null })}>{v.paused === null ? 'Pause' : 'Let it continue'}</button>}</header>
-    <div class="agent-log" ref={log} onScroll={(e) => { const t = e.currentTarget; low.current = t.scrollHeight - t.scrollTop - t.clientHeight < 40; }}>
+    <div class="agent-log" ref={log} onScroll={(e) => { const t = e.currentTarget, end = t.scrollHeight - t.scrollTop - t.clientHeight < 40; if (end) low.current = true; else if (t.scrollTop < top.current) low.current = false; top.current = t.scrollTop; }}>
       {round && <section class="agent-task"><h3>{round.words ?? 'The agent changes the scene. It has not said why.'}</h3>{v.says && v.status !== 'review' && <p>{v.says}</p>}</section>}
       {!round && <Idle s={s} w={w} v={v} />}
       {round && <ol>{lines(v).map((x) => ('kind' in x ? <StepRow key={`s${x.n}`} s={s} w={w} x={x} /> : <NoteRow key={`n${x.n}`} w={w} n={x} />))}</ol>}

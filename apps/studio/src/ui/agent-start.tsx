@@ -45,6 +45,9 @@ export function nameOfAgent(_s: Session, agent: string | null): string | null {
   return id ? NAMES[id as ProgramId] : null;
 }
 
+/** Whether the studio started this agent and it is no longer there. */
+export function hasEnded(s: Session, agent: string | null): boolean { const run = deskOf(s).state?.run; return !!run && run.agent === agent && run.state !== 'running'; }
+
 export function AgentStart({ session: s }: { session: Session }) {
   const d = deskOf(s), [, draw] = useState(0);
   useEffect(() => { const f = (): void => draw((n) => n + 1); d.tell.add(f); return () => { d.tell.delete(f); }; }, [d]);

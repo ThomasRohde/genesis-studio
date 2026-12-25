@@ -25,6 +25,7 @@
 .agent-decide { padding: 10px 12px; border-top: 1px solid var(--line); } .agent-decide > p:first-child:not(.actions) { margin-bottom: 8px; max-height: 30vh; overflow-y: auto; white-space: pre-line; } .agent-decide .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .agent-decide.review { background: #343434; }
 .agent-composer { padding: 10px 12px 12px; border-top: 1px solid var(--line); } .agent-composer textarea { display: block; width: 100%; height: auto; min-height: 58px; resize: vertical; padding: 6px 8px; }
+.agent-composer > p button { flex: none; white-space: nowrap; } .agent-composer > p .inline { overflow: hidden; }
 .agent-composer > p { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; } .agent-composer .inline { margin: 0; min-width: 0; }
 .agent-lamp { display: flex; align-items: center; gap: 8px; } .agent-lamp[aria-pressed=true] .lamp.on { background: #1a1a1a; }
 .agent-view > .sound-agent { flex: 1; min-height: 0; }

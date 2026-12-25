@@ -9,12 +9,13 @@ const NEAR_MS = 60_000;
 export const timeOf = (at: number): string => new Date(at).toTimeString().slice(0, 5);
 export const span = (ms: number): string => { const m = Math.max(1, Math.round(ms / 60_000)), h = Math.round(m / 60); return m < 60 ? `${m} ${m === 1 ? 'minute' : 'minutes'}` : `${h} ${h === 1 ? 'hour' : 'hours'}`; };
 export interface Status { readonly text: string; readonly tone: 'off' | 'on' | 'wait' }
-export function statusOf(v: Pick<WorkView, 'round' | 'paused' | 'status' | 'seen' | 'listening' | 'tasks'> | null, name: string | null = null, now = Date.now()): Status {
+export function statusOf(v: Pick<WorkView, 'round' | 'paused' | 'status' | 'seen' | 'listening' | 'tasks'> | null, name: string | null = null, now = Date.now(), ended = false): Status {
   if (!v) return { text: 'No connection to the host', tone: 'off' };
   if (v.paused !== null) return { text: `Paused by you at ${timeOf(v.paused)}`, tone: 'wait' };
-  const the = name ?? 'The agent', near = v.listening > 0 || (v.seen !== null && now - v.seen < NEAR_MS);
+  const the = name ?? 'The agent', near = v.listening > 0 || (!ended && v.seen !== null && now - v.seen < NEAR_MS);
   if (!v.round) return near ? { text: v.tasks.length ? `${the} is about to take your task` : `${name ?? 'An agent'} waits for a task`, tone: 'on' } : { text: v.tasks.length ? 'Your task waits for an agent' : 'No agent is connected', tone: v.tasks.length ? 'wait' : 'off' };
   if (v.status === 'review') return { text: `${the} asks you to look`, tone: 'wait' };
+  if (ended) return { text: `${the} has ended its work`, tone: 'wait' };
   const quiet = now - Math.max(v.seen ?? 0, v.round.at);
   return quiet > QUIET_MS && v.listening === 0 ? { text: `No sign of ${name ?? 'the agent'} for ${span(quiet)}`, tone: 'wait' } : { text: `${the} works`, tone: 'on' };
 }
