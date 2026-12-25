@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { SceneDocument } from '@genesis/sdk';
-import { keepPoster, keptPoster, markOf, posterSize, posterTime, type PosterStore } from '../src/ui/posters.ts';
+import { keepPoster, keptPoster, markOf, posterFile, posterSize, posterTime, type PosterStore } from '../src/ui/posters.ts';
 
 const store = (): PosterStore => { const m = new Map<string, string>(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, v); } }; };
 const scene = { name: 'a', duration: 10, fps: 24, nodes: [] } as unknown as SceneDocument;
@@ -19,6 +19,12 @@ test('a changed scene needs a new poster', () => {
   keepPoster(s, 'scene.a', { of: markOf(scene), url: 'data:image/webp;base64,x' });
   expect(keptPoster(s, 'scene.a')?.of).toBe(markOf({ ...scene }));
   expect(keptPoster(s, 'scene.a')?.of).not.toBe(markOf({ ...scene, duration: 11 }));
+});
+test('the file of a poster has the mark of its scene, and a last digit does not matter', () => {
+  const at = (x: number): SceneDocument => ({ ...scene, nodes: [{ id: 'n', generator: 'g@1', params: { x } }] }) as unknown as SceneDocument;
+  expect(posterFile(at(Math.SQRT2))).toBe(posterFile(at(Math.SQRT2 + 3e-16)));
+  expect(posterFile(at(1.5))).not.toBe(posterFile(at(1.6)));
+  expect(posterFile(scene, true)).toMatch(/^a\.[a-z0-9]+\.large\.webp$/);
 });
 test('a store that is full or holds something else does no harm', () => {
   const full: PosterStore = { getItem: () => '{"url":"javascript:1"}', setItem: () => { throw new Error('full'); } };

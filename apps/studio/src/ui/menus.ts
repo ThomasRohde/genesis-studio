@@ -48,7 +48,7 @@ export function menusOf(s: Session, { app, text, ask, save, start, leave, pickFi
     { id: 'file', name: 'File', letter: 'f', groups: [
       { items: [
         { name: 'Start page', title: 'All scenes and projects with a picture, and how to work with an agent', run: start },
-        { name: 'New scene', run: () => leave(() => { s.blank(); views.show('library'); }) },
+        { name: 'New scene', run: () => leave(() => { s.blank(); views.show('picture'); }) },
         { name: 'Projects', title: 'Open, copy or remove what you saved, with its earlier versions', run: () => ask({ what: 'projects' }) },
         ...(s.token ? [{ name: 'Bring in a project', title: 'A .genesis file. You can also drop it on the picture.', off: bringing(s).busy !== null, run: pickFile }] : []),
       ] },

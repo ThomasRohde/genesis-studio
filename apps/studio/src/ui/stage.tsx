@@ -6,6 +6,8 @@ import { add, sub, type CameraPose, type Vec3 } from '@genesis/sdk';
 import { notInPreview } from '@genesis/render';
 import type { Session } from './session.ts';
 import { tidy } from '../code/graph.ts';
+import { FirstStep } from './ask.tsx';
+import { onPictureBack } from './living.tsx';
 import { besides, carry, grainOf, handlesOf, labelFor, markOf, moveTo, spotOf, startOf, type Handle, type Way } from './handles.ts';
 import { dolly, fly, look, orbit, poseOf } from './view.ts';
 
@@ -115,6 +117,7 @@ export function Stage({ session }: { session: Session }): JSX.Element {
   // A canvas loses its GPU context when its panel moves to another window, so each window gets a new one.
   const [move, setMove] = useState(0);
   useEffect(() => s.attach(canvas.current!), [s, move]);
+  useEffect(() => onPictureBack(() => setMove((n) => n + 1)), []);
   useEffect(() => { let home = canvas.current!.ownerDocument; return s.onTick(() => { const now = canvas.current?.ownerDocument; if (now && now !== home) { home = now; setMove((n) => n + 1); } }); }, [s]);
   useEffect(() => {
     const el = area.current!, fit = (): void => { const r = el.getBoundingClientRect(), pad = s.presenting ? 0 : 24, w = Math.min(r.width - pad, (r.height - pad - (valued && !s.presenting ? 2 * KEY : 0)) * ratio); setBox({ w: Math.max(64, w), h: Math.max(36, w / ratio) }); };
@@ -161,6 +164,7 @@ export function Stage({ session }: { session: Session }): JSX.Element {
     {handles && !s.playing && !s.presenting && !s.waiting && <Handles s={s} w={box.w} h={box.h} wheel={wheel} />}
     <Value s={s} />
     <ModelDrop session={s} />
+    <FirstStep session={s} />
     {s.comparing && <div class="notice before" role="status"><p>The scene as it was before this round of work</p><button onClick={() => s.compare(null)}>Show it as it is now</button></div>}
     <p class="readout"><span ref={read} /><span>{handles && !s.playing ? 'Drag a handle along the ground, Shift to raise it' : s.free ? 'Drag to orbit, right button to turn, Shift to slide, W A S D to fly' : s.orbit ? 'Drag to orbit, Shift to raise, wheel to move closer' : 'Drag to look around'}</span></p>
     {s.waiting && s.problems.length === 0 && <p class="waiting" role="status">Preparing the picture. A large scene takes a few seconds the first time.</p>}

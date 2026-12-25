@@ -1,0 +1,22 @@
+/* What do you want to make? On the start page it is the largest thing beside the picture, and in a new scene it lies small over it. */
+.wish { display: grid; gap: 12px; max-width: 480px; }
+.wish :is(h1, h2) { font-weight: 600; line-height: 1.08; text-wrap: balance; }
+.wish textarea { font: inherit; font-size: 14px; line-height: 1.45; height: auto; padding: 10px 12px; resize: none; background: #1b1b1bd9; box-shadow: inset 0 0 0 1px #ffffff24; } .wish textarea::placeholder { color: #9d9d9d; } .wish textarea:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ink); }
+.wish-row { display: flex; align-items: start; gap: 8px; } .wish .agent-choice > select { flex: 0 1 180px; } .wish-row .main { margin-left: auto; } p.wish-row .main { margin-left: 0; }
+.wish-ideas { display: grid; gap: 8px; justify-items: start; } .wish-ideas p { color: #c4c4c4; } .wish-ideas ul { display: flex; flex-wrap: wrap; gap: 6px; }
+.wish-ideas li button { height: auto; min-height: 28px; padding: 5px 11px; text-align: left; background: #333333d9; } .wish-ideas li button:hover:not(:disabled) { background: #505050; }
+.wish .error { color: var(--alarm); }
+.wish-agents { display: grid; gap: 6px; } .wish-agents li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 8px 8px 14px; background: #2a2a2ad9; border-radius: 3px; } .wish-agents b { font-size: 15px; font-weight: 600; }
+.wish-steps { display: grid; gap: 3px; padding-left: 20px; list-style: decimal; color: #c4c4c4; }
+
+.wish.large { max-width: 580px; gap: 16px; font-size: 15px; } .wish.large h1 { font-size: clamp(34px, 4.2vw, 60px); margin-bottom: 4px; } .wish.large > p { line-height: 1.5; max-width: 52ch; }
+.wish.large textarea { font-size: 17px; padding: 14px 16px; border-radius: 4px; } .wish.large .wish-row > .agent-choice > :is(select, button), .wish.large .wish-row > button { height: 36px; padding: 0 18px; font-size: 15px; } .wish.large .agent-choice > select { padding-left: 14px; }
+.wish.large .wish-ideas li button { min-height: 34px; padding: 7px 14px; font-size: 14px; }
+
+/* A low bar under the plinth, so that the new scene stays in sight. */
+.first-step { place-self: end center; z-index: 1; position: relative; width: min(780px, calc(100% - 24px)); margin-bottom: 12px; padding: 14px 16px; background: #232323ee; border-radius: 4px; box-shadow: 0 10px 40px #0007; } .first-step p { margin: 0; }
+.first-step > .wish-row { position: absolute; top: 10px; right: 12px; }
+.first-step .wish { max-width: none; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; } .first-step .wish > .wish-row > * { margin-top: 5px; } .first-step .wish > .wish-row { width: 330px; } .first-step .wish > :not(textarea, .wish-row) { grid-column: 1 / -1; } .first-step h2 { font-size: 17px; line-height: 26px; } .first-step textarea { padding-block: 8px; }
+.first-step .wish-ideas { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .first-step .wish-ideas p { display: none; } .first-step .wish-ideas ul { display: contents; } .first-step .wish-ideas li button { padding-inline: 8px; }
+@container (max-width: 640px) { .first-step .wish { grid-template-columns: minmax(0, 1fr); } .first-step > .wish-row { position: static; margin-top: 10px; } }
+@container (max-height: 420px) { .first-step .wish-ideas { display: none; } }

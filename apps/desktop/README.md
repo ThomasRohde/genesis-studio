@@ -10,6 +10,8 @@ pnpm check        # the types; the tests run with all others in the main folder
 pnpm folder       # out/installer/release/win-unpacked, to try it
 pnpm installer    # out/installer/release/Genesis-Studio-Setup-<version>.exe
 ```
+The build also draws the pictures of the start page on your graphics card. That takes about ten minutes after a change in a scene or in the code behind it, and nothing otherwise. `node build/posters.ts` draws them for the studio in a browser too, and `node build/stage.ts --no-posters` leaves them out for a trial.
+
 The first build downloads Node and FFmpeg from the addresses in `build/runtime.json` and checks their hashes. If the program of Electron is missing, run `node node_modules/electron/install.js` in this folder once.
 
 `GENESIS_APP_DATA` and `GENESIS_APP_FOLDER` lead the program to other folders. Set both for a test, so that it stays away from your own files.

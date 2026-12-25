@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { outside, WATCHED } from '../src/keep.ts';
 import { pack } from '../src/pack.ts';
 import { writeIcon } from './icon.ts';
+import { posters } from './posters.ts';
 
 /**
  * Puts together what the installer brings besides Electron, in `out/installer/studio`:
@@ -13,8 +14,9 @@ import { writeIcon } from './icon.ts';
  *
  *   node build/stage.ts                                          downloads Node and FFmpeg after build/runtime.json and checks their hashes
  *   node build/stage.ts --node <node.exe> --ffmpeg <folder>      takes programs that are here already, for a trial on this computer
+ *   node build/stage.ts --no-posters                             leaves out the pictures of the start page, for a trial without the graphics card
  */
-const { values: given } = parseArgs({ options: { node: { type: 'string' }, ffmpeg: { type: 'string' } } });
+const { values: given } = parseArgs({ options: { node: { type: 'string' }, ffmpeg: { type: 'string' }, 'no-posters': { type: 'boolean' } } });
 const ROOT = resolve(import.meta.dirname, '../../..'), OUT = join(ROOT, 'out/installer'), SOURCE = join(OUT, 'source'), STUDIO = join(OUT, 'studio'), PROJECT = join(OUT, 'project'), CACHE = join(OUT, 'cache'), LICENCES = join(STUDIO, 'licences');
 const say = (x: string): void => console.log(x);
 const run = (exe: string, args: string[], cwd = ROOT): string => execFileSync(exe, args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -100,6 +102,10 @@ if (/--enable-nonfree/.test(built)) throw new Error('this FFmpeg must not be giv
 const source = json<{ build: string; parts: { name: string; from: string; version: string }[] }>(join(import.meta.dirname, 'ffmpeg-sources.json'));
 if (source.build !== pins.ffmpeg.sha256) throw new Error('ffmpeg-sources.json belongs to another FFmpeg. Run node build/sources.ts list');
 writeFileSync(join(LICENCES, 'FFmpeg.txt'), `${version}\n\nGenesis Studio starts FFmpeg as a program of its own and is not linked with it. This build contains x264, x265 and many other libraries, and as a whole it is under the GNU General Public License, version 3.\n\nIts source: ${given.ffmpeg ? 'this is a trial with the FFmpeg of the computer that built it, and must not be published' : pins.ffmpeg.source}\nThe release of Genesis Studio also has the source of FFmpeg, x264 and x265 and the scripts of the build as files beside the installer. This is the exact source of every part, free for everybody:\n\n${source.parts.map((p) => `${p.name}\n  ${p.from}\n  ${p.version}`).join('\n')}\n\n${built}\n\n${readFileSync(licence, 'utf8')}`);
+
+// ---------------------------------------------------------------- pictures of the scenes
+// Drawn only when a scene or the code behind it changed since the last build, which then takes about ten minutes.
+if (given['no-posters']) say('without pictures for the start page. Not for other people'); else say(`${await posters(PROJECT, join(STUDIO, 'ffmpeg/ffmpeg.exe'))} pictures for the start page`);
 
 // ---------------------------------------------------------------- licences of the packages
 const LICENCE = /^(licen[cs]e|copying|notice|third.?party.?notices?|thirdpartynotices)([-.].*)?$/i, texts: string[] = [], bare: string[] = [];

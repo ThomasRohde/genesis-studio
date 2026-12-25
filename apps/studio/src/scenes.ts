@@ -30,6 +30,14 @@ await load();
 
 export interface SceneListing { name: string; title: string; description?: string }
 const listing = (d: SceneDocument): SceneListing => ({ name: d.name, title: d.title, ...(d.description ? { description: d.description } : {}) });
+/** The scenes that the studio shows first, in this order. */
+const SHOWN = ['perpetual-machine', 'infinite-cathedral', 'light-laboratory', 'perfect-order', 'world-engine', 'emergence', 'liquid-alchemy'];
+/** Other cuts of the same scenes, and one for judging materials and light. */
+const MORE = new Set(['emergence-lit-heart', 'emergence-vertical', 'perpetual-machine-vertical', 'calibration']);
+/** Splits scenes from source into those to look at and the rest. What the person or an agent wrote comes first. */
+export function sorted(scenes: readonly SceneListing[]): { main: SceneListing[]; more: SceneListing[] } {
+  return { main: scenes.filter((x) => !MORE.has(x.name)).sort((a, b) => SHOWN.indexOf(a.name) - SHOWN.indexOf(b.name)), more: scenes.filter((x) => MORE.has(x.name)) };
+}
 export const listScenes = (): SceneListing[] => [...store.all.values()].map((x) => listing(x.document)).sort((a, b) => a.name.localeCompare(b.name));
 export const brokenScenes = (): readonly BrokenScene[] => store.broken;
 export const isSaved = (name: string): boolean => store.all.get(name)?.saved ?? false;

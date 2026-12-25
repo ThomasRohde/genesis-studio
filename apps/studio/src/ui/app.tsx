@@ -51,7 +51,7 @@ export function App({ session }: Props): JSX.Element {
     {worked.current ? <Workspace session={s} onWindow={listen} /> : <div class="workspace" />}
     <Transport session={s} />
     {!start && !s.presenting && <Notice session={s} />}
-    {start && <Welcome session={s} leave={leave} onClose={() => { worked.current = true; setStart(false); }} />}
+    {start && <Welcome session={s} leave={leave} first={!worked.current} onClose={() => { worked.current = true; setStart(false); }} />}
     <Bringing session={s} leave={leave} />
     {ask && <ProjectDialogs key={ask.what} session={s} ask={ask} setAsk={setAsk} />}
     {exporting && <Export session={s} onClose={() => setExporting(false)} />}

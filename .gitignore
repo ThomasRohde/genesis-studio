@@ -5,6 +5,8 @@ out/
 models/.removed/
 packages/library/.removed/
 models/*.part
+# Drawn by the build of the desktop app, never committed.
+apps/studio/posters/
 *.log
 # Keys never belong here. The release key stays in the owner's home folder, see apps/desktop/README.md.
 *.pem

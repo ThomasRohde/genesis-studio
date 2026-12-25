@@ -5,7 +5,7 @@ import type { Page } from 'playwright-core';
 import type { SceneDocument } from '../../packages/sdk/src/index.ts';
 import { launchChrome, sandbox } from '../lab.ts';
 import { checkForeign } from './foreign.ts';
-import { menu, openScene } from './menus.ts';
+import { chooseScene, menu, openScene } from './menus.ts';
 import { report, type Report } from './report.ts';
 
 /** Pictures of the window on its way, to look at. */
@@ -45,17 +45,17 @@ export async function checkWindow(): Promise<Report> {
     // Start.
     const status = await ask<{ studio: string; origin: string }>('host.status');
     let page = await enter(status.studio), began = performance.now();
-    const cards = await page.locator('.welcome main li').count(), pictures = page.locator('.welcome main li img');
+    const cards = await page.locator('.welcome .cards li').count(), pictures = page.locator('.welcome .cards img');
     const took: string[] = [];
     for (const end = Date.now() + 240_000; Date.now() < end && took.length < cards; await page.waitForTimeout(250)) {
-      const there = await page.locator('.welcome main li:has(img) b').allInnerTexts(), at = ((performance.now() - began) / 1000).toFixed(0);
+      const there = await page.locator('.welcome .cards li:has(img) b').allTextContents(), at = ((performance.now() - began) / 1000).toFixed(0);
       for (const name of there) if (!took.some((x) => x.startsWith(`${name} `))) took.push(`${name} ${at} s`);
     }
     const drawn = await pictures.count();
     expect(`the start page shows ${cards} scenes with a picture each`, cards > 5 && drawn === cards, `${drawn} pictures for ${cards} scenes`);
     r.notes.push(`  the pictures took ${((performance.now() - began) / 1000).toFixed(0)} s the first time: ${took.join(', ')}`);
     await pictureOf(page, '1-start');
-    await page.locator('.welcome').getByRole('button', { name: /^Calibration/ }).click();
+    await chooseScene(page, 'Calibration');
     let s = await until(page, (x) => x.name === 'calibration' && !x.waiting);
     expect('a scene opens from the start page and is drawn', s?.name === 'calibration' && !s.waiting && s.problems.length === 0 && (await page.locator('.welcome').count()) === 0, s);
 
@@ -174,7 +174,7 @@ export async function checkWindow(): Promise<Report> {
     const offer = page.locator('.welcome .notice button');
     await offer.waitFor({ timeout: 20_000 }).catch(() => undefined);
     await pictureOf(page, '4-again');
-    if (expect('  and offers the edits that were not saved', (await offer.count()) === 1, await page.locator('.welcome main').innerText())) {
+    if (expect('  and offers the edits that were not saved', (await offer.count()) === 1, await page.locator('.welcome header').innerText())) {
       await offer.click(); s = await until(page, (x) => x.key === 41, 20);
       expect('  they come back', s?.key === 41 && s.unsaved && (await page.locator('.welcome').count()) === 0, s);
     }

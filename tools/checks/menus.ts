@@ -8,5 +8,11 @@ export async function menu(page: Page, of: string, name: string): Promise<void> 
 /** Opens a scene from the start page. Unsaved edits bring a question first. */
 export async function openScene(page: Page, title: string): Promise<void> {
   await menu(page, 'File', 'Start page');
-  await page.locator('.welcome').getByRole('button', { name: new RegExp(`^${title}`) }).click();
+  await chooseScene(page, title);
+}
+/** Some scenes lie under a fold. */
+export async function chooseScene(page: Page, title: string): Promise<void> {
+  const card = page.locator('.welcome .cards button').filter({ has: page.locator('b', { hasText: new RegExp(`^${title}`) }) }).first(), fold = page.locator('.welcome details:not([open])').filter({ has: card });
+  if (await fold.count()) await fold.locator('summary').click();
+  await card.click();
 }
