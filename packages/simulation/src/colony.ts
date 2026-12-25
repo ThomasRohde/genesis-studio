@@ -86,7 +86,7 @@ export const colony = defineGenerator({
     const F = q.reactions - (q.reactions % 2);
     if (F !== q.reactions) context.report('warning', 'colony.reactions', `${q.reactions} reaction steps are odd, ${F} are used`);
     const cloud = await createCloud(store, { id: `cloud_${seed.toString(16)}`, count: n, min: [-half, -half, -half], max: [half, half, half], before: dt, after: context.shutterSeconds });
-    const agents = store.buffer('colony agents', n * 32), arranged = store.buffer('colony arranged', n * 32), grid = store.buffer('colony grid', G ** 3 * 20);
+    const agents = store.buffer('colony agents', n * 32), arranged = store.buffer('colony arranged', n * 32), grid = store.buffer('colony grid', G ** 3 * 16), firings = store.buffer('colony firings', G ** 3 * 4); // two, because one of 192³ cells would be larger than the 128 MB that every computer allows
     const raw = store.volume('colony flow raw', G, 'rgba16float'), flow = store.volume('colony flow', G, 'rgba16float');
     const marks = [0, 1].map((i) => store.volume(`colony marks ${i}`, G, 'rgba16float')), chem = [0, 1].map((i) => store.volume(`colony chemistry ${i}`, G, 'rg32float'));
     const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
@@ -133,11 +133,11 @@ export const colony = defineGenerator({
           run(pass, scatter, store.bind(scatter, slot(0), agents), A);
           for (const c of chem) run(pass, rest, device.createBindGroup({ layout: rest.getBindGroupLayout(0), entries: [{ binding: 0, resource: slot(0) }, { binding: 3, resource: c.createView() }] }), W, W, W);
           pass.end();
-          e.clearBuffer(grid);
+          e.clearBuffer(grid); e.clearBuffer(firings);
           const zero = e.beginComputePass(); // an empty grid gives an empty flow, and an empty flow then gives empty marks
-          run(zero, resolve, store.bind(resolve, slot(0), grid, marks[1], sampler, raw, marks[0]), W, W, W);
+          run(zero, resolve, store.bind(resolve, slot(0), grid, marks[1], sampler, raw, marks[0], firings), W, W, W);
           run(zero, blur, store.bind(blur, raw, sampler, flow), W, W, W);
-          run(zero, resolve, store.bind(resolve, slot(0), grid, flow, sampler, raw, marks[0]), W, W, W);
+          run(zero, resolve, store.bind(resolve, slot(0), grid, flow, sampler, raw, marks[0], firings), W, W, W);
           zero.end();
           device.queue.submit([e.finish()]);
         },
@@ -153,10 +153,10 @@ export const colony = defineGenerator({
             pass.end();
             encoder.copyBufferToBuffer(arranged, 0, agents, 0, n * 32);
           }
-          encoder.clearBuffer(grid);
+          encoder.clearBuffer(grid); encoder.clearBuffer(firings);
           const pass = encoder.beginComputePass({ label: 'colony step' });
-          run(pass, move, cached(`m${k}`, () => store.bind(move, slot(k), agents, grid, flow, marks[a], chem[0], sampler)), A);
-          run(pass, resolve, cached(`r${k}`, () => store.bind(resolve, slot(k), grid, marks[a], sampler, raw, marks[b])), W, W, W);
+          run(pass, move, cached(`m${k}`, () => store.bind(move, slot(k), agents, grid, flow, marks[a], chem[0], sampler, firings)), A);
+          run(pass, resolve, cached(`r${k}`, () => store.bind(resolve, slot(k), grid, marks[a], sampler, raw, marks[b], firings)), W, W, W);
           run(pass, blur, cached('b', () => store.bind(blur, raw, sampler, flow)), W, W, W);
           alive ||= s.inoculate(index * dt) > 0;
           for (let i = 0; alive && i < F; i++) run(pass, react, cached(`c${k}/${i % 2}`, () => store.bind(react, slot(k), chem[i % 2], marks[b], chem[1 - (i % 2)])), W, W, W);

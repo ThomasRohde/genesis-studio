@@ -42,6 +42,7 @@ export const MOVE = /* wgsl */ `${HEAD}
 @group(0) @binding(4) var marks: texture_3d<f32>;           // trail, firing mass, unused, mass, all blurred
 @group(0) @binding(5) var chem: texture_3d<f32>;            // substrate, activator
 @group(0) @binding(6) var smp: sampler;
+@group(0) @binding(7) var<storage, read_write> firings: array<atomic<i32>>;
 fn at(p: vec3f) -> vec3f { return p / (2.0 * u.half) + 0.5; }
 fn wave(p: vec3f) -> vec3f { return sin(p.yzx * vec3f(1.0, 1.13, 0.91) + u.time * vec3f(0.31, -0.23, 0.19)) + 0.6 * cos(p.zxy * 1.93 - u.time * vec3f(0.17, 0.29, -0.13)); }
 // Divergence-free, so wandering stirs the colony without compressing it.
@@ -115,10 +116,10 @@ fn slope(t: texture_3d<f32>, c: vec3f, pick: vec4f) -> vec3f {
   agents[g.x] = s;
 
   let cell = vec3u(clamp(at(s.p), vec3f(0.0), vec3f(0.9999)) * f32(u.grid));
-  let i = ((cell.z * u.grid + cell.y) * u.grid + cell.x) * 5u;
+  let i = ((cell.z * u.grid + cell.y) * u.grid + cell.x) * 4u;
   atomicAdd(&grid[i], i32(FIXED)); 
   atomicAdd(&grid[i + 1u], i32(round(s.h.x * FIXED))); atomicAdd(&grid[i + 2u], i32(round(s.h.y * FIXED))); atomicAdd(&grid[i + 3u], i32(round(s.h.z * FIXED)));
-  atomicAdd(&grid[i + 4u], select(0, i32(FIXED), firing));
+  atomicAdd(&firings[i / 4u], select(0, i32(FIXED), firing));
 }`;
 
 export const RESOLVE = /* wgsl */ `${HEAD}
@@ -127,14 +128,15 @@ export const RESOLVE = /* wgsl */ `${HEAD}
 @group(0) @binding(3) var smp: sampler;
 @group(0) @binding(4) var flow: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(5) var marks: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(6) var<storage, read> firings: array<i32>;
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) g: vec3u) {
   if (any(g >= vec3u(u.grid))) { return; }
-  let i = ((g.z * u.grid + g.y) * u.grid + g.x) * 5u; let k = 1.0 / (FIXED * u.per_cell);
+  let i = ((g.z * u.grid + g.y) * u.grid + g.x) * 4u; let k = 1.0 / (FIXED * u.per_cell);
   let mass = f32(grid[i]) * k;
   textureStore(flow, g, vec4f(f32(grid[i + 1u]) * k, f32(grid[i + 2u]) * k, f32(grid[i + 3u]) * k, mass));
   var blurred = vec4f(0.0); let c = (vec3f(g) + 0.5) / f32(u.grid); let e = 0.5 / f32(u.grid);
   for (var j = 0u; j < 8u; j++) { blurred += textureSampleLevel(old, smp, c + (vec3f(vec3u(j, j >> 1u, j >> 2u) & vec3u(1u)) * 2.0 - 1.0) * e, 0.0) * 0.125; }
-  let fresh = vec3f(f32(grid[i + 4u]), 0.0, f32(grid[i])) * k;
+  let fresh = vec3f(f32(firings[i / 4u]), 0.0, f32(grid[i])) * k;
   textureStore(marks, g, vec4f(blurred.r * exp(-u.decay * u.dt) + min(mass, 24.0) * u.deposit * u.dt, mix(blurred.yzw, fresh, 0.25)));
 }`;
 
