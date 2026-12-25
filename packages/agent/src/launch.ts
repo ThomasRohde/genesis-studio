@@ -12,7 +12,7 @@ import type { ProgramId } from './launch-commands.ts';
  * Starts Claude, Codex or Antigravity when a person presses the button, and stops what it started.
  *
  * An agent that nobody sits beside gets less than one in a terminal: only the MCP server of the studio, no shell, no files,
- * an empty folder to stand in, and none of the commands that a client asks a person about first (`forStarted`). Each program
+ * an empty folder to stand in, and of the commands that a client asks a person about first only those with an undo in the studio (`forStarted`). Each program
  * keeps its own permission checks. They allow this one server, and what they would ask about is refused.
  */
 export interface ProgramInfo { readonly id: ProgramId; readonly name: string; readonly installed: boolean; /** Why it cannot be started. */ readonly why?: string }
@@ -21,15 +21,18 @@ export interface LaunchState { readonly programs: readonly ProgramInfo[]; readon
 
 /** They end the work of somebody else, or open a window that nobody asked for. */
 const NOT_ALONE = new Set(['host.stop', 'job.cancel', 'studio.open']);
-/** Whether a started agent gets a command. It gets none that a client asks a person about first, because nobody is there to answer. */
-export const forStarted = (name: string, spec: object): boolean => !('by' in spec) && !('destroys' in spec) && !NOT_ALONE.has(name);
+/** They replace code, but the person sees each change as a step and can take it back, and a draft that does not work is never written. */
+const WITH_UNDO = new Set(['source.write', 'sound.write']);
+/** Whether a started agent gets a command. It gets no other that a client asks a person about first, because nobody is there to answer. */
+export const forStarted = (name: string, spec: object): boolean => !('by' in spec) && (!('destroys' in spec) || WITH_UNDO.has(name)) && !NOT_ALONE.has(name);
 
 export const PROMPT = `You work in Genesis Studio through the tools of the MCP server genesis-studio. A person watches you in the studio window. They cannot answer you here, only through those tools.
 1. Call work_wait and take the waiting task with work_begin. If no task comes after two calls, end.
 2. Say with work_say what you do now. Give "why" with each scene_edit, in one short sentence for a person who does not know the names of nodes.
-3. Look at a render of your result before you call work_show. Never call it good without that.
-4. After work_show, call work_wait again. Answer each note with work_answer. If the answer is "paused", wait with work_wait and change nothing. Leave alone what the person holds.
-5. End when the person has decided and no task is left, or when work_wait has brought nothing new ten times in a row. Waiting uses up the person's allowance.`;
+3. If no generator makes what the person asked for, write one. Read source_guide first, then use source_write. That is what this studio is for, so do not settle for something that only looks a little like it.
+4. Look at a render of your result before you call work_show. Never call it good without that.
+5. After work_show, call work_wait again. Answer each note with work_answer. If the answer is "paused", wait with work_wait and change nothing. Leave alone what the person holds.
+6. End when the person has decided and no task is left, or when work_wait has brought nothing new ten times in a row. Waiting uses up the person's allowance.`;
 
 interface Server { readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> }
 interface Program {
@@ -87,7 +90,7 @@ export const cleanEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => Object.fr
 const plain = (x: string): string => { let t = x; try { const m = JSON.parse(x) as { error?: { message?: string } }; t = m.error?.message ?? x; } catch { /* plain already */ } return t.replace(/\u001b\[[0-9;]*m/g, '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 400); };
 export function reasonOf(p: Pick<Program, 'name' | 'shell'>, said: string): string {
   if (/\/login|not logged in|log ?in required|unauthori[sz]ed|\b401\b|authentication|auth_required|sign in/i.test(said)) return `${p.name} is not signed in. Open a terminal, run ${p.shell}, sign in there and start it again.`;
-  if (/usage limit|rate.?limit|quota|\b429\b|limit reached/i.test(said)) return `The usage limit of your ${p.name} account is reached. ${plain(said)}`;
+  if (/usage limit|rate.?limit|quota|\b429\b|limit reached/i.test(said)) { const when = /try again (?:at|in|after|on) ([^."]{3,60})/i.exec(plain(said))?.[0]; return `The usage limit of your ${p.name} account is reached.${when ? ` You can ${when[0].toLowerCase()}${when.slice(1).trim()}.` : ''}`; }
   return plain(said) || `${p.name} ended without a reason.`;
 }
 

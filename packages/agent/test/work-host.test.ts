@@ -32,17 +32,20 @@ const exposure = (value: number): SceneEdit[] => [{ op: 'set-grade', value: { ex
 describe('an agent works while a person watches', () => {
   type Reply = { ok: boolean; result: never; diagnostics: { code: string; message: string }[] };
   interface Page { ws: WebSocket; engine: Engine; view: View; id: string; ticket: string; events: string[] }
-  let box: ReturnType<typeof sandbox>, host: ChildProcess, at: { port: number; token: string }, log = '', w: Page;
-  const window = async (id?: string, engine = engineOf(), view = new View(engine)): Promise<Page> => {
+  let box: ReturnType<typeof sandbox>, host: ChildProcess, at: { port: number; token: string }, log = '', w: Page, render: Page;
+  let libraries = 0;
+  /** What a page without a graphics card cannot do itself: every draft passes, and new code is there at once. */
+  const stand: Record<string, () => unknown> = { 'page.trial': () => ({ problems: [], alone: [], skipped: [] }), 'page.library': () => ++libraries };
+  const window = async (id?: string, engine = engineOf(), view = new View(engine), role = 'studio'): Promise<Page> => {
     const p = { engine, view, id: '', ticket: '', events: [] as string[] } as unknown as Page, run = createExecutor(engine, '', view);
-    p.ws = new WebSocket(`ws://127.0.0.1:${at.port}/genesis/bridge?role=studio&token=${at.token}${id ? `&window=${id}` : ''}`, { origin: `http://127.0.0.1:${at.port}` });
+    p.ws = new WebSocket(`ws://127.0.0.1:${at.port}/genesis/bridge?role=${role}&token=${at.token}${id ? `&window=${id}` : ''}`, { origin: `http://127.0.0.1:${at.port}` });
     await new Promise<void>((done, no) => {
-      p.ws.on('error', no); p.ws.on('open', () => p.ws.send(JSON.stringify({ ready: {} })));
+      p.ws.on('error', no); p.ws.on('open', () => { p.ws.send(JSON.stringify({ ready: {} })); if (role === 'render') setTimeout(done, 100); });
       p.ws.on('message', (raw) => void (async () => {
         const m = JSON.parse(String(raw)) as { event?: string; data: string; id: string; method: string; params: never; notes: object };
         if (m.event === 'window') p.id = m.data; else if (m.event === 'ticket') { p.ticket = m.data; done(); } else if (m.event) p.events.push(m.event);
         if (m.event) return;
-        try { const { result, ...left } = await run(m.method, m.params, m.notes); p.ws.send(JSON.stringify({ id: m.id, reply: { ok: true, result }, ...left })); } catch (e) { p.ws.send(JSON.stringify({ id: m.id, reply: { ok: false, diagnostics: toDiagnostics(e) } })); }
+        try { const { result, ...left } = stand[m.method] ? { result: stand[m.method]() } : await run(m.method, m.params, m.notes); p.ws.send(JSON.stringify({ id: m.id, reply: { ok: true, result }, ...left })); } catch (e) { p.ws.send(JSON.stringify({ id: m.id, reply: { ok: false, diagnostics: toDiagnostics(e) } })); }
       })());
     });
     return p;
@@ -62,15 +65,14 @@ describe('an agent works while a person watches', () => {
     for (let i = 0; i < 240 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 250));
     if (!existsSync(file)) throw new Error(`the host did not start: ${log.slice(-600)}`);
     at = JSON.parse(readFileSync(file, 'utf8')) as typeof at;
-    w = await window(); await w.view.open('calibration');
+    render = await window(undefined, undefined, undefined, 'render'); w = await window(); await w.view.open('calibration');
   }, 120_000);
   afterEach(async () => { await call(w, 'work.pause', { on: false }); if ((await state()).round) await good(w, 'work.decide', { keep: false }); await w.view.open('calibration'); });
-  afterAll(async () => { w?.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); }, 120_000);
+  afterAll(async () => { w?.ws.close(); render?.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); }, 120_000);
 
   it('takes a task, shows its steps with reasons, and the person takes it all back', async () => {
     const before = light(), waits = good<{ tasks: { task: number }[] }>('codex-1', 'work.wait', { since: (await state()).news, seconds: 20 });
-    await new Promise((r) => setTimeout(r, 300));
-    expect((await state()).listening).toBe(1);
+    await expect.poll(async () => (await state()).listening, { timeout: 15_000 }).toBe(1);
     await good(w, 'work.ask', { text: 'Brighter, please', about: { scene: 'calibration' } });
     const { tasks } = await waits;
     await good('codex-1', 'work.begin', { task: tasks[0].task });
@@ -82,7 +84,7 @@ describe('an agent works while a person watches', () => {
     await good(w, 'work.decide', { keep: false });
     expect([light(), (await state()).past.at(-1)?.verdict]).toEqual([before, 'undone']);
     expect(w.engine.timeline.entries.at(-1)?.author).toBe('you');
-  });
+  }, 30_000);
   it('stops at a pause, for every agent in a window, and only a person can lift it', async () => {
     await good('a', 'scene.get'); await good(w, 'work.pause', { on: true });
     expect([await code('a', 'scene.edit', { edits: exposure(1) }), await code('b', 'scene.edit', { edits: exposure(1) }), await code('a', 'source.write', { path: CODE, text: 'export {};\n', base: null })]).toEqual(['work.paused', 'work.paused', 'work.paused']);
@@ -98,8 +100,13 @@ describe('an agent works while a person watches', () => {
     await good('a', 'source.write', { path: CODE, text: 'export const a = 2;\n', base: one.hash, why: 'Two is better' });
     await good(w, 'work.revert', { step: 2 });
     expect(readFileSync(join(box.dir, CODE), 'utf8')).toBe('export const a = 1;\n');
-    expect(await code(w, 'work.revert', { step: 1 })).toBe('work.new-file');
-  });
+    expect(await code(w, 'work.revert', { step: 1 })).toBe('source.keep');
+    // A new generator has a folder of its own, and there the file goes again.
+    const made = 'packages/library/src/made/work-test.ts', list = (): string => readFileSync(join(box.dir, 'packages/library/src/made/index.ts'), 'utf8');
+    await good('a', 'source.write', { path: made, text: 'export const b = 1;\n', base: null, why: 'New generator' }); expect(list()).toContain('./work-test.ts');
+    await good(w, 'work.revert', { step: 3 });
+    expect([existsSync(join(box.dir, made)), list().includes('./work-test.ts')]).toEqual([false, false]);
+  }, 60_000); // the type checker reads the whole project first
   it('goes back to the first scene after another one was opened', async () => {
     await good('a', 'work.begin', { words: 'Look at the machine' }); await good('a', 'scene.open', { scene: 'perpetual-machine' });
     expect((await state()).steps).toMatchObject([{ kind: 'scene', scene: 'perpetual-machine' }]);

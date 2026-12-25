@@ -85,8 +85,9 @@ export const commands = {
   'source.read': { on: 'host', about: 'Text and hash of a source file.', input: z.object({ path: sourcePath }) },
   'source.check': { on: 'host', about: 'Type-checks a draft of a source file without saving it.', input: z.object({ path: sourcePath, text: draftText }) },
   'source.trial': { on: 'host', about: 'Bundles the library with a draft of one file, for the sandbox of the studio. The host does not run it.', input: z.object({ path: sourcePath, text: draftText }) },
+  'source.guide': { on: 'host', about: 'How to write a new generator: the steps, a whole example, the rules, and where to read on. Read it before you write code.', input: z.object({}) },
   'source.write': {
-    on: 'host', about: 'Writes a source file under scenes, packages/library/src or packages/simulation/src. The code runs at once in every open page, so check it first.', destroys: true,
+    on: 'host', about: 'Writes a source file under scenes, packages/library/src or packages/simulation/src. A new generator goes into packages/library/src/made/<name>.ts and is listed by itself. The draft is tried first: types, a run in a sandbox and the shader compiler. With an error nothing is written, and you get each problem with its line.', destroys: true,
     input: z.object({ path: sourcePath, text: draftText, why, base: z.string().nullable().describe('Hash from source.read. Null for a new file. A file that changed since is not overwritten.') }),
   },
   'generators.list': { on: 'page', about: 'Every generator with its summary.', input: z.object({ category: z.string().optional() }) },

@@ -5,6 +5,8 @@ import type { CommandInput, PageRender, PageRenderResult, RpcResult } from '@gen
 import type { Start } from '@genesis/agent/work';
 import { plainEdits } from '@genesis/agent/work-changes';
 import { findScene, listScenes } from './scenes.ts';
+import { runTrial, type Problem, type TrialBundle } from './ui/sandbox.ts';
+import { checkKernel } from './ui/shader.ts';
 
 /** What the host adds to a call. */
 export interface CallNotes {
@@ -35,6 +37,10 @@ export interface StudioView {
   /** An agent saved `document` under this name. */
   saved(document: SceneDocument, name: string, hash: string): void;
 }
+let libraries = 0;
+/** The library in this page was replaced. */
+export const libraryChanged = (): void => { libraries++; };
+const libraryStamp = (): number => performance.timeOrigin + libraries;
 interface Desk { history: History | null; clean: SceneDocument | null; told: SceneDocument | null }
 /** What a command leaves behind: its result, the name of the open scene, and in the render page the open scene itself when it changed, because a reload would lose it. */
 export interface Outcome { readonly result: unknown; readonly scene?: string; readonly desk?: { readonly document: SceneDocument; readonly unsaved: boolean } }
@@ -119,6 +125,14 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
     'page.standing': (): Start => ({ document: engine.document, project: view?.project ?? null, clean: view?.unsaved ? view.clean : null, unsaved: view?.unsaved ?? false }),
     'page.edit': ({ edits, label, author }: { edits: SceneEdit[]; label: string; author: string }) => { engine.edit(plainEdits(edits), author, label); return {}; },
     'page.restore': (start: Start) => { view?.restore?.(start); return {}; },
+    /** Tries a draft of the code in the sandbox and compiles its shaders. Nothing of it runs in this page. */
+    'page.trial': async ({ bundle, document: doc, text }: { bundle: TrialBundle; document: SceneDocument; text: string }) => {
+      const t = await runTrial(bundle, doc), problems: Problem[] = [...t.problems], all = [...t.programs];
+      if (!problems.some((p) => p.severity === 'error')) for (const k of t.kernels) for (const p of await checkKernel(engine.gpu.device, k.code, new Map(all.filter(([id]) => k.programs.includes(id))), text)) if (!problems.some((q) => q.message === p.message && q.line === p.line)) problems.push(p);
+      return { problems, alone: t.alone, skipped: t.skipped };
+    },
+    /** Another number after each change of the library, also after a reload. */
+    'page.library': () => libraryStamp(),
     'page.render': async (i: PageRender): Promise<PageRenderResult> => {
       const from = pick(i.scene, i.edits, i.document as SceneDocument | undefined);
       const doc = i.variation ? engine.variation(i.variation.seed, i.variation.amount, i.variation.nodes, from) : from;

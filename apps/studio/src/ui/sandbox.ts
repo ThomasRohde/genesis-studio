@@ -3,7 +3,7 @@ import type { TrialReport } from '../trial/report.ts';
 
 export interface TrialBundle { readonly path: string; readonly code: string; readonly map: { readonly sources: readonly string[]; readonly mappings: string } }
 export interface Problem { readonly severity: 'error' | 'warning'; readonly message: string; readonly line?: number; readonly column?: number; readonly endLine?: number; readonly endColumn?: number; /** The studio's own explanation. */ readonly say?: string; readonly hint?: string; readonly where?: string }
-export interface TrialResult { readonly problems: readonly Problem[]; readonly programs: ReadonlyMap<string, string>; readonly skipped: readonly string[]; readonly ms: number }
+export interface TrialResult { readonly problems: readonly Problem[]; readonly programs: ReadonlyMap<string, string>; readonly kernels: TrialReport['kernels']; readonly alone: readonly string[]; readonly skipped: readonly string[]; readonly ms: number }
 
 /**
  * Runs a bundled draft in a worker inside a sandboxed frame. The frame has no origin, so the draft sees neither the
@@ -26,7 +26,7 @@ export function runTrial(bundle: TrialBundle, document_: SceneDocument, limit = 
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.hidden = true;
-    const none = { programs: new Map<string, string>(), skipped: [], ms: 0 };
+    const none = { programs: new Map<string, string>(), kernels: [], alone: [], skipped: [], ms: 0 };
     const end = (r: TrialResult): void => { clearTimeout(timer); removeEventListener('message', hear); frame.remove(); resolve(r); };
     const hear = (e: MessageEvent): void => {
       if (e.source !== frame.contentWindow) return;
@@ -50,6 +50,7 @@ function judge(bundle: TrialBundle, r: TrialReport): TrialResult {
       return { severity: d.severity === 'error' ? 'error' : 'warning', message: text.split('\n')[0], ...(d.hint ? { hint: String(d.hint) } : {}), ...(d.path ? { where: String(d.path) } : {}), ...place(bundle, frames) };
     }),
     programs: new Map(list<{ id: string; wgsl: string }>(r.programs).filter((p) => typeof p?.id === 'string' && typeof p.wgsl === 'string').map((p) => [p.id, p.wgsl])),
+    kernels: list<TrialReport['kernels'][number]>(r.kernels).filter((k) => typeof k?.code === 'string' && k.code.length < 4_000_000).slice(0, 40).map((k) => ({ code: k.code, programs: list<string>(k.programs).map(String) })), alone: list<string>(r.alone).map(String),
     skipped: list<string>(r.skipped).map(String), ms: Number(r.ms) || 0,
   };
 }

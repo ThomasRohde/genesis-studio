@@ -7,9 +7,10 @@ import type { AddressInfo } from 'node:net';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { build, createServer as createVite, type Plugin } from 'vite';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
+import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument } from '@genesis/sdk';
 import { call, FROZEN, readState, ROOT, STATE_DIR, STATE_FILE, type HostState } from './client.ts';
 import { assertCodec, type Codec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
+import { guide, writeTried, type Pages } from './drafts.ts';
 import { Launcher } from './launch.ts';
 import { madeWith, Media, reveal } from './media.ts';
 import { makeReel, readReel } from './reel.ts';
@@ -18,7 +19,7 @@ import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './pn
 import { Projects } from './project.ts';
 import { isSketch, serveSketch } from './sketch.ts';
 import { isSoundPath, runSound, SoundDesk } from './sound.ts';
-import { bundleTrial, checkSource, listSource, locate, readSource, stopChecker, writeSource } from './source.ts';
+import { bundleTrial, checkSource, listSource, locate, readSource, removeMade, stopChecker, writeSource } from './source.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 import { Kept } from './kept.ts';
 import { WorkDesk, type Start } from './work.ts';
@@ -262,6 +263,7 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
   edit: async (w, edits, label, author) => { await askWindow(await windowOf(w), 'page.edit', { edits, label, author }); },
   open: async (w, start) => { await askWindow(await windowOf(w), 'page.restore', start); },
   changed: () => windows.tell('work', null),
+  remove: removeMade,
 }, ROOT);
 /** One pause for everything, whichever panel it was pressed in. Only commands of a person come here. */
 const pauseAll = (on: boolean): void => { work.pause(on); sound.pauseAll(on); };
@@ -298,6 +300,17 @@ const jobFor = async (id: string): Promise<RenderJob> => { const j = await rende
 /** Addresses only for a person's window. An agent opens the file by its path. */
 const withPictures = (list: { running: RenderJob[]; stopped: RenderJob[]; items: RenderItem[]; total: number }): object => ({
   ...list, running: list.running.map((j) => ({ ...j, ...(j.newest ? { thumb: media.address('thumb', j.newest) } : {}) })), items: list.items.map((x) => ({ ...x, thumb: media.address('thumb', x.files[0].path) })),
+});
+/** The pages that the code of an agent runs in: the render page, and the window where the agent works. */
+const pagesOf = (who: Caller): Pages => ({
+  trial: async (bundle, text) => {
+    let document: unknown;
+    try { document = await ask('page.document', {}, who); } catch { document = await ask('page.document', { scene: 'calibration' }, who); }
+    return (await send(await renderPage(), 'page.trial', { bundle, document, text }, who)) as Awaited<ReturnType<Pages['trial']>>;
+  },
+  libraries: async () => { const w = await windows.place(who, false); return Promise.all([await renderPage(), ...(w ? [w] : [])].map(async (p) => (await send(p, 'page.library', {}, who)) as number)); },
+  // An agent without an open scene has nothing that could break.
+  errors: async () => { try { return ((await ask('scene.validate', {}, who)) as { diagnostics: Diagnostic[] }).diagnostics.filter((d) => d.severity === 'error'); } catch (e) { return toDiagnostics(e).filter((d) => d.code !== 'scene.none'); } },
 });
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
   'host.status': async () => ({ name: process.env['GENESIS_HOST'] ?? 'dev', origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: windows.size > 0, windows: windows.list(), jobs: [...jobs.values()].map(report) }),
@@ -339,10 +352,16 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'source.read': async ({ path }) => readSource(path),
   'source.check': async ({ path, text }) => checkSource(path, text),
   'source.trial': async ({ path, text }) => bundleTrial(path, text),
-  'source.write': async ({ path, text, base }, { person }) => {
+  'source.guide': async () => guide(),
+  'source.write': async ({ path, text, base }, who) => {
+    const { person } = who;
     // The real path counts, so another spelling does not get around the rule.
     const at = locate(path, 'write').path;
-    if (!isSoundPath(at)) { const r = writeSource(path, text, base); say('source written', r.path); return r; }
+    if (!isSoundPath(at)) {
+      // A film that renders here would mix two versions of the code. The editor asks the person about it.
+      if (!person && [...jobs.values()].some((j) => j.state === 'running')) throw fail('source.busy', 'a film renders on this host, and new code would break it', 'wait until job.status says that it is done, and do something else meanwhile');
+      const r = person ? writeSource(path, text, base) : await writeTried(path, text, base, pagesOf(who)); say('source written', r.path); return r;
+    }
     if (!person) throw fail('source.sound', `${at} is sound code, and a person may have paused the work or hold a value in it`, 'an agent uses sound.write. In the studio, wait until the window is connected again and save once more. The text in the editor is still there');
     return sound.saved(at, text, base);
   },

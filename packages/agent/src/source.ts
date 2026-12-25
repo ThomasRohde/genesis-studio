@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, type Plugin } from 'vite';
@@ -19,6 +19,24 @@ const fail = (code: string, message: string, hint?: string): GenesisError => new
 const HOME = realpathSync.native(ROOT);
 const slashes = (p: string): string => p.replaceAll('\\', '/');
 const within = (folders: readonly string[], path: string): boolean => folders.some((f) => path.startsWith(`${f}/`));
+/** New generators live here, one file each. The host keeps the list of them, so nobody edits a shared file for a new one. */
+export const MADE = 'packages/library/src/made';
+const MADE_LIST = `${MADE}/index.ts`;
+const isMade = (path: string): boolean => path.startsWith(`${MADE}/`) && path !== MADE_LIST;
+/** The text of the list, for the files on disk and one more that is only a draft. */
+export function madeList(...drafts: readonly string[]): string {
+  const files = existsSync(join(HOME, MADE)) ? readdirSync(join(HOME, MADE)).filter((f) => isMade(`${MADE}/${f}`) && editable(`${MADE}/${f}`)) : [];
+  const names = [...new Set([...files, ...drafts.map((d) => d.slice(MADE.length + 1))])].sort();
+  return `// The studio writes this list when a file of this folder comes or goes. Do not edit it.\n${names.map((f) => `export * as ${f.slice(0, -3).replaceAll('-', '_')} from './${f}';\n`).join('') || 'export {};\n'}`;
+}
+const relist = (): void => { const full = join(HOME, MADE_LIST), text = madeList(); if (!existsSync(full) || readFileSync(full, 'utf8') !== text) writeFileSync(full, text); };
+/** Ids of the generators in a text. */
+const idsIn = (text: string): string[] => [...new Set([...text.matchAll(/^\s*id: '([a-z0-9-]+(?:\.[a-z0-9-]+)+)'/gm)].map((m) => m[1]))];
+/** The generators that a file defines, with their titles. */
+export function generatorsOf(path: string): { readonly id: string; readonly title: string }[] {
+  const text = readSource(path).text;
+  return idsIn(text).map((id) => ({ id, title: /\btitle: '((?:[^'\\]|\\.)+)'/.exec(text.slice(text.indexOf(`id: '${id}'`)))?.[1].replaceAll("\\'", "'") ?? id }));
+}
 export const hashOf = (text: string): string => createHash('sha256').update(text).digest('hex');
 const plain = (path: string): boolean => /^[A-Za-z0-9_][A-Za-z0-9_.-]*(\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*\.ts$/.test(path) && !path.includes('..');
 const editable = (path: string): boolean => within(WRITABLE, path) && !/\.(test|config|d)\.ts$/.test(path);
@@ -31,20 +49,24 @@ export function locate(path: string, intent: 'read' | 'write'): { full: string; 
   if (!exists && !existsSync(dirname(asked))) throw fail('source.missing', `there is no folder for ${path}`);
   const full = exists ? realpathSync.native(asked) : join(realpathSync.native(dirname(asked)), path.split('/').at(-1)!), real = slashes(relative(HOME, full));
   if (!plain(real) || !within(READABLE, real) || (intent === 'write' && !editable(real)) || (exists && !statSync(full).isFile())) throw outside();
+  if (intent === 'write' && real === MADE_LIST) throw fail('source.list', `${MADE_LIST} is kept by the studio`, 'write the file of the generator. The list follows');
+  if (intent === 'write' && isMade(real) && !/^[a-z][a-z0-9]*(-[a-z0-9]+)*\.ts$/.test(real.slice(MADE.length + 1))) throw fail('source.name', `${real.slice(MADE.length + 1)} is not a name for a file in ${MADE}`, 'small letters, digits and dashes, without folders, such as glass-jellyfish.ts');
   return { full, path: real, exists };
 }
 
+/** Nothing for a file that somebody removed a moment ago. */
+const there = <T>(f: () => T): T | null => { try { return f(); } catch (e) { if ((e as { code?: string }).code === 'ENOENT') return null; throw e; } };
 function* walk(folder: string): Generator<string> {
-  for (const e of readdirSync(join(HOME, folder), { withFileTypes: true })) {
+  for (const e of there(() => readdirSync(join(HOME, folder), { withFileTypes: true })) ?? []) {
     const path = `${folder}/${e.name}`;
     if (e.isDirectory() && !e.name.startsWith('.')) yield* walk(path); else if (e.isFile() && plain(path)) yield path;
   }
 }
 export interface SourceFile { readonly path: string; readonly writable: boolean; readonly bytes: number; readonly generators: readonly string[] }
 export function listSource(): SourceFile[] {
-  return READABLE.flatMap((f) => (existsSync(join(HOME, f)) ? [...walk(f)] : [])).map((path) => {
-    const text = readFileSync(join(HOME, path), 'utf8');
-    return { path, writable: editable(path), bytes: Buffer.byteLength(text), generators: path.startsWith('packages/') ? [...new Set([...text.matchAll(/^\s*id: '([a-z0-9-]+\.[a-z0-9-]+)'/gm)].map((m) => m[1]))] : [] };
+  return READABLE.flatMap((f) => (existsSync(join(HOME, f)) ? [...walk(f)] : [])).flatMap((path) => {
+    const text = there(() => readFileSync(join(HOME, path), 'utf8'));
+    return text === null ? [] : { path, writable: editable(path), bytes: Buffer.byteLength(text), generators: path.startsWith('packages/') ? idsIn(text) : [] };
   });
 }
 export function readSource(path: string): { path: string; text: string; hash: string; writable: boolean } {
@@ -61,8 +83,23 @@ export function writeSource(path: string, text: string, base: string | null): { 
   if (now !== base) throw fail('source.conflict', now === null ? `${path} was removed in the meantime` : `${path} changed on disk after you opened it`, 'open it again and repeat the edit');
   // The studio's editor sets this number while somebody drags. Every other render sees 0.
   if (/\bframe\s*\.\s*knob\b/.test(text)) throw fail('source.knob', `${path} reads frame.knob, which only the studio's editor sets`, 'write the number into the code');
-  writeFileSync(at.full, sized(text));
+  sized(text);
+  // The last one with an id wins in the library, so a new file could silently take the place of a generator that films use.
+  if (isMade(at.path)) for (const f of listSource()) { const id = f.path === at.path ? undefined : idsIn(text).find((x) => f.generators.includes(x)); if (id) throw fail('source.id', `${f.path} defines a generator "${id}" already`, 'give the new one another id, or change that file'); }
+  writeFileSync(at.full, text);
+  if (isMade(at.path)) relist();
   return { path: at.path, hash: hashOf(text) };
+}
+/** Removes a file that somebody made in the folder for new generators, if it still has the text with this hash. The caller keeps the text. */
+export function removeMade(path: string, hash: string): void {
+  const at = locate(path, 'write');
+  if (!isMade(at.path)) throw fail('source.keep', `${path} is not in ${MADE}, and the studio removes files only there`);
+  if (!at.exists) return;
+  if (hashOf(readFileSync(at.full, 'utf8')) !== hash) throw fail('source.conflict', `${path} changed on disk in the meantime`, 'look at it first');
+  // The list goes first, because a page that reads it must find every file in it.
+  const full = join(HOME, MADE_LIST), left = readFileSync(full, 'utf8').split('\n').filter((l) => !l.endsWith(`from './${at.path.slice(MADE.length + 1)}';`)).join('\n');
+  writeFileSync(full, left.includes('\nexport') ? left : `${left}export {};\n`);
+  unlinkSync(at.full);
 }
 
 // ---------------------------------------------------------------- types
@@ -174,6 +211,8 @@ function guard(path: string, text: string): Plugin {
       if (!importer) return null;
       if (importer.startsWith('\0') || INTERNAL.test(source)) return null;
       if (source === 'virtual:draft') return draft;
+      // A new file is not on disk yet.
+      if (source.startsWith('.') && slashes(join(dirname(importer), source)) === draft) return draft;
       const found = await this.resolve(source, importer, { skipSelf: true });
       if (!found || found.external) throw fail('source.import', `cannot find "${source}"`, `imported from ${slashes(relative(HOME, importer))}`);
       admit(found.id, importer);
@@ -181,8 +220,8 @@ function guard(path: string, text: string): Plugin {
     },
     load(id) {
       if (INTERNAL.test(id)) return null;
-      const real = admit(id);
-      const code = real === path ? text : real.startsWith('node_modules/') ? null : readFileSync(id, 'utf8');
+      const real = id === draft ? path : admit(id);
+      const code = real === path ? text : real === MADE_LIST && isMade(path) ? madeList(path) : real.startsWith('node_modules/') ? null : readFileSync(id, 'utf8');
       if (code !== null && META.test(code)) throw fail('source.import-meta', `${real} uses import.meta, which a draft may not use`);
       return code;
     },

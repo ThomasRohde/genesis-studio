@@ -110,6 +110,8 @@ A generator may offer an output `events` of type `events`: what its mechanism do
 
 ## Adding a generator
 
+[writing-generators.md](writing-generators.md) has a whole example. One file in `packages/library/src/made/` is listed by itself, which is the way for agents in the studio. For a generator that belongs to an area:
+
 1. Write it in `packages/library/src/<area>/<name>.ts` with `defineGenerator`.
 2. Add it to `packages/library/src/index.ts`.
 3. Use it in a scene under `scenes/`.

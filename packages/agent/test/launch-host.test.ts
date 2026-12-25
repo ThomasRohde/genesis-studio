@@ -31,7 +31,7 @@ describe('who may start an agent', () => {
       ws.on('message', (raw) => { const m = JSON.parse(String(raw)) as { event?: string; data: unknown }; if (m.event === 'ticket') { ticket = String(m.data); done(); } if (m.event === 'agents') events.push(m.data as LaunchState); });
     });
   }, 120_000);
-  afterAll(async () => { ws?.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); }, 30_000);
+  afterAll(async () => { ws?.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); }, 120_000);
 
   it('is only a studio window', async () => {
     const start = { program: 'claude' };
@@ -59,7 +59,7 @@ describe('who may start an agent', () => {
     };
     const [usual, started] = await Promise.all([tools({}), tools({ GENESIS_STARTED: '1' })]);
     const left = usual.filter((t) => !started.includes(t)).sort();
-    expect(left).toEqual(['host_stop', 'job_cancel', 'project_remove', 'project_save', 'sound_write', 'source_write', 'studio_open']);
+    expect(left).toEqual(['host_stop', 'job_cancel', 'project_remove', 'project_save', 'studio_open']);
     expect(started.some((t) => t.startsWith('agent_'))).toBe(false);
   }, 60_000);
 });

@@ -50,10 +50,10 @@ describe('what may be started', () => {
     expect(codex).toContain('mcp_servers.genesis-studio.args=["C:/a b/mcp.ts"]');
     expect(codex).toContain('mcp_servers.genesis-studio.env={GENESIS_AGENT="x-1",GENESIS_STARTED="1"}');
   });
-  it('gives a started agent no command that a client would ask about', () => {
+  it('gives a started agent the commands with an undo in the studio, and no other that a client would ask about', () => {
     const given = Object.entries(commands).filter(([n, c]) => forStarted(n, c)).map(([n]) => n);
-    expect(given).toEqual(expect.arrayContaining(['scene.edit', 'render.frame', 'source.read']));
-    for (const no of ['host.stop', 'job.cancel', 'studio.open', 'source.write', 'project.save', 'project.remove', 'sound.pause']) expect(given).not.toContain(no);
+    expect(given).toEqual(expect.arrayContaining(['scene.edit', 'render.frame', 'source.read', 'source.guide', 'source.write', 'sound.write']));
+    for (const no of ['host.stop', 'job.cancel', 'studio.open', 'project.save', 'project.remove', 'sound.pause']) expect(given).not.toContain(no);
   });
   it('does not hand over the session, the keys or the address of another agent', () => {
     const env = cleanEnv({ Path: 'p', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's', ANTHROPIC_BASE_URL: 'u', OPENAI_API_KEY: 'k', GEMINI_API_KEY: 'k', GENESIS_HOST: 'h', CODEX_HOME: 'c', CLAUDE_CONFIG_DIR: 'd' });
@@ -96,7 +96,8 @@ describe('a run', () => {
     launcher.start('claude');
     await until(() => !launcher.running);
     expect(launcher.state().run).toMatchObject({ state: 'failed', reason: 'Claude is not signed in. Open a terminal, run claude, sign in there and start it again.' });
-    expect(reasonOf(programs[1], 'You have hit your usage limit')).toMatch(/^The usage limit of your Codex account/);
+    expect(reasonOf(programs[1], 'You have hit your usage limit')).toBe('The usage limit of your Codex account is reached.');
+    expect(reasonOf(programs[1], 'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 26th, 2026 10:58 PM.')).toBe('The usage limit of your Codex account is reached. You can try again at Dec 26th, 2026 10:58 PM.');
   });
   it('stops with everything that it started, and a late exit changes nothing', async () => {
     const out = join(dir, 'pids.json');

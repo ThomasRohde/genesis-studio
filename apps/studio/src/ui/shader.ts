@@ -56,6 +56,10 @@ export function changedIn(scene: SceneValue, drafts: ReadonlyMap<string, string>
 /** Asks the compiler about the whole kernel and says where in the file each message belongs. Nothing runs. */
 export async function checkShader(device: GPUDevice, scene: SceneValue, drafts: ReadonlyMap<string, string>, file: string): Promise<Problem[]> {
   const next = withPrograms(scene, drafts), code = pathTracerWgsl(programsOf(next), (next.environment ?? DEFAULT_ENVIRONMENT) as Environment, implicitsOf(next), tracedOf(next), next.medium);
+  return checkKernel(device, code, drafts, file);
+}
+/** The same for a kernel that is put together already. */
+export async function checkKernel(device: GPUDevice, code: string, drafts: ReadonlyMap<string, string>, file: string): Promise<Problem[]> {
   device.pushErrorScope('validation');
   const module = device.createShaderModule({ label: 'draft', code });
   const [info] = await Promise.all([module.getCompilationInfo(), device.popErrorScope()]);

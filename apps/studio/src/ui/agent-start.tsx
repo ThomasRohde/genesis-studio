@@ -62,7 +62,7 @@ export function AgentStart({ session: s }: { session: Session }) {
       {works && <button title={`Ends ${run.name}. What it has changed stays, and you can still keep or undo it.`} onClick={() => { void s.call('agent.stop', {}).catch((e: unknown) => { d.problem = e instanceof Error ? e.message : String(e); draw((n) => n + 1); }); }}>Stop</button>}
     </div>
     {works && <p class="hint">{run.name} works for you and uses your {run.name} account.</p>}
-    {!works && failed && <p class="hint" role="alert">{failed} {chosen && <button class="link" onClick={() => void startChosen(s)}>Start {chosen.name} again</button>}</p>}
+    {!works && failed && <p class="hint" role="alert">{failed} {chosen && <button class="link" onClick={() => void startChosen(s)}>Start {chosen.name}{run?.program === chosen.id ? ' again' : ''}</button>}</p>}
     {!works && !failed && run && <p class="hint">{run.state === 'stopped' ? `You stopped ${run.name}.` : `${run.name} has finished.`}</p>}
   </div>;
 }

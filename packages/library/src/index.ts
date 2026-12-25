@@ -18,6 +18,7 @@ import { perfectOrder } from './order/ensemble.ts';
 import { daylightStudio } from './order/daylight.ts';
 import { simulationGenerators, VOICES } from '@genesis/simulation';
 import { worldGenerators } from './world/index.ts';
+import { madeGenerators } from './made.ts';
 
 export * from './surface/finishes.ts';
 export * from './surface/metals.ts';
@@ -30,4 +31,4 @@ export { perfectOrder, daylightStudio, VOICES };
 
 export const generators: readonly AnyGenerator[] = [waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, rayToStone, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera, framing, move, rackFocus, handheld, blendCameras, pathCamera, spectrumEngine, opticsLight, moveInScene];
 const orderGenerators: readonly AnyGenerator[] = [perfectOrder, daylightStudio];
-export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators, ...orderGenerators, ...simulationGenerators, ...worldGenerators);
+export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators, ...orderGenerators, ...simulationGenerators, ...worldGenerators, ...madeGenerators);

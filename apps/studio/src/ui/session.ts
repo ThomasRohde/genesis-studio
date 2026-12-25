@@ -4,6 +4,7 @@ import type { CookedScene, Engine } from '@genesis/runtime';
 import type { RpcResult } from '@genesis/agent';
 import type { Start } from '@genesis/agent/work';
 import { LOOKS, needsTracing, type FrameView, type Look } from '@genesis/render';
+import { libraryChanged } from '../bridge.ts';
 import { brokenScenes, findScene, isSaved, listScenes, onScenes } from '../scenes.ts';
 import { formatOf, nextFormat, ratioOf } from './format.ts';
 import { GuideLook, TRACED_LOOKS } from './guides.ts';
@@ -259,6 +260,7 @@ export class Session {
   /** New code for the generators. It waits for the picture that is being drawn, so that no picture mixes two versions. */
   async reloadLibrary(generators: readonly AnyGenerator[]): Promise<void> {
     await this.engine.exclusive(async () => { this.engine.registry.register(...generators); this.draft = null; this.engine.gpu.errors.length = 0; });
+    libraryChanged();
     this.problems = []; this.touched = performance.now(); this.changed();
   }
 
