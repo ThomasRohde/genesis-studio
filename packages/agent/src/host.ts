@@ -19,7 +19,7 @@ import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './pn
 import { Projects } from './project.ts';
 import { isSketch, serveSketch } from './sketch.ts';
 import { isSoundPath, runSound, SoundDesk } from './sound.ts';
-import { bundleTrial, checkSource, listSource, locate, readSource, removeMade, stopChecker, writeSource } from './source.ts';
+import { bundleTrial, checkSource, listSource, locate, MADE, readSource, removeMade, stopChecker, writeSource } from './source.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 import { Kept } from './kept.ts';
 import { WorkDesk, type Start } from './work.ts';
@@ -49,6 +49,8 @@ const sourceChanges: Plugin = { name: 'genesis:source-changes', hotUpdate: { ord
   if (this.environment.name !== 'client') return undefined;
   // A page that could not start knows none of its modules. It only needs to hear that something changed.
   this.environment.hot.send('genesis:source', {});
+  // A generator that was taken back has left the list already, so no page uses the file. Vite would reload every page for it.
+  if (file.includes(`/${MADE}/`) && modules.length > 0 && modules.every((m) => m.importers.size === 0)) return [];
   if (!/\/scenes\/.*\.scene\.(json|ts)$/.test(file)) return undefined;
   const next = new Set<(typeof modules)[number]>(), graph = this.environment.moduleGraph;
   for (const m of modules) {

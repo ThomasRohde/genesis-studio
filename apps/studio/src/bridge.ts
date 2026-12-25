@@ -38,6 +38,9 @@ export interface StudioView {
   saved(document: SceneDocument, name: string, hash: string): void;
 }
 let libraries = 0;
+let inspect = inspectCamera;
+// Without this line, a change of the library reloads the whole studio window, and the person loses the undo history.
+if (import.meta.hot) import.meta.hot.accept('@genesis/library', (next) => { if (next) inspect = (next as unknown as typeof import('@genesis/library')).inspectCamera; });
 /** The library in this page was replaced. */
 export const libraryChanged = (): void => { libraries++; };
 const libraryStamp = (): number => performance.timeOrigin + libraries;
@@ -113,7 +116,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
     'camera.inspect': async ({ scene, shot, edits }: CommandInput<'camera.inspect'>) => { const doc = pick(scene, edits); return engine.exclusive(async () => {
       const cooked = await engine.cook(0, doc), d = cooked.document, shots = d.shots.filter((s) => !shot || s.id === shot);
       if (!shots.length) throw new GenesisError({ severity: 'error', code: 'shot.unknown', message: `there is no shot "${shot}"`, hint: `shots: ${d.shots.map((s) => s.id).join(', ')}` });
-      return Object.fromEntries(shots.map((s) => [s.id, inspectCamera((t) => cooked.pose(s, t), s.start, s.end, d.fps, d.metresPerUnit, d.loop && d.shots.length === 1)]));
+      return Object.fromEntries(shots.map((s) => [s.id, inspect((t) => cooked.pose(s, t), s.start, s.end, d.fps, d.metresPerUnit, d.loop && d.shots.length === 1)]));
     }); },
     'generators.list': ({ category }: CommandInput<'generators.list'>) => engine.registry.list().filter((g) => !category || g.category === category).map((g) => ({ id: g.id, version: g.version, category: g.category, title: g.title, summary: g.summary, temporal: g.temporal })),
     'generators.describe': ({ id }: CommandInput<'generators.describe'>) => engine.registry.describe(engine.registry.resolve(id)),
