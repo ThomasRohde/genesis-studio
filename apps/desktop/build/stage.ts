@@ -115,6 +115,13 @@ if (bare.length) say(`without a licence text: ${bare.join(', ')}`);
 mkdirSync(join(STUDIO, 'app'));
 for (const f of ['clean.ts', 'layout.ts', 'keep.ts', 'pack.ts', 'place.ts']) copyFileSync(join(import.meta.dirname, '../src', f), join(STUDIO, 'app', f));
 
+// ---------------------------------------------------------------- no secrets
+// Whatever way a private key came here, it must not go to other people.
+for (const [root, list] of [[PROJECT, files(PROJECT)], [STUDIO, files(STUDIO)], [join(import.meta.dirname, '../src'), files(join(import.meta.dirname, '../src'))]] as const) for (const f of list) {
+  if (/(^|\/)(node|ffmpeg|node_modules)\//.test(f)) { if (/\.(pem|key|p12|pfx)$/i.test(f)) throw new Error(`${f} looks like a key`); continue; }
+  if (/\.(pem|key|p12|pfx)$/i.test(f) || /-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(readFileSync(join(root, f), 'latin1'))) throw new Error(`${f} has a private key in it. Nothing was built`);
+}
+
 // ---------------------------------------------------------------- what the app compares with
 const shipped: Record<string, string> = {}, all = createHash('sha256');
 for (const f of [...files(PROJECT)].sort()) { if (f.startsWith('node_modules/')) continue; const h = sha(join(PROJECT, f)); all.update(`${f}\0${h}\0`); if (WATCHED.some((w) => f.startsWith(`${w}/`)) && outside(f) !== null) shipped[f] = h; }
