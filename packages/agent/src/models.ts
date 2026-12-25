@@ -4,7 +4,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { join } from 'node:path';
 import { MODEL_ID, MODEL_LIMITS, readInfo, type ModelInfo } from '@genesis/geometry/model';
 import { GenesisError, toDiagnostics, type Diagnostic } from '@genesis/sdk';
-import { ROOT } from './client.ts';
+import { closedOff, ROOT } from './client.ts';
 import { unpackFiles } from './model-files.ts';
 
 /**
@@ -82,7 +82,7 @@ export class Models {
 /** The process may read the code and nothing else: no files to write, no network, no programs, no environment. */
 function convert(body: Uint8Array): Promise<Buffer<ArrayBuffer>> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--permission', ...['packages', 'node_modules', 'package.json'].map((p) => `--allow-fs-read=${join(ROOT, p)}`), '--max-old-space-size=2048', '--no-warnings', join(ROOT, 'packages/agent/src/model-worker.ts')], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: process.env['SystemRoot'] ? { SystemRoot: process.env['SystemRoot'] } : {} });
+    const child = spawn(process.execPath, [...closedOff('packages', 'node_modules', 'package.json'), '--max-old-space-size=2048', '--no-warnings', join(ROOT, 'packages/agent/src/model-worker.ts')], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: process.env['SystemRoot'] ? { SystemRoot: process.env['SystemRoot'] } : {} });
     const out: Buffer[] = [], err: Buffer[] = [], timer = setTimeout(() => { child.kill(); reject(fail('model.slow', `the file could not be read within ${LIMIT_MS / 1000} s`, 'reduce it in the program that it comes from, then bring it in again')); }, LIMIT_MS);
     child.stdout.on('data', (d: Buffer) => out.push(d)); child.stderr.on('data', (d: Buffer) => { if (err.length < 64) err.push(d); });
     child.stdin.on('error', () => undefined); child.on('error', (e) => { clearTimeout(timer); reject(e); });

@@ -3,7 +3,7 @@
 Procedural graphics and cinematic production on WebGPU, for people and coding agents. Everything that comes with it is made by code: no models, no textures, no pictures. You can bring in 3D models of your own.
 
 ## What you need
-- Node 24 or newer
+- Node 25 or newer
 - pnpm 11 (`npm install -g pnpm@11`)
 - Chrome with WebGPU, and a real graphics card. There is no fallback without WebGPU. If Chrome is not in its usual place, set `GENESIS_CHROME` to its program file.
 - ffmpeg on the path, only for video

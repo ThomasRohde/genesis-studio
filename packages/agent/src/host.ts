@@ -103,8 +103,9 @@ const pending = new Map<string, { ws: WebSocket; agent: string | null; resolve: 
 const uploads = new Map<string, (b: Buffer) => void>();
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 });
 
-http.on('upgrade', (q, socket, head) => {
-  if (q.headers.host !== `127.0.0.1:${port}`) { socket.destroy(); return; }
+// Before Vite, which answers some questions of other sites on its own socket.
+http.prependListener('upgrade', (q, socket, head) => {
+  if (q.headers.host !== `127.0.0.1:${port}` || (q.headers.origin !== undefined && q.headers.origin !== origin)) { socket.destroy(); return; }
   const url = new URL(q.url ?? '/', origin);
   if (url.pathname !== '/genesis/bridge') return; // Vite's own socket
   if (q.headers.host !== `127.0.0.1:${port}` || q.headers.origin !== origin || !sameToken(url.searchParams.get('token'))) { socket.destroy(); return; }
@@ -607,6 +608,13 @@ async function run(method: string, params: unknown, who: Caller): Promise<RpcRes
 }
 
 // ---------------------------------------------------------------- http
+/**
+ * Generators and scenes run in the page of the studio, and somebody else may have written them. So the page talks to this host only, loads
+ * code from nowhere else, and no other site shows it in a frame. The trial of a draft inherits these rules and has narrower ones of its own.
+ */
+const POLICY = [`connect-src 'self' ws://127.0.0.1:${port} data: blob:`, "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:", "worker-src 'self' blob:", "img-src 'self' data: blob:", "media-src 'self' data: blob:", "font-src 'self' data:", `frame-src http://*.localhost:${port}`, "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].join('; ');
+/** A browser says when another site caused a request, also where it names no origin, as for a picture. Only the page itself may be opened from elsewhere. The command line says nothing here, and shows the token. */
+const fromElsewhere = (q: IncomingMessage): boolean => { const site = q.headers['sec-fetch-site']; return site !== undefined && site !== 'same-origin' && site !== 'none' && !(q.method === 'GET' && q.url === '/' && q.headers['sec-fetch-mode'] === 'navigate' && q.headers['sec-fetch-dest'] === 'document'); };
 const sameToken = (given: string | null | undefined): boolean => sameSecret(given, token);
 const read = async (q: IncomingMessage, limit: number): Promise<Buffer> => {
   const parts: Buffer[] = [];
@@ -624,11 +632,13 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
   try {
     // The origins of sketches come first and never fall through to anything below. A frozen host has no editor, so it has no sketches.
     if (isSketch(q.headers.host, port) && !FROZEN) { await serveSketch(q, r, origin); return; }
-    if (q.headers.host !== `127.0.0.1:${port}` || (q.headers.origin !== undefined && q.headers.origin !== origin)) { send(403, { error: 'wrong host or origin' }); return; }
+    if (q.headers.host !== `127.0.0.1:${port}` || (q.headers.origin !== undefined && q.headers.origin !== origin) || fromElsewhere(q)) { send(403, { error: 'wrong host or origin' }); return; }
     const url = new URL(q.url ?? '/', origin);
     if (!url.pathname.startsWith('/genesis/')) {
-      // A sketch must not send its frame to another site, and the address of the studio holds the token.
-      r.setHeader('content-security-policy', `frame-src http://*.localhost:${port}`); r.setHeader('referrer-policy', 'no-referrer');
+      // Vite would start an editor on this computer for anybody who asks.
+      if (/^\/+__open-in-editor/i.test(decodeURI(url.pathname))) { send(404, { error: 'not found' }); return; }
+      // The address of the studio holds the token.
+      r.setHeader('content-security-policy', POLICY); r.setHeader('referrer-policy', 'no-referrer'); r.setHeader('x-content-type-options', 'nosniff');
       servePage(q, r); return;
     }
     if (url.pathname.startsWith('/genesis/media/')) { await media.serve(q, r); return; }

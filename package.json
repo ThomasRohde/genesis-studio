@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Agent-native procedural graphics and cinematic production environment on WebGPU",
   "engines": {
-    "node": ">=24"
+    "node": ">=25"
   },
   "packageManager": "pnpm@11.24.0",
   "scripts": {

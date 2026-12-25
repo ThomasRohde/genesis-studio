@@ -6,7 +6,17 @@ import { fileURLToPath } from 'node:url';
 import type { CommandName, RpcResult } from './protocol.ts';
 import { packFiles } from './model-files.ts';
 
+// Windows looks for a program in the current folder first. An ffmpeg.exe that came with somebody's project must not be started for the real one.
+process.env['NoDefaultCurrentDirectoryInExePath'] = '1';
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+/**
+ * Arguments for a process that runs what somebody else wrote: it may read these parts of the project, and it has no other files, no network and no
+ * programs. Node 24 leaves the network open in this mode without a word, so it is refused. Node itself calls this a seat belt and no wall.
+ */
+export function closedOff(...parts: string[]): string[] {
+  if (!process.allowedNodeEnvironmentFlags.has('--allow-net')) throw new Error(`Node ${process.versions.node} cannot keep the code of others away from the network. Install Node 25 or newer`);
+  return ['--permission', ...parts.map((p) => `--allow-fs-read=${join(ROOT, p)}`)];
+}
 /** A frozen host renders from a snapshot of the source taken when it starts, so edits cannot disturb long renders. */
 export const FROZEN = process.env['GENESIS_FROZEN'] === '1';
 /** Threads that work side by side set GENESIS_HOST, so that each one has its own browser and render queue. */

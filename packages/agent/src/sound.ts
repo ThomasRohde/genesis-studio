@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type * as z from 'zod';
 import { GenesisError, type Diagnostic, type SceneDocument } from '@genesis/sdk';
 import type { Measured, Plan } from '@genesis/sound';
-import { ROOT } from './client.ts';
+import { closedOff, ROOT } from './client.ts';
 import { hashOf, locate, readSource, writeSource, type SourceProblem } from './source.ts';
 import { checkValue, findValues, numeral, replaceValue, type Found, type PartPlace, type Place } from './sound-text.ts';
 import type { goalSchema } from './sound-commands.ts';
@@ -425,7 +425,7 @@ let busy: Promise<unknown> = Promise.resolve();
 /** One at a time. The process may read the code and nothing else: no files to write, no network, no programs, no environment. */
 export function runSound(job: SoundJob): Promise<{ report: SoundReport; wav: Buffer | null }> {
   const next = busy.then(() => new Promise<{ report: SoundReport; wav: Buffer | null }>((resolve, reject) => {
-    const child = spawn(process.execPath, ['--permission', ...['packages', 'scenes', 'node_modules', 'package.json'].map((p) => `--allow-fs-read=${join(ROOT, p)}`), '--max-old-space-size=1024', '--no-warnings', join(ROOT, 'packages/agent/src/sound-worker.ts'), '--job'], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: process.env['SystemRoot'] ? { SystemRoot: process.env['SystemRoot'] } : {} });
+    const child = spawn(process.execPath, [...closedOff('packages', 'scenes', 'node_modules', 'package.json'), '--max-old-space-size=1024', '--no-warnings', join(ROOT, 'packages/agent/src/sound-worker.ts'), '--job'], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: process.env['SystemRoot'] ? { SystemRoot: process.env['SystemRoot'] } : {} });
     const out: Buffer[] = [], err: Buffer[] = [], timer = setTimeout(() => { child.kill(); reject(fail('sound.slow', `the sound code did not finish within ${LIMIT_MS / 1000} s`, 'look for a loop that does not end')); }, LIMIT_MS);
     child.stdout.on('data', (d: Buffer) => out.push(d)); child.stderr.on('data', (d: Buffer) => { if (err.length < 64) err.push(d); });
     child.stdin.on('error', () => undefined); child.on('error', (e) => { clearTimeout(timer); reject(e); });
