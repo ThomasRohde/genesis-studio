@@ -16,7 +16,8 @@ interface Card { readonly id: string; readonly name: string; readonly title: str
 interface Info { name: string; title: string; savedAt: string }
 
 /** What a person gives to an agent that they started themselves, so that it takes its tasks from this window. */
-const inApp = (host: string): boolean => host === 'app';
+/** The desktop app starts its host under this name, see apps/desktop. */
+export const inApp = (host: string): boolean => host === 'app';
 export const agentText = (host: string): string => inApp(host) ? 'I have Genesis Studio open. Work with me in my window through the MCP server genesis-studio. I give you tasks in the Agent view. Wait for them with work_wait, start one with work_begin, say with work_say what you do, look at a render of your result, and then ask me with work_show to look. Only I keep or undo a round.' : `Read AGENTS.md. I have Genesis Studio open. Work with me in my window through pnpm genesis${host === 'dev' ? '' : `, and set GENESIS_HOST=${host} first`}. I give you tasks in the Agent view. Wait for them with work.wait, and work in rounds as AGENTS.md says.`;
 
 /** Longest time that the simulation of one card may run. The picture then shows how far it came. */

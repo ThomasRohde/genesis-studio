@@ -14,7 +14,7 @@ Download it only from the release page above. If you do not want to trust an uns
 
 **Your files** are in the folder `Genesis Studio` in your user folder: projects, generators, models and renders. An update or a removal of the program leaves this folder alone. The menu **File → Open my folder** leads there. A generator is program code, so put only files there that you trust.
 
-**Updates.** The program asks GitHub once a day whether there is a newer version. GitHub sees your internet address then, as with any visit, and nothing else about you is sent. You can switch this off in the menu **Help**. Nothing is downloaded or installed before you say yes. The program installs only a file that was signed with the release key of this project, so it refuses a damaged file and one from somebody else. This protects updates, but not your first download, and it cannot help if the release key itself is stolen.
+**Updates.** The program asks GitHub once a day whether there is a newer version. GitHub sees your internet address then, as with any visit, and nothing else about you is sent. You can switch this off in the view **App settings**. Nothing is downloaded or installed before you say yes. The program installs only a file that was signed with the release key of this project, so it refuses a damaged file and one from somebody else. This protects updates, but not your first download, and it cannot help if the release key itself is stolen.
 
 **Agents.** The Agent view starts Claude, Codex or Antigravity if you have them. To use an agent in your own terminal, copy its command from the menu **Agents**.
 

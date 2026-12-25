@@ -26,16 +26,17 @@ export function needsOf(method: string, input: unknown): readonly Permission[] {
   return [...(NEEDS[method] ? [NEEDS[method]] : []), ...(method === 'studio.look' && i.picture === true ? ['picture' as const] : []), ...(method === 'scene.use' && i.bring === true ? ['change' as const] : [])];
 }
 
+type Kept = Pick<SettingsView, 'agents' | 'updates'>;
 /** The settings in a text, or null when it is damaged. A switch that is missing is on, because an older studio did not know it. */
-export function parseSettings(text: string): Permissions | null {
+export function parseSettings(text: string): Kept | null {
   let x: unknown;
   try { x = JSON.parse(text); } catch { return null; }
   if (typeof x !== 'object' || x === null || Array.isArray(x)) return null;
-  const agents = (x as { agents?: unknown }).agents ?? {};
-  if (typeof agents !== 'object' || agents === null || Array.isArray(agents)) return null;
+  const { agents = {}, updates = true } = x as { agents?: unknown; updates?: unknown };
+  if (typeof updates !== 'boolean' || typeof agents !== 'object' || agents === null || Array.isArray(agents)) return null;
   const given = agents as Record<string, unknown>;
   if (NAMES.some((n) => Object.hasOwn(given, n) && typeof given[n] !== 'boolean')) return null;
-  return { ...every(true), ...Object.fromEntries(NAMES.filter((n) => Object.hasOwn(given, n)).map((n) => [n, given[n]])) } as Permissions;
+  return { agents: { ...every(true), ...Object.fromEntries(NAMES.filter((n) => Object.hasOwn(given, n)).map((n) => [n, given[n]])) } as Permissions, updates };
 }
 
 /**
@@ -48,17 +49,17 @@ export function parseSettings(text: string): Permissions | null {
 export class Settings {
   private readonly file: string;
   private readonly changed: (v: SettingsView) => void;
-  private good: Permissions | null = null;
+  private good: Kept | null = null;
   private told = '';
   constructor(file: string, changed: (v: SettingsView) => void) { this.file = file; this.changed = changed; this.told = JSON.stringify(this.read()); }
 
   private read(): SettingsView {
     let text: string | null = null, there = true;
     try { text = readFileSync(this.file, 'utf8'); } catch (e) { there = (e as NodeJS.ErrnoException).code !== 'ENOENT'; }
-    if (!there) return { agents: (this.good = every(true)), problem: null };
+    if (!there) return { ...(this.good = { agents: every(true), updates: true }), problem: null };
     const found = text === null ? null : parseSettings(text);
-    if (found) return { agents: (this.good = found), problem: null };
-    return this.good ? { agents: this.good, problem: 'The file with these settings is damaged. The last settings still hold.' } : { agents: every(false), problem: 'The file with these settings is damaged, so agents may do none of this until you choose again.' };
+    if (found) return { ...(this.good = found), problem: null };
+    return this.good ? { ...this.good, problem: 'The file with these settings is damaged. The last settings still hold.' } : { agents: every(false), updates: false, problem: 'The file with these settings is damaged, so agents may do none of this until you choose again.' };
   }
   view(): SettingsView {
     const v = this.read(), now = JSON.stringify(v);
@@ -72,10 +73,10 @@ export class Settings {
     const { agents, problem } = this.view(), off = needs.find((p) => !agents[p]);
     if (off) throw new GenesisError({ severity: 'error', code: 'agent.permission', message: problem ? 'the settings of the studio are damaged, so agents may not do this now' : `the person has switched off "${PERMISSIONS[off]}" for agents`, hint: 'go on without it, or ask the person. The switch is in the view App settings. A command in a terminal counts as an agent' });
   }
-  set(change: { readonly [P in Permission]?: boolean | undefined }): SettingsView {
-    const agents = { ...this.read().agents, ...Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)) };
+  set(change: { readonly [P in Permission]?: boolean | undefined }, search?: boolean): SettingsView {
+    const was = this.read(), updates = search ?? was.updates, agents = { ...was.agents, ...Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)) };
     mkdirSync(dirname(this.file), { recursive: true });
-    writeFileSync(`${this.file}.new`, `${JSON.stringify({ agents }, null, 2)}\n`); renameSync(`${this.file}.new`, this.file);
+    writeFileSync(`${this.file}.new`, `${JSON.stringify({ agents, updates }, null, 2)}\n`); renameSync(`${this.file}.new`, this.file);
     return this.view();
   }
 }

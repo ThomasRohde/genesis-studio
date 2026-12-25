@@ -15,7 +15,7 @@ describe('what agents may do', () => {
 
   it('is everything while there is no file', () => {
     const s = open();
-    expect(s.view()).toEqual({ agents: Object.fromEntries(Object.keys(PERMISSIONS).map((p) => [p, true])), problem: null });
+    expect(s.view()).toEqual({ agents: Object.fromEntries(Object.keys(PERMISSIONS).map((p) => [p, true])), updates: true, problem: null });
   });
   it('keeps a choice for the next start, and a switch that the file does not know is on', () => {
     open().set({ code: false });
@@ -23,8 +23,16 @@ describe('what agents may do', () => {
     writeFileSync(file, '{"agents":{"film":false},"later":1}');
     expect([open().allows('film'), open().allows('code')]).toEqual([false, true]);
   });
+  it('keeps the search for updates apart from what agents may do', () => {
+    open().set({}, false); open().set({ code: false });
+    expect(open().view()).toMatchObject({ updates: false, agents: { code: false, film: true } });
+    expect(open().set({}, true)).toMatchObject({ updates: true, agents: { code: false } });
+    expect('by' in commands['settings.set'] && commands['settings.set'].by).toBe('person');
+    // Only on or off. Where an update comes from and which key it needs stand in the program.
+    for (const bad of [{ updates: 'https://example.org' }, { updates: { from: 'x' } }, { key: 'x' }]) expect(commands['settings.set'].input.safeParse(bad).success).toBe(false);
+  });
   it('never opens anything because the file is damaged', () => {
-    for (const bad of ['', '{', '[]', 'null', '{"agents":[]}', '{"agents":{"code":"no"}}', '{"agents":{"code":null}}']) {
+    for (const bad of ['', '{', '[]', 'null', '{"agents":[]}', '{"agents":{"code":"no"}}', '{"agents":{"code":null}}', '{"updates":"no"}']) {
       expect(parseSettings(bad), bad).toBeNull();
       writeFileSync(file, bad); const s = open();
       expect([code(() => s.check(['look'])), s.view().problem !== null], bad).toEqual(['agent.permission', true]);

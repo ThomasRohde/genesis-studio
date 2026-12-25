@@ -4,6 +4,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Permission, SettingsView } from '@genesis/agent';
 import { useSession } from './parts.tsx';
 import { REST_SAMPLES, startPagePref } from './prefs.ts';
+import { inApp } from './welcome.tsx';
 import type { Session } from './session.ts';
 import { workOf } from './work.ts';
 import './app-settings.css';
@@ -25,21 +26,22 @@ function Switch(p: { on: boolean; name: string; note?: string; disabled?: boolea
 
 /** Settings of the app itself. The view "Settings" is about the selected part of a scene. */
 export function AppSettings({ session }: { session: Session }): JSX.Element {
-  const s = useSession(session), w = workOf(s), [host, setHost] = useState<SettingsView | null>(null), [wrong, setWrong] = useState(''), [busy, setBusy] = useState(false), [start, setStart] = useState(startPagePref.get);
+  const s = useSession(session), w = workOf(s), [host, setHost] = useState<SettingsView | null>(null), [wrong, setWrong] = useState(''), [busy, setBusy] = useState(false), [start, setStart] = useState(startPagePref.get), [app, setApp] = useState(false);
   const say = (e: unknown): void => setWrong(toDiagnostics(e).map((d) => `${d.message}${d.hint ? `. ${d.hint}` : ''}`).join(' '));
   useEffect(() => {
     const ask = (): void => { s.call<SettingsView>('settings.get', {}).then((v) => { setHost(v); setWrong(''); }, say); };
     ask();
+    s.call<{ name?: string }>('host.status', {}).then((r) => setApp(inApp(r.name ?? '')), () => undefined);
     return s.onHost((event, data) => { if (event === 'settings') setHost(data as SettingsView); else if (event === 'ready') ask(); });
   }, [s]);
-  const allow = async (agents: Partial<Record<Permission, boolean>>): Promise<void> => { setBusy(true); try { setHost(await s.call<SettingsView>('settings.set', { agents })); setWrong(''); } catch (e) { say(e); } finally { setBusy(false); } };
+  const choose = async (change: { agents?: Partial<Record<Permission, boolean>>; updates?: boolean }): Promise<void> => { setBusy(true); try { setHost(await s.call<SettingsView>('settings.set', change)); setWrong(''); } catch (e) { say(e); } finally { setBusy(false); } };
   const all = host && MAY.every(([p]) => host.agents[p]);
   return <div class="app-settings">
     <section aria-label="Agents"><h3>What agents may do</h3>
       {host?.problem && <p class="error" role="alert">{host.problem}</p>}
       {wrong && <p class="error" role="alert">{wrong}</p>}
-      {host && MAY.map(([p, name, note]) => <Switch key={p} on={host.agents[p]} name={name} note={note} disabled={busy || (p === 'picture' && !host.agents.look)} set={(on) => void allow({ [p]: on })} />)}
-      {host && (!all || host.problem) && <p><button disabled={busy} onClick={() => void allow(Object.fromEntries(MAY.map(([p]) => [p, true])))}>Allow everything</button></p>}
+      {host && MAY.map(([p, name, note]) => <Switch key={p} on={host.agents[p]} name={name} note={note} disabled={busy || (p === 'picture' && !host.agents.look)} set={(on) => void choose({ agents: { [p]: on } })} />)}
+      {host && (!all || host.problem) && <p><button disabled={busy} onClick={() => void choose({ agents: Object.fromEntries(MAY.map(([p]) => [p, true])) })}>Allow everything</button></p>}
       <p class="hint">This holds for what an agent does through the studio, in every window. An agent that you started in a terminal, with rights to your files, can still change the project folder, and these settings too.</p>
       <p class="hint">Two rules always hold: code from somebody else's project runs only after your yes, and web sites cannot reach the studio.</p>
     </section>
@@ -57,6 +59,10 @@ export function AppSettings({ session }: { session: Session }): JSX.Element {
     <section aria-label="Start"><h3>Start</h3>
       <Switch on={start} name="Begin with the start page" note="Otherwise a new window opens the last scene." set={(on) => { startPagePref.set(on); setStart(on); }} />
     </section>
-    <p class="hint">What agents may do is kept in the project. The rest is kept in this browser.</p>
+    {app && host && <section aria-label="Updates"><h3>Updates</h3>
+      <Switch on={host.updates} name="Search for updates once a day" note="Asks GitHub for a newer version. Nothing is downloaded or installed without your yes." disabled={busy} set={(updates) => void choose({ updates })} />
+      <p class="hint">To search now, use the menu Help. Agents cannot change this through the studio.</p>
+    </section>}
+    <p class="hint">What agents may do{app ? ' and the search for updates are' : ' is'} kept in the project. The rest is kept in this browser.</p>
   </div>;
 }

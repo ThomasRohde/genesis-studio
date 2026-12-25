@@ -7,10 +7,10 @@ export const PERMISSIONS = {
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export type Permissions = Readonly<Record<Permission, boolean>>;
-export interface SettingsView { readonly agents: Permissions; /** Set while the file with the settings cannot be used, in words for the person. */ readonly problem: string | null }
+export interface SettingsView { readonly agents: Permissions; /** The desktop app searches for a newer version once a day. A studio without the app does not read it. */ readonly updates: boolean; /** Set while the file with the settings cannot be used, in words for the person. */ readonly problem: string | null }
 
 const on = z.boolean().optional();
 export const settingsCommands = {
   'settings.get': { on: 'host', about: 'What the person allows agents to do through the studio. What is off is refused, so look here before you plan around it.', input: z.object({}) },
-  'settings.set': { on: 'host', by: 'person', about: 'Allows agents something, or takes it away.', input: z.object({ agents: z.object({ look: on, picture: on, show: on, measure: on, change: on, code: on, film: on }).strict() }).strict() },
+  'settings.set': { on: 'host', by: 'person', about: 'Allows agents something or takes it away, and says whether the app searches for updates.', input: z.object({ agents: z.object({ look: on, picture: on, show: on, measure: on, change: on, code: on, film: on }).strict().optional(), updates: on }).strict() },
 } as const;

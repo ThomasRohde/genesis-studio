@@ -7,6 +7,7 @@ import { clashes, settle, WATCHED } from './keep.ts';
 import { build, isCurrent, keepUp, leave, recordOf, shippedIn, tools } from './layout.ts';
 import { launcherOf, nodeOf, placesOf, REPOSITORY, studioOf } from './place.ts';
 import { Updater } from './updater.ts';
+import { carry } from './wish.ts';
 
 /**
  * Genesis Studio as a program. The same file has two lives:
@@ -90,6 +91,7 @@ function studio(): void {
       writeFileSync(join(places.person, 'READ ME.txt'), ABOUT_FOLDER);
     }
     tools(places);
+    carry(places.data);
     keep();
   }
 
@@ -138,7 +140,6 @@ function studio(): void {
       { label: 'Agents', submenu: [copy('Copy the command for Claude Code', `claude mcp add --scope user genesis-studio -- "${server.command}" "${server.args[0]}"`), copy('Copy the command for Codex', `codex mcp add genesis-studio -- "${server.command}" "${server.args[0]}"`), copy('Copy the settings as JSON', JSON.stringify({ mcpServers: { 'genesis-studio': server } }, null, 2))] },
       { label: 'Help', submenu: [
         { label: 'Search for updates', click: () => void updater.check(true) },
-        { label: 'Search for updates once a day', type: 'checkbox', checked: updater.automatic, click: (i) => { updater.automatic = i.checked; } },
         { type: 'separator' }, { label: 'Page of the project', click: () => void shell.openExternal(REPOSITORY) },
         { label: 'Licences', click: () => void shell.openPath(join(places.program, 'licences')) },
         { label: 'About', click: () => void dialog.showMessageBox({ type: 'info', message: `Genesis Studio ${app.getVersion()}`, detail: `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}\n\nThis program is not signed with a Windows certificate.` }) },

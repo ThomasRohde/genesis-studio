@@ -385,7 +385,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     try { return plain(await ask('page.measure', clean({ scene, document, edits, ...how }), who), ROOT, [token]); } finally { windows.tell('measuring', 0); }
   },
   'settings.get': async () => settings.view(),
-  'settings.set': async ({ agents }) => settings.set(agents),
+  'settings.set': async ({ agents, updates }) => settings.set(agents ?? {}, updates),
   'host.stop': async ({ force }, who) => {
     if (windows.size > 0 && !force && !who.person) throw fail('host.in-use', `${windows.size === 1 ? 'a studio window is' : `${windows.size} studio windows are`} open, and a person may be working there`, 'close the window first, or add --force. Unsaved edits are kept and offered in the next window');
     setTimeout(shutdown, 100); return { stopping: true };

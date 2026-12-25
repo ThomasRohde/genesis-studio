@@ -7,10 +7,11 @@ import { wipe } from './layout.ts';
 import { REPOSITORY, type Places } from './place.ts';
 import { RELEASE_KEY } from './release-key.ts';
 import { allowed, isNewer, isSigned, MANIFEST, matches, readRelease, SIGNATURE, type Release } from './update.ts';
+import { noteOf, searches } from './wish.ts';
 
 /** Asks GitHub for a newer version, and the person before anything is downloaded and again before it is installed. */
 const DAY = 24 * 60 * 60_000;
-interface Choice { check: boolean; skip?: string }
+interface Choice { skip?: string }
 
 /** One file from GitHub. Each address on the way is checked, not only the first. */
 async function get(url: string, limit: number, into: (b: Buffer) => void | Promise<void>): Promise<boolean> {
@@ -43,13 +44,11 @@ export class Updater {
   private readonly mayQuit: () => Promise<boolean>;
   private readonly key: string;
   private busy = false;
-  constructor(places: Places, window: () => BrowserWindow | null, mayQuit: () => Promise<boolean>, key = RELEASE_KEY) { this.key = key; this.places = places; this.file = join(places.data, 'updates.json'); this.window = window; this.mayQuit = mayQuit; }
-  private get choice(): Choice { try { return { check: true, ...(JSON.parse(readFileSync(this.file, 'utf8')) as Partial<Choice>) }; } catch { return { check: true }; } }
+  constructor(places: Places, window: () => BrowserWindow | null, mayQuit: () => Promise<boolean>, key = RELEASE_KEY) { this.key = key; this.places = places; this.file = noteOf(places.data); this.window = window; this.mayQuit = mayQuit; }
+  private get choice(): Choice { try { return JSON.parse(readFileSync(this.file, 'utf8')) as Choice; } catch { return {}; } }
   private set choice(c: Choice) { writeFileSync(this.file, JSON.stringify(c)); }
-  get automatic(): boolean { return this.choice.check; }
-  set automatic(on: boolean) { this.choice = { ...this.choice, check: on }; }
   private get folder(): string { return join(this.places.data, 'download'); }
-  start(): void { try { wipe(this.folder); } catch { /* the installer that brought this version still ends */ } const look = (): void => { if (this.automatic) void this.check(false); }; setTimeout(look, 20_000); setInterval(look, DAY); }
+  start(): void { try { wipe(this.folder); } catch { /* the installer that brought this version still ends */ } const look = (): void => { if (searches(this.places.data)) void this.check(false); }; setTimeout(look, 20_000); setInterval(look, DAY); }
 
   private async ask(o: Electron.MessageBoxOptions): Promise<number> { const w = this.window(); return (await (w ? dialog.showMessageBox(w, { noLink: true, ...o }) : dialog.showMessageBox({ noLink: true, ...o }))).response; }
   /** `asked` is true when the person pressed the menu item, and then hears every answer. */

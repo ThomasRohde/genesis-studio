@@ -109,7 +109,7 @@ The decisions are in [ADR 0007](adr/0007-agents-look-into-the-studio.md).
 - Texts from a window may come from somebody else's project, so they are data. Folders of the computer and the token are taken out (`words.ts`).
 
 ### App settings
-The view App settings (`ui/app-settings.tsx`) has the settings of the app itself. What agents may do is in `.genesis/settings.json` and holds for every window and host of the project. The rest, such as how long a resting picture is refined, is kept in the browser (`ui/prefs.ts`).
+The view App settings (`ui/app-settings.tsx`) has the settings of the app itself. What agents may do is in `.genesis/settings.json` and holds for every window and host of the project. The desktop app reads from the same file whether it may search for updates once a day. That is only on or off: where an update comes from and which key it needs stand in the program. The rest, such as how long a resting picture is refined, is kept in the browser (`ui/prefs.ts`).
 
 - Everything is allowed until the person switches it off. `needsOf` in `settings.ts` says which switch a command needs, and a test fails when a new command has no decision.
 - The host checks it in `run()` for every caller without the ticket of a window, so also for MCP and the command line. The refusal is `agent.permission`.
