@@ -17,6 +17,8 @@ export function AgentClock({ session: s }: { session: Session }): JSX.Element | 
   return run && works ? <time class="agent-clock" title={`${run.name} has worked for this long`}>{clockOf(Date.now() - run.since)}</time> : null;
 }
 
+/** A program that sends nothing for this long is quiet. The view then says so, because a person cannot see the difference between that and a fault. */
+const QUIET_MS = 4000, LONG_MS = 20_000;
 const SHOWN = 3;
 /** What the agent does at this moment. The list above it has what the agent changed. This is everything else, and it is gone when the agent is gone. */
 export function AgentNow({ session: s, review }: { session: Session; review: boolean }): JSX.Element | null {
@@ -24,12 +26,14 @@ export function AgentNow({ session: s, review }: { session: Session; review: boo
   useSeconds(live !== null);
   const done = live?.acts.filter((a) => a.end !== null) ?? [], now = live?.acts.filter((a) => a.end === null) ?? [], last = done.at(-1);
   useEffect(() => { const e = list.current; if (e) e.scrollTop = e.scrollHeight; }, [last?.n, last?.times, all]);
+  const quiet = live ? Date.now() - live.sign : 0, who = state?.run?.name ?? 'The agent';
+  const noteOf = (a: Act): string | undefined => (quiet < QUIET_MS || (a.kind !== 'think' && a.kind !== 'say') ? a.note : `${who} has sent nothing for ${clockOf(quiet)}.${quiet < LONG_MS ? '' : ' It may be writing something long, which comes all at once.'}`);
   // The question at the end says it better.
   if (!live || (review && now.every((a) => a.kind === 'wait'))) return null;
   return <section class="agent-now" aria-label="What the agent does now">
     {done.length > 0 && <ul ref={list} class={all ? 'all' : ''}>{(all ? done : done.slice(-SHOWN)).map((a) => <Done key={a.n} a={a} />)}</ul>}
     {done.length > SHOWN && <button class="link" onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${done.length}`}</button>}
-    {now.map((a) => <p key={a.n} class="now"><i class="lamp on beat" /><span>{a.text}{a.note && <small>{a.note}</small>}</span><time>{clockOf(Date.now() - a.at)}</time></p>)}
+    {now.map((a) => <p key={a.n} class="now"><i class="lamp on beat" /><span>{a.text}{a.times ? `, ${a.times} at once` : ''}{noteOf(a) && <small>{noteOf(a)}</small>}</span><time>{clockOf(Date.now() - a.at)}</time></p>)}
     {live.words && !live.typing && <p class="words">{live.words.replace(/[`*#]/g, '')}</p>}
     {live.typing && <Code t={live.typing} />}
   </section>;

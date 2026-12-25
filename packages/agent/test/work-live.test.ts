@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readAcp, readClaude, readCodex, type Reader } from '../src/launch-read.ts';
 import { forStarted, WINDOW_NAME } from '../src/launch.ts';
 import { commands } from '../src/protocol.ts';
-import { fieldsOf, problemIn, Watch, WORDS, type Live } from '../src/work-live.ts';
+import { fieldsOf, problemIn, READS_TOOL, Watch, WORDS, type Live } from '../src/work-live.ts';
 
 /** Real streams of the programs, without names, paths and ids. `at` is the time after the start in ms. */
 const recorded = (name: string): { at?: number; line: Record<string, any> }[] => readFileSync(join(import.meta.dirname, 'streams', `${name}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { line: Record<string, any> });
@@ -99,6 +99,17 @@ describe('the words', () => {
 });
 
 describe('how far a tool is', () => {
+  it('says how far the start is, and joins what goes on at once', () => {
+    const watch = new Watch('X', () => undefined);
+    watch.starting('connects it to the studio');
+    expect(watch.view().acts).toMatchObject([{ kind: 'start', note: 'connects it to the studio' }]);
+    watch.ready(); watch.starting('too late');
+    expect(watch.view().acts).toMatchObject([{ kind: 'think' }]);
+    expect(watch.view().acts[0].note).toBeUndefined();
+    for (const id of ['a', 'b', 'c']) watch.run(id, READS_TOOL, {});
+    expect(watch.view().acts).toMatchObject([{ times: 3, end: null }]);
+    watch.close();
+  });
   it('stands beside the call that it belongs to, and is gone with it', () => {
     const watch = new Watch('X', () => undefined), notes = (): (string | undefined)[] => watch.view().acts.filter((a) => a.end === null).map((a) => a.note);
     watch.run('a', 'render_frame', { time: 1 }); watch.run('b', 'render_frame', { time: 2 });

@@ -190,7 +190,7 @@ export class Launcher {
     child.on('error', (e) => finish('failed', `${p.name} could not start: ${plain(e.message)}`));
     child.on('close', (code) => { if (code === 0 && !said) finish('ended'); else finish('failed', reasonOf(p, said || errors)); setTimeout(() => removeFolder(cwd), 1000).unref(); });
     const prompt = this.options.prompt ?? PROMPT;
-    if (p.acp) void converse(child, cwd, server, prompt, note, follow, pick.model).then((stop) => (stop === 'end_turn' ? finish('ended') : finish('failed', `${p.name} stopped early (${plain(stop)}).`)), (e: Error) => finish('failed', reasonOf(p, e.message)));
+    if (p.acp) void converse(child, cwd, server, prompt, note, follow, (x) => (x === null ? watch.ready() : watch.starting(x)), pick.model).then((stop) => (stop === 'end_turn' ? finish('ended') : finish('failed', `${p.name} stopped early (${plain(stop)}).`)), (e: Error) => finish('failed', reasonOf(p, e.message)));
     else {
       createInterface({ input: child.stdout! }).on('line', (line) => { note(line); try { const m = JSON.parse(line) as Record<string, unknown>, f = p.failure?.(m); follow(m); if (f !== undefined) said = f || 'no reason given'; } catch { /* not for us */ } });
       child.stdin!.end(prompt);
@@ -215,7 +215,7 @@ const GO_ON = `The person did not refuse your task. A terminal, files and other 
  * belongs to this session only, so nothing is written into the person's settings. Its calls may proceed, and any other question
  * of the program is answered with no.
  */
-async function converse(child: ChildProcess, cwd: string, server: Server, prompt: string, note: (x: string) => void, follow: (line: Record<string, unknown>) => void, model?: string): Promise<string> {
+async function converse(child: ChildProcess, cwd: string, server: Server, prompt: string, note: (x: string) => void, follow: (line: Record<string, unknown>) => void, /** How far the start is. Null when it has the prompt. */ starts: (step: string | null) => void, model?: string): Promise<string> {
   const waiting = new Map<number, { yes: (v: any) => void; no: (e: Error) => void }>();
   let last = 0, refused = false;
   const write = (m: object): void => { child.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`); };
@@ -229,12 +229,15 @@ async function converse(child: ChildProcess, cwd: string, server: Server, prompt
     else if (m.method !== undefined) { if (m.id !== undefined) write({ id: m.id, error: { code: -32601, message: 'not offered here' } }); }
     else { const w = waiting.get(m.id); waiting.delete(m.id); if (m.error) w?.no(new Error(String(m.error.data?.message ?? m.error.message))); else w?.yes(m.result); }
   });
+  starts('waits until the program answers');
   await ask('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: NAME, version: '0.1.0' } });
+  starts('connects it to the studio');
   const s = await ask('session/new', { cwd, mcpServers: [{ name: WINDOW_NAME, command: server.command, args: server.args, env: Object.entries(server.env).map(([name, value]) => ({ name, value })) }] });
   // The person may have chosen a mode that allows more for work in a terminal.
   if (s.modes?.availableModes?.some((x: { id: string }) => x.id === 'default') && s.modes.currentModeId !== 'default') await ask('session/set_mode', { sessionId: s.sessionId, modeId: 'default' });
   if (model) await ask('session/set_model', { sessionId: s.sessionId, modelId: model });
   let text = `${prompt.replaceAll(`server ${NAME}`, `server ${WINDOW_NAME}`)}\nCall these tools with call_mcp_tool. You have no terminal and no files here, so do not ask for them.`;
+  starts(null);
   for (let i = 0; ; i++) {
     refused = false;
     const { stopReason } = await ask('session/prompt', { sessionId: s.sessionId, prompt: [{ type: 'text', text }] });

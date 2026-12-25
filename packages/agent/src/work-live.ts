@@ -8,7 +8,7 @@ export interface Act {
   /** Null while it goes on. */ readonly end: number | null;
   /** How far it is, such as "3 of 6". */ readonly note?: string;
   /** Why it did not work. */ readonly problem?: string;
-  /** The same thing several times in a row. */ readonly times?: number;
+  /** The same thing several times in a row, or at once. */ readonly times?: number;
 }
 /** Code that the agent writes. */
 export interface Typing { readonly path: string; /** The last lines. */ readonly code: string; readonly lines: number; /** It still comes in. */ readonly on: boolean }
@@ -156,6 +156,8 @@ export class Watch {
   private idle(kind: 'think' | 'say' = 'think'): void { this.quiet(kind); if (!this.open.has('@') && this.open.size === 0) this.begin('@', { kind }); }
 
   ready(): void { this.idle(); this.moved(); }
+  /** How far the start of the program is. */
+  starting(note: string): void { const x = this.open.get('@'); if (x?.kind === 'start') { x.note = note; this.moved(); } }
   think(text: string): void { this.say('think', text); }
   talk(text: string): void { this.say('say', text); }
   /** How much it has thought so far, for a program that does not show its thoughts. Three words are about four tokens. */
@@ -227,7 +229,10 @@ export class Watch {
     return text ? { path, code: lines.slice(-LINES).join('\n'), lines: lines.length, on: c.on } : null;
   }
   view(): Live {
-    const now = [...this.open.values()].map((x): Act => ({ n: x.n, kind: x.kind, at: x.at, text: this.wordsOf(x), end: null, ...(x.note === undefined ? {} : { note: x.note }) }));
+    const all = [...this.open.values()].map((x): Act => ({ n: x.n, kind: x.kind, at: x.at, text: this.wordsOf(x), end: null, ...(x.note === undefined ? {} : { note: x.note }) }));
+    // Some programs read six files at once. That is one line.
+    const now: Act[] = [];
+    for (const a of all) { const i = now.findIndex((b) => b.text === a.text && b.note === a.note); if (i < 0) now.push(a); else now[i] = { ...now[i], times: (now[i].times ?? 1) + 1 }; }
     return { acts: [...this.done, ...now], typing: this.typing(), words: this.words.trim() || null, sign: this.sign };
   }
 }

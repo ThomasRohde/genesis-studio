@@ -294,6 +294,7 @@ const seenBy = (who: Caller, id?: string): WebSocket | null => {
   return windows.byId(id) ?? (() => { throw fail('window.unknown', `there is no studio window "${id}"`, 'host.status lists the open windows'); })();
 };
 /** Changes that the window may have something to say about. */
+const WARM = `${MADE}/index.ts`;
 const TOLD = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'scene.open', 'scene.create', 'source.write']);
 /** Adds what the window said to the answer of a change. The change is done by now, so nothing that goes wrong here may look like a failure. */
 async function withNews(method: string, result: unknown, who: Caller): Promise<unknown> {
@@ -419,6 +420,8 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'agent.models': async ({ program }) => launcher.models(program),
   'agent.start': async ({ program, model, effort }, who) => {
     const s = launcher.start(program, { model, effort });
+    // The type checker takes a while to begin, so it is ready before the agent sends its first code.
+    void checkSource(WARM, readSource(WARM).text).catch(() => undefined);
     // It works in the window where the person pressed the button, whichever is in front when it makes its first call.
     if (who.person && s.run) windows.use(s.run.agent, windows.idOf(who.window));
     return s;
