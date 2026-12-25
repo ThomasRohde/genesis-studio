@@ -3,6 +3,7 @@ import { editSchema, value } from './edit-schema.ts';
 import { launchCommands } from './launch-commands.ts';
 import { modelCommands } from './model-commands.ts';
 import { renderCommands } from './render-commands.ts';
+import { webCommands } from './web-commands.ts';
 import { settingsCommands } from './settings-commands.ts';
 import { soundCommands } from './sound-commands.ts';
 import { studioCommands } from './studio-commands.ts';
@@ -107,6 +108,7 @@ export const commands = {
   ...modelCommands,
   ...studioCommands,
   ...settingsCommands,
+  ...webCommands,
   'job.cancel': { on: 'host', about: 'Stops a job after the frame at hand. The finished frames are kept, and the video holds the first of them.', input: z.object({ id: z.string() }) },
 } as const satisfies Record<string, CommandSpec>;
 
@@ -121,4 +123,5 @@ export type CommandInput<N extends CommandName> = z.output<(typeof commands)[N][
 export interface PageRender { scene?: string | undefined; /** Used instead of a named scene. */ document?: unknown; edits?: unknown[] | undefined; variation?: { seed: number; amount: number; nodes?: string[] }; shot?: string; time: number; width: number; height: number; samples: number; denoise: number; bounces: number; mode: 'final' | 'preview'; depth?: 8 | 16; transparent?: boolean; upload: string }
 export interface PageRenderResult { ms: number; samples: number; note?: string; variedParams?: Record<string, Record<string, unknown>> }
 
+export type { WebPage } from './web-commands.ts';
 export type RpcResult = { readonly ok: true; readonly result: unknown } | { readonly ok: false; readonly diagnostics: readonly { severity: string; code: string; message: string; path?: string; hint?: string }[] };

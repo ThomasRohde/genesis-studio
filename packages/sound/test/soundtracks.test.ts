@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLibrary } from '@genesis/library';
+import { audible, createLibrary } from '@genesis/library';
 import { Cooker } from '@genesis/runtime';
 import { measure, mixDown, networkOf, planOf, renderVoice, stageOf } from '../src/index.ts';
 import scene from '../../../scenes/perpetual-machine.scene.ts';
@@ -9,7 +9,6 @@ import orderTrack from '../../../scenes/sound/perfect-order/index.ts';
 import cathedral from '../../../scenes/infinite-cathedral.scene.ts';
 import cathedralTrack from '../../../scenes/sound/infinite-cathedral/index.ts';
 // A scene with land and weather needs a graphics card, but what it sounds like does not.
-import { audible } from '../../agent/src/sound-worker.ts';
 import world from '../../../scenes/world-engine.scene.ts';
 import worldTrack from '../../../scenes/sound/world-engine/index.ts';
 import emergence from '../../../scenes/emergence.scene.ts';

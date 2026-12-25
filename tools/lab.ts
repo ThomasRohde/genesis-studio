@@ -54,7 +54,7 @@ function snapshot(id: string, { rev, patches = [] }: SnapshotOptions): { dir: st
 export function sandbox(): { dir: string; source: string; installMs: number; remove: () => void } {
   const { dir, source } = snapshot(`${process.pid}-sandbox`, {}), t = performance.now();
   const remove = (): void => removeFolder(dir, 20);
-  for (const f of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'vite.config.ts']) cpSync(join(ROOT, f), join(dir, f));
+  for (const f of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'vite.config.ts', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) cpSync(join(ROOT, f), join(dir, f));
   const r = spawnSync('pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --reporter=append-only', { cwd: dir, encoding: 'utf8', shell: true, windowsHide: true });
   if (r.status !== 0) { remove(); throw new Error(`a clean install from the lock file fails: ${(r.stdout + r.stderr).slice(-800)}`); }
   return { dir, source, installMs: performance.now() - t, remove };

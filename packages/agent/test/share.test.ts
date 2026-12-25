@@ -195,6 +195,11 @@ describe('the host and a project from somebody else', () => {
     for (const who of [{}, { 'x-genesis-agent': 'codex-1' }] as Record<string, string>[]) for (const [method, params] of [['project.accept', { id: o.id, code: true }], ['project.refuse', { id: o.id }]] as const) expect((await call(method, params, who)).diagnostics[0].code).toBe('command.person');
     expect(await fetch(`http://127.0.0.1:${at.port}/genesis/projects`, { method: 'POST', body }).then((r) => r.status)).toBe(401);
     expect(await fetch(`http://127.0.0.1:${at.port}/genesis/projects/gift`, { headers: { authorization: `Bearer ${at.token}`, 'x-genesis-agent': 'codex-1' } }).then(async (r) => ((await r.json()) as any).diagnostics[0].code)).toBe('command.person');
+    const page = (more: Record<string, string>, body: object): Promise<any> => fetch(`http://127.0.0.1:${at.port}/genesis/web`, { method: 'POST', headers: { authorization: `Bearer ${at.token}`, ...more }, body: JSON.stringify(body) }).then((r) => r.json());
+    const wanted = { scene: plain, start: 1, still: 'data:image/png;base64,iVBORw0KGgo=' };
+    expect((await page({ 'x-genesis-agent': 'codex-1' }, wanted)).diagnostics[0].code).toBe('command.person');
+    expect((await page({ 'x-genesis-window': ticket }, { ...wanted, still: 'https://example.com' })).ok).toBe(false);
+    expect(await page({ 'x-genesis-window': ticket }, wanted)).toMatchObject({ ok: true, result: { sound: false, code: [], models: [] } });
     expect((await call('project.refuse', { id: o.id })).ok).toBe(true);
   });
   it('writes no code before the yes, and saves the rest under a free name', async () => {

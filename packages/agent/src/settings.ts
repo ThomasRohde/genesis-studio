@@ -13,7 +13,7 @@ const NEEDS: Readonly<Record<string, Permission>> = {
   'source.write': 'code', 'sound.write': 'code', 'render.video': 'film', 'film.reel': 'film',
 };
 export const FREE: readonly string[] = [
-  'host.status', 'host.stop', 'studio.open', 'settings.get', 'job.status', 'job.cancel', 'model.list', 'renders.list', 'render.frame', 'render.sheet',
+  'host.status', 'host.stop', 'studio.open', 'settings.get', 'job.status', 'job.cancel', 'model.list', 'renders.list', 'render.frame', 'render.sheet', 'web.save',
   'scene.list', 'scene.get', 'scene.use', 'scene.kept', 'scene.history', 'scene.validate', 'scene.inspect', 'camera.inspect', 'project.list', 'project.versions', 'project.read',
   'source.list', 'source.read', 'source.check', 'source.trial', 'source.guide', 'generators.list', 'generators.describe',
   // Words, waiting, and taking back what the agent did itself.

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="Genesis Studio">
+<title>%TITLE%</title>
+<style>
+:root { color-scheme: dark; font: 14px/1.4 system-ui, sans-serif; color: #f2efe9; background: #060607 }
+* { box-sizing: border-box }
+html, body { height: 100%; margin: 0; overflow: hidden }
+body { display: grid; place-items: center }
+[hidden] { display: none !important }
+#stage { position: relative; overflow: hidden }
+#still, #picture { position: absolute; inset: 0; width: 100%; height: 100% }
+#still { object-fit: cover; transition: opacity .6s }
+#picture { display: block; opacity: 0; transition: opacity .6s; touch-action: none; cursor: grab }
+#picture:active { cursor: grabbing }
+.live #picture { opacity: 1 }
+.live #still { opacity: 0 }
+#says { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); max-width: min(520px, 90vw); margin: 0; padding: 8px 14px; border-radius: 8px; background: #0b0b0dcc; text-align: center }
+#bar { position: fixed; inset: auto 0 0; display: flex; align-items: center; gap: 6px; padding: 44px 20px 16px; background: linear-gradient(transparent, #000b); transition: opacity .4s }
+.quiet #bar:not(:focus-within, :hover) { opacity: 0 }
+.quiet { cursor: none }
+body:not(.live) #bar > button, body:not(.live) #time { visibility: hidden }
+h1 { font-size: 15px; font-weight: 600; margin: 0 10px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto }
+#time { flex: 1 1 80px; min-width: 60px; height: 32px; accent-color: #f2efe9 }
+button { flex: none; height: 36px; min-width: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer }
+button:hover { background: #ffffff22 }
+:focus-visible { outline: 2px solid #f2efe9; outline-offset: 2px }
+svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+button[data-on=true] .off, button[data-on=false] .on { display: none }
+button[data-busy] { animation: wait 1s infinite alternate }
+@keyframes wait { to { opacity: .35 } }
+a { flex: none; margin-left: 8px; color: #f2efe9b0; text-decoration: none }
+a:hover { color: #f2efe9; text-decoration: underline }
+@media (max-width: 640px) { a { display: none } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }
+</style>
+<div id="stage"><img id="still" alt="%TITLE%" src="%STILL%"><canvas id="picture" aria-label="%TITLE%. Drag to turn, use the wheel to come closer."></canvas></div>
+<p id="says" role="status" hidden></p>
+<div id="bar">
+<h1>%TITLE%</h1>
+<button id="play" data-on="false"><svg class="off" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg><svg class="on" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+<input id="time" type="range" min="0" max="1" step="any" value="0" aria-label="Time">
+<button id="film" hidden title="Follow the camera of the film again">Film camera</button>
+<button id="sound" hidden data-on="false"><svg class="on" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5V5.5L7.5 9.5zM15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg><svg class="off" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5V5.5L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+<button id="full" data-on="false"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+<a href="https://github.com/ThomasRohde/genesis-studio" target="_blank" rel="noopener">Made of code in Genesis Studio</a>
+</div>
+<script type="text/plain" id="code">%CODE%</script>
+<script>
+(async () => {
+  const text = document.getElementById('code').textContent, packed = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  const code = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+  await import(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+})().catch((e) => { const p = document.getElementById('says'); p.hidden = false; p.textContent = 'This browser is too old to show the scene live. ' + e.message; });
+</script>
+<!--
+%LICENCES%
+-->
+</html>

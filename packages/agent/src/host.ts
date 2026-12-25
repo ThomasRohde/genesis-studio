@@ -20,8 +20,10 @@ import { playsHere, Renders, type RenderEntry, type RenderItem, type RenderJob }
 import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './png.ts';
 import { Projects } from './project.ts';
 import { Share, type Known, type Window as ShareWindow } from './share.ts';
+import { webPage } from './web.ts';
+import { webAsk, type WebPage } from './web-commands.ts';
 import { isSketch, serveSketch } from './sketch.ts';
-import { isSoundPath, runSound, SoundDesk } from './sound.ts';
+import { isSoundPath, runSound, SOUND_FOLDER, SoundDesk } from './sound.ts';
 import { bundleTrial, checkSource, listSource, locate, MADE, putAside, readSource, removeMade, stopChecker, writeSource } from './source.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 import { Kept } from './kept.ts';
@@ -267,6 +269,11 @@ const shareWindow = (who: Caller): ShareWindow => {
   if (!who.person) throw fail('command.person', 'only the person at the studio window brings in a project');
   return { known: async (document, except) => (await askWindow(who.window, 'page.known', { document, except })) as Known, write: (path, text) => writeTried(path, text, null, pagesOf(who)), takeBack: removeMade };
 };
+/** A scene with all that it needs as one web page. `scene` can be the open one, which nothing on disk knows yet. */
+async function pageOf(scene: SceneDocument, start: number, still: string): Promise<WebPage> {
+  const { code, models: used } = share.partsOf(scene), sound = `${SOUND_FOLDER}/${scene.name}/index.ts`;
+  return webPage({ scene, start, still, models: used, made: [...code.keys()], sound: /^[a-z0-9-]+$/.test(scene.name) && existsSync(join(ROOT, sound)) ? sound : null });
+}
 /** One file for all hosts of the project, because it is one person who decides. */
 const settings = new Settings(join(dirname(STATE_DIR), 'settings.json'), (v) => { if (v.problem) say('settings', v.problem); windows.tell('settings', v); });
 const LOOK_MS = 10_000, GLANCE_MS = 1500;
@@ -413,6 +420,14 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const made = projects.save(name, (await ask('page.saving', {}, who)) as SceneDocument);
     await ask('page.saved', { name, hash: made.hash }, who);
     return { path: made.path };
+  },
+  'web.save': async ({ scene, time }, who) => {
+    const document = (await ask('page.document', clean({ scene }), who)) as SceneDocument, size = fitSize(document.aspect, 640);
+    const picture = await pixels({ document, ...size, time, samples: 64, denoise: 2.5, bounces: 8, mode: 'final' }, who);
+    const made = await pageOf(document, time, `data:image/png;base64,${Buffer.from(encodePng(size.width, size.height, picture.rgba)).toString('base64')}`);
+    const out = join(ROOT, 'out/web', `${document.name.replace(/[^a-z0-9-]+/gi, '-')}-${stamp()}.html`);
+    mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, made.page);
+    return { path: shown(out), bytes: Buffer.byteLength(made.page), sound: made.sound, code: made.code, models: made.models };
   },
   'project.list': async () => projects.list(),
   'project.save': async ({ name, document, base }) => projects.save(name, document as unknown as SceneDocument, base),
@@ -741,6 +756,11 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
       shareWindow(callerOf(q)); // An agent gives nothing away.
       const file = share.pack(url.pathname.slice(18));
       r.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); r.end(file); return;
+    }
+    if (q.method === 'POST' && url.pathname === '/genesis/web') {
+      shareWindow(callerOf(q));
+      const { scene, start, still } = webAsk.parse(JSON.parse(String(await read(q, 16 << 20))));
+      const result = await pageOf(scene as unknown as SceneDocument, start, still); touch(); send(200, { ok: true, result }); return;
     }
     if (q.method === 'POST' && url.pathname === '/genesis/rpc' && q.headers['content-type'] === 'application/json') {
       const { method, params } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown };

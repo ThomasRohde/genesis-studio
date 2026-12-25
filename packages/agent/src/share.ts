@@ -84,12 +84,18 @@ export class Share {
 
   /** One file with everything that another studio needs to show the project. */
   pack(name: string): Uint8Array<ArrayBuffer> {
-    const { studio } = this, document = studio.scene(name), text = JSON.stringify(document), utf8 = new TextEncoder();
-    const used = new Set(document.nodes.map((n) => n.generator.split('@')[0])), code = new Map<string, string>();
-    const take = (path: string): void => { if (code.has(path) || !path.startsWith(`${studio.made}/`)) return; const t = studio.text(path); if (t === null) return; if (HIDDEN.test(t)) throw fail('share.hidden', `${posix.basename(path)} holds invisible characters, and no other studio would take it`, 'remove them from the file'); code.set(path, t); importsOf(path, t).forEach(take); };
+    const document = this.studio.scene(name), utf8 = new TextEncoder(), { code, models } = this.partsOf(document);
+    const hidden = [...code].find(([, t]) => HIDDEN.test(t));
+    if (hidden) throw fail('share.hidden', `${posix.basename(hidden[0])} holds invisible characters, and no other studio would take it`, 'remove them from the file');
+    return packFiles([{ name: SCENE, bytes: utf8.encode(JSON.stringify(document)) }, ...[...models].map(([id, bytes]) => ({ name: `models/${id}.model`, bytes })), ...[...code].map(([path, t]) => ({ name: `code/${posix.basename(path)}`, bytes: utf8.encode(t) }))]);
+  }
+  /** What a scene needs besides itself: the made files with its generators and all that those import, and its models. */
+  partsOf(document: SceneDocument): { readonly code: ReadonlyMap<string, string>; readonly models: ReadonlyMap<string, Uint8Array> } {
+    const { studio } = this, used = new Set(document.nodes.map((n) => n.generator.split('@')[0])), code = new Map<string, string>(), models = new Map<string, Uint8Array>();
+    const take = (path: string): void => { if (code.has(path) || !path.startsWith(`${studio.made}/`)) return; const t = studio.text(path); if (t === null) return; code.set(path, t); importsOf(path, t).forEach(take); };
     for (const g of studio.generators()) if (used.has(g.id)) take(g.path);
-    const models = [...new Set(document.nodes.flatMap((n) => Object.values(n.params ?? {}).filter((v): v is string => typeof v === 'string' && MODEL_ID.test(v))))].flatMap((id) => { const bytes = studio.model(id); return bytes ? [{ name: `models/${id}.model`, bytes }] : []; });
-    return packFiles([{ name: SCENE, bytes: utf8.encode(text) }, ...models, ...[...code].map(([path, t]) => ({ name: `code/${posix.basename(path)}`, bytes: utf8.encode(t) }))]);
+    for (const v of document.nodes.flatMap((n) => Object.values(n.params ?? {}))) { const bytes = typeof v === 'string' && MODEL_ID.test(v) ? studio.model(v) : null; if (bytes) models.set(v as string, bytes); }
+    return { code, models };
   }
 
   /** Reads a file from somebody else. Nothing of it is written, and none of its code runs. */

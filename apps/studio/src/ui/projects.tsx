@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { toDiagnostics } from '@genesis/sdk';
 import { listScenes } from '../scenes.ts';
 import { bringing } from './bring-desk.ts';
+import { slug } from './bring-text.ts';
 import { BringButton } from './bring.tsx';
 import { Dialog, useSession } from './parts.tsx';
 import { openOrSay } from './open-or-say.ts';
@@ -13,7 +14,6 @@ interface Info { name: string; title: string; savedAt: string; versions: number 
 interface Version { version: string; title: string; savedAt: string }
 const said = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message}${d.hint ? `. ${d.hint}` : ''}`).join(' ');
 const when = (iso: string): string => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-export const slug = (title: string): string => title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 
 /** Saves a project in place. A scene without one gets the dialog that asks for a name. */
 export async function saveOr(s: Session, ask: (a: Ask) => void): Promise<void> {

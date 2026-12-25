@@ -24,14 +24,15 @@ export function Bringing({ session: s, leave }: { session: Session; leave: Bring
 
 /** A person who gives a project away should know what goes with it. The names of files can say more than one wants. */
 function Contents({ d, gift }: { d: BringDesk; gift: Gift }): JSX.Element {
-  return <Dialog title="Save as a file" onClose={() => d.keepHere()}><div class="bring">
+  return <Dialog title={gift.page ? 'Save as a web page' : 'Save as a file'} onClose={() => d.keepHere()}><div class="bring">
+    {gift.page && <p>One file that draws the scene live in a browser. Nobody needs the studio for it, and it loads nothing from the net.</p>}
     <p>Whoever gets this file can read all of it:</p>
     <ul class="bring-contents">
       <li>The scene <b>{shortName(gift.title)}</b>, with its title, description, all settings and names{gift.behind && '. It is the last saved version, without your latest changes'}.</li>
       {gift.models.map((m, i) => <li key={i}>The model <b>{shortName(m.title)}</b>, with the name of the file it came from: {shortName(m.source, 120)}.</li>)}
       {gift.code.map((c) => <li key={c}>The code <b>{shortName(c)}</b>, with everything that is written in it.</li>)}
     </ul>
-    <p>The sound of the scene and earlier versions do not go along. The file has {sizeOf(gift.file.size)}.</p>
+    <p>{gift.page ? `${gift.page.sound ? 'The sound of the scene goes along. ' : ''}The browser needs WebGPU, as recent versions of Chrome and Edge have it. Others show a picture.` : 'The sound of the scene and earlier versions do not go along.'} The file has {sizeOf(gift.file.size)}.</p>
     <p class="actions"><button class="main" autofocus onClick={() => d.download()}>Save the file</button><button onClick={() => d.keepHere()}>Cancel</button></p>
   </div></Dialog>;
 }

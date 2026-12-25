@@ -1,7 +1,8 @@
 import { unpackFiles } from '@genesis/agent/model-files';
 import { readInfo } from '@genesis/geometry/model';
 import { GenesisError, toDiagnostics, type Diagnostic } from '@genesis/sdk';
-import { isProjectFile, listed, shortName } from './bring-text.ts';
+import type { WebPage } from '@genesis/agent';
+import { isProjectFile, listed, shortName, slug } from './bring-text.ts';
 import { asSentences } from './open-or-say.ts';
 import type { Session } from './session.ts';
 
@@ -11,7 +12,7 @@ export interface ForeignCode { readonly path: string; readonly text: string; rea
 export interface Offer { readonly id: string; readonly title: string; readonly models: number; readonly code: readonly ForeignCode[]; /** Parts that need the code. */ readonly without: readonly string[]; /** False when nothing can be shown without the code. */ readonly opens: boolean }
 type Then = (then: () => void) => void;
 /** A saved project on its way out, and all that the file holds, as it was read from the file itself. */
-export interface Gift { readonly name: string; readonly title: string; readonly file: Blob; readonly models: readonly { readonly title: string; readonly source: string }[]; readonly code: readonly string[]; /** The scene has newer edits that are not saved. */ readonly behind: boolean }
+export interface Gift { readonly name: string; readonly title: string; readonly file: Blob; readonly models: readonly { readonly title: string; readonly source: string }[]; readonly code: readonly string[]; /** The scene has newer edits that are not saved. */ readonly behind: boolean; /** A web page shows the scene by itself. Its sound may go along. */ readonly page?: { readonly sound: boolean } }
 /** Most parts in one file: the scene, 32 models and 32 files of code. */
 const PARTS = 65;
 export function contentsOf(bytes: Uint8Array): Pick<Gift, 'models' | 'code'> {
@@ -21,6 +22,7 @@ export function contentsOf(bytes: Uint8Array): Pick<Gift, 'models' | 'code'> {
   return { models: under('models/').map((p) => { const { title, source } = readInfo(p.bytes).info; return { title, source }; }), code: under('code/').map((p) => p.name.slice(5)) };
 }
 
+const base64 = (b: Uint8Array): string => { let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
 const MOST_BYTES = 256 * 2 ** 20, LOAD_MS = 20_000;
 export const inWords = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message.replace(/^./, (x) => x.toUpperCase())}.${d.hint ? ` ${d.hint.replace(/^./, (x) => x.toUpperCase())}.` : ''}`).join(' ');
 
@@ -30,7 +32,7 @@ export class BringDesk {
   offer: Offer | null = null;
   /** The project that the person is about to save as a file. */
   gift: Gift | null = null;
-  busy: 'reading' | 'opening' | 'trying' | null = null;
+  busy: 'reading' | 'opening' | 'trying' | 'page' | null = null;
   error = '';
   /** Asks about unsaved changes before another scene opens. The app sets it. */
   leave: Then = (then) => then();
@@ -95,13 +97,28 @@ export class BringDesk {
       this.set({ gift: { name, title, file, ...contentsOf(new Uint8Array(await file.arrayBuffer())), behind: s.project?.name === name && s.unsaved } });
     } catch (e) { s.tell({ stays: true, text: `${title} could not become a file. ${inWords(e)}` }); }
   }
+  /** Makes a web page of the open scene, as it stands on the screen, saved or not. */
+  async givePage(): Promise<void> {
+    const { s } = this, scene = s.document, { title } = scene;
+    if (this.busy) return;
+    this.set({ busy: 'page' }); s.tell({ text: 'The studio makes a web page of this scene.', brief: true });
+    try {
+      // A simulation would have to run up to the moment before the page shows anything, so such a page begins at the start.
+      const start = s.onlyTraced ? 0 : s.snapped, [x, y] = scene.aspect ?? [16, 9], long = 960 / Math.max(x, y), size = { width: Math.round((x * long) / 8) * 8, height: Math.round((y * long) / 8) * 8 };
+      const { pixels } = await s.engine.render({ time: start, ...size, samples: 32 }, scene), canvas = new OffscreenCanvas(size.width, size.height);
+      canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels), size.width, size.height), 0, 0);
+      const still = `data:image/webp;base64,${base64(new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: 0.85 })).arrayBuffer()))}`;
+      const { result } = (await (await s.bytes('/genesis/web', new Blob([JSON.stringify({ scene, start, still })]))).json()) as { result: WebPage };
+      this.set({ busy: null, gift: { name: slug(title) || 'scene', title, file: new Blob([result.page], { type: 'text/html' }), models: result.models, code: result.code, behind: false, page: { sound: result.sound } } });
+    } catch (e) { this.set({ busy: null }); s.tell({ stays: true, text: `${title} could not become a web page. ${inWords(e)}` }); }
+  }
   /** Writes the file, as the browser writes any download. */
   download(): void {
     const { gift } = this;
     if (!gift) return;
-    const url = URL.createObjectURL(gift.file), a = Object.assign(document.createElement('a'), { href: url, download: `${gift.name}.genesis` });
+    const file = `${gift.name}.${gift.page ? 'html' : 'genesis'}`, url = URL.createObjectURL(gift.file), a = Object.assign(document.createElement('a'), { href: url, download: file });
     a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    this.set({ gift: null }); this.s.tell({ text: `${gift.name}.genesis is in your downloads.` });
+    this.set({ gift: null }); this.s.tell({ text: `${file} is in your downloads.${gift.page ? ' Open it with a double click, or send it to somebody.' : ''}` });
   }
   keepHere(): void { if (this.gift) this.set({ gift: null }); }
 }

@@ -136,6 +136,10 @@ The views `agent`, `network` and `score` (`src/sound`) show one round of work on
 - A number is written once, when the person lets go of it, and never while they drag. The host then holds it.
 - Brass marks the agent and what it changed. White marks what the person selected.
 
+## A scene as a web page
+
+`packages/agent/src/web.ts` builds one HTML file from a scene. Vite bundles `apps/studio/src/web/main.ts` with the scene, its models, its soundtrack and only those files of `library/src/made/` that it uses. The code stands in the file as compressed text, is unpacked by the browser and starts from a blob, because a page that is opened from a folder may load no module beside it. `Share.partsOf` says which files and models belong to a scene, for project files and for pages. A window sends its open scene with a picture to `/genesis/web`, and the answer is shown before anything is saved. An agent uses `web.save`, which writes to `out/web`.
+
 ## Editing source in the studio
 
 The editor reads and writes files only through the host (`source.*`). Writable are `.ts` files under `scenes`, `packages/library/src` and `packages/simulation/src`, without tests. Dotfiles and `.genesis` can never be read. A file is written only when a person presses Save, and never over a change on disk that they have not seen.

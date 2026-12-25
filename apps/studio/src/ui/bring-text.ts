@@ -21,3 +21,5 @@ export function listed(names: readonly string[], most = 5): string {
 }
 /** For a project whose code was taken out, or never let in: what is missing, and how it comes back. */
 export const inPlainWords = (d: Diagnostic): Diagnostic => (d.code === 'generator.unknown' && d.message.includes('"made.') ? { severity: 'error', code: d.code, message: `This project needs code that is not in your studio: ${/"(made\.[^"]+)"/.exec(d.message)?.[1] ?? 'unknown'}.`, hint: 'Bring the project in again from its file, and say yes to its code. Code that you took out is kept in packages/library/.removed.' } : d);
+/** A title as the name of a file. */
+export const slug = (title: string): string => title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);

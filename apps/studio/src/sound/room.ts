@@ -1,4 +1,5 @@
 import type { SoundView, Step } from '@genesis/agent/sound';
+import { audible } from '@genesis/library';
 import { GenesisError, refsOf, toDiagnostics, type EventStream, type SceneDocument } from '@genesis/sdk';
 import { networkOf, partsOf, planOf, stageOf, type AnyPart, type Network, type NetworkBox, type NetworkValue, type Plan, type Soundtrack, type Stage } from '@genesis/sound';
 import type { Session } from '../ui/session.ts';
@@ -20,6 +21,10 @@ export function nextRender(plans: Readonly<Record<Side, Plan | null>>, have: Rea
 const said = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message.split('\n')[0].replace(/^./, (c) => c.toUpperCase())}.${d.hint ? ` ${d.hint.replace(/^./, (c) => c.toUpperCase())}.` : ''}`).join(' ');
 const flag = (name: string, usual: boolean): boolean => (localStorage.getItem(name) ?? (usual ? 'on' : 'off')) === 'on';
 const LISTEN = 'genesis.sound.each', HEARD = 'genesis.sound.heard', SETTLE_MS = 350, TRIAL_MS = 5000;
+
+let heardOf = audible;
+// Without this line, a change of the library reloads the whole studio window, and the person loses the undo history.
+if (import.meta.hot) import.meta.hot.accept('@genesis/library', (next) => { if (next) heardOf = (next as unknown as typeof import('@genesis/library')).audible; });
 
 /**
  * What the sound panels share: the state of the work from the host, the network of the code that runs here, one selection,
@@ -110,8 +115,9 @@ export class Room {
     if (!same(this.moving)) this.moving = { doc, events, at: performance.now() };
     if (this.staged && performance.now() - this.moving!.at < SETTLE_MS) return;
     this.staged = { doc, events }; this.moving = null; this.staging = true;
-    // Events of an animated part come from its state at the start, as in the finished file.
-    void (animated ? this.s.engine.cookAside(doc, 0) : Promise.resolve(c)).then((cooked) => { if (this.s.document === doc) { this.stage = stageOf(cooked); this.replan(); } }, (e) => { this.problem = said(e); this.tell(); }).finally(() => { this.staging = false; });
+    // Events of an animated part come from its state at the start, as in the finished file. The picture of a simulation tells none, so another part speaks for it.
+    const heard = heardOf(doc, this.s.engine.registry), other = heard.nodes.some((n) => doc.nodes.find((x) => x.id === n.id)?.generator !== n.generator);
+    void (animated || other ? this.s.engine.cookAside(heard, 0) : Promise.resolve(c)).then((cooked) => { if (this.s.document === doc) { this.stage = stageOf(cooked, doc); this.replan(); } }, (e) => { this.problem = said(e); this.tell(); }).finally(() => { this.staging = false; });
   }
   /** The sound code on disk changed, or another scene is open. */
   private recode(): void {

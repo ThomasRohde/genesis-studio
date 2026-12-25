@@ -1,7 +1,7 @@
 import { mixDown, measure, networkOf, partsOf, planOf, renderVoice, encodeWav, stageOf, type Measured, type Network, type Plan, type Soundtrack } from '@genesis/sound';
-import { createLibrary, VOICES } from '@genesis/library';
+import { audible, createLibrary } from '@genesis/library';
 import { Cooker, standInModel } from '@genesis/runtime';
-import { GenesisError, refsOf, toDiagnostics, type EventStream, type GeneratorRegistry, type NodeRef, type SceneDocument } from '@genesis/sdk';
+import { GenesisError, toDiagnostics, type EventStream, type SceneDocument } from '@genesis/sdk';
 
 /**
  * Runs the sound code of a scene in a process of its own, without a GPU, network, child processes or the right to write a
@@ -18,23 +18,6 @@ export interface SoundJob {
   readonly wav?: boolean; readonly only?: string;
 }
 export interface SoundReport { readonly network?: Network; readonly plan: Plan; readonly mix: Measured; readonly sounds: Readonly<Record<string, Measured>> }
-
-/**
- * Only the mechanisms that report events, the cameras, and what they need. Nothing else of the picture is made.
- * A simulation needs the graphics card, so a generator that knows its events without one takes its place.
- */
-export function audible(scene: SceneDocument, registry: GeneratorRegistry): SceneDocument {
-  const doc: SceneDocument = { ...scene, nodes: scene.nodes.map((n) => { const [id, major] = n.generator.split('@'), voice = VOICES[id]; return voice ? { ...n, generator: major ? `${voice}@${major}` : voice } : n; }) };
-  const speaks = doc.nodes.filter((n) => n.enabled !== false && Object.values(registry.resolve(n.generator).outputs).some((o) => o.type === 'events')), keep = new Set<string>();
-  const add = (id: string): void => { if (keep.has(id)) return; keep.add(id); const n = doc.nodes.find((x) => x.id === id); if (n) for (const r of refsOf(n)) add(r.node); };
-  for (const n of speaks) add(n.id);
-  for (const s of doc.shots) add(s.camera.node);
-  const shown = speaks.flatMap((n): NodeRef[] => Object.entries(registry.resolve(n.generator).outputs).filter(([, o]) => o.type === 'scene').slice(0, 1).map(([name]) => ({ node: n.id, output: name })));
-  // A scene in which only the camera speaks still has to show something, or it cannot be cooked.
-  if (!shown.length) for (const r of doc.output) add(r.node);
-  const output = shown.length ? shown : doc.output;
-  return { ...doc, nodes: doc.nodes.filter((n) => keep.has(n.id)), output, ...(doc.tracks ? { tracks: doc.tracks.filter((t) => keep.has(t.node)) } : {}) };
-}
 
 export async function work(job: SoundJob): Promise<{ report: SoundReport; wav: Uint8Array | null }> {
   let plan = job.plan, network: Network | undefined;

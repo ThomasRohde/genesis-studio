@@ -44,6 +44,9 @@ describe('the menus', () => {
   it('save a project in place, and ask for a name before that', () => {
     expect(item(menusOf(session(), around()), 'File', 'Save as a project').off).toBeFalsy();
     expect(item(menusOf(session(), around()), 'File', 'Save as a file').off).toBe(true);
+    // A page is made from what is on the screen, so nothing has to be saved first. Without a host there is nobody to make it.
+    expect(item(menusOf(session(), around()), 'File', 'Save as a web page').off).toBe(false);
+    expect(item(menusOf(session({ token: '' }), around()), 'File', 'Save as a web page')).toBeUndefined();
     const saved = menusOf(session({ project: { name: 'a' }, unsaved: false }), around());
     expect([item(saved, 'File', 'Save').off, item(saved, 'File', 'Save as a file').off]).toEqual([true, false]);
   });

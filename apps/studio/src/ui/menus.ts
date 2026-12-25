@@ -56,6 +56,7 @@ export function menusOf(s: Session, { app, text, ask, save, start, leave, pickFi
         p ? { name: 'Save', keys: text ? undefined : 'Ctrl+S', off: !s.unsaved, run: save } : { name: 'Save as a project', keys: text ? undefined : 'Ctrl+S', run: save },
         ...(p ? [{ name: 'Save a copy', run: () => ask({ what: 'save-as' }) }] : []),
         { name: 'Save as a file', title: p ? 'To give the project to somebody. Its models and the code it needs go with it.' : 'Save the scene as a project first', off: !p, run: () => { if (p) void bringing(s).give(p.name, s.document.title); } },
+        ...(s.token ? [{ name: 'Save as a web page', title: 'One file that shows the scene live in a browser, for somebody without the studio', off: bringing(s).busy !== null, run: () => void bringing(s).givePage() }] : []),
       ] },
       { items: only(order('New window', 'window.new'), order('Open my folder', 'folder.open'), order('Quit', 'quit')) },
     ] },
