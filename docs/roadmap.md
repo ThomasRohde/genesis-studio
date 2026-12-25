@@ -12,7 +12,7 @@ Progress is measured in working capability and looked-at pictures, not in files.
 - [x] Rendered loop
 
 ## Milestone 2: the flagships
-State on 2026-12-25. "Score" is the average without performance from an independent critic who saw only pictures; critics differ, so small steps say little.
+State on 2026-12-25. "Score" is the average without performance from an independent critic who saw only pictures; critics differ, so small steps say little. **New films are paused since 2026-12-25, until the studio app is finished.** The last column says what comes after that.
 
 | Scene | State | Last score | Next |
 |---|---|---|---|
