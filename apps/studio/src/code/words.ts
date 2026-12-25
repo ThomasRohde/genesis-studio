@@ -174,6 +174,7 @@ export const SURFACE: Readonly<Record<string, string>> = {
   base: 'The colour. For metals this is what they reflect.', roughness: 'From 0, a mirror, to 1, chalk.', anisotropy: 'How far highlights stretch, from 0 to 1. Brushed metal has a lot.',
   film: 'Thickness of an oxide or oil film in nanometres. It gives the colours of a soap bubble. 0 is none.', coat: 'A layer of clear lacquer on top, from 0 to 1.',
   footprint: 'The size of a pixel on the surface. Hide detail that is finer than this, or it flickers.', seed: 'A random number for each object, from 0 to 1.', data: 'Four values from the simulation or the traced shape.', emission: 'Light that the surface gives off by itself.',
+  sky: 'How much of the sky shows through, from 0 to 1. Let it grow with the distance, and the ground dissolves into the horizon.',
 };
 
 export const word = (name: string): Word | undefined => words.get(name);

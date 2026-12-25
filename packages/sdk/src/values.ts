@@ -352,6 +352,7 @@ struct Surface {
   seed: f32,         // per-instance random number in [0,1)
   data: vec4f,       // what a traced shape reports about the point, zero for other shapes
   emission: vec3f,   // radiance, starts as the material's. Paths that hit it see it, but it is not sampled as a light
+  sky: f32,          // share of the surroundings that shows through, 0 to 1. Far ground dissolves into any sky with it
 }
 `;
 

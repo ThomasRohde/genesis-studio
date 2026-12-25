@@ -1,5 +1,5 @@
 import type { Environment, Medium, SurfaceProgram, TracedShape } from '@genesis/sdk';
-import { sceneWgsl, TANGENT_WGSL } from './pathtracer.wgsl.ts';
+import { dissolves, sceneWgsl, TANGENT_WGSL } from './pathtracer.wgsl.ts';
 
 /** Photons per pass and events per photon are limited so that the integer picture cannot overflow, see SPLAT_WGSL. */
 export const MAX_PHOTONS = 1 << 20;
@@ -195,9 +195,9 @@ ${traced.length ? '    else if ((it.flags & 8u) != 0u) { let h = traced_point(it
       let tr = tris[hit.tri]; ng = normalize(cross(tr.e1, tr.e2));
       ns = normalize(oct(tr.n0) * (1.0 - hit.u - hit.v) + oct(tr.n1) * hit.u + oct(tr.n2) * hit.v);${maps ? '\n      if ((it.flags & 32u) != 0u) { ns = dress(&m, hit, ns, away * length(it.r0.xyz)); }' : ''}
     }
-    var sf = Surface(p_obj, ns, ns, vec3f(1.0, 0.0, 0.0), m.base, m.roughness, m.anisotropy, m.film, m.coat, away * length(it.r0.xyz), it.seed, data, m.emission);
+    var sf = Surface(p_obj, ns, ns, vec3f(1.0, 0.0, 0.0), m.base, m.roughness, m.anisotropy, m.film, m.coat, away * length(it.r0.xyz), it.seed, data, m.emission, 0.0);
     if (m.finish > 0u) { apply_finish(m.finish, &sf, m.a, m.b); }
-    var gn = to_world_n(it, ng); var n = to_world_n(it, sf.shade_n); let entering = dot(d, gn) < 0.0;
+${programs.some(dissolves) ? '    beta *= 1.0 - clamp(sf.sky, 0.0, 1.0);\n' : ''}    var gn = to_world_n(it, ng); var n = to_world_n(it, sf.shade_n); let entering = dot(d, gn) < 0.0;
     gn = select(-gn, gn, entering); if (dot(n, gn) < 0.0) { n = -n; }
     // Marched hits stop short of the surface by up to a pixel of the march, which measures from the start of the ray.
     let eps = select(0.0, hit.t * frame.pixel_angle, (it.flags & 4u) != 0u) + 0.25e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z))));

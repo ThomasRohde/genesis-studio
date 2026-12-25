@@ -10,7 +10,7 @@ import { mapFlags, mapped, MapStore, type Atlas } from './maps.ts';
 import { MAPS_WGSL } from './maps.wgsl.ts';
 import { unlitOf } from './unlit.ts';
 import { sameSet } from './alike.ts';
-import { CONE_WGSL, DEFAULT_ENVIRONMENT, environmentWgsl } from './pathtracer.wgsl.ts';
+import { CONE_WGSL, DEFAULT_ENVIRONMENT, dissolves, environmentWgsl } from './pathtracer.wgsl.ts';
 
 /**
  * Real-time preview with Three.js, TSL and WGSL on the device that the path tracer uses.
@@ -97,7 +97,8 @@ const DRESS = /* wgsl */ `
     if (map.w > 0.0) { s.emission *= map_seen(maps, u32(map.w), uv, dx, dy, true).rgb; }
     if (map.z > 0.0) { s.n = map_turn(s.n, map_frame(s.n, ox, oy, dx, dy), map_seen(maps, u32(map.z), uv, dx, dy, false).xyz, hold.x); s.shade_n = s.n; } }`;
 
-const shade = (finish: string | null, unlit = false, maps = false): string => /* wgsl */ `
+const behind = (fades: boolean, light: string): string => (fades ? `mix(${light}, surroundings(-wo, env_a, env_b), clamp(s.sky, 0.0, 1.0))` : light);
+const shade = (finish: string | null, unlit = false, maps = false, fades = false): string => /* wgsl */ `
 fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<storage, array<vec4f>, read>, id: u32, op: vec3f, on: vec3f, eye: vec3f,
                 base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool, view_look: vec2f, part: f32, env_a: vec4f, env_b: vec4f${maps ? ',\n                maps: ptr<storage, array<u32>, read>, map: vec4f, hold: vec4f, uv: vec2f' : ''}) -> vec4f {
   let m0 = rows[id * 3u]; let m1 = rows[id * 3u + 1u]; let m2 = rows[id * 3u + 2u];
@@ -106,7 +107,7 @@ fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<
   let dist = distance(eye, p);
   var s: Surface;
   s.p = op; s.n = normalize(on); s.shade_n = s.n; s.tangent = vec3f(1.0, 0.0, 0.0); s.base = base.rgb; s.roughness = look.x; s.anisotropy = look.y; s.film = film.x; s.coat = look.z;
-  s.footprint = dist * pixel / size; s.seed = fract(f32(id) * 0.61803398875); s.data = vec4f(0.0); s.emission = glow;${maps ? ` var metal = base.w;${DRESS}` : ''}
+  s.footprint = dist * pixel / size; s.seed = fract(f32(id) * 0.61803398875); s.data = vec4f(0.0); s.emission = glow; s.sky = 0.0;${maps ? ` var metal = base.w;${DRESS}` : ''}
   ${finish ? `${finish}(&s, fa, fb);` : ''}
   let wo = normalize(eye - p);
   // Instances scale uniformly enough that the direct transform serves normals too.
@@ -116,7 +117,7 @@ fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<
   if (dot(t, t) < 1e-8) { t = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9); t -= n * dot(n, t); }
   t = normalize(t); let b = cross(n, t);
   if (view_look.x > 0.5) { return vec4f(data_look(i32(view_look.x), p, n, wo, s.base, s.roughness, dist / view_look.y, fract(part * 0.7548776662 + f32(id) * 0.61803398875)), 1.0); }
-${unlit ? '  return vec4f(min(s.emission, vec3f(200.0)), 1.0);' : /* wgsl */ `  let wl = vec3f(dot(wo, t), dot(wo, b), dot(wo, n));
+${unlit ? `  return vec4f(min(${behind(fades, 's.emission')}, vec3f(200.0)), 1.0);` : /* wgsl */ `  let wl = vec3f(dot(wo, t), dot(wo, b), dot(wo, n));
   // Widen the lobe where a pixel covers many normals, so that small parts do not sparkle.
   let bend = min(0.18, 0.5 * dot(fwidth(n), fwidth(n)));
   let alpha = sqrt(s.roughness * s.roughness * s.roughness * s.roughness + bend); let aspect = sqrt(max(0.05, 1.0 - 0.9 * s.anisotropy));
@@ -151,7 +152,7 @@ ${unlit ? '  return vec4f(min(s.emission, vec3f(200.0)), 1.0);' : /* wgsl */ `  
       body = s.base * (body / 6.0 + surroundings(n, env_a, env_b));
     }
   }
-  return vec4f(min(spec + body + s.emission, vec3f(200.0)), 1.0);`}
+  return vec4f(min(${behind(fades, 'spec + body + s.emission')}, vec3f(200.0)), 1.0);`}
 }`;
 
 /**
@@ -312,7 +313,7 @@ export class RasterPreview {
       set.sample(0, data, 0);
       const attribute = new StorageBufferAttribute(data, 4), rows = storage(attribute, 'vec4').toReadOnly();
       const m = set.material, f = m.finish, id = f?.program.id ?? '', unlit = unlitOf(m), flags = mapped(set) ? mapFlags(m, atlas) : 0, key = `${id}${unlit ? ' unlit' : ''}${flags ? ' maps' : ''}`;
-      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
+      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0, f ? dissolves(f.program) : false), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
       const at = instanceIndex.mul(3), h = vec4(positionGeometry, 1);
       const material = new NodeMaterial();
       let mirrored = false;

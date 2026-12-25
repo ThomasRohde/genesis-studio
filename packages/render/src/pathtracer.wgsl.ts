@@ -11,6 +11,9 @@ export const DEFAULT_ENVIRONMENT: Environment = {
 export const environmentWgsl = (e: Environment): string => `${e.wgsl}
 fn surroundings(d: vec3f, a: vec4f, b: vec4f) -> vec3f { return environment(d${/\bfn\s+environment\s*\([^)]*,\s*\w/.test(e.wgsl) ? ', a, b' : ''}); }`;
 
+/** Whether a finish lets the surroundings show through. Scenes without one keep their shaders as they were. */
+export const dissolves = (q: SurfaceProgram): boolean => /\.sky\b/.test(q.wgsl);
+
 /** Shared by both backends: maps a program slot to its call. Slot 0 means no finish. */
 export const surfaceDispatch = (programs: readonly SurfaceProgram[]): string => /* wgsl */ `
 ${programs.map((q) => q.wgsl).join('\n')}
@@ -211,6 +214,8 @@ export interface KernelOptions {
   readonly live?: boolean;
   /** Some traced shape is a volume. A live kernel keeps what it shows apart from the surfaces behind it. */
   readonly volumes?: boolean;
+  /** A finish lets the surroundings show through. Found from the programs. */
+  readonly fades?: boolean;
 }
 /**
  * What a live kernel adds behind the other planes of the guides, for the sample it takes now. `first` is the number of planes before.
@@ -634,7 +639,7 @@ export const TANGENT_WGSL = /* wgsl */ `
 fn to_world_t(i: Inst, t: vec3f) -> vec3f { return i.r0.xyz * t.x + i.r1.xyz * t.y + i.r2.xyz * t.z; }
 `;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false, unlit = false, maps = false, holes = false, live = false, volumes = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes, live, volumes })}${medium && glow ? glowWgsl(medium, live) : ''}${live ? `const LOOSE = 8.0; const SHARP = 0.16;\n${movedWgsl(traced)}` : ''}
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false, unlit = false, maps = false, holes = false, live = false, volumes = false, fades = programs.some(dissolves) }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes, live, volumes })}${medium && glow ? glowWgsl(medium, live) : ''}${live ? `const LOOSE = 8.0; const SHARP = 0.16;\n${movedWgsl(traced)}` : ''}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let px = vec2u(gid.x, gid.y + frame.tile.x);
@@ -710,9 +715,9 @@ ${traced.length ? '    else if ((it.flags & 8u) != 0u) { let q = traced_point(it
       ns = normalize(oct(tr.n0) * (1.0 - hit.u - hit.v) + oct(tr.n1) * hit.u + oct(tr.n2) * hit.v);${maps ? '\n      if ((it.flags & 32u) != 0u) { ns = dress(&m, hit, ns, (travelled * frame.pixel_angle + cone) * length(it.r0.xyz)); }' : ''}
     }
     let scale = length(it.r0.xyz);
-    var s = Surface(p_obj, ns, ns, vec3f(1.0, 0.0, 0.0), m.base, m.roughness, m.anisotropy, m.film, m.coat, (travelled * frame.pixel_angle + cone) * scale, it.seed, data, m.emission);
+    var s = Surface(p_obj, ns, ns, vec3f(1.0, 0.0, 0.0), m.base, m.roughness, m.anisotropy, m.film, m.coat, (travelled * frame.pixel_angle + cone) * scale, it.seed, data, m.emission, 0.0);
     if (m.finish > 0u) { apply_finish(m.finish, &s, m.a, m.b); }
-${live ? `${volumes ? '    if (veil) { l_volume = s.emission; l_cover = 1.0; l_far = hit.t; continue; }\n' : ''}    if (bounce == 0u && frame.live.z > 0.5) {
+${fades ? '    s.sky = clamp(s.sky, 0.0, 1.0); s.emission *= 1.0 - s.sky;\n' : ''}${live ? `${volumes ? '    if (veil) { l_volume = s.emission; l_cover = 1.0; l_far = hit.t; continue; }\n' : ''}    if (bounce == 0u && frame.live.z > 0.5) {
       l_moved = moved_since(it, hit, o + d * hit.t, p_obj); l_depth = dot(o + d * hit.t - frame.cam_pos, frame.cam_forward);
       l_sharp = m.transmission > 0.5 || (m.metallic > 0.5 && s.roughness < SHARP) || (s.coat > 0.5 && m.coat_roughness < SHARP && lum(s.base) < 0.02);
       l_depth = select(l_depth, -l_depth, l_sharp); if (l_sharp) { l_paths = select(2u, 4u, m.transmission > 0.5); }
@@ -727,7 +732,7 @@ ${live ? `${volumes ? '    if (veil) { l_volume = s.emission; l_cover = 1.0; l_f
     if (!guided && (bounce == 0u || specular)) {
       g_albedo = mix(s.base, vec3f(1.0), m.transmission);
 ${unlit ? '      if ((it.flags & 16u) != 0u) { g_albedo = vec3f(1.0); }   // its light is no reflection, so there is no colour to divide by\n' : ''}${medium ? '      g_albedo = mix(medium_row().base, g_albedo, haze);   // the fog in front is not textured by the surface behind' : ''}
-      g_normal = n; g_depth = log2(1.0 + travelled); guided = m.transmission < 0.5;
+${fades ? '      g_albedo = mix(g_albedo, vec3f(1.0), s.sky);\n' : ''}      g_normal = n; g_depth = log2(1.0 + travelled); guided = m.transmission < 0.5;
     }
     if (any(s.emission > vec3f(0.0)) && ${unlit ? '(entering || (it.flags & 16u) != 0u)' : 'entering'}) {
       let c = beta * s.emission;
@@ -735,7 +740,13 @@ ${unlit ? '      if ((it.flags & 16u) != 0u) { g_albedo = vec3f(1.0); }   // its
       if (bounce == 0u && frame.live.z > 0.5 && frame.lens_radius * abs(1.0 / frame.focus - 1.0 / max(abs(l_depth), 1e-6)) < 0.7 * frame.pixel_angle) { l_clean = c; } else {
       ` : ''}radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);${live ? '\n      }' : ''}
     }
-${unlit ? '    if ((it.flags & 16u) != 0u) { break; }\n' : ''}    // Marched hits stop short of the surface by up to a pixel, so secondary rays start further out.
+${fades ? `    if (s.sky > 0.0) {
+      let c = beta * s.sky * surroundings(d, frame.env_a, frame.env_b);
+      ${live ? 'if (bounce == 0u && frame.live.z > 0.5) { l_clean += c; } else { ' : ''}radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);${live ? ' }' : ''}
+      if (s.sky >= 1.0) { break; }
+      beta *= 1.0 - s.sky;
+    }
+` : ''}${unlit ? '    if ((it.flags & 16u) != 0u) { break; }\n' : ''}    // Marched hits stop short of the surface by up to a pixel, so secondary rays start further out.
     let slack = select(0.0, travelled * frame.pixel_angle${live ? ' * near' : ''}, (it.flags & 4u) != 0u);
     let eps = slack + 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z)))) * 0.25;
 
