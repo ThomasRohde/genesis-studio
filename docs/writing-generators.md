@@ -1,6 +1,6 @@
 # Writing a generator
 
-For agents. `source.guide` gives you this page. A generator is one TypeScript file that turns parameters into shapes, materials, light, cameras or motion. Write one when no generator makes what the person asked for. `generators.list` shows what exists.
+For agents. `source.guide` gives you this page. A generator is one TypeScript file that turns parameters into shapes, materials, light, cameras or motion. Write one when no generator makes what the person asked for. `generators.list` shows what exists. Plain bodies (box, sphere, cylinder, cone, torus, capsule, tube, prism or star, plane) and solid letters are there as `shape.*`: `generators.list` with the category `shape`.
 
 ## The way
 1. Look at one that is near to your idea: `source.list` names the file of each generator, `source.read` gives its text.

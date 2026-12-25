@@ -25,6 +25,14 @@ const near = (a: readonly number[], b: readonly number[], digits = 4): void => a
 const light = (s: Open, name: string) => s.scene.lights.find((l) => l.name === name)!;
 
 describe('handles', () => {
+  it('moves plain shapes and text by their own place', async () => {
+    const s = await open({ ...base, nodes: [...base.nodes, { id: 'box', generator: 'shape.box@1', params: { x: 5 } }, { id: 'words', generator: 'shape.text@1' }], output: [...base.output, ref('box', 'scene'), ref('words', 'scene')] });
+    for (const id of ['box', 'words']) {
+      const next = await drag(s, `object:${id}`, [30, 12, -8]), node = (o: Open): SceneNode => o.document.nodes.find((n) => n.id === id)!;
+      near(['x', 'y', 'z'].map((k) => (next.valueOf(node(next), k) as number) - (s.valueOf(node(s), k) as number)), [30, 12, -8]);
+      expect(next.document.nodes).toHaveLength(s.document.nodes.length);
+    }
+  });
   it('finds objects, every light of a rig, and what the camera looks at behind other cameras', async () => {
     const s = await open(base), ids = handlesOf(s).map((h) => h.id);
     expect(ids).toEqual(expect.arrayContaining(['object:orb', 'object:train', 'light:light:key', 'light:light:kicker', 'target:cam']));
