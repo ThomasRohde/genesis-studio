@@ -78,11 +78,12 @@ async function start(): Promise<void> {
   for (const what of ['pointermove', 'pointerdown', 'keydown'] as const) addEventListener(what, wake);
 
   // ---------------------------------------------------------------- the clock
-  let last = performance.now(), first = true;
+  let last = performance.now(), first = true, silent = false;
   for (;;) {
-    const now = await new Promise<number>((r) => requestAnimationFrame(r)), dt = Math.min(0.1, Math.max(0, (now - last) / 1000)), runs = playing && !held && !first;
+    const now = await new Promise<number>((r) => requestAnimationFrame(r)), dt = Math.min(picture.heavy ? 1 / scene.fps : 0.1, Math.max(0, (now - last) / 1000)), runs = playing && !held && !first;
     last = now;
-    const led = sound?.lead(time, runs) ?? null;
+    const led = sound?.lead(time, runs, picture.heavy) ?? null;
+    if (!first && silent !== (sound?.silent ?? false)) { silent = !silent; tell(silent ? 'The scene plays slower than its sound on this computer, so it is silent for now.' : ''); }
     if (runs) time = (led ?? time + dt) % duration;
     if (!held) when.value = String(time);
     const at = playing ? time : Math.round(time * scene.fps) / scene.fps;

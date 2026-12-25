@@ -3,6 +3,7 @@ import type { Engine } from '@genesis/runtime';
 import type { SceneDocument } from '@genesis/sdk';
 import { planOf, stageOf, type Soundtrack } from '@genesis/sound';
 import { Player } from '../sound/player.ts';
+import { Silence } from '../sound/silence.ts';
 import type { Answer, Asked, Rendered } from '../sound/render.worker.ts';
 // A page that somebody opens from a folder may only start a worker that it holds itself.
 import SoundWorker from '../sound/render.worker.ts?worker&inline';
@@ -14,6 +15,7 @@ export class Sound {
   private pcm: Rendered | null = null;
   private heard: number | null = null;
   private readonly player = new Player();
+  private readonly silence = new Silence();
   private readonly make: () => Promise<Rendered>;
   constructor(engine: Engine, scene: SceneDocument, track: Soundtrack) {
     this.make = async () => {
@@ -27,10 +29,13 @@ export class Sound {
       } finally { worker.terminate(); }
     };
   }
+  /** Somebody wants to hear it, but the scene plays too slowly. */
+  get silent(): boolean { return this.on && this.pcm !== null && this.silence.on; }
   async turn(on: boolean): Promise<void> { this.on = on; if (on) this.pcm = await (this.made ??= this.make()); }
-  /** Follows the picture, and leads it while it sounds: an ear notices a jump that an eye forgives. Null when the picture keeps its own time. */
-  lead(time: number, playing: boolean): number | null {
-    if (!playing || !this.on || !this.pcm) { if (this.player.playing) this.player.stop(); this.heard = null; return null; }
+  /** Follows the picture, and leads it while it sounds: an ear notices a jump that an eye forgives. A scene that plays too slowly is silent. Null when the picture keeps its own time. */
+  lead(time: number, playing: boolean, slow: boolean): number | null {
+    const silent = this.silence.tick(performance.now(), playing, playing && slow);
+    if (!playing || silent || !this.on || !this.pcm) { if (this.player.playing) this.player.stop(); this.heard = null; return null; }
     // Somebody moved the time in the meantime.
     if (!this.player.playing || (this.heard !== null && Math.abs(time - this.heard) > 1e-6)) { this.player.play(this.pcm, time); this.heard = null; return null; }
     return (this.heard = this.player.time());

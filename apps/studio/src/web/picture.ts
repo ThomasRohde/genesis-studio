@@ -13,6 +13,9 @@ export class Picture {
   private readonly blit: GPURenderPipeline;
   private readonly sampler: GPUSampler;
   private readonly live: LivePicture;
+  /** The simulations of the scene take longer than the time that they simulate, so it plays slower than real time. */
+  heavy = false;
+  private simulated = 0;
 
   constructor(engine: Engine, canvas: HTMLCanvasElement) {
     const { device } = engine.gpu, format = navigator.gpu.getPreferredCanvasFormat();
@@ -29,7 +32,9 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
 
   /** Draws the next picture. `shown` says whether there is a new one, `more` whether another call makes it better. */
   async draw({ time, playing, camera }: Moment): Promise<{ readonly shown: boolean; readonly more: boolean }> {
-    const { engine, canvas } = this, began = performance.now(), cooked = await engine.cook(time), moved = await engine.advance(time, true);
+    const { engine, canvas } = this, began = performance.now(), cooked = await engine.cook(time), before = performance.now(), moved = await engine.advance(time, true), passed = (time - this.simulated) * 1000;
+    if (playing) { if (moved && passed > 0) this.heavy = performance.now() - before > passed * (this.heavy ? 0.6 : 0.9); else if (!moved) this.heavy = false; }
+    this.simulated = time;
     const box = [canvas.clientWidth, canvas.clientHeight], scale = Math.min(devicePixelRatio, LONG / Math.max(1, ...box)), [width, height] = box.map((x) => Math.max(64, Math.round((x * scale) / 8) * 8));
     const base = engine.view(cooked, { time, width, height }), view = camera ? { ...base, camera: () => camera } : base;
     const { texture, more } = await this.live.draw(cooked, view, { playing, moved, fps: cooked.document.fps, began });
