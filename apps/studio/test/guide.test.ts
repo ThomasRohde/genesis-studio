@@ -14,7 +14,7 @@ it('the rough version in the guide for agents goes into the empty stage', async 
   expect(validateDocument(doc, library)).toEqual([]);
   const got = await new Cooker(library).cook(doc);
   expect(doc.nodes.map((n) => n.id)).toEqual(['light', 'ground', 'hull', 'nose', 'window', 'fins', 'view']);
-  expect([got.scene.instances.length, got.scene.lights.length > 3]).toEqual([5, true]);
+  expect([got.scene.instances.length, got.scene.lights.length > 0, Boolean(got.scene.environment)]).toEqual([5, true, true]);
 });
 
 it('names only generators and materials that exist', () => {

@@ -5,7 +5,7 @@ For agents. `scene.guide` gives you this page. Read it before you begin a new sc
 ## 1. Something to see within a minute
 A person sits in front of an empty stage and waits. Build a rough version of the **whole** picture first, in one `scene.edit`, only from what is there: the plain shapes, a light, a camera. Do not read code and do not write a generator before that. It takes about a minute and it already answers the hardest questions: what stands where, how large, from which side, in which light.
 
-This turns the empty stage into a small rocket on a moon at dusk. Change the shapes, the places, the light and the words to fit the task:
+This turns the empty stage into a small rocket on a hill in the evening. Change the shapes, the places, the light and the words to fit the task:
 
 ```json
 [
@@ -15,7 +15,7 @@ This turns the empty stage into a small rocket on a moon at dusk. Change the sha
   { "op": "add-node", "value": { "id": "nose", "label": "Red nose", "generator": "shape.cone@1", "params": { "bottom": 84, "height": 90, "y": 255, "rounding": 12, "material": "lacquer", "color": [0.5, 0.03, 0.02] } } },
   { "op": "add-node", "value": { "id": "window", "label": "Lit window", "generator": "shape.sphere@1", "params": { "diameter": 34, "y": 185, "z": 34, "material": "glow", "color": [1, 0.62, 0.25], "glow": 6 } } },
   { "op": "add-node", "value": { "id": "fins", "label": "Fins", "generator": "shape.prism@1", "params": { "sides": 3, "star": 0.55, "diameter": 230, "height": 78, "y": -10, "material": "lacquer", "color": [0.5, 0.03, 0.02] } } },
-  { "op": "update-node", "node": "light", "value": { "params": { "floor": false, "flags": false, "key": 6, "keyTemperature": 3200, "strip": 40, "fill": 0.4, "ambient": 0.05 } } },
+  { "op": "update-node", "node": "light", "value": { "label": "Evening sky", "generator": "surroundings.sky@1", "params": { "sunHeight": 5, "sunDirection": 35, "haze": 0.3, "clouds": 0.3 } } },
   { "op": "add-node", "value": { "id": "view", "label": "Camera", "generator": "camera.framing@1", "params": { "subject": [0, 160, 0], "size": 330, "fill": 0.42, "elevation": 4, "azimuth": -72, "focalLength": 50, "fStop": 4 } } },
   { "op": "set-output", "value": [{ "node": "ground", "output": "scene" }, { "node": "hull", "output": "scene" }, { "node": "nose", "output": "scene" }, { "node": "window", "output": "scene" }, { "node": "fins", "output": "scene" }, { "node": "light", "output": "scene" }] },
   { "op": "set-shots", "value": [{ "id": "main", "label": "Main", "start": 0, "end": 12, "camera": { "node": "view", "output": "camera" } }] },
@@ -28,10 +28,11 @@ This turns the empty stage into a small rocket on a moon at dusk. Change the sha
 Then replace it piece by piece, the most important piece first. Write several small generators instead of one large one, and put each into the scene as soon as it works, so that the picture grows every minute or two. Keep the names of the nodes that you replace. Give a file at most about 150 lines. You can always write the next one.
 
 ### Places and materials that are ready
-Take these before you write your own. They are light, tested, and good with their standard values.
+Take these before you write your own. They are tested and good with their standard values.
 
 | For | Take | Good to know |
 |---|---|---|
+| Everything outdoors, and everything in the air or in space | `surroundings.sky@1` | Sky, sun, clouds, moon and stars, and the whole light of the scene: take the studio light out, add no lamp for the day, and leave the exposure at 0. `sunHeight` alone sets the time: 50 noon, 24 afternoon, 6 golden hour, 0 sunset, −5 dusk, −20 night. `sunDirection` 90 puts the sun behind the subject, for glowing edges and long shadows, −90 behind the camera. Its examples have storm, overcast, two suns and a red planet. |
 | Still life, food, everyday things, a desk | `surroundings.room@1` | A table by a sunny window. The table top is at y = 0. It brings its own light, so take the studio light out. The camera stands in front, azimuth −40 to −130. Evening: `warmth` 2500, `sunHeight` 17, `sky` 0.4, `bounce` 0.6. |
 | A product, a machine, jewellery | `lighting.product-studio@1` | The light of the empty stage. Black surroundings, soft boxes. |
 | Wood, stone, paper, cloth, ceramic, leaf, wax, water | `material` of every plain shape: oak, walnut, pine, paper, card, linen, cotton, denim, marble, granite, sandstone, slate, concrete, plaster, terracotta, ceramic, leaf, wax, frosted glass, water | Another colour or grain: the node `material.stock@1`, connected to the input `material`. In a generator: `import { stock } from '../surface/stock.ts'`, then `stock.oak({ grain: 'y' })`. |
