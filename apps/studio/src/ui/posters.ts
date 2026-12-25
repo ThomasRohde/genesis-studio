@@ -11,8 +11,8 @@ export function posterSize(d: Pick<SceneDocument, 'aspect'>): { width: number; h
   const r = ratioOf(formatOf(d)), eight = (x: number): number => Math.max(64, Math.round(x / 8) * 8);
   return r >= W / H ? { width: W, height: eight(W / r) } : { width: eight(H * r), height: H };
 }
-/** Well into the scene, because many begin dark or empty. A simulation would have to run up to there, so it shows its start. */
-export function posterTime(d: Pick<SceneDocument, 'duration' | 'fps'>, stateful: boolean): number { return stateful ? 0 : Math.round(d.duration * 0.4 * d.fps) / d.fps; }
+/** Well into the scene, because many begin dark or empty. */
+export function posterTime(d: Pick<SceneDocument, 'duration' | 'fps'>): number { return Math.round(d.duration * 0.4 * d.fps) / d.fps; }
 
 /** A short mark of a document that changes with it. */
 export function markOf(d: SceneDocument): string {

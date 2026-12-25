@@ -12,7 +12,7 @@ dialog.welcome { width: 100vw; height: 100vh; max-width: none; max-height: none;
 .welcome pre { margin: 0; padding: 10px 12px; background: var(--surround); border-radius: 3px; white-space: pre-wrap; font: 12px/1.45 "Cascadia Mono", Consolas, monospace; user-select: all; }
 .welcome main ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 20px 16px; }
 .welcome main li button { display: block; width: 100%; height: auto; padding: 0; background: none; text-align: left; border-radius: 3px; }
-.welcome main li img, .welcome main li i { display: block; width: 100%; aspect-ratio: 20 / 11; object-fit: contain; background: #111; border-radius: 3px; margin-bottom: 8px; }
+.welcome main li img, .welcome main li i { display: block; width: 100%; aspect-ratio: 39 / 22; object-fit: contain; background: #111; border-radius: 3px; margin-bottom: 8px; }
 .welcome main li button:hover img, .welcome main li button:hover i { outline: 2px solid var(--quiet); }
 .welcome main li b { display: block; font-size: 14px; font-weight: 600; }
 .welcome main li small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; line-height: 1.4; margin-top: 2px; }

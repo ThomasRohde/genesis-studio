@@ -16,23 +16,27 @@ interface Info { name: string; title: string; savedAt: string }
 /** What a person gives to an agent that they started themselves, so that it takes its tasks from this window. */
 export const agentText = (host: string): string => `Read AGENTS.md. I have Genesis Studio open. Work with me in my window through pnpm genesis${host === 'dev' ? '' : `, and set GENESIS_HOST=${host} first`}. I give you tasks in the Agent view. Wait for them with work.wait, and work in rounds as AGENTS.md says.`;
 
-/** One after the other, and only while the page is open. The picture of the open scene keeps still meanwhile. */
+/** Longest time that the simulation of one card may run. The picture then shows how far it came. */
+const RUN_MS = 20_000;
+/** One after the other, and only while the page is open. A simulation has to run first, so those come last. */
 async function draw(s: Session, cards: readonly Card[], live: () => boolean, put: (id: string, url: string) => void): Promise<void> {
-  const canvas = document.createElement('canvas'), take = async (id: string, of: string, d: SceneDocument, time: number, open: boolean): Promise<void> => {
-    const size = posterSize(d), px = await s.engine.thumbnail({ time, ...size }, open ? undefined : d);
-    Object.assign(canvas, size);
-    canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), size.width, size.height), 0, 0);
-    const url = canvas.toDataURL('image/webp', 0.85);
-    keepPoster(localStorage, id, { of, url }); put(id, url);
-  };
-  const missing: { card: Card; of: string; d: SceneDocument }[] = [];
+  const canvas = document.createElement('canvas'), missing: { card: Card; of: string; d: SceneDocument; runs: boolean }[] = [];
+  const runs = (d: SceneDocument): boolean => d.nodes.some((n) => { try { return s.engine.registry.resolve(n.generator).temporal === 'stateful'; } catch { return false; } });
   for (const card of cards) {
-    try { const d = await card.load(), of = markOf(d), kept = keptPoster(localStorage, card.id); if (kept) put(card.id, kept.url); if (kept?.of !== of) missing.push({ card, of, d }); } catch { /* the card says what it is without a picture */ }
+    try { const d = await card.load(), of = markOf(d), kept = keptPoster(localStorage, card.id); if (kept) put(card.id, kept.url); if (kept?.of !== of) missing.push({ card, of, d, runs: runs(d) }); } catch { /* the card says what it is without a picture */ }
   }
-  for (const { card, of, d } of missing) {
+  for (const { card, of, d, runs } of missing.sort((a, b) => Number(a.runs) - Number(b.runs))) {
     if (!live()) return;
-    const stateful = d.nodes.some((n) => { try { return s.engine.registry.resolve(n.generator).temporal === 'stateful'; } catch { return false; } });
-    try { await take(card.id, of, d, posterTime(d, stateful), false); } catch (e) { console.warn(`no picture of ${card.name}`, e); }
+    try {
+      const size = posterSize(d), end = posterTime(d), until = performance.now() + RUN_MS;
+      let time = runs ? 0 : end;
+      if (runs) do { time = Math.min(end, time + 0.25); await s.engine.runAside(d, time); if (!live()) return; } while (time < end && performance.now() < until);
+      const px = await s.engine.thumbnail({ time, ...size }, d);
+      Object.assign(canvas, size);
+      canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), size.width, size.height), 0, 0);
+      const url = canvas.toDataURL('image/webp', 0.85);
+      keepPoster(localStorage, card.id, { of, url }); put(card.id, url);
+    } catch (e) { console.warn(`no picture of ${card.name}`, e); }
     await new Promise((r) => setTimeout(r, 30));
   }
 }

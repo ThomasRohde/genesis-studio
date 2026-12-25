@@ -7,6 +7,7 @@ import { checkOptics } from './checks/optics.ts';
 import { checkPlay } from './checks/play.ts';
 import { checkPhysics } from './checks/physics.ts';
 import { runCheck, type Report } from './checks/report.ts';
+import { checkWindow } from './checks/window.ts';
 import { checkShaders } from './checks/shaders.ts';
 import { acceptPictures, checkPictures, PICTURES, provePictures } from './checks/visual.ts';
 import { describeLoad, gpuLoad, LabBrowser } from './lab.ts';
@@ -22,6 +23,7 @@ const USAGE = `Usage: node tools/quality.ts [check …] [options]
   play        how fast the studio plays each shot. It reports and never fails
   lifecycle   nothing leaks, and a dead GPU process is survived
   host        the command line, its error messages and its access rules
+  window      a person and an agent work in the studio window, and nothing gets lost
   Without a name, all of them run.
 
   --rev <revision>      test a git revision instead of the files as they are
@@ -49,7 +51,7 @@ async function withOther(compare: (other: LabBrowser) => Promise<Report>, alone:
   try { return await compare(other); } finally { await other.close(); }
 }
 const checks: Record<string, (lab: LabBrowser) => Promise<Report>> = {
-  shaders: checkShaders, physics: checkPhysics, optics: checkOptics, alpha: checkAlpha, host: checkHost,
+  shaders: checkShaders, physics: checkPhysics, optics: checkOptics, alpha: checkAlpha, host: checkHost, window: checkWindow,
   visual: async (lab) => {
     if (options.has('accept')) return acceptPictures(lab, only);
     if (options.has('prove')) return provePictures(lab, rev, only);

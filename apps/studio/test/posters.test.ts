@@ -11,8 +11,8 @@ test('a poster keeps the shape of its scene and fits the card', () => {
   const wide = posterSize({ aspect: [239, 100] });
   expect(wide.width).toBe(320); expect(wide.height).toBeLessThan(176);
 });
-test('a poster shows a frame of the scene, and a simulation its start', () => {
-  expect(posterTime(scene, false) * 24).toBeCloseTo(96); expect(posterTime(scene, true)).toBe(0);
+test('a poster shows a frame well inside the scene', () => {
+  expect(posterTime(scene) * 24).toBeCloseTo(96);
 });
 test('a changed scene needs a new poster', () => {
   const s = store();

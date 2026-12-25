@@ -132,6 +132,8 @@ export class Engine {
       return this.gpu.readRgba8(await this.preview(this.view(cooked, o), 1, this.smallPost));
     });
   }
+  /** Runs the simulations of a document that stays closed on to `time`. A thumbnail at that time then shows them. Short steps let other work in between. */
+  runAside(doc: SceneDocument, time: number): Promise<void> { return this.exclusive(async () => { await this.aside.cook(doc, time); await this.aside.advance(time, undefined, true); }); }
   /** Cooks a document that stays closed. */
   cookAside(doc: SceneDocument, time = 0): Promise<CookedScene> { return this.aside.cook(doc, time); }
   async notDrawnInPreview(scene: SceneValue): Promise<readonly string[]> { return (await this.raster)?.skipped(scene) ?? []; }

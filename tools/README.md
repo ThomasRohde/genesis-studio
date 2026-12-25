@@ -22,6 +22,7 @@ Exit code 0 means that every check passed, 1 that one failed, 2 that the argumen
 | `play` | Proves nothing and never fails. It reports how long the studio needs for each frame while it plays, at 1920×1080. Run it on a GPU that nothing else uses. |
 | `lifecycle` | GPU memory does not grow and returns to zero. The raster preview frees the scenes that it drops. A dead GPU process is reported, and a new engine works. |
 | `host` | The command line, its errors and access rules, undo, saving, video, recovery, a source file that does not compile, and MCP. It uses a throw-away copy of the project with a clean install from the lock file. |
+| `window` | A person and an agent work in a real studio window: the start page and its pictures, a scene that the agent changes and the person corrects, a source file that changes and breaks, a GPU process that dies, a still, saving, and a window that was closed without saving. It uses a throw-away copy like `host`. |
 
 ## When a picture changed
 Open the difference picture that the check names (`out/quality/visual`): before, after, difference. If the change is wanted, run `visual --accept`, **look at the new pictures** in `baselines/`, and commit them with the change that caused them. Never accept to make a check pass.

@@ -62,6 +62,15 @@ export function sandbox(): { dir: string; source: string; installMs: number; rem
 type Result<K extends keyof Lab> = Lab[K] extends (...a: never[]) => infer R ? Awaited<R> : never;
 type Argument<K extends keyof Lab> = Lab[K] extends (a: infer A) => unknown ? (unknown extends A ? undefined : A) : undefined;
 
+/** Chrome without a window, on the real GPU. */
+export function launchChrome(): Promise<Browser> {
+  const candidate = process.env['GENESIS_CHROME'];
+  return chromium.launch({
+    ...(candidate ? { executablePath: candidate } : { channel: 'chrome' }), headless: true,
+    args: ['--force-high-performance-gpu', '--use-webgpu-power-preference=force-high-performance', '--enable-webgpu-developer-features', '--enable-dawn-features=allow_unsafe_apis', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
+  });
+}
+
 /** One browser on the real GPU with one frozen copy of the sources. Independent of the render host. */
 export class LabBrowser {
   readonly source: string;
@@ -101,11 +110,7 @@ export class LabBrowser {
         server: { host: '127.0.0.1', port: 0, hmr: false, watch: null, fs: { allow: [ROOT] } },
       });
       await server.listen();
-      const candidate = process.env['GENESIS_CHROME'];
-      browser = await chromium.launch({
-        ...(candidate ? { executablePath: candidate } : { channel: 'chrome' }), headless: true,
-        args: ['--force-high-performance-gpu', '--use-webgpu-power-preference=force-high-performance', '--enable-webgpu-developer-features', '--enable-dawn-features=allow_unsafe_apis', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
-      });
+      browser = await launchChrome();
       const page = await browser.newPage(), log: string[] = [];
       page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') log.push(m.text()); });
       page.setDefaultTimeout(600_000);
