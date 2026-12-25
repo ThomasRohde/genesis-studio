@@ -79,8 +79,8 @@ export function placeName(place: string, labels: (node: string) => string | unde
   return at < 0 ? labels(place) ?? place : `${labels(place.slice(0, at)) ?? place.slice(0, at)}, ${words(place.slice(at + 1)).toLowerCase()}`;
 }
 const figure = (x: unknown): string => (typeof x === 'number' ? String(+x.toPrecision(4)) : typeof x === 'boolean' ? (x ? 'on' : 'off') : Array.isArray(x) ? x.map(figure).join(', ') : String(x));
-/** What happened there, such as "2 to 3.5". Empty when there are no plain values to compare. */
-export function changeText(c: Change): string {
+/** What happened there, such as "2 to 3.5". `usual` knows the value of a setting that nobody set. */
+export function changeText(c: Change, usual: (place: string) => unknown = () => undefined): string {
   if (c.place === '~shots') { const a = (c.was as Shot[]).length, b = (c.now as Shot[]).length; return a === b ? 'changed' : `${a} to ${b}`; }
   if (c.place === '~output') return 'changed';
   if (c.place.startsWith('~')) return `${c.was === null ? 'none' : figure(c.was)} to ${c.now === null ? 'none' : figure(c.now)}`;
@@ -94,7 +94,8 @@ export function changeText(c: Change): string {
   const a = (c.was ?? {}) as Setting, b = (c.now ?? {}) as Setting;
   if (b.track) return a.track ? 'keys changed' : `animated with ${b.track.keys.length} ${b.track.keys.length === 1 ? 'key' : 'keys'}`;
   if (a.track) return 'no longer animated';
-  return `${a.value === undefined ? 'usual value' : figure(a.value)} to ${b.value === undefined ? 'usual value' : figure(b.value)}`;
+  const said = (x: Setting): string => { const v = x.value ?? usual(c.place); return v === undefined ? 'usual value' : figure(v); };
+  return `${said(a)} to ${said(b)}`;
 }
 
 /** JSON has no undefined, so in these edits null stands for a field that was not there. */

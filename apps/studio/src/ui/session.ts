@@ -52,6 +52,8 @@ export class Session {
   /** Set while the person looks around on their own. The shots stay as they are. */
   free: FreeCamera | null = null;
   guides = false;
+  /** Handles in the picture move lights, objects and the point the camera looks at. */
+  handles = false;
   readonly profiler: Profiler;
   /** Keys held down to fly: w a s d q e. */
   readonly held = new Set<string>();
@@ -152,7 +154,7 @@ export class Session {
   /** Called for every drawn frame. Keep it to direct DOM writes. */
   onTick(f: () => void): () => void { this.tickers.add(f); return () => { this.tickers.delete(f); }; }
   changed(): void { for (const f of this.listeners) f(); }
-  set(patch: Partial<Pick<Session, 'playing' | 'refine' | 'format' | 'shot' | 'selected' | 'presenting' | 'look' | 'free' | 'guides'>>): void {
+  set(patch: Partial<Pick<Session, 'playing' | 'refine' | 'format' | 'shot' | 'selected' | 'presenting' | 'look' | 'free' | 'guides' | 'handles'>>): void {
     Object.assign(this, patch);
     if (!this.free) this.held.clear();
     this.touched = performance.now(); this.changed();

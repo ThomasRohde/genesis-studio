@@ -5,6 +5,7 @@ import { Agent as SoundAgent, statusOf as soundStatus, useRoom } from '../sound/
 import { AgentStart, chosenProgram, nameOfAgent, startChosen } from './agent-start.tsx';
 import { Dialog, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
+import { showRender } from './renders.tsx';
 import { workOf, type Work } from './work.ts';
 import { fateOf, laterOf, linesOf, statusOf, timeOf } from './work-words.ts';
 import './agent.css';
@@ -52,7 +53,7 @@ const lines = (v: WorkView): (Step | Note)[] => [...v.steps, ...v.notes.filter((
 function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
   return <>
     {v.tasks.length > 0 && <section><h3>Waiting</h3><ul class="agent-tasks">{v.tasks.map((t) => <li key={t.n}><p>{t.text}</p>{t.about?.node && <small>About {w.labels(t.about.node) ?? t.about.node}</small>}<button disabled={w.busy} onClick={() => void w.act('work.drop', { task: t.n })}>Remove</button></li>)}</ul></section>}
-    {v.listening === 0 && <section><h3>{chosenProgram(s) ? 'Give a task' : 'Start an agent'}</h3><p class="hint">{chosenProgram(s) ? `Write what you want below. The studio then starts ${chosenProgram(s)!.name}, and you see here what it does.` : 'Open your agent in the project folder and say: "Work in Genesis Studio and wait for my tasks." You then see here what it does.'}</p></section>}
+    {v.listening === 0 && <section><h3>{chosenProgram(s) ? 'Give a task' : 'Start an agent'}</h3><p class="hint">{chosenProgram(s) ? `Write what you want below. The studio then starts ${chosenProgram(s)!.name}, and you see here what it does. It can change the scene and render, but not write code.` : 'Open your agent in the project folder and say: "Work in Genesis Studio and wait for my tasks." You then see here what it does.'}</p></section>}
     {v.listening > 0 && v.tasks.length === 0 && <p class="hint">Write what you want below. The agent works in the open scene, {s.document.title}. You can watch, stop it and change things yourself at any time.</p>}
     {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small></li>)}</ul></section>}
   </>;
@@ -60,13 +61,13 @@ function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
 
 const SHOWN = 4;
 function StepRow({ s, w, x }: { s: Session; w: Work; x: Step }): JSX.Element {
-  if (x.kind === 'look') return <LookRow w={w} x={x} />;
-  if (x.kind === 'scene') return <li class="step"><time>{timeOf(x.at)}</time><p>Opened {x.title}</p></li>;
+  if (x.kind === 'look') return <LookRow s={s} w={w} x={x} />;
+  if (x.kind === 'scene') return <li class="agent-step"><time>{timeOf(x.at)}</time><p>Opened {x.title}</p></li>;
   return x.kind === 'edit' ? <EditRow s={s} w={w} x={x} /> : <SourceRow s={s} w={w} x={x} />;
 }
 function EditRow({ s, w, x }: { s: Session; w: Work; x: EditStep }): JSX.Element {
-  const [all, setAll] = useState(false), what = linesOf(x, w.labels), fate = fateOf(x), later = laterOf(x, s.document), node = x.changes.map((c) => c.place.split('.')[0]).find((id) => s.document.nodes.some((n) => n.id === id));
-  return <li class={`step ${x.state}`}><time>{timeOf(x.at)}</time>
+  const [all, setAll] = useState(false), what = linesOf(x, w.labels, w.usual), fate = fateOf(x), later = laterOf(x, s.document), node = x.changes.map((c) => c.place.split('.')[0]).find((id) => s.document.nodes.some((n) => n.id === id));
+  return <li class={`agent-step ${x.state}`}><time>{timeOf(x.at)}</time>
     <p>{node ? <button class="link" title="Show it in Settings" onClick={() => w.go({ node }, 'person')}>{x.why || what[0]}</button> : x.why || what[0]}</p>
     <ul>{(all ? what : what.slice(0, SHOWN)).map((l) => <li key={l}>{l}</li>)}</ul>
     {what.length > SHOWN && !all && <button class="link more" onClick={() => setAll(true)}>{what.length - SHOWN} more</button>}
@@ -75,24 +76,24 @@ function EditRow({ s, w, x }: { s: Session; w: Work; x: EditStep }): JSX.Element
 }
 function SourceRow({ s, w, x }: { s: Session; w: Work; x: SourceStep }): JSX.Element {
   const fate = fateOf(x), file = x.path.split('/').at(-1)!;
-  return <li class={`step ${x.state}`}><time>{timeOf(x.at)}</time><p>{x.why || (x.before === null ? 'New code' : 'Changed code')}</p>
+  return <li class={`agent-step ${x.state}`}><time>{timeOf(x.at)}</time><p>{x.why || (x.before === null ? 'New code' : 'Changed code')}</p>
     <ul><li><button class="link" title={x.path} onClick={() => s.reveal({ file: x.path, by: 'person', focus: true })}>{file}</button></li></ul>
     {fate ? <small>{fate}</small> : x.before !== null && <button class="back" disabled={w.busy} onClick={() => void w.act('work.revert', { step: x.n })}>Take back</button>}
   </li>;
 }
 const LOOKED = { frame: 'Looked at a picture', sheet: 'Compared pictures', film: 'Started a film' } as const;
-function LookRow({ w, x }: { w: Work; x: LookStep }): JSX.Element {
+function LookRow({ s, w, x }: { s: Session; w: Work; x: LookStep }): JSX.Element {
   const [src, setSrc] = useState(''), [large, setLarge] = useState(false);
   useEffect(() => { let live = true; if (x.copy) w.look(x.n).then((u) => { if (live) setSrc(u); }, () => undefined); return () => { live = false; }; }, [w, x.n, x.copy]);
   const words = `${LOOKED[x.what]}${x.time !== undefined ? ` at ${+x.time.toFixed(2)} s` : ''}`;
-  return <li class="step look"><time>{timeOf(x.at)}</time><p>{words}</p>
+  return <li class="agent-step look"><time>{timeOf(x.at)}</time><p>{words}</p>
     {src && <button class="picture" title="Show it larger" onClick={() => setLarge(true)}><img src={src} alt={words} style={{ aspectRatio: `${x.width} / ${x.height}` }} /></button>}
-    {x.what === 'film' && <small>{x.path}</small>}
+    {x.what === 'film' && x.path && <button class="link" title={x.path} onClick={() => showRender(s, x.path!)}>Show it in Renders</button>}
     {large && <Dialog title={words} onClose={() => setLarge(false)}><img class="agent-large" src={src} alt={words} /><p class="actions"><code>{x.path}</code>{x.time !== undefined && <button onClick={() => { setLarge(false); w.go({ time: x.time!, ...(x.shot ? { shot: x.shot } : {}) }, 'person'); }}>Go to this moment</button>}</p></Dialog>}
   </li>;
 }
 function NoteRow({ w, n }: { w: Work; n: Note }): JSX.Element {
-  return <li class="note"><time>{timeOf(n.at)}</time><p>{n.text}</p>{n.about?.node && <small>About {w.labels(n.about.node) ?? n.about.node}</small>}
+  return <li class="agent-note"><time>{timeOf(n.at)}</time><p>{n.text}</p>{n.about?.node && <small>About {w.labels(n.about.node) ?? n.about.node}</small>}
     {n.answer !== undefined ? <blockquote>{n.answer}</blockquote> : <small>{n.read ? 'The agent has read this.' : 'Not read yet.'}</small>}</li>;
 }
 
@@ -116,7 +117,8 @@ function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; change
 
 /** A task while nothing is going on, and otherwise a word to the agent. */
 function Composer({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
-  const [text, setText] = useState(''), [point, setPoint] = useState(false), field = useRef<HTMLTextAreaElement>(null), working = v.round !== null, program = v.listening === 0 ? chosenProgram(s) : null, node = s.document.nodes.find((n) => n.id === s.selected);
+  const [text, setText] = useState(''), [point, setPoint] = useState(false), field = useRef<HTMLTextAreaElement>(null), working = v.round !== null, // A word to an agent that the person started elsewhere must not start another one.
+    program = v.listening === 0 && (!working || nameOfAgent(s, v.agent)) ? chosenProgram(s) : null, node = s.document.nodes.find((n) => n.id === s.selected);
   const send = async (): Promise<void> => {
     const words = text.trim(), about: About = { scene: s.document.name, ...(point ? { time: +s.snapped.toFixed(4), shot: s.activeShot.id, ...(node ? { node: node.id } : {}) } : {}) };
     if (words.length < (working ? 1 : 3) || w.busy) return;

@@ -253,7 +253,7 @@ const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
 /** The window with this id. One that reloads comes back in a moment. */
 async function windowOf(id: string): Promise<WebSocket> {
   for (let i = 0; i < 80; i++) { const w = windows.byId(id); if (w) return w; await new Promise((r) => setTimeout(r, 100)); }
-  throw fail('work.closed', 'the studio window of this round of work is closed', 'its unsaved scene is in scene.kept. A person can keep the round from another window');
+  throw fail('work.closed', 'the studio window of this round of work is closed', `open the scene ${work.place?.scene ?? 'of the round'} in a studio window, and the round goes on there`);
 }
 /** The work of agents in the studio windows, as the person sees it. */
 const work = new WorkDesk(join(STATE_DIR, 'work'), {
@@ -267,6 +267,22 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
 const pauseAll = (on: boolean): void => { work.pause(on); sound.pauseAll(on); };
 const agentOf = (who: Caller): string => { if (who.person) throw fail('command.agent', 'this is for the agent. The studio window has its own way to say it'); work.heard(who.agent); return who.agent; };
 const windowId = async (who: Caller): Promise<string | null> => { const w = await windows.place(who, false); return w && windows.idOf(w); };
+/** When the window of the round was first found missing. A reload takes less than this. */
+const RELOAD_MS = 6000;
+let missing = { window: '', at: 0 };
+/** A round whose window was closed goes on in the window of the person, once that has the same scene open. */
+async function goOn(who: Caller, wait = true): Promise<void> {
+  const at = work.place;
+  if (!who.person || !at) return;
+  if (windows.byId(at.window)) { missing = { window: '', at: 0 }; return; }
+  if (missing.window !== at.window) missing = { window: at.window, at: Date.now() };
+  const left = missing.at + RELOAD_MS - Date.now();
+  if (left > 0) { if (!wait) return; await new Promise((r) => setTimeout(r, left)); }
+  if (work.place?.window !== at.window || windows.byId(at.window)) return;
+  const { document } = (await askWindow(who.window, 'page.standing', {})) as Start;
+  const now = windows.idOf(who.window);
+  if (now && document.name === at.scene && work.place?.window === at.window) work.moveTo(now);
+}
 const renders = new Renders(ROOT, basename(STATE_DIR), () => { renders.forget(); windows.tell('renders', null); }), media = new Media(ROOT);
 const why = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message}${d.hint ? `. ${d.hint}` : ''}`).join('. ');
 const by = (who: Caller): 'person' | 'agent' => (who.person ? 'person' : 'agent');
@@ -353,7 +369,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.note': async ({ scene, part, text }) => sound.note(scene, part, text),
   'sound.revert': async ({ scene, step }) => sound.revert(scene, step),
   'sound.decide': async ({ scene, keep }) => sound.decide(scene, keep),
-  'work.state': async () => work.view(),
+  'work.state': async (_, who) => { await goOn(who, false); return work.view(); },
   'work.wait': async ({ since, seconds }, who) => { agentOf(who); return work.wait(since, seconds); },
   'work.begin': async (i, who) => { agentOf(who); const r = await work.begin(i, await windowId(who)); saw.set(agentOf(who), r.scene); return r; },
   'work.say': async (i, who) => { agentOf(who); return work.say(clean(i) as typeof i); },
@@ -364,10 +380,10 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'work.drop': async ({ task }) => work.drop(task),
   'work.note': async ({ text, about }) => work.note(text, about),
   'work.pause': async ({ on }) => { pauseAll(on); return { paused: on }; },
-  'work.mine': async ({ places, settled }, who) => work.mine(places, settled, (await windowId(who)) ?? ''),
+  'work.mine': async ({ places, settled }, who) => { await goOn(who, false); return work.mine(places, settled, (await windowId(who)) ?? ''); },
   'work.release': async ({ place }) => work.release(place),
-  'work.revert': async ({ step }) => work.takeBack(step, 'you'),
-  'work.decide': async ({ keep }) => work.decide(keep),
+  'work.revert': async ({ step }, who) => { await goOn(who); return work.takeBack(step, 'you'); },
+  'work.decide': async ({ keep }, who) => { if (!keep) await goOn(who); return work.decide(keep); },
   'work.before': async () => work.before(),
   'work.look': async ({ step }) => work.look(step),
   'renders.list': async (i, who) => { const l = await renders.list(i); return who.person ? withPictures(l) : l; },

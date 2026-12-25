@@ -113,6 +113,13 @@ describe('an agent works while a person watches', () => {
     await new Promise((r) => setTimeout(r, 400)); w = await window(id, engine, view);
     expect(await edit).toBe('accepted'); expect((await state()).steps).toHaveLength(1);
   });
+  it('goes on in a new window after its own was closed', async () => {
+    const before = light();
+    await good('a', 'work.begin', { words: 'Go on' }); await good('a', 'scene.edit', { edits: exposure(0.7) });
+    const { engine, view } = w; w.ws.close(); await new Promise((r) => setTimeout(r, 200));
+    w = await window(undefined, engine, view);
+    await good(w, 'work.decide', { keep: false }); expect([light(), (await state()).round]).toEqual([before, null]);
+  }, 30_000);
   it('one pause holds picture and sound, and a scene without sound is no error', async () => {
     const sound = async (): Promise<boolean> => (await good<{ paused: number | null }>('a', 'sound.state', { scene: 'perpetual-machine' })).paused !== null;
     expect([await code(w, 'work.pause', { on: true }), await code(w, 'work.pause', { on: false })]).toEqual(['accepted', 'accepted']);

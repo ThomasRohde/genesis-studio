@@ -102,6 +102,7 @@ function Bar({ session: s, onExport, onStart, ask }: Props & { onExport: () => v
     <span class="gap" />
     {s.free && <><button onClick={() => s.shotFromView()} title="Cuts to this view at the playhead. At the start of a shot it takes the place of that shot.">New shot from here</button>{s.orbit && <button onClick={() => s.placeShotCamera()}>Put the shot camera here</button>}</>}
     <button aria-pressed={s.free !== null} onClick={() => (s.free ? s.set({ free: null }) : s.lookAround())} title="Leaves the shots as they are. Escape goes back.">Look around</button>
+    <button aria-pressed={s.handles} title="Move lights, objects and the point the camera looks at in the picture" onClick={() => s.set({ handles: !s.handles })}>Handles</button>
     <button aria-pressed={s.guides} onClick={() => s.set({ guides: !s.guides })}>Guides</button>
     <select aria-label="Look" value={s.look} onChange={(e) => s.set({ look: e.currentTarget.value as Look })}>{s.looks.map((x) => <option key={x} value={x}>{LOOK_NAMES[x]}</option>)}</select>
     <label class="inline"><input type="checkbox" class="switch" checked={s.refine} onChange={(e) => s.set({ refine: e.currentTarget.checked })} />Path trace when still</label>

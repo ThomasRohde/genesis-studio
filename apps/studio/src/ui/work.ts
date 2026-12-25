@@ -28,7 +28,7 @@ export class Work {
 
   constructor(s: Session) {
     this.s = s;
-    for (const e of ['pointerdown', 'keydown', 'wheel']) addEventListener(e, () => { this.touched = performance.now(); }, { capture: true, passive: true });
+    for (const e of ['pointerdown', 'keydown', 'wheel']) addEventListener(e, (x) => { if (!(x.target instanceof Element && x.target.closest('.agent-view'))) this.touched = performance.now(); }, { capture: true, passive: true });
     s.onHost((event) => { if (event === 'ready' || event === 'work') void this.read(); });
     s.onEdit = (before, after) => this.changedByPerson(before, after);
     void this.read();
@@ -81,6 +81,11 @@ export class Work {
 
   // ---------------------------------------------------------------- what the person changes
   labels = (id: string): string | undefined => (this.s.document.nodes.find((n) => n.id === id) ?? this.start?.document.nodes.find((n) => n.id === id))?.label;
+  /** The value that a setting has while nobody sets it. */
+  usual = (place: string): unknown => {
+    const at = place.indexOf('.'), id = place.slice(0, at), n = this.s.document.nodes.find((x) => x.id === id) ?? this.start?.document.nodes.find((x) => x.id === id);
+    try { return n && this.s.generatorOf(n).params[place.slice(at + 1)]?.default; } catch { return undefined; }
+  };
   nameOf(place: string): string { return placeName(place, this.labels); }
   private changedByPerson(before: SceneDocument, after: SceneDocument): void {
     if (this.s.comparing) this.compare(false);
@@ -88,7 +93,7 @@ export class Work {
     const changes = changesOf(before, after), fresh = changes.some((c) => !this.view!.held[c.place] && !this.mine.has(c.place));
     // Before the round counts as "was", so that a long drag reads as one change.
     const start = new Map(this.start ? changesOf(this.start.document, after).map((c) => [c.place, c]) : []);
-    for (const c of changes) this.mine.set(c.place, { place: c.place, name: this.nameOf(c.place), now: changeText(start.get(c.place) ?? c) });
+    for (const c of changes) this.mine.set(c.place, { place: c.place, name: this.nameOf(c.place), now: changeText(start.get(c.place) ?? c, this.usual) });
     // The host hears at once that a place is taken, and in words once the hand rests.
     if (fresh) void this.send(false);
     clearTimeout(this.settling); this.settling = window.setTimeout(() => { void this.send(true); }, SETTLE_MS);
@@ -111,7 +116,7 @@ export class Work {
   get changed(): ReadonlyMap<string, string> {
     const d = this.s.document, { start } = this;
     if (!start || !this.canCompare) return NONE;
-    if (this.marked?.of !== d || this.marked.round !== start.round) this.marked = { of: d, round: start.round, places: new Map(changesOf(start.document, d).map((c: Change) => [c.place, changeText(c)])) };
+    if (this.marked?.of !== d || this.marked.round !== start.round) this.marked = { of: d, round: start.round, places: new Map(changesOf(start.document, d).map((c: Change) => [c.place, changeText(c, this.usual)])) };
     return this.marked.places;
   }
   /** Address of the copy of a picture that the agent looked at. */

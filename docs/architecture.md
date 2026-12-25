@@ -86,7 +86,7 @@ Sound is worked on in rounds: `sound.begin` with the task in the person's words,
 ### Agents and the person who watches
 The Agent view (`apps/studio/src/ui/agent.tsx`) shows the work of an agent, and the bar shows its state in one line. `WorkDesk` in `packages/agent/src/work.ts` keeps the rules, and the host asks it before every change that an agent makes in a studio window. An agent that works beside the windows is not held back.
 
-- **A round** starts with `work.begin`, or with the first change. It belongs to one window and has one task. A host has one round at a time.
+- **A round** starts with `work.begin`, or with the first change. It belongs to one window and has one task. When that window is closed, the round goes on in the next window that has the same scene open and in which the person acts. A host has one round at a time.
 - **Steps.** Each `scene.edit`, `source.write` and `scene.open` of the agent is one step, and `why` says what it is for. The person can take back one step. This is refused (`work.later`) when the same place changed again after it.
 - **Notes.** The person writes a note, also about one thing in the scene, and `work.wait` gives it to the agent. `work.answer` answers it.
 - **What the person changes is theirs.** A value they set during a round is held, and the agent's changes to it are refused (`work.held`) until they release it.

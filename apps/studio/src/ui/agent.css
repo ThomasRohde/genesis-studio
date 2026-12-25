@@ -10,14 +10,15 @@
 .agent-task h3 { font-size: 15px; line-height: 1.35; white-space: pre-line; } .agent-task p { color: var(--quiet); }
 .agent-log > ol > li { position: relative; padding: 9px 0 9px 46px; border-top: 1px solid var(--line); }
 .agent-log time { position: absolute; left: 0; top: 10px; color: var(--quiet); font-size: 12px; }
-.step p .link, .step li .link { height: auto; padding: 0; background: none; text-align: left; font: inherit; color: inherit; } .step .link:hover { background: none; text-decoration: underline; }
-.step ul { color: var(--quiet); font-size: 12px; } .step .more { height: auto; padding: 0; background: none; color: var(--quiet); font-size: 12px; text-decoration: underline; }
-.step .back { margin-top: 6px; height: 22px; padding: 0 8px; font-size: 12px; }
-.step.undone p, .step.rejected p, .step.undone ul, .step.rejected ul { text-decoration: line-through; color: var(--quiet); }
-.step .picture { display: block; width: 100%; height: auto; margin-top: 6px; padding: 0; background: var(--surround); } .step img { display: block; width: 100%; }
+.agent-step p .link, .agent-step li .link { height: auto; padding: 0; background: none; text-align: left; font: inherit; color: inherit; } .agent-step .link:hover { background: none; text-decoration: underline; }
+.agent-step ul { color: var(--quiet); font-size: 12px; } .agent-step .more { height: auto; padding: 0; background: none; color: var(--quiet); font-size: 12px; text-decoration: underline; }
+.agent-step .back { margin-top: 6px; height: 22px; padding: 0 8px; font-size: 12px; }
+.agent-step.undone p, .agent-step.rejected p, .agent-step.undone ul, .agent-step.rejected ul { text-decoration: line-through; color: var(--quiet); }
+.agent-step .picture { display: block; width: 100%; height: auto; margin-top: 6px; padding: 0; background: var(--surround); } .agent-step img { display: block; width: 100%; }
 .agent-large { display: block; max-width: min(1200px, 86vw); max-height: 70vh; margin: 0 auto 12px; }
-.note { background: #323232; margin: 0 -12px; padding-left: 58px !important; padding-right: 12px !important; } .note time { left: 12px; } .note p { white-space: pre-line; }
-.note blockquote { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--track); }
+.agent-note { background: #323232; margin: 0 -12px; padding-left: 58px !important; padding-right: 12px !important; } .agent-note time { left: 12px; } .agent-note p { white-space: pre-line; }
+.agent-note blockquote { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--track); }
+.agent-yours { margin-top: 14px; } .agent-yours ul { margin-top: 4px; }
 .agent-yours li, .agent-tasks li { display: flex; align-items: center; gap: 8px; padding: 4px 0; } .agent-yours li span, .agent-tasks li p { flex: 1; } .agent-yours li small { display: block; }
 .agent-past li { padding: 5px 0; } .agent-past p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .agent-past small { display: block; }
 .agent-message { padding: 8px 12px; color: var(--alarm); }

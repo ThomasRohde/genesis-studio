@@ -27,7 +27,7 @@ export interface Start { readonly document: SceneDocument; readonly project: Pro
 export interface ProjectRef { readonly name: string; readonly hash: string }
 export interface WorkState {
   tasks: Task[]; status: 'idle' | 'working' | 'review'; paused: number | null; says: string | null; focus: Focus | null;
-  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; scene: string; /** Id of the window it happens in. */ readonly window: string } | null;
+  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; scene: string; /** Id of the window it happens in. */ window: string } | null;
   steps: Step[]; notes: Note[]; held: Record<string, Held>; past: Past[];
   /** Counts tasks and notes, so that a number never means two things. */
   count: number;
@@ -203,6 +203,10 @@ export class WorkDesk {
     Object.assign(s, { round: { at: Date.now(), words, task, scene: start.document.name, window }, status: 'working', says: null, focus: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), held: {} });
     this.alive();
   }
+  /** The window of the round and its scene, or nothing when no round is open. */
+  get place(): { readonly window: string; readonly scene: string } | null { return this.s.round; }
+  /** The round goes on in another window, because its own was closed. */
+  moveTo(window: string): void { if (this.s.round) { this.s.round.window = window; this.tell('The person closed the window and goes on in another one.'); } }
   begin(i: { task?: number | undefined; words?: string | undefined }, window: string | null): Promise<{ words: string | null; scene: string; news: number }> {
     return this.inLane(async () => {
       const { s } = this;

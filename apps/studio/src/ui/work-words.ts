@@ -26,8 +26,8 @@ export function fateOf(x: Pick<EditStep, 'state' | 'reason'>): string {
 }
 /** Places that something changed again after the step, so that the step cannot go back alone. */
 export const laterOf = (x: EditStep, d: SceneDocument): number => (x.state === 'done' ? overtaken(d, x.changes).length : 0);
-export const linesOf = (x: EditStep, labels: (id: string) => string | undefined): string[] => {
+export const linesOf = (x: EditStep, labels: (id: string) => string | undefined, usual?: (place: string) => unknown): string[] => {
   // A node that came or went takes its settings with it.
   const whole = new Set(x.changes.filter((c) => !c.place.startsWith('~') && !c.place.includes('.') && (c.was === null || c.now === null)).map((c) => c.place));
-  return x.changes.filter((c) => !whole.has(c.place.split('.')[0]) || !c.place.includes('.')).map((c) => `${placeName(c.place, labels)}: ${changeText(c)}`);
+  return x.changes.filter((c) => !whole.has(c.place.split('.')[0]) || !c.place.includes('.')).map((c) => `${placeName(c.place, labels)}: ${changeText(c, usual)}`);
 };

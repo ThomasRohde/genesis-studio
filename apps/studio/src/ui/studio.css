@@ -16,7 +16,7 @@ button, select, input { font: inherit; color: inherit; }
 button, select { background: var(--raised); border: 0; border-radius: 3px; height: 26px; padding: 0 10px; cursor: pointer; }
 button:hover:not(:disabled), select:hover { background: #464646; }
 button:disabled { color: #777; cursor: default; }
-button[aria-pressed=true] { background: #cfcfcf; color: #1a1a1a; }
+button[aria-pressed=true], button[aria-pressed=true]:hover:not(:disabled) { background: #cfcfcf; color: #1a1a1a; }
 button.main { background: var(--ink); color: #1a1a1a; font-weight: 600; }
 button.main:hover:not(:disabled) { background: #fff; }
 button.main:disabled { background: var(--track); color: #999; }
@@ -76,7 +76,6 @@ button.main:disabled { background: var(--track); color: #999; }
 .stage canvas { display: block; touch-action: none; }
 .guides { pointer-events: none; fill: none; stroke: #fff9; mix-blend-mode: difference; } .guides * { vector-effect: non-scaling-stroke; }
 .handles { position: relative; pointer-events: none; overflow: hidden; }
-.handles-switch { place-self: start; margin: 12px; z-index: 1; opacity: 0.85; }
 .handle { position: absolute; left: -12px; top: -12px; width: 24px; height: 24px; padding: 0; background: none; display: grid; place-items: center; visibility: hidden; pointer-events: auto; touch-action: none; cursor: move; }
 .handle:hover:not(:disabled) { background: none; }
 .handle i { width: 14px; height: 14px; border: 2px solid #fff; background: #0006; box-shadow: 0 0 0 1px #000a, inset 0 0 0 1px #000a; }
@@ -126,7 +125,7 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 5px; height: 
 .curve-list > li > b { display: block; font-weight: 600; padding: 6px 0 2px; }
 .curve-list ul li { display: flex; align-items: center; border-radius: 3px; } .curve-list ul li.on { background: var(--raised); }
 .curve-list ul button { background: none; height: 22px; color: var(--quiet); padding: 0 8px; } .curve-list ul li > button { flex: 1; text-align: left; } .curve-list ul li.on > button { color: var(--ink); }
-.curve-list ul span button { padding: 0 5px; } .curve-list ul span button[aria-pressed=true] { color: var(--ink); background: none; text-decoration: underline; text-underline-offset: 3px; }
+.curve-list ul span button { padding: 0 5px; } .curve-list ul span button[aria-pressed=true], .curve-list ul span button[aria-pressed=true]:hover:not(:disabled) { color: var(--ink); background: none; text-decoration: underline; text-underline-offset: 3px; }
 .plot-side { display: grid; grid-template-rows: 30px minmax(0, 1fr); min-width: 0; }
 .plot-tools { display: flex; align-items: center; gap: 10px; white-space: nowrap; overflow: hidden; } .plot-tools .gap { flex: 1; } .plot-tools label { color: var(--quiet); display: flex; align-items: center; gap: 6px; } .plot-tools label > * { color: var(--ink); } .plot-tools button, .plot-tools select { height: 24px; }
 .plot { position: relative; background: #1d1d1d; overflow: hidden; touch-action: none; } .plot:focus-visible { outline-offset: -2px; }
@@ -168,7 +167,7 @@ dialog:has(.projects) { width: 700px; } .projects ul { max-height: 50vh; overflo
 .transport .play { width: 38px; padding: 0; display: grid; place-items: center; } .transport svg { fill: currentColor; }
 .transport time { font-size: 17px; margin: 0 14px 0 8px; min-width: 76px; }
 .shots { display: flex; gap: 2px; margin-left: auto; }
-.shots button { background: none; color: var(--quiet); } .shots button[aria-pressed=true] { background: var(--raised); color: var(--ink); }
+.shots button { background: none; color: var(--quiet); } .shots button[aria-pressed=true], .shots button[aria-pressed=true]:hover:not(:disabled) { background: var(--raised); color: var(--ink); }
 .rail { position: relative; }
 .film-hit { position: relative; cursor: ew-resize; touch-action: none; }
 .film { height: 54px; overflow: hidden; background: #111; } .film canvas { display: block; }

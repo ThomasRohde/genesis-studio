@@ -103,7 +103,7 @@ export function Stage({ session }: { session: Session }): JSX.Element {
   const s = useSession(session);
   const area = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), read = useRef<HTMLSpanElement>(null);
   const [box, setBox] = useState({ w: 16, h: 9 });
-  const ratio = s.ratio, valued = s.valueShown !== null, [handles, setHandles] = useState(false);
+  const ratio = s.ratio, valued = s.valueShown !== null, { handles } = s;
   // A canvas loses its GPU context when its panel moves to another window, so each window gets a new one.
   const [move, setMove] = useState(0);
   useEffect(() => s.attach(canvas.current!), [s, move]);
@@ -151,7 +151,6 @@ export function Stage({ session }: { session: Session }): JSX.Element {
     <canvas key={move} ref={canvas} style={{ visibility: s.waiting ? 'hidden' : 'visible', width: `${box.w}px`, height: `${box.h}px` }} class="orbit" onPointerDown={drag} onWheel={wheel} onPointerMove={(e) => { if (s.reading) { const r = e.currentTarget.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; s.pointAt(x >= 0 && x < 1 && y >= 0 && y < 1 ? { x, y } : null); } }} onPointerLeave={() => s.pointAt(null)} onContextMenu={(e) => e.preventDefault()} aria-label="Picture" />
     {s.guides && <svg class="guides" viewBox="0 0 300 300" preserveAspectRatio="none" style={{ width: `${box.w}px`, height: `${box.h}px` }} aria-hidden="true"><path d="M100 0V300M200 0V300M0 100H300M0 200H300" /><rect x="15" y="15" width="270" height="270" /><path d="M147 150H153M150 145V155" /></svg>}
     {handles && !s.playing && !s.presenting && !s.waiting && <Handles s={s} w={box.w} h={box.h} wheel={wheel} />}
-    {!s.presenting && <button class="handles-switch" aria-pressed={handles} title="Move lights, objects and the point the camera looks at in the picture" onClick={() => setHandles(!handles)}>Handles</button>}
     <Value s={s} />
     {s.comparing && <div class="notice before" role="status"><p>The scene as it was before this round of work</p><button onClick={() => s.compare(null)}>Show it as it is now</button></div>}
     <p class="readout"><span ref={read} /><span>{handles && !s.playing ? 'Drag a handle along the ground, Shift to raise it' : s.free ? 'Drag to orbit, right button to turn, Shift to slide, W A S D to fly' : s.orbit ? 'Drag to orbit, Shift to raise, wheel to move closer' : 'Drag to look around'}</span></p>
