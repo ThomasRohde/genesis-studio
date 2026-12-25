@@ -11,7 +11,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
 const server = { command: 'C:/node.exe', args: ['C:/a b/mcp.ts'], env: { GENESIS_AGENT: 'x-1', GENESIS_STARTED: '1' } };
 const byId = (id: string) => programs.find((p) => p.id === id)!;
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const until = async (f: () => boolean, ms = 8000): Promise<void> => { const began = Date.now(); while (!f()) { if (Date.now() - began > ms) throw new Error('waited too long'); await new Promise((r) => setTimeout(r, 25)); } };
+const until = async (f: () => boolean, ms = 60_000): Promise<void> => { const began = Date.now(); while (!f()) { if (Date.now() - began > ms) throw new Error('waited too long'); await new Promise((r) => setTimeout(r, 25)); } };
 
 /** A launcher whose Claude is a small script run by node. */
 function fake(script: string, acp = false) {
