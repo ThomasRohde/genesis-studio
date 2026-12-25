@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { belongs, guardPage, guardSession, PAGE, takePress } from './guard.ts';
 import { Host } from './host.ts';
 import { clashes, settle, WATCHED } from './keep.ts';
-import { build, cleanOf, isCurrent, keepUp, leave, recordOf, shippedIn, tools } from './layout.ts';
+import { build, cleanOf, finish, isCurrent, keepUp, leave, recordOf, shippedIn, tools } from './layout.ts';
 import { isOrder, type Order } from './orders.ts';
 import { launcherOf, nodeOf, placesOf, studioOf } from './place.ts';
 import { signIn, SIGNINS, type Agent } from './signin.ts';
@@ -51,6 +51,9 @@ function studio(): void {
   if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
   let main: BrowserWindow | null = null, address = '', leaving = false, timer: NodeJS.Timeout | undefined;
   const front = (): BrowserWindow | null => BrowserWindow.getFocusedWindow() ?? main;
+  /** Files that are unpacked behind the open window. The program folder is in use until that ends, so nothing may outlive the app. */
+  const stop = new AbortController();
+  let rest: Promise<void> = Promise.resolve();
   /** Copies what the person made to their folder a moment after it changed. */
   const keep = (): void => {
     clearTimeout(timer);
@@ -130,7 +133,7 @@ function studio(): void {
   app.on('before-quit', (e) => {
     if (leaving || !address) return;
     e.preventDefault();
-    void (async () => { if (!(await mayLose(BrowserWindow.getAllWindows()))) return; if (!(await mayQuit())) { main ??= open(); return; } leaving = true; await closeAll(); await host.stop().catch((x: unknown) => console.error(x)); keep(); app.quit(); })();
+    void (async () => { if (!(await mayLose(BrowserWindow.getAllWindows()))) return; if (!(await mayQuit())) { main ??= open(); return; } leaving = true; stop.abort(); await rest; await closeAll(); await host.stop().catch((x: unknown) => console.error(x)); keep(); app.quit(); })();
   });
   app.on('window-all-closed', () => { if (!leaving) app.quit(); });
 
@@ -146,7 +149,7 @@ function studio(): void {
       address = s.studio; origin = at.origin;
       await guardSession(session.defaultSession, rules);
       main = open();
-      main.once('show', wait.close);
+      main.once('show', () => { wait.close(); rest = finish(places, stop.signal).catch((e: unknown) => { if (!stop.signal.aborted) console.error('the rest was not unpacked', e); }); });
       for (const f of WATCHED) watch(join(studioOf(places), f), { recursive: true }, soon).on('error', (e) => console.error('watching stopped', f, e));
       updater.start();
     } catch (e) {

@@ -9,6 +9,8 @@ import { withAgents } from './signin.ts';
 
 /** Builds the working copy from the program folder and the person's folder. See place.ts and keep.ts. */
 const DONE = '.complete.json';
+/** Is there until the files that the studio can start without are unpacked too. */
+const REST = '.rest';
 /** Big things live where they belong and are only linked. They must be unlinked before anything removes a working copy. */
 const linksOf = (p: Places): readonly (readonly [string, string])[] => [['out', join(p.person, 'Renders')], ['models', join(p.person, 'Models')], ['.genesis', join(p.data, 'state')]];
 export const shippedIn = (program: string): Shipped => JSON.parse(readFileSync(join(program, 'shipped.json'), 'utf8')) as Shipped;
@@ -59,12 +61,19 @@ export function leave(p: Places): void {
 }
 
 /** See unpack.ts for why another program does this. */
-function unpackWithNode(p: Places, to: string, root: string, said: (done: number, all: number) => void): Promise<void> {
-  const node = spawn(nodeIn(p), ['--no-warnings', join(p.program, 'app/unpack.ts'), packOf(p), to, root], { env: cleanOf(process.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+function unpackWithNode(p: Places, to: string, root: string, said: (done: number, all: number) => void, rest?: AbortSignal): Promise<void> {
+  const node = spawn(nodeIn(p), ['--no-warnings', join(p.program, 'app/unpack.ts'), packOf(p), to, root, ...(rest ? ['rest'] : [])], { ...(rest ? { signal: rest } : {}), env: cleanOf(process.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let wrong = '';
   node.stderr.on('data', (b: Buffer) => { wrong += b; });
   createInterface({ input: node.stdout }).on('line', (l) => { const [done, all] = l.split(' ').map(Number); if (all > 0) said(done, all); });
   return new Promise((ok, no) => node.once('error', no).once('close', (code) => { if (code === 0) ok(); else no(new Error(`the studio could not be unpacked. ${wrong.trim().slice(-600)}`)); }));
+}
+/** Unpacks what `build` left for later. A stop or a crash in the middle does no harm, because the next start does it again. */
+export async function finish(p: Places, stop: AbortSignal): Promise<void> {
+  const at = studioOf(p), mark = join(at, REST);
+  if (!existsSync(mark)) return;
+  await unpackWithNode(p, at, at, () => undefined, stop);
+  rmSync(mark, { force: true });
 }
 export async function build(p: Places, said: (done: number, all: number) => void = () => undefined): Promise<Report> {
   const shipped = shippedIn(p.program), to = studioOf(p), fresh = `${to}.new`, old = `${to}.old`;
@@ -79,6 +88,7 @@ export async function build(p: Places, said: (done: number, all: number) => void
   mkdirSync(join(to, 'node_modules/@genesis'), { recursive: true });
   for (const n of readdirSync(join(to, 'packages'))) symlinkSync(join(to, 'packages', n), join(to, 'node_modules/@genesis', n), 'junction');
   for (const [name, target] of linksOf(p)) { mkdirSync(target, { recursive: true }); if (!isLink(join(to, name))) symlinkSync(target, join(to, name), 'junction'); }
+  writeFileSync(join(to, REST), '');
   writeFileSync(join(to, DONE), JSON.stringify(shipped));
   removeCopy(old);
   return report;

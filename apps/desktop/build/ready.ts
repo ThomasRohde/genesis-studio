@@ -41,6 +41,6 @@ export async function ready(project: string): Promise<number> {
   } finally {
     host.kill(); await ended;
     for (const n of names) unlinkSync(join(links, n));
-    rmdirSync(links); rmSync(state, { recursive: true, force: true });
+    rmdirSync(links); rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }); // a virus scanner may still look into it
   }
 }

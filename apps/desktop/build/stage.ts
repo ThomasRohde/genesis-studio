@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { outside, WATCHED } from '../src/keep.ts';
 import { pack } from '../src/pack.ts';
 import { writeIcon } from './icon.ts';
+import { partsOf } from './parts.ts';
 import { posters } from './posters.ts';
 import { ready } from './ready.ts';
 
@@ -48,8 +49,7 @@ for (const d of [...readdirSync(join(TREE, 'packages')).map((n) => `packages/${n
 interface Manifest { name: string; version: string; license?: string | { type?: string }; dependencies?: Record<string, string>; optionalDependencies?: Record<string, string>; devDependencies?: Record<string, string>; peerDependencies?: Record<string, string>; repository?: string | { url?: string }; homepage?: string }
 /** Only for work on the studio itself. */
 const NOT = new Set(['vitest', 'playwright-core']);
-/** Parts of packages that nobody loads. */
-const WASTE = /^monaco-editor\/(dev|min|min-maps)\/|\.map$|^three\/(examples\/(fonts|jsm\/libs)|src)\/|^zod\/src\/|^@opentelemetry\/api\/build\/(esm|esnext)\/|^dockview-core\/dist\/cjs\/.*\.js$/;
+const parts = partsOf(TREE);
 const needed = new Map<string, Manifest>();
 const add = (name: string, from: string, optional: boolean): void => {
   if (name.startsWith('@genesis/') || NOT.has(name)) return;
@@ -67,7 +67,7 @@ let count = 0, bytes = 0, longest = '';
 for (const key of needed.keys()) {
   if (/node_modules\/.*node_modules\//.test(key)) continue; // comes with the package around it
   for (const f of files(join(TREE, key))) {
-    if (WASTE.test(`${key.slice(13)}/${f}`)) continue;
+    if (parts.waste(`${key.slice(13)}/${f}`)) continue;
     const to = join(PROJECT, key, f); mkdirSync(dirname(to), { recursive: true });
     try { linkSync(join(TREE, key, f), to); } catch { copyFileSync(join(TREE, key, f), to); }
     count++; bytes += statSync(to).size; if (`${key}/${f}`.length > longest.length) longest = `${key}/${f}`;
@@ -138,6 +138,6 @@ for (const [root, list] of [[PROJECT, files(PROJECT)], [STUDIO, files(STUDIO)], 
 const shipped: Record<string, string> = {}, all = createHash('sha256');
 for (const f of [...files(PROJECT)].sort()) { if (/(^|\/)node_modules\//.test(f)) continue; const h = sha(join(PROJECT, f)); all.update(`${f}\0${h}\0`); if (WATCHED.some((w) => f.startsWith(`${w}/`)) && outside(f) !== null) shipped[f] = h; }
 writeFileSync(join(STUDIO, 'shipped.json'), JSON.stringify({ id: all.digest('hex').slice(0, 24), version: json<Manifest>(join(import.meta.dirname, '../package.json')).version, files: shipped }));
-say(`${pack(PROJECT, join(STUDIO, 'project.pack'))} files in one`);
+say(`${pack(PROJECT, join(STUDIO, 'project.pack'), parts.later)} files in one`);
 writeIcon(join(OUT, 'icon.ico'));
 say(`ready in ${STUDIO}`);
