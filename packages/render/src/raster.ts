@@ -9,7 +9,8 @@ import { lend, type ThreeStore } from './lend.ts';
 import { mapFlags, mapped, MapStore, type Atlas } from './maps.ts';
 import { MAPS_WGSL } from './maps.wgsl.ts';
 import { unlitOf } from './unlit.ts';
-import { CONE_WGSL, DEFAULT_ENVIRONMENT } from './pathtracer.wgsl.ts';
+import { sameSet } from './alike.ts';
+import { CONE_WGSL, DEFAULT_ENVIRONMENT, environmentWgsl } from './pathtracer.wgsl.ts';
 
 /**
  * Real-time preview with Three.js, TSL and WGSL on the device that the path tracer uses.
@@ -98,7 +99,7 @@ const DRESS = /* wgsl */ `
 
 const shade = (finish: string | null, unlit = false, maps = false): string => /* wgsl */ `
 fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<storage, array<vec4f>, read>, id: u32, op: vec3f, on: vec3f, eye: vec3f,
-                base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool, view_look: vec2f, part: f32${maps ? ',\n                maps: ptr<storage, array<u32>, read>, map: vec4f, hold: vec4f, uv: vec2f' : ''}) -> vec4f {
+                base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool, view_look: vec2f, part: f32, env_a: vec4f, env_b: vec4f${maps ? ',\n                maps: ptr<storage, array<u32>, read>, map: vec4f, hold: vec4f, uv: vec2f' : ''}) -> vec4f {
   let m0 = rows[id * 3u]; let m1 = rows[id * 3u + 1u]; let m2 = rows[id * 3u + 2u];
   let h = vec4f(op, 1.0); let p = vec3f(dot(m0, h), dot(m1, h), dot(m2, h));
   let size = max(1e-6, length(vec3f(m0.x, m1.x, m2.x)));
@@ -133,21 +134,21 @@ ${unlit ? '  return vec4f(min(s.emission, vec3f(200.0)), 1.0);' : /* wgsl */ `  
     if (s.film > 0.0) { f = film_fresnel(c, s.film, film.y, f0); }
     // Below the horizon a reflection meets other parts, not the studio. They are mostly dark and a little warm.
     let open = smoothstep(-0.35, 0.25, d.y);
-    spec += f * (lights_along(lights, count, p, d, 0.02 + 1.1 * ay) * open + environment(d) + mix(vec3f(0.055, 0.047, 0.04), vec3f(0.0), open));
+    spec += f * (lights_along(lights, count, p, d, 0.02 + 1.1 * ay) * open + surroundings(d, env_a, env_b) + mix(vec3f(0.055, 0.047, 0.04), vec3f(0.0), open));
   }
   spec /= f32(taps);
   var body = vec3f(0.0);
   if (metal < 0.5) {
     if (absorb.w > 0.5) {                               // clear stone: one refraction through, tinted by its depth
       let r = refract(-wo, n, 1.0 / look.w); let depth = size * 1.6 * abs(dot(n, r));
-      let through = lights_along(lights, count, p, r, 0.7) * 0.35 + lights_along(lights, count, p, reflect(r, n), 0.5) * 0.4 + environment(r) + 0.12;
+      let through = lights_along(lights, count, p, r, 0.7) * 0.35 + lights_along(lights, count, p, reflect(r, n), 0.5) * 0.4 + surroundings(r, env_a, env_b) + 0.12;
       body = through * exp(-absorb.rgb * depth);
     } else {
       for (var i = 0; i < 6; i++) {                     // cosine-weighted, wide cones
         let u = fract(vec2f(0.5) + f32(i + 1) * vec2f(0.7548776662, 0.5698402910)); let r = sqrt(u.x); let a = 2.0 * PI * u.y;
         body += lights_along(lights, count, p, normalize(t * r * cos(a) + b * r * sin(a) + n * sqrt(1.0 - u.x)), 0.45);
       }
-      body = s.base * (body / 6.0 + environment(n));
+      body = s.base * (body / 6.0 + surroundings(n, env_a, env_b));
     }
   }
   return vec4f(min(spec + body + s.emission, vec3f(200.0)), 1.0);`}
@@ -198,12 +199,16 @@ interface Stage {
   value: SceneValue;
   readonly scene: Scene; readonly sets: Rows[]; readonly shapes: Set<Shape>; readonly skipped: string[];
   readonly lights: StorageBufferAttribute; readonly count: { value: number };
+  /** Numbers of the surroundings. */
+  readonly around: { readonly a: { value: Vector4 }; readonly b: { value: Vector4 } };
   readonly atlas: Atlas | null; giveBack(): void;
 }
-/** Lamps that move or change colour make a new scene value in every frame. Everything else in it is still the same object. */
+/** Lamps that move or change colour make a new scene value in every frame. Everything else in it is still the same. */
 const fits = (s: Stage, scene: SceneValue): boolean => s.value === scene || (environmentOf(s.value) === environmentOf(scene) && scene.lights.length * 16 <= s.lights.array.length
-  && s.value.instances.length === scene.instances.length && scene.instances.every((set, i) => set === s.value.instances[i]));
+  && s.value.instances.length === scene.instances.length && scene.instances.every((set, i) => sameSet(set, s.value.instances[i])));
 const environmentOf = (scene: SceneValue): string => (scene.environment ?? DEFAULT_ENVIRONMENT).wgsl;
+const setSurroundings = ({ a, b }: Stage['around'], scene: SceneValue): void => { a.value.set(...(scene.environment?.a ?? NONE)); b.value.set(...(scene.environment?.b ?? NONE)); };
+const NONE = [0, 0, 0, 0] as const;
 /** Both passes must land on exactly the same depth. */
 const SAME_POSITION = context({ invariant: true }) as never;
 const KEPT_STAGES = 3, KEPT_SIZES = 3;
@@ -284,7 +289,7 @@ export class RasterPreview {
     const known = this.stages.find((s) => s.value === scene) ?? this.stages.find((s) => fits(s, scene));
     if (known) {
       this.stages = [...this.stages.filter((s) => s !== known), known];
-      if (known.value !== scene) { (known.lights.array as Float32Array).set(packLights(scene.lights)); known.lights.needsUpdate = true; known.count.value = scene.lights.length; known.value = scene; }
+      if (known.value !== scene) { (known.lights.array as Float32Array).set(packLights(scene.lights)); known.lights.needsUpdate = true; known.count.value = scene.lights.length; setSurroundings(known.around, scene); known.value = scene; }
       return known;
     }
     this.roomFor(scene);
@@ -292,10 +297,11 @@ export class RasterPreview {
     // Room for lamps that are dark now, so that lighting them does not build the stage again.
     const room = new Float32Array(16 * 2 ** Math.ceil(Math.log2(Math.max(16, scene.lights.length))));
     room.set(packLights(scene.lights));
-    const lights = new StorageBufferAttribute(room, 4), count = uniform(scene.lights.length, 'int');
-    const stage: Stage = { value: scene, scene: new Scene(), sets: [], shapes: new Set(), skipped: [], lights, count, atlas, giveBack: () => { lent?.takeBack(); atlas?.release(); } };
+    const lights = new StorageBufferAttribute(room, 4), count = uniform(scene.lights.length, 'int'), around = { a: uniform(new Vector4()), b: uniform(new Vector4()) };
+    setSurroundings(around, scene);
+    const stage: Stage = { value: scene, scene: new Scene(), sets: [], shapes: new Set(), skipped: [], lights, count, around, atlas, giveBack: () => { lent?.takeBack(); atlas?.release(); } };
     const lightNode = storage(lights, 'vec4').toReadOnly();
-    const common = wgsl(`${COMMON}\n${environmentOf(scene)}`);
+    const common = wgsl(`${COMMON}\n${environmentWgsl(scene.environment ?? DEFAULT_ENVIRONMENT)}`);
     const programs = new Map<string, unknown>(), once = (key: string, make: () => unknown): ((...a: unknown[]) => Node) => { if (!programs.has(key)) programs.set(key, make()); return programs.get(key) as (...a: unknown[]) => Node; };
     for (const set of scene.instances) {
       const geometry = this.geometryOf(set.shape);
@@ -330,7 +336,7 @@ export class RasterPreview {
       material.fragmentNode = fn(
         lightNode, count, rows, row, place, normal, cameraPosition,
         c(m.baseColor, m.metallic), c([m.roughness, m.anisotropy ?? 0, m.coat ?? 0, m.ior ?? 1.5]), c([m.filmThickness ?? 0, m.filmIor ?? 1.5, 0, 0]),
-        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(m.absorption ?? [0, 0, 0], m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, front, this.look, this.part, ...onImages,
+        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(m.absorption ?? [0, 0, 0], m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, front, this.look, this.part, around.a, around.b, ...onImages,
       ) as never;
       const mesh = new Mesh(geometry, material);
       mesh.count = set.count; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;

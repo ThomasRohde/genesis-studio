@@ -20,7 +20,8 @@ export interface TraceOptions { readonly maxBounces?: number; readonly clampIndi
 
 const UNIFORM_STRIDE = 256;
 const MAX_TILES = 64;
-const FRAME_BYTES = 112;
+const FRAME_BYTES = 144;
+const NONE = [0, 0, 0, 0] as const;
 /** Storage buffers that the kernel binds for itself, out of the limit per shader stage. */
 const OWN_STORAGE_BUFFERS = 8, MAP_STORAGE_BUFFERS = 2;
 const radicalInverse = (i: number): number => { let r = 0, f = 0.5, n = i; while (n > 0) { r += f * (n & 1); n >>= 1; f /= 2; } return r; };
@@ -270,6 +271,7 @@ export class PathTracer {
       f.set(cam.forward, o + 12); u[o + 15] = options.seed ?? 1;
       u.set([this.width, this.height, i * rows, Math.min(rows, this.height - i * rows)], o + 16);
       f.set([cam.lensRadius, cam.focus, options.clampIndirect ?? 6, cam.pixelAngle, t, options.knob ?? 0], o + 20);
+      f.set([...(scene.environment?.a ?? NONE), ...(scene.environment?.b ?? NONE)], o + 28);
     }
     device.queue.writeBuffer(this.uniforms, 0, data);
     // Photons go first, so that the path tracer finds their light in the grid. Pictures of data (one or no bounce) have none.

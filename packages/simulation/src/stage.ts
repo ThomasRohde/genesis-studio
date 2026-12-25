@@ -19,8 +19,7 @@ export const voidStage = defineGenerator({
       name, shape: 'rect', target: [0, 0, 0], size: [w * R, h * R], radiance: [colour[0] * power, colour[1] * power, colour[2] * power], falloff: 0.7,
       position: [Math.cos(az * rad) * Math.cos(el * rad) * distance * R, Math.sin(el * rad) * distance * R, -Math.sin(az * rad) * Math.cos(el * rad) * distance * R],
     });
-    const a = q.ambient.toFixed(5);
-    return { outputs: { scene: { kind: 'scene', instances: [], environment: { wgsl: `fn environment(d: vec3f) -> vec3f { return ${a} * mix(vec3f(0.35, 0.42, 0.6), vec3f(1.0, 0.95, 0.9), smoothstep(-0.6, 1.0, d.y)); }` }, lights: [
+    return { outputs: { scene: { kind: 'scene', instances: [], environment: { wgsl: 'fn environment(d: vec3f, a: vec4f, b: vec4f) -> vec3f { return a.x * mix(vec3f(0.35, 0.42, 0.6), vec3f(1.0, 0.95, 0.9), smoothstep(-0.6, 1.0, d.y)); }', a: [q.ambient, 0, 0, 0] }, lights: [
       light('key', q.keyAzimuth, q.keyElevation, 4, 3, 2, q.keyColor, q.key), light('rim', q.rimAzimuth, q.rimElevation, 4, 0.8, 3.4, q.rimColor, q.rim), light('fill', -90, -55, 4, 3, 3, q.fillColor, q.fill),
     ].filter((l) => Math.max(...l.radiance) > 0) } } };
   },
@@ -41,22 +40,23 @@ export const mirrorStage = defineGenerator({
   },
   inputs: {}, outputs: { scene: { type: 'scene' } },
   cook({ params: q }) {
-    const n = (x: number): string => x.toFixed(5), c = (v: Vec3, k: number): string => `vec3f(${v.map((x) => n(x * k)).join(', ')})`, rad = Math.PI / 180;
-    const strip = (az: number, colour: Vec3, power: number): string => `
-  { let a = dot(normalize(vec2f(d.x, -d.z) + vec2f(1e-6, 0.0)), vec2f(${n(Math.cos(az * rad))}, ${n(Math.sin(az * rad))}));
-    let across = acos(clamp(a, -1.0, 1.0)) / ${n(q.stripWidth * rad)};
+    const n = (x: number): string => x.toFixed(5), c = (v: Vec3, power: string): string => `(vec3f(${v.map(n).join(', ')}) * ${power})`, rad = Math.PI / 180;
+    const strip = (az: string, colour: Vec3, power: string): string => `
+  { let turn = dot(normalize(vec2f(d.x, -d.z) + vec2f(1e-6, 0.0)), vec2f(cos(${az}), sin(${az})));
+    let across = acos(clamp(turn, -1.0, 1.0)) / ${n(q.stripWidth * rad)};
     c += ${c(colour, power)} * smoothstep(1.0, 0.55, across) * smoothstep(-0.55, -0.2, d.y) * smoothstep(0.72, 0.4, d.y) * (0.55 + 0.45 * d.y); }`;
     return { outputs: { scene: { kind: 'scene', instances: [], lights: [], environment: { wgsl: /* wgsl */ `
-fn environment(d: vec3f) -> vec3f {
-  var c = ${c(q.horizonColor, q.horizon)} * (0.35 + 0.65 * exp(-abs(d.y + 0.08) * 5.0));
-  c += ${c(q.floorColor, q.floor)} * smoothstep(-0.26, -0.58, d.y) * (1.0 - 0.85 * smoothstep(-0.5, -0.92, d.y)); // a ring of light, darker right below the subject
+// a = strength of overhead, left, right, floor. b = strength of the horizon, panels, azimuths of left and right.
+fn environment(d: vec3f, a: vec4f, b: vec4f) -> vec3f {
+  var c = ${c(q.horizonColor, 'b.x')} * (0.35 + 0.65 * exp(-abs(d.y + 0.08) * 5.0));
+  c += ${c(q.floorColor, 'a.w')} * smoothstep(-0.26, -0.58, d.y) * (1.0 - 0.85 * smoothstep(-0.5, -0.92, d.y)); // a ring of light, darker right below the subject
   if (d.y > 0.0) { // panels on a flat ceiling, so they run together towards the horizon like real ones
     let q = d.xz / max(d.y, 0.05);
-    let row = abs(fract(q.x * ${n(q.panels / 4)} + 0.5) - 0.5) * 2.0;
+    let row = abs(fract(q.x * b.y / 4.0 + 0.5) - 0.5) * 2.0;
     let along = 0.35 + 0.65 * smoothstep(1.9, -0.6, abs(q.y - 0.3));                 // brighter in the middle, like a lamp behind cloth
-    c += ${c(q.topColor, q.top)} * along * smoothstep(0.66, 0.22, row) * smoothstep(1.9, 1.3, abs(q.x)) * smoothstep(1.9, 1.3, abs(q.y)) * smoothstep(0.36, 0.55, d.y);
-  }${strip(q.leftAzimuth, q.leftColor, q.left)}${strip(q.rightAzimuth, q.rightColor, q.right)}
+    c += ${c(q.topColor, 'a.x')} * along * smoothstep(0.66, 0.22, row) * smoothstep(1.9, 1.3, abs(q.x)) * smoothstep(1.9, 1.3, abs(q.y)) * smoothstep(0.36, 0.55, d.y);
+  }${strip('b.z', q.leftColor, 'a.y')}${strip('b.w', q.rightColor, 'a.z')}
   return c;
-}` } } } };
+}`, a: [q.top, q.left, q.right, q.floor], b: [q.horizon, q.panels, q.leftAzimuth * rad, q.rightAzimuth * rad] } } } };
   },
 });

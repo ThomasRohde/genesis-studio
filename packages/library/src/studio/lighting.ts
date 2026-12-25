@@ -63,7 +63,6 @@ export const watchStudio = defineGenerator({
       const black = { name: 'black card', baseColor: [0.004, 0.004, 0.004] as const, metallic: 0, roughness: 0.9 };
       instances.push(fixed('flags', card, black, [xform().scale(s).translate(620, 330, 330).rotateY(-0.9).rotateX(Math.PI / 2 - 0.4)]));
     }
-    const a = q.ambient.toFixed(5);
-    return { outputs: { scene: { kind: 'scene', instances, lights, environment: { wgsl: `fn environment(d: vec3f) -> vec3f { return ${a} * mix(vec3f(0.10, 0.11, 0.14), vec3f(0.9, 0.97, 1.1), smoothstep(-0.1, 0.95, d.y)); }` } } } };
+    return { outputs: { scene: { kind: 'scene', instances, lights, environment: { wgsl: 'fn environment(d: vec3f, a: vec4f, b: vec4f) -> vec3f { return a.x * mix(vec3f(0.10, 0.11, 0.14), vec3f(0.9, 0.97, 1.1), smoothstep(-0.1, 0.95, d.y)); }', a: [q.ambient, 0, 0, 0] } } } };
   },
 });

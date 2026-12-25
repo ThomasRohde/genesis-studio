@@ -236,9 +236,15 @@ export interface BeamLight {
   };
 }
 
-/** Smooth procedural sky or studio dome. `wgsl` defines `fn environment(d: vec3f) -> vec3f`. */
+/**
+ * Smooth procedural sky or studio dome. `wgsl` defines `fn environment(d: vec3f) -> vec3f`, or
+ * `fn environment(d: vec3f, a: vec4f, b: vec4f) -> vec3f` to read the numbers `a` and `b`. Whatever moves belongs in them:
+ * a number inside the text makes a new shader, and compiling one takes longer than drawing a picture.
+ */
 export interface Environment {
   readonly wgsl: string;
+  readonly a?: readonly [number, number, number, number];
+  readonly b?: readonly [number, number, number, number];
 }
 
 /**

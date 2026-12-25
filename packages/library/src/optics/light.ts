@@ -50,10 +50,9 @@ export const opticsLight = defineGenerator({
         return { name: `prism strip ${i + 1}`, shape: 'rect', position: [x + Math.cos(r) * 420, 170, z - Math.sin(r) * 420], target: [x, 60, z], size: [70, 240], radiance: colour(i ? 5600 : 7600, q.prism), falloff: 0.6, spread: 5 };
       }),
     ] satisfies AreaLight[]).filter((l) => l.radiance[1] > 0);
-    const a = q.ambient.toFixed(6);
     return { outputs: { scene: {
       kind: 'scene', instances: [], lights,
-      environment: { wgsl: `fn environment(d: vec3f) -> vec3f { return ${a} * mix(vec3f(0.5, 0.6, 0.9), vec3f(0.9, 1.0, 1.25), smoothstep(-0.2, 0.9, d.y)); }` },
+      environment: { wgsl: 'fn environment(d: vec3f, a: vec4f, b: vec4f) -> vec3f { return a.x * mix(vec3f(0.5, 0.6, 0.9), vec3f(0.9, 1.0, 1.25), smoothstep(-0.2, 0.9, d.y)); }', a: [q.ambient, 0, 0, 0] },
       ...(q.haze > 0 ? { medium: { program: HAZE, a: [q.haze, q.layer, q.wisps, 95] as const, b: [q.drift * 2 * Math.PI, 0, 0, 0] as const, albedo: [0.95, 0.95, 0.95] as const, anisotropy: q.forward, maxDistance: 1600 } } : {}),
     } } };
   },

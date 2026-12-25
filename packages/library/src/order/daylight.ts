@@ -62,11 +62,10 @@ export const daylightStudio = defineGenerator({
     // A floor that rises into a wall without an edge.
     const flat = 2500, bend = 1100, top = 2000, inner = Array.from({ length: 25 }, (_, i): [number, number] => { const a = (i / 24) * (Math.PI / 2); return [flat + bend * Math.sin(a), bend * (1 - Math.cos(a))]; });
     const room = lathe([[0, -30], [flat + bend + 30, -30], [flat + bend + 30, top], [flat + bend, top], ...inner.reverse(), [1200, 0], [0, 0]], 128);
-    const g = q.sky.toFixed(5);
     return { outputs: { scene: {
       kind: 'scene', lights,
       instances: [fixed('room', room, { name: 'plaster', baseColor: q.floor, metallic: 0, roughness: 0.85, ior: q.floorIor, finish: { program: GROUND_PLAN, a: [q.spacing, q.side, 2, q.plan] } }, [xform()])],
-      environment: { wgsl: `fn environment(d: vec3f) -> vec3f { return ${g} * mix(vec3f(0.95, 0.93, 0.9), vec3f(0.86, 0.96, 1.1), smoothstep(0.0, 0.9, d.y)); }` },
+      environment: { wgsl: 'fn environment(d: vec3f, a: vec4f, b: vec4f) -> vec3f { return a.x * mix(vec3f(0.95, 0.93, 0.9), vec3f(0.86, 0.96, 1.1), smoothstep(0.0, 0.9, d.y)); }', a: [q.sky, 0, 0, 0] },
     } } };
   },
 });

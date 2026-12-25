@@ -7,6 +7,10 @@ export const DEFAULT_ENVIRONMENT: Environment = {
   wgsl: /* wgsl */ `fn environment(d: vec3f) -> vec3f { return mix(vec3f(0.012, 0.013, 0.016), vec3f(0.05, 0.055, 0.065), smoothstep(-0.2, 1.0, d.y)); }`,
 };
 
+/** Shared by all backends: `surroundings` calls the scene's `environment`, which may or may not take its numbers. */
+export const environmentWgsl = (e: Environment): string => `${e.wgsl}
+fn surroundings(d: vec3f, a: vec4f, b: vec4f) -> vec3f { return environment(d${/\bfn\s+environment\s*\([^)]*,\s*\w/.test(e.wgsl) ? ', a, b' : ''}); }`;
+
 /** Shared by both backends: maps a program slot to its call. Slot 0 means no finish. */
 export const surfaceDispatch = (programs: readonly SurfaceProgram[]): string => /* wgsl */ `
 ${programs.map((q) => q.wgsl).join('\n')}
@@ -250,6 +254,7 @@ struct Frame {
   lens_radius: f32, focus: f32, clamp_indirect: f32, pixel_angle: f32,
   time: f32,                           // instant of this sample, seconds
   knob: f32,                           // a number that somebody drags in the studio's editor, 0 everywhere else
+  env_a: vec4f, env_b: vec4f,          // numbers of the surroundings
 }
 struct Node { lo0: vec3f, c0: u32, hi0: vec3f, p0: u32, lo1: vec3f, c1: u32, hi1: vec3f, p1: u32 }
 struct Tri { v0: vec3f, n0: u32, e1: vec3f, n1: u32, e2: vec3f, n2: u32 }
@@ -285,7 +290,7 @@ fn light_grid(l: Light, c: f32) -> f32 { return cone_share(l.grid, c); }
 
 ${SURFACE_WGSL}
 ${surfaceDispatch(programs)}
-${environment.wgsl}
+${environmentWgsl(environment)}
 
 // ---------------------------------------------------------------- sampling
 // Shuffled, Owen-scrambled Sobol (0,2) points, padded per dimension pair. The hash lk is listed in Burley 2020, after Laine and
@@ -615,7 +620,7 @@ ${medium ? `    var haze = 1.0;
     }
     if (hit.inst == 0xffffffffu) {
 ${transparent ? `      if (bounce == 0u) { cover = ${medium ? '1.0 - haze' : '0.0'}; break; }   // seen directly, the surroundings are what the picture leaves out
-` : ''}      let c = beta * environment(d);
+` : ''}      let c = beta * surroundings(d, frame.env_a, frame.env_b);
       radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
       break;
     }

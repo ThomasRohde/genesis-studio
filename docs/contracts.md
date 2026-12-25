@@ -80,6 +80,10 @@ A finish may write `Surface.emission`. Paths that hit such a surface see its lig
 - The denoiser sees fog as the albedo of the medium, weighted by its opacity. Scenes with visible shafts need `denoise` near 3 or 4, or more samples.
 - A scene without a medium compiles the same kernel as before.
 
+## Surroundings
+
+`SceneValue.environment` is what rays meet that leave the scene. Its text defines `fn environment(d: vec3f) -> vec3f`, or `fn environment(d: vec3f, a: vec4f, b: vec4f) -> vec3f` to read the eight numbers beside it. Values that move belong in the numbers: both renderers then keep their shaders. In `mergeScenes` the last surroundings win.
+
 ## Beams and optics
 
 `SceneValue.beams` holds lamps whose light is followed forwards, photon by photon. Use them for shafts that go through mirrors and glass, for focused caustics and for rainbows. The path tracer cannot find such light from the camera. `node tools/quality.ts optics` compares all of this with answers worked out by hand.
