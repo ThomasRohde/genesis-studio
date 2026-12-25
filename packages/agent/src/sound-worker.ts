@@ -25,7 +25,10 @@ export function audible(doc: SceneDocument, registry: GeneratorRegistry): SceneD
   const add = (id: string): void => { if (keep.has(id)) return; keep.add(id); const n = doc.nodes.find((x) => x.id === id); if (n) for (const r of refsOf(n)) add(r.node); };
   for (const n of speaks) add(n.id);
   for (const s of doc.shots) add(s.camera.node);
-  const output = speaks.flatMap((n): NodeRef[] => Object.entries(registry.resolve(n.generator).outputs).filter(([, o]) => o.type === 'scene').slice(0, 1).map(([name]) => ({ node: n.id, output: name })));
+  const shown = speaks.flatMap((n): NodeRef[] => Object.entries(registry.resolve(n.generator).outputs).filter(([, o]) => o.type === 'scene').slice(0, 1).map(([name]) => ({ node: n.id, output: name })));
+  // A scene in which only the camera speaks still has to show something, or it cannot be cooked.
+  if (!shown.length) for (const r of doc.output) add(r.node);
+  const output = shown.length ? shown : doc.output;
   return { ...doc, nodes: doc.nodes.filter((n) => keep.has(n.id)), output, ...(doc.tracks ? { tracks: doc.tracks.filter((t) => keep.has(t.node)) } : {}) };
 }
 

@@ -11,6 +11,7 @@ Date: 2026-12-24. Status: accepted. The architecture owner agreed to the contrac
 | 5 | Values are plain numbers in the code. The host finds them by parsing and changes only that number | One source of truth for the editor, the network, a person and an agent | A value that is computed in the code cannot be dragged |
 | 6 | A sound may swell `with` an animated value of the scene, such as `light.key`. Its amplitude is the root of the value, as a light is energy | The music grows when the light arrives, and it still does when somebody moves the light in time | Only numbers with keys in the scene can be followed. Anything else counts as constant |
 | 7 | One event may play several notes, each some seconds later (`after`). A stream may say when a movement ends (`until`) | A swell gets a run of notes that lasts exactly as long as the swell | A run knows only the start and the end of the movement, not what happens between |
+| 8 | A camera may report events, such as the halls that it passes. A mix with `scales: true` measures distance by what the camera looks at in that moment | The Infinite Cathedral shrinks to a third in one round, and its sound still closes exactly | The levels of two such moments can no longer be compared in metres |
 
 ## Rules of the work
 

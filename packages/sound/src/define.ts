@@ -12,7 +12,7 @@ export const MATERIALS = { steel: 5050, brass: 3480, bronze: 3650, glass: 5300, 
 export type MaterialName = keyof typeof MATERIALS;
 export interface Body extends Part<'bar'> { readonly material: MaterialName }
 export interface Room extends Part<'room'> {}
-export interface Mix extends Part<'mix'> {}
+export interface Mix extends Part<'mix'> { /** Distances count against what the camera looks at in that moment, not over the whole film. For a scene whose size changes on the way, such as an endless descent. */ readonly scales?: boolean }
 
 /** What one contact becomes. Whatever a `play` function leaves out keeps its usual value. */
 export interface Hit { readonly level: number; readonly hardness: number; /** Semitones above the pitch of the body. */ readonly pitch: number; /** Seconds after the event, such as the end of a movement that begins with it. */ readonly after: number }

@@ -1,10 +1,11 @@
-import { defineGenerator, p, type AreaLight, type Material, type Vec3 } from '@genesis/sdk';
+import { defineGenerator, p, type AreaLight, type CameraPose, type Material, type Vec3 } from '@genesis/sdk';
 import { fixed } from '../instances.ts';
 import { xform } from '@genesis/sdk';
 import { kelvin } from '../studio/lighting.ts';
 import { CATHEDRAL_AIR, CATHEDRAL_FINISH, CATHEDRAL_STONE, FOCUS } from './cathedral.wgsl.ts';
 import type { CathedralShape } from './cathedral-field.ts';
 import { similarity, similarPath } from './cathedral-path.ts';
+import { passages } from './cathedral-moments.ts';
 
 
 const GLASS_DEPTH = 0.055;
@@ -80,7 +81,7 @@ export const cathedralLight = defineGenerator({
 });
 
 export const cathedralCamera = defineGenerator({
-  id: 'camera.cathedral-spiral', version: '5.0.0', category: 'camera',
+  id: 'camera.cathedral-spiral', version: '5.1.0', category: 'camera',
   title: 'Spiral into the cathedral', summary: 'Glides through the crossing, turns into an arcade and finds itself in the hall where it began, three times smaller.',
   temporal: 'closed-form',
   params: {
@@ -88,10 +89,10 @@ export const cathedralCamera = defineGenerator({
     ahead: p.float(0.17, { min: 0.02, max: 1, live: true }), tilt: p.float(0.06, { min: -0.5, max: 0.5, live: true }), rise: p.float(0.2, { min: 0, max: 1, live: true }), offset: p.float(0, { min: -1, max: 1, live: true }),
     seek: p.float(0.43, { min: 0, max: 0.8, live: true }), breath: p.float(-0.12, { min: -0.8, max: 0.8, live: true }),
   },
-  inputs: {}, outputs: { camera: { type: 'camera' } },
+  inputs: {}, outputs: { camera: { type: 'camera' }, events: { type: 'events', description: 'What the camera passes: openings, ribs, crossings and the doorway into the smaller copy.' } },
   cook({ signals: s, context }) {
     const path = similarPath(CATHEDRAL_PATH);
-    return { outputs: { camera: { kind: 'camera', sample: (t) => {
+    const sample = (t: number): CameraPose => {
       const x = (t % context.duration) / context.duration, phase = 4 * Math.PI * 0.3;
       // Evens out the path: a little quicker in front of the doorway, a little slower in the long hall.
       const u = x + (s.breath(t) / (4 * Math.PI)) * (Math.sin(4 * Math.PI * x - phase) + Math.sin(phase)) + s.offset(t);
@@ -99,6 +100,7 @@ export const cathedralCamera = defineGenerator({
       const at = path(u), look = path(u + s.ahead(t) + s.seek(t) * (0.5 - 0.5 * Math.cos(2 * Math.PI * (u - 0.02)))), k = 3 ** -u;
       const glance = s.tilt(t) + s.rise(t) * (0.5 + 0.5 * Math.cos(2 * Math.PI * (u - 0.04))) ** 4;   // up to the rose before each crossing
       return { position: [at[0], s.height(t) * k, at[2]], target: [look[0], (s.height(t) + glance) * k, look[2]], up: [0, 1, 0], focalLength: s.focalLength(t), fStop: Infinity };
-    } } } };
+    };
+    return { outputs: { camera: { kind: 'camera', sample }, events: passages((t) => sample(t).position, context.duration) } };
   },
 });

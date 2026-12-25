@@ -52,7 +52,7 @@ export function planOf(track: Soundtrack, stage: Stage): Plan {
     if (!found) throw new GenesisError({ severity: 'error', code: 'sound.with', message: `${s.title} swells with "${s.with}", which is not a number in the scene`, path: s.id, hint: 'name a node and one of its parameters, such as light.key' });
     return found.at;
   };
-  const usual = usualDistance(stage), listen = (at: Vec3, t: number, by: number): { left: number; right: number } => { const e = hear(stage.pose(t), at, usual, track.mix.values.distance); return { left: e.left * by, right: e.right * by }; };
+  const film = usualDistance(stage), scales = track.mix.scales === true, now = (p: CameraPose): number => (scales ? length(sub(p.target, p.position)) : film), listen = (at: Vec3, t: number, by: number): { left: number; right: number } => { const p = stage.pose(t), e = hear(p, at, now(p), track.mix.values.distance); return { left: e.left * by, right: e.right * by }; };
   const force = (speed: number): number => clamp((speed * stage.metresPerUnit) / USUAL, 0, 4);
   return {
     version: 1, scene: track.scene, duration: stage.duration, loop: stage.loop, level: track.mix.values.level, room: { ...track.room.values },
@@ -77,7 +77,7 @@ export function planOf(track: Soundtrack, stage: Stage): Plan {
           const hit = { ...usually, ...one }, late = e.t + hit.after;
           if (![hit.level, hit.hardness, hit.pitch, hit.after].every(Number.isFinite) || hit.after < 0) throw new GenesisError({ severity: 'error', code: 'sound.play', message: `play of ${s.title} did not return numbers for contact ${e.index}`, path: s.id, ...(hit.after < 0 ? { hint: 'a note cannot come before its event' } : {}) });
           if (late >= stage.duration && !stage.loop) continue;
-          const t = late % stage.duration, ear = ears(e.at, t);
+          const t = late % stage.duration, ear = ears(e.at, scales ? e.t : t);
           // A sound that swells is often silent. What nobody can hear needs no place in the plan.
           if (ear.left * hit.level === 0 && ear.right * hit.level === 0) continue;
           const touches = banks.get(hit.pitch) ?? [];
