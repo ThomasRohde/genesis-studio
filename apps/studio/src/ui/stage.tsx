@@ -1,9 +1,11 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useSession } from './parts.tsx';
+import { add, sub, type CameraPose, type Vec3 } from '@genesis/sdk';
 import type { Session } from './session.ts';
 import { tidy } from '../code/graph.ts';
-import { dolly, fly, look, orbit } from './view.ts';
+import { carry, grainOf, handlesOf, labelFor, markOf, moveTo, spotOf, startOf, type Handle, type Way } from './handles.ts';
+import { dolly, fly, look, orbit, poseOf } from './view.ts';
 
 /** Height of the strip above the picture that explains the colours of a value. */
 const KEY = 64;
@@ -22,12 +24,86 @@ function Value({ s }: { s: Session }): JSX.Element | null {
   </div>;
 }
 
+const NUDGE: Record<string, readonly [number, number]> = { ArrowLeft: [-0.01, 0], ArrowRight: [0.01, 0], ArrowUp: [0, -0.01], ArrowDown: [0, 0.01] };
+/** Marks on lights, objects and the point the camera looks at. A drag is an ordinary edit, and each drag is one step in the history. */
+function Handles({ s, w, h, wheel }: { s: Session; w: number; h: number; wheel: (e: WheelEvent) => void }): JSX.Element {
+  const [list, setList] = useState<readonly Handle[]>([]), marks = useRef(new Map<string, HTMLButtonElement>()), all = useRef<readonly Handle[]>([]);
+  /** The handle in the hand. `ahead` is how far a mark runs before the picture, while a shot is looked at through the camera that it aims. */
+  const held = useRef<{ id: string; ahead: Vec3 | null } | null>(null);
+  const view = (): CameraPose | null => (s.free ? poseOf(s.free) : s.cooked?.pose(s.activeShot, s.time) ?? null);
+  useEffect(() => {
+    let seen: readonly unknown[] = [];
+    const place = (): void => {
+      const now = [s.document, s.cooked, s.time, s.activeShot];
+      if (now.some((x, i) => x !== seen[i])) {
+        seen = now;
+        try { all.current = handlesOf(s); } catch { return; }
+        setList((old) => (old.length === all.current.length && old.every((o, i) => o.id === all.current[i].id && o.label === all.current[i].label) ? old : all.current));
+      }
+      const pose = view(), hand = held.current, put: { x: number; y: number }[] = [];
+      if (!pose) return;
+      // The one in the hand keeps its place, and marks that would cover each other stand side by side.
+      for (const one of [...all.current].sort((a, b) => Number(b.id === hand?.id) - Number(a.id === hand?.id))) {
+        const el = marks.current.get(one.id), at = hand?.id === one.id && hand.ahead ? add(one.at, hand.ahead) : one.at;
+        if (!el) continue;
+        const m = markOf(spotOf(pose, w / h, at), { x: 16 / w, y: 16 / h }), q = { x: m.x * w, y: m.y * h };
+        for (let i = 0; i < 40 && put.some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 22); i++) { q.x += 24; if (q.x > w - 12) { q.x = 16; q.y += q.y > h - 40 ? 24 - h : 24; } }
+        put.push(q);
+        el.style.transform = `translate(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px)`; el.style.visibility = 'visible';
+        el.classList.toggle('away', m.away); el.classList.toggle('left', q.x > w * 0.7);
+        const says = el.lastElementChild!, text = hand?.id === one.id ? `${one.label}: ${at.map((x) => tidy(x)).join(', ')}` : one.label;
+        if (says.textContent !== text) says.textContent = text;
+      }
+    };
+    place();
+    return s.onTick(place);
+  }, [s, w, h, list]);
+  const apply = (one: Handle, start: Vec3, by: Vec3, grain: number): void => { const m = moveTo(s, one, start, by, grain); if (m) { if ('node' in m) s.setParams(m.node, m.values, labelFor(one)); else s.edit([...m.edits], labelFor(one)); } };
+  const wayOf = (e: MouseEvent | KeyboardEvent): Way => (e.shiftKey ? 'raise' : 'ground');
+  const grab = (id: string, e: PointerEvent): void => {
+    const one = all.current.find((x) => x.id === id), pose = view(), el = e.currentTarget as HTMLElement;
+    if (e.button !== 0 || !one || !pose) return;
+    e.stopPropagation(); el.setPointerCapture(e.pointerId);
+    // Seen through the camera that it aims, the point would run away under the pointer. So the picture follows when the hand lets go.
+    const later = one.kind === 'target' && !s.free, start = startOf(s, one), grain = grainOf(Math.hypot(...sub(one.at, pose.position)));
+    let x = e.clientX, y = e.clientY, way = wayOf(e), before: Vec3 = [0, 0, 0], by: Vec3 = [0, 0, 0], moved = false;
+    const move = (m: PointerEvent): void => {
+      if (!moved && Math.hypot(m.clientX - x, m.clientY - y) < 4) return;
+      if (!moved) { moved = true; held.current = { id, ahead: null }; el.classList.add('held'); if (s.playing) s.set({ playing: false }); }
+      if (wayOf(m) !== way) { way = wayOf(m); before = by; x = m.clientX; y = m.clientY; }
+      const step = carry(pose, w / h, add(one.at, before), (m.clientX - x) / w, (m.clientY - y) / h, way);
+      if (!step) return;
+      by = add(before, step);
+      if (later) held.current = { id, ahead: by }; else apply(one, start, by, grain);
+    };
+    const up = (u: PointerEvent): void => {
+      el.removeEventListener('pointermove', move); for (const end of ['pointerup', 'pointercancel'] as const) el.removeEventListener(end, up);
+      if (moved && later && u.type === 'pointerup') apply(one, start, by, grain);
+      held.current = null; el.classList.remove('held');
+      if (s.selected !== one.node) s.set({ selected: one.node });
+    };
+    el.addEventListener('pointermove', move); for (const end of ['pointerup', 'pointercancel'] as const) el.addEventListener(end, up);
+  };
+  const nudge = (id: string, e: KeyboardEvent): void => {
+    const one = all.current.find((x) => x.id === id), pose = view(), to = NUDGE[e.key];
+    if (e.key === ' ' || e.key === 'Enter') e.stopPropagation();
+    if (!to || !one || !pose || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); e.stopPropagation();
+    const by = carry(pose, w / h, one.at, to[0], to[1], wayOf(e));
+    if (by) apply(one, startOf(s, one), by, grainOf(Math.hypot(...sub(one.at, pose.position))));
+  };
+  return <div class="handles" style={{ width: `${w}px`, height: `${h}px` }} onWheel={wheel}>
+    {list.map((one) => <button key={one.id} class={`handle ${one.kind}${one.node === s.selected ? ' chosen' : ''}`} aria-label={one.label} aria-description="Arrow keys move it along the ground, with Shift up and down"
+      ref={(el) => { if (el) marks.current.set(one.id, el); else marks.current.delete(one.id); }} onPointerDown={(e) => grab(one.id, e)} onKeyDown={(e) => nudge(one.id, e)} onClick={() => { if (s.selected !== one.node) s.set({ selected: one.node }); }}><i /><span /></button>)}
+  </div>;
+}
+
 /** The picture, and everything that lies on top of it. */
 export function Stage({ session }: { session: Session }): JSX.Element {
   const s = useSession(session);
   const area = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), read = useRef<HTMLSpanElement>(null);
   const [box, setBox] = useState({ w: 16, h: 9 });
-  const ratio = s.ratio, valued = s.valueShown !== null;
+  const ratio = s.ratio, valued = s.valueShown !== null, [handles, setHandles] = useState(false);
   // A canvas loses its GPU context when its panel moves to another window, so each window gets a new one.
   const [move, setMove] = useState(0);
   useEffect(() => s.attach(canvas.current!), [s, move]);
@@ -74,8 +150,10 @@ export function Stage({ session }: { session: Session }): JSX.Element {
   return <main class={`stage${s.presenting ? ' presenting' : ''}`} ref={area}>
     <canvas key={move} ref={canvas} style={{ visibility: s.waiting ? 'hidden' : 'visible', width: `${box.w}px`, height: `${box.h}px` }} class="orbit" onPointerDown={drag} onWheel={wheel} onPointerMove={(e) => { if (s.reading) { const r = e.currentTarget.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; s.pointAt(x >= 0 && x < 1 && y >= 0 && y < 1 ? { x, y } : null); } }} onPointerLeave={() => s.pointAt(null)} onContextMenu={(e) => e.preventDefault()} aria-label="Picture" />
     {s.guides && <svg class="guides" viewBox="0 0 300 300" preserveAspectRatio="none" style={{ width: `${box.w}px`, height: `${box.h}px` }} aria-hidden="true"><path d="M100 0V300M200 0V300M0 100H300M0 200H300" /><rect x="15" y="15" width="270" height="270" /><path d="M147 150H153M150 145V155" /></svg>}
+    {handles && !s.playing && !s.presenting && !s.waiting && <Handles s={s} w={box.w} h={box.h} wheel={wheel} />}
+    {!s.presenting && <button class="handles-switch" aria-pressed={handles} title="Move lights, objects and the point the camera looks at in the picture" onClick={() => setHandles(!handles)}>Handles</button>}
     <Value s={s} />
-    <p class="readout"><span ref={read} /><span>{s.free ? 'Drag to orbit, right button to turn, Shift to slide, W A S D to fly' : s.orbit ? 'Drag to orbit, Shift to raise, wheel to move closer' : 'Drag to look around'}</span></p>
+    <p class="readout"><span ref={read} /><span>{handles && !s.playing ? 'Drag a handle along the ground, Shift to raise it' : s.free ? 'Drag to orbit, right button to turn, Shift to slide, W A S D to fly' : s.orbit ? 'Drag to orbit, Shift to raise, wheel to move closer' : 'Drag to look around'}</span></p>
     {s.waiting && s.problems.length === 0 && <p class="waiting" role="status">Preparing the picture. A large scene takes a few seconds the first time.</p>}
     {s.notice && <div class="notice" role="status"><p>{s.notice.text}</p>{s.notice.action && <button onClick={() => { const { run } = s.notice!.action!; s.tell(null); run(); }}>{s.notice.action.label}</button>}<button onClick={() => s.tell(null)}>Close</button></div>}
     {s.problems.length > 0 && <div class="problems" role="alert">{s.problems.map((p, i) => <p key={i} class={p.severity}><b>{p.message}</b>{p.path && <code>{p.path}</code>}{p.hint && <span>{p.hint}</span>}</p>)}</div>}

@@ -75,6 +75,20 @@ button.main:disabled { background: var(--track); color: #999; }
 .stage > * { grid-area: 1 / 1; }
 .stage canvas { display: block; touch-action: none; }
 .guides { pointer-events: none; fill: none; stroke: #fff9; mix-blend-mode: difference; } .guides * { vector-effect: non-scaling-stroke; }
+.handles { position: relative; pointer-events: none; overflow: hidden; }
+.handles-switch { place-self: start; margin: 12px; z-index: 1; opacity: 0.85; }
+.handle { position: absolute; left: -12px; top: -12px; width: 24px; height: 24px; padding: 0; background: none; display: grid; place-items: center; visibility: hidden; pointer-events: auto; touch-action: none; cursor: move; }
+.handle:hover:not(:disabled) { background: none; }
+.handle i { width: 14px; height: 14px; border: 2px solid #fff; background: #0006; box-shadow: 0 0 0 1px #000a, inset 0 0 0 1px #000a; }
+.handle.light i { border-radius: 50%; border-color: var(--brass); }
+.handle.target i { transform: rotate(45deg); }
+.handle.away i { width: 10px; height: 10px; opacity: 0.75; }
+.handle.chosen i, .handle:hover i, .handle:focus-visible i, .handle.held i { background: currentColor; opacity: 1; }
+.handle.light { color: var(--brass); }
+.handle span { position: absolute; left: 26px; top: 2px; white-space: nowrap; color: #fff; background: #1c1c1ce0; border-radius: 3px; padding: 1px 7px; font-size: 12px; line-height: 18px; pointer-events: none; display: none; }
+.handle.left span { left: auto; right: 26px; }
+.handle:hover span, .handle:focus-visible span, .handle.held span { display: block; }
+.handle:hover, .handle:focus-visible, .handle.held { z-index: 1; }
 .stage canvas.orbit { cursor: grab; }
 .stage canvas.orbit:active { cursor: grabbing; }
 .view-picture { container-type: size; } @container (max-width: 640px) { .readout > :last-child { display: none; } }
