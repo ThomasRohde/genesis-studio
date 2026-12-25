@@ -70,6 +70,7 @@ describe('Codex', () => {
 });
 
 describe('the words', () => {
+  /** A new command needs its sentence in `WORDS` of work-live.ts. */
   it('exist for every command of a started agent', () => expect(Object.entries(commands).filter(([n, c]) => forStarted(n, c) && !(n in WORDS)).map(([n]) => n)).toEqual([]));
   it('count the same thing in a row once', () => {
     const w = new Watch('X', () => undefined);
