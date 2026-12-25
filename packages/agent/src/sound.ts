@@ -347,6 +347,10 @@ export class SoundDesk {
     if ((s.paused !== null) !== on) { s.paused = on ? Date.now() : null; this.tell(s, on ? 'The person paused you.' : 'The person lets you go on.'); }
     return { paused: on };
   }
+  /** The pause of the whole studio. It holds the scenes in which an agent works on the sound, and lets every one of them go on. */
+  pauseAll(on: boolean): void { for (const { scene } of this.list()) { const s = this.state(scene); if (on ? s.round !== null : s.paused !== null) this.pause(scene, on); } }
+  /** False while this scene has a pause of its own. */
+  free(scene: string): boolean { return this.state(scene).paused === null; }
   async hold(scene: string, id: string, from: number, to: number): Promise<object> {
     return this.inLane(() => {
       const s = this.state(scene), found = SoundDesk.find(this.texts(scene)), p = SoundDesk.placeOf(found, id), value = +numeral(to);

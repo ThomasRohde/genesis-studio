@@ -2,6 +2,8 @@ import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument, type 
 import { applyEdit, checkLoop, validateDocument, type Engine, type History } from '@genesis/runtime';
 import { inspectCamera } from '@genesis/library';
 import type { CommandInput, PageRender, PageRenderResult, RpcResult } from '@genesis/agent';
+import type { Start } from '@genesis/agent/work';
+import { plainEdits } from '@genesis/agent/work-changes';
 import { findScene, listScenes } from './scenes.ts';
 
 /** What the host adds to a call. */
@@ -26,6 +28,10 @@ export interface StudioView {
   open(scene: string): Promise<boolean>;
   /** Shows a document that is somebody's new work. */
   take(document: SceneDocument, author: string): void;
+  /** The project on disk behind the open scene. */
+  readonly project?: { readonly name: string; readonly hash: string } | null;
+  /** Puts a scene back as it stood earlier. */
+  restore?(start: Start): void;
   /** An agent saved `document` under this name. */
   saved(document: SceneDocument, name: string, hash: string): void;
 }
@@ -55,7 +61,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
     if (e && e.author !== me) throw new GenesisError({ severity: 'error', code: 'step.not-yours', message: `the ${what} step was made by ${e.author === 'you' ? 'the person' : 'somebody else'}, so you cannot take it over`, hint: 'scene.history shows who did what. Change values with scene.edit instead' });
   };
   const pick = (scene?: string, edits?: readonly unknown[], given?: SceneDocument): SceneDocument => {
-    const doc = ((edits ?? []) as SceneEdit[]).reduce(applyEdit, given ?? (scene ? findScene(scene) : engine.document));
+    const doc = plainEdits((edits ?? []) as SceneEdit[]).reduce(applyEdit, given ?? (scene ? findScene(scene) : engine.document));
     const errors = validateDocument(doc, engine.registry).filter((d) => d.severity === 'error');
     if (errors.length) throw new GenesisError(errors);
     return doc;
@@ -109,6 +115,10 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
     'page.saving': () => (saving = engine.document),
     'page.saved': ({ name, hash }: { name: string; hash: string }) => { if (saving) { if (view) view.saved(saving, name, hash); else clean = saving; } return {}; },
     'page.document': ({ scene, edits }: { scene?: string; edits?: unknown[] }) => pick(scene, edits),
+    /** These three serve the desk of the agent's work in a studio window. */
+    'page.standing': (): Start => ({ document: engine.document, project: view?.project ?? null, clean: view?.unsaved ? view.clean : null, unsaved: view?.unsaved ?? false }),
+    'page.edit': ({ edits, label, author }: { edits: SceneEdit[]; label: string; author: string }) => { engine.edit(plainEdits(edits), author, label); return {}; },
+    'page.restore': (start: Start) => { view?.restore?.(start); return {}; },
     'page.render': async (i: PageRender): Promise<PageRenderResult> => {
       const from = pick(i.scene, i.edits, i.document as SceneDocument | undefined);
       const doc = i.variation ? engine.variation(i.variation.seed, i.variation.amount, i.variation.nodes, from) : from;

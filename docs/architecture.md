@@ -83,6 +83,18 @@ A camera is a node like any other: a pure function of time that returns a pose. 
 ### Agents and sound
 Sound is worked on in rounds: `sound.begin` with the task in the person's words, `sound.work` to say where, `sound.set` and `sound.write` for changes, `sound.wait` and `sound.answer` for what the person says, `sound.listen` to ask them to decide. `source.write` refuses files under `scenes/sound` to agents, because a person may have paused the work or hold a value there. See [ADR 0004](adr/0004-sound.md). `sound.render` writes a WAV to `out/sound/`, or where `--out` says.
 
+### Agents and the person who watches
+The Agent view (`apps/studio/src/ui/agent.tsx`) shows the work of an agent, and the bar shows its state in one line. `WorkDesk` in `packages/agent/src/work.ts` keeps the rules, and the host asks it before every change that an agent makes in a studio window. An agent that works beside the windows is not held back.
+
+- **A round** starts with `work.begin`, or with the first change. It belongs to one window and has one task. A host has one round at a time.
+- **Steps.** Each `scene.edit`, `source.write` and `scene.open` of the agent is one step, and `why` says what it is for. The person can take back one step. This is refused (`work.later`) when the same place changed again after it.
+- **Notes.** The person writes a note, also about one thing in the scene, and `work.wait` gives it to the agent. `work.answer` answers it.
+- **What the person changes is theirs.** A value they set during a round is held, and the agent's changes to it are refused (`work.held`) until they release it.
+- **Pause** refuses every change (`work.paused`) until the person lets the work go on. Reading and rendering stay possible. There is one pause for picture and sound, and only a studio window can set or end it.
+- **The end.** `work.show` asks the person to look. Only they can keep the round or undo all of it, which puts back what the agent changed in the scene and in files. Values that the person set stay, unless the agent had opened another scene in the round. A file that is new or that changed again later also stays, and the answer names it (`left`). Notes, steps and texts are in `.genesis/<host>/work` and survive a restart.
+
+The commands are in `work-commands.ts`. Those marked `by: 'person'` need the ticket of a studio window, so no agent can keep its own work.
+
 ### Several windows and agents
 - **A caller** is a person, known by the ticket of a studio window, or an agent, known by its name in `x-genesis-agent`. The name comes from `GENESIS_AGENT`. The MCP server makes one up for each connection, and the command line is `agent`. Names keep honest agents apart and protect nothing.
 - **Place.** `Windows.place` decides where a call about the open scene goes. An agent stays with the window that was in front when it began, also when that window reloads. If the window was closed, its next change is refused once, so that it cannot land in another window. Without a window, or after `scene.use --window beside`, an agent has an open scene of its own in the render page (`createExecutor` keeps one history for each).

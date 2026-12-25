@@ -1,0 +1,33 @@
+import type { EditStep, WorkView } from '@genesis/agent/work';
+import { changeText, overtaken, placeName } from '@genesis/agent/work-changes';
+import type { SceneDocument } from '@genesis/sdk';
+
+/** Sentences of the Agent view. Nothing here touches the page, so tests can read it. */
+export const QUIET_MS = 180_000;
+/** An agent that asked for news this recently is still there, even between two calls. */
+const NEAR_MS = 60_000;
+export const timeOf = (at: number): string => new Date(at).toTimeString().slice(0, 5);
+export const span = (ms: number): string => { const m = Math.max(1, Math.round(ms / 60_000)), h = Math.round(m / 60); return m < 60 ? `${m} ${m === 1 ? 'minute' : 'minutes'}` : `${h} ${h === 1 ? 'hour' : 'hours'}`; };
+export interface Status { readonly text: string; readonly tone: 'off' | 'on' | 'wait' }
+export function statusOf(v: Pick<WorkView, 'round' | 'paused' | 'status' | 'seen' | 'listening' | 'tasks'> | null, name: string | null = null, now = Date.now()): Status {
+  if (!v) return { text: 'No connection to the host', tone: 'off' };
+  if (v.paused !== null) return { text: `Paused by you at ${timeOf(v.paused)}`, tone: 'wait' };
+  const the = name ?? 'The agent', near = v.listening > 0 || (v.seen !== null && now - v.seen < NEAR_MS);
+  if (!v.round) return near ? { text: v.tasks.length ? `${the} is about to take your task` : `${name ?? 'An agent'} waits for a task`, tone: 'on' } : { text: v.tasks.length ? 'Your task waits for an agent' : 'No agent is connected', tone: v.tasks.length ? 'wait' : 'off' };
+  if (v.status === 'review') return { text: `${the} asks you to look`, tone: 'wait' };
+  const quiet = now - Math.max(v.seen ?? 0, v.round.at);
+  return quiet > QUIET_MS && v.listening === 0 ? { text: `No sign of ${name ?? 'the agent'} for ${span(quiet)}`, tone: 'wait' } : { text: `${the} works`, tone: 'on' };
+}
+/** What became of a step, or nothing when it stands as it was made. */
+export function fateOf(x: Pick<EditStep, 'state' | 'reason'>): string {
+  if (x.state === 'undone') return 'You took this back.';
+  if (x.state === 'rejected') return `The agent took this back${x.reason ? `: ${x.reason}` : '.'}`;
+  return '';
+}
+/** Places that something changed again after the step, so that the step cannot go back alone. */
+export const laterOf = (x: EditStep, d: SceneDocument): number => (x.state === 'done' ? overtaken(d, x.changes).length : 0);
+export const linesOf = (x: EditStep, labels: (id: string) => string | undefined): string[] => {
+  // A node that came or went takes its settings with it.
+  const whole = new Set(x.changes.filter((c) => !c.place.startsWith('~') && !c.place.includes('.') && (c.was === null || c.now === null)).map((c) => c.place));
+  return x.changes.filter((c) => !whole.has(c.place.split('.')[0]) || !c.place.includes('.')).map((c) => `${placeName(c.place, labels)}: ${changeText(c)}`);
+};

@@ -2,6 +2,7 @@ import { defineScene, GenesisError, ref, resolveParams, toDiagnostics, sampleTra
 import type { ComponentChild } from 'preact';
 import type { CookedScene, Engine } from '@genesis/runtime';
 import type { RpcResult } from '@genesis/agent';
+import type { Start } from '@genesis/agent/work';
 import { LOOKS, needsTracing, type FrameView, type Look } from '@genesis/render';
 import { brokenScenes, findScene, isSaved, listScenes, onScenes } from '../scenes.ts';
 import { formatOf, nextFormat, ratioOf } from './format.ts';
@@ -13,6 +14,7 @@ import { ValueLook, type ValueReading } from './value.ts';
 import type { CodeAt, Change, Place } from './place.ts';
 import type { Problem } from './sandbox.ts';
 import { Views } from './views.ts';
+import { adding } from './wiring.ts';
 import { fly, freeFrom, orbitParams, poseOf, type FreeCamera } from './view.ts';
 
 export interface Frame { w: number; h: number }
@@ -157,8 +159,16 @@ export class Session {
   }
 
   // ---------------------------------------------------------------- document
+  /** Hears what the person changes, also with undo. The view of the agent's work sets it. */
+  onEdit: ((before: SceneDocument, after: SceneDocument) => void) | null = null;
+  undo(): void { const before = this.document; if (this.engine.undo()) this.onEdit?.(before, this.document); }
+  redo(): void { const before = this.document; if (this.engine.redo()) this.onEdit?.(before, this.document); }
+  /** An earlier state of the open scene that the picture shows instead. Nothing else changes. */
+  comparing: SceneDocument | null = null;
+  compare(d: SceneDocument | null): void { this.comparing = d; this.touched = performance.now(); this.drawn = ''; this.changed(); }
   edit(edits: SceneEdit[], label?: string): boolean {
-    try { this.engine.edit(edits, 'you', label, this.gesture); this.problems = []; return true; } catch (e) { this.problems = toDiagnostics(e); this.changed(); return false; }
+    const before = this.document;
+    try { this.engine.edit(edits, 'you', label, this.gesture); this.problems = []; this.onEdit?.(before, this.document); return true; } catch (e) { this.problems = toDiagnostics(e); this.changed(); return false; }
   }
   /** Opens a scene from source or a saved project. The caller has asked about unsaved changes. */
   async open(name: string, version?: string): Promise<boolean> {
@@ -178,7 +188,7 @@ export class Session {
   /** Shows a document from its start. */
   private show(d: SceneDocument, project: Project | null): void {
     const format = nextFormat(this.format, this.document, d);
-    this.engine.open(d); this.waiting = true; this.drawn = ''; this.clean = d; this.project = project; this.notice = null; this.problems = [];
+    this.engine.open(d); this.comparing = null; this.waiting = true; this.drawn = ''; this.clean = d; this.project = project; this.notice = null; this.problems = [];
     this.set({ selected: d.nodes[0]?.id ?? null, shot: null, playing: false, free: null, format }); this.seek(0);
   }
   /** Shows a document that is the new work of `author`. It counts as unsaved, because no file stands behind it. */
@@ -191,6 +201,8 @@ export class Session {
     localStorage.setItem('genesis.scene', name);
     this.changed();
   }
+  /** Puts a scene back as it stood before an agent opened another one. */
+  restore(x: Start): void { this.show(x.document, x.project); this.clean = x.unsaved ? x.clean : this.document; this.changed(); }
   /** Offers unsaved edits of a window that was closed or stopped. They stay on the disk until somebody takes or drops them. */
   async offerKept(): Promise<void> {
     type Info = { id: string; title: string; at: string; from: string };
@@ -382,13 +394,10 @@ export class Session {
     this.edit(keys.length ? [{ op: 'set-track', value: { ...t, keys } }] : [{ op: 'remove-track', node: n.id, param }, { op: 'set-param', node: n.id, param, value: this.valueOf(n, param) }]);
   }
   addGenerator(g: AnyGenerator): void {
-    const base = g.id.split('.').at(-1)!, taken = new Set(this.document.nodes.map((n) => n.id));
-    let id = base;
-    for (let i = 2; taken.has(id); i++) id = `${base}-${i}`;
-    const scene = Object.entries(g.outputs).find(([, o]) => o.type === 'scene');
-    const edits: SceneEdit[] = [{ op: 'add-node', value: { id, generator: `${g.id}@${g.version.split('.')[0]}`, label: g.title } }];
-    if (scene) edits.push({ op: 'set-output', value: [...this.document.output, { node: id, output: scene[0] }] });
-    if (this.edit(edits, `Add ${g.title}`)) this.set({ selected: id });
+    const { edits, id, also } = adding(this.document, this.engine.registry, g, this.selected, this.activeShot.id);
+    if (!this.edit(edits, `Add ${g.title}`)) return;
+    this.set({ selected: id });
+    if (also.length) this.tell({ text: `${g.title} needs ${also.join(' and ')}, so the studio added that too.` });
   }
 
   // ---------------------------------------------------------------- time
@@ -510,7 +519,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const time = this.playing ? this.time : this.snapped, began = performance.now();
     this.profiler.begin();
-    const plain = await this.engine.cook(time), cooked = this.dress(plain);
+    const { comparing } = this, plain = await this.engine.cook(time, comparing ?? undefined), cooked = this.dress(plain);
     if (plain !== this.cooked) {
       this.cooked = plain;
       const notes = [...plain.diagnostics];
@@ -518,7 +527,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       if (JSON.stringify(notes) !== JSON.stringify(this.problems)) { this.problems = notes; this.changed(); }
     }
     const afterCook = performance.now(), moved = await this.engine.advance(time, true), afterSteps = performance.now();
-    const { free, overlay, knob } = this, look = overlay?.programs && !TRACED_LOOKS.includes(this.look) ? 'picture' : this.look, shot = this.engine.view(cooked, { time, width: w, height: h, shot: this.activeShot.id });
+    const { free, overlay, knob } = this, look = overlay?.programs && !TRACED_LOOKS.includes(this.look) ? 'picture' : this.look, shot = this.engine.view(cooked, { time, width: w, height: h, shot: (comparing?.shots.find((x) => x.id === this.activeShot.id || (time >= x.start && time < x.end)) ?? comparing?.shots[0] ?? this.activeShot).id });
     const view: FrameView = { ...shot, look, ...(free ? { camera: () => poseOf(free) } : {}) };
     const cost = (kind: 'preview' | 'trace'): void => this.profiler.end({ kind, cook: afterCook - began, simulate: afterSteps - afterCook, draw: performance.now() - afterSteps });
     const key = `${cooked.revision}|${time}|${this.activeShot.id}|${w}x${h}|${this.refine}|${this.draft?.revision ?? 0}|${overlay ? `${overlay.revision} ${knob} ${overlay.programs !== null} ${overlay.shown !== null}` : ''}|${look}|${free ? JSON.stringify(free) : ''}`;

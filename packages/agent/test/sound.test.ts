@@ -39,7 +39,7 @@ describe('the rules between a person and an agent', () => {
     const ws = new WebSocket(`ws://127.0.0.1:${at.port}/genesis/bridge?role=studio&token=${at.token}`, { origin: `http://127.0.0.1:${at.port}` }), events: string[] = [];
     const ticket = await new Promise<string>((done, no) => {
       ws.on('error', no); ws.on('open', () => ws.send(JSON.stringify({ ready: {} })));
-      ws.on('message', (raw) => { const m = JSON.parse(String(raw)) as { event?: string; data?: string; id?: string; method?: string }; if (m.event === 'ticket') done(m.data!); else if (m.event) events.push(`${m.event} ${m.data}`); else if (m.method === 'scene.get') ws.send(JSON.stringify({ id: m.id, reply: { ok: true, result: quick(whole) } })); });
+      ws.on('message', (raw) => { const m = JSON.parse(String(raw)) as { event?: string; data?: string; id?: string; method?: string }; if (m.event === 'ticket') done(m.data!); else if (m.event) events.push(`${m.event} ${m.data}`); else if (m.method === 'scene.get') ws.send(JSON.stringify({ id: m.id, reply: { ok: true, result: quick(whole) } })); else if (m.method === 'page.standing') ws.send(JSON.stringify({ id: m.id, reply: { ok: true, result: { document: quick(whole), project: null, clean: null, unsaved: false } } })); });
     });
     const w = { ws, ticket, events };
     windows.push(w);

@@ -21,6 +21,7 @@ import { isSoundPath, runSound, SoundDesk } from './sound.ts';
 import { bundleTrial, checkSource, listSource, locate, readSource, stopChecker, writeSource } from './source.ts';
 import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 import { Kept } from './kept.ts';
+import { WorkDesk, type Start } from './work.ts';
 import { sameSecret, Windows, type Caller as CallerOf, type WindowState } from './windows.ts';
 
 /**
@@ -249,6 +250,23 @@ const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
   open: async () => { const w = windows.front; return w ? ((await askWindow(w, 'scene.get', {})) as SceneDocument) : null; },
 });
+/** The window with this id. One that reloads comes back in a moment. */
+async function windowOf(id: string): Promise<WebSocket> {
+  for (let i = 0; i < 80; i++) { const w = windows.byId(id); if (w) return w; await new Promise((r) => setTimeout(r, 100)); }
+  throw fail('work.closed', 'the studio window of this round of work is closed', 'its unsaved scene is in scene.kept. A person can keep the round from another window');
+}
+/** The work of agents in the studio windows, as the person sees it. */
+const work = new WorkDesk(join(STATE_DIR, 'work'), {
+  scene: async (w) => (await askWindow(await windowOf(w), 'page.standing', {})) as Start,
+  tried: async (w, edits) => (await askWindow(await windowOf(w), 'page.document', { edits })) as SceneDocument,
+  edit: async (w, edits, label, author) => { await askWindow(await windowOf(w), 'page.edit', { edits, label, author }); },
+  open: async (w, start) => { await askWindow(await windowOf(w), 'page.restore', start); },
+  changed: () => windows.tell('work', null),
+}, ROOT);
+/** One pause for everything, whichever panel it was pressed in. Only commands of a person come here. */
+const pauseAll = (on: boolean): void => { work.pause(on); sound.pauseAll(on); };
+const agentOf = (who: Caller): string => { if (who.person) throw fail('command.agent', 'this is for the agent. The studio window has its own way to say it'); work.heard(who.agent); return who.agent; };
+const windowId = async (who: Caller): Promise<string | null> => { const w = await windows.place(who, false); return w && windows.idOf(w); };
 const renders = new Renders(ROOT, basename(STATE_DIR), () => { renders.forget(); windows.tell('renders', null); }), media = new Media(ROOT);
 const why = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message}${d.hint ? `. ${d.hint}` : ''}`).join('. ');
 const by = (who: Caller): 'person' | 'agent' => (who.person ? 'person' : 'agent');
@@ -314,7 +332,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'sound.list': async () => sound.list(),
   'sound.state': async ({ scene }) => sound.view(scene),
-  'sound.begin': async ({ scene, task, goal }) => sound.begin(scene, task, goal),
+  'sound.begin': async ({ scene, task, goal }, who) => { if (!who.person && sound.free(scene)) work.mayChange(); return sound.begin(scene, task, goal); },
   'sound.work': async ({ scene, part, says }) => sound.work(scene, part, says),
   'sound.set': async ({ scene, id, to, why }) => sound.set(scene, id, to, why),
   'sound.write': async ({ scene, path, text, base, why }) => sound.write(scene, path, text, base, why),
@@ -329,12 +347,29 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.wait': async ({ scene, since, seconds }) => sound.wait(scene, since, seconds),
   'sound.answer': async ({ scene, note, text }) => sound.answer(scene, note, text),
   'sound.before': async ({ scene }) => sound.before(scene),
-  'sound.pause': async ({ scene, on }) => sound.pause(scene, on),
+  'sound.pause': async ({ scene, on }) => { const r = sound.pause(scene, on); pauseAll(on); return r; },
   'sound.hold': async ({ scene, id, from, to }) => sound.hold(scene, id, from, to),
   'sound.release': async ({ scene, id, back }) => sound.release(scene, id, back),
   'sound.note': async ({ scene, part, text }) => sound.note(scene, part, text),
   'sound.revert': async ({ scene, step }) => sound.revert(scene, step),
   'sound.decide': async ({ scene, keep }) => sound.decide(scene, keep),
+  'work.state': async () => work.view(),
+  'work.wait': async ({ since, seconds }, who) => { agentOf(who); return work.wait(since, seconds); },
+  'work.begin': async (i, who) => { agentOf(who); const r = await work.begin(i, await windowId(who)); saw.set(agentOf(who), r.scene); return r; },
+  'work.say': async (i, who) => { agentOf(who); return work.say(clean(i) as typeof i); },
+  'work.answer': async ({ note, text }, who) => { agentOf(who); return work.answer(note, text); },
+  'work.reject': async ({ step, why }, who) => work.takeBack(step, agentOf(who), why),
+  'work.show': async ({ says }, who) => { agentOf(who); return work.show(says); },
+  'work.ask': async ({ text, about }) => work.ask(text, about),
+  'work.drop': async ({ task }) => work.drop(task),
+  'work.note': async ({ text, about }) => work.note(text, about),
+  'work.pause': async ({ on }) => { pauseAll(on); return { paused: on }; },
+  'work.mine': async ({ places, settled }, who) => work.mine(places, settled, (await windowId(who)) ?? ''),
+  'work.release': async ({ place }) => work.release(place),
+  'work.revert': async ({ step }) => work.takeBack(step, 'you'),
+  'work.decide': async ({ keep }) => work.decide(keep),
+  'work.before': async () => work.before(),
+  'work.look': async ({ step }) => work.look(step),
   'renders.list': async (i, who) => { const l = await renders.list(i); return who.person ? withPictures(l) : l; },
   'renders.open': async ({ path }) => {
     const full = media.locate(path), film = extname(path).toLowerCase() !== '.png', frames = join(ROOT, Film.folder(path), 'film.json');
@@ -519,7 +554,9 @@ async function run(method: string, params: unknown, who: Caller): Promise<RpcRes
     if ('by' in spec && !who.person) throw fail('command.person', `${method} is for the person at the studio window`, 'agents read sound.state and wait with sound.wait');
     const parsed = spec.input.safeParse(params ?? {});
     if (!parsed.success) throw new GenesisError(parsed.error.issues.map((x) => ({ severity: 'error' as const, code: 'command.input', message: x.message, path: x.path.join('.') })));
-    const result = spec.on === 'host' ? await (handlers as Record<string, (i: unknown, who: Caller) => Promise<unknown>>)[method](parsed.data, who) : await ask(method, parsed.data, who);
+    const go = (): Promise<unknown> => (spec.on === 'host' ? (handlers as Record<string, (i: unknown, who: Caller) => Promise<unknown>>)[method](parsed.data, who) : ask(method, parsed.data, who));
+    // What an agent does in a window goes over the desk, which holds it back during a pause and writes it down.
+    const result = who.person || !work.minds(method) ? await go() : await work.around(method, parsed.data as Record<string, unknown>, who.agent, await windowId(who), go);
     return { ok: true, result };
   } catch (e) { return { ok: false, diagnostics: toDiagnostics(e) }; }
 }

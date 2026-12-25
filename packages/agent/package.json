@@ -9,7 +9,9 @@
     "./client": "./src/client.ts",
     "./mcp": "./src/mcp.ts",
     "./launch": "./src/launch.ts",
-    "./sound": "./src/sound.ts"
+    "./sound": "./src/sound.ts",
+    "./work": "./src/work.ts",
+    "./work-changes": "./src/work-changes.ts"
   },
   "dependencies": {
     "@genesis/library": "workspace:*",

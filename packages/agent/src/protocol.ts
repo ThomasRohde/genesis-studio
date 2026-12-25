@@ -2,6 +2,7 @@ import * as z from 'zod';
 import { launchCommands } from './launch-commands.ts';
 import { renderCommands } from './render-commands.ts';
 import { soundCommands } from './sound-commands.ts';
+import { why, workCommands } from './work-commands.ts';
 
 /**
  * One table describes every operation. The page executes them, the host forwards them, and the CLI and the MCP
@@ -61,7 +62,7 @@ export const commands = {
   'scene.open': { on: 'page', about: 'Opens a scene for editing.', input: z.object({ scene: z.string() }) },
   'scene.create': { on: 'page', about: 'Opens a complete scene document that you supply.', input: z.object({ document: z.record(z.string(), z.unknown()) }) },
   'scene.get': { on: 'page', about: 'The open scene document.', input: z.object({}) },
-  'scene.edit': { on: 'page', about: 'Applies edits to the open scene as one undoable step. All or nothing.', input: z.object({ edits: z.array(editSchema).min(1), label: z.string().optional() }) },
+  'scene.edit': { on: 'page', about: 'Applies edits to the open scene as one undoable step. All or nothing.', input: z.object({ edits: z.array(editSchema).min(1), label: z.string().optional(), why }) },
   'scene.use': { on: 'host', about: 'Says where you work: in a studio window, or beside them on a scene of your own that no person sees. Without it you work in the window that was in front when you began, and you stay there.', input: z.object({ window: z.string().describe('Id of a window from host.status, or "beside".'), bring: z.boolean().default(false).describe('Takes the scene that you have open now along.') }) },
   'scene.kept': { on: 'host', about: 'Scenes with edits that were never saved, from closed windows, from agents, and from work that made room for another scene. With an id it gives the document, for scene.create.', input: z.object({ id: z.string().optional() }) },
   'scene.forget': { on: 'host', about: 'Drops a kept scene.', by: 'person', input: z.object({ id: z.string() }) },
@@ -86,7 +87,7 @@ export const commands = {
   'source.trial': { on: 'host', about: 'Bundles the library with a draft of one file, for the sandbox of the studio. The host does not run it.', input: z.object({ path: sourcePath, text: draftText }) },
   'source.write': {
     on: 'host', about: 'Writes a source file under scenes, packages/library/src or packages/simulation/src. The code runs at once in every open page, so check it first.', destroys: true,
-    input: z.object({ path: sourcePath, text: draftText, base: z.string().nullable().describe('Hash from source.read. Null for a new file. A file that changed since is not overwritten.') }),
+    input: z.object({ path: sourcePath, text: draftText, why, base: z.string().nullable().describe('Hash from source.read. Null for a new file. A file that changed since is not overwritten.') }),
   },
   'generators.list': { on: 'page', about: 'Every generator with its summary.', input: z.object({ category: z.string().optional() }) },
   'generators.describe': { on: 'page', about: 'Parameters as JSON Schema, ports, notes, cost and examples of one generator.', input: z.object({ id: z.string() }) },
@@ -117,6 +118,7 @@ export const commands = {
   'job.status': { on: 'host', about: 'Progress of a job.', input: z.object({ id: z.string() }) },
   ...renderCommands,
   ...soundCommands,
+  ...workCommands,
   ...launchCommands,
   'job.cancel': { on: 'host', about: 'Stops a job after the frame at hand. The finished frames are kept, and the video holds the first of them.', input: z.object({ id: z.string() }) },
 } as const satisfies Record<string, CommandSpec>;

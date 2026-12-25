@@ -11,7 +11,7 @@ import { amount, difference, digits, dragged, goalText, minutes, named, outcome,
 import './sound.css';
 
 type Props = { session: Session };
-function useRoom(session: Session): Room {
+export function useRoom(session: Session): Room {
   const s = useSession(session), r = roomOf(s), [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => { s.below = (file) => (r.open && file.startsWith(`scenes/sound/${s.document.name}/`) ? <Meaning session={s} /> : null); return r.listen(() => redraw(undefined as never)); }, [s, r]);
   return r;
@@ -97,7 +97,7 @@ function Empty({ name, scene }: { name: string; scene: string }): JSX.Element {
 
 // -------------------------------------------------------------------- agent
 interface Status { readonly text: string; readonly tone: 'off' | 'on' | 'wait' }
-function statusOf(v: SoundView | null, now = Date.now()): Status {
+export function statusOf(v: SoundView | null, now = Date.now()): Status {
   if (!v || v.began === null) return { text: 'No agent works on the sound', tone: 'off' };
   if (v.paused !== null) return { text: `Paused by you at ${timeOf(v.paused)}`, tone: 'wait' };
   if (v.status === 'review') return { text: 'The agent asks you to listen', tone: 'wait' };

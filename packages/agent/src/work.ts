@@ -1,0 +1,351 @@
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type * as z from 'zod';
+import { GenesisError, type SceneDocument, type SceneEdit } from '@genesis/sdk';
+import { hashOf, readSource, writeSource } from './source.ts';
+import { backEdits, changesOf, overtaken, placeName, type Change } from './work-changes.ts';
+import type { aboutSchema } from './work-commands.ts';
+
+/** What the Agent view shows, and the rules between a person and an agent. The open scene is the truth about the picture. This is the truth about the work. */
+export type About = z.output<typeof aboutSchema>;
+export interface Task { readonly n: number; readonly at: number; readonly text: string; readonly about: About | null }
+export interface Note { readonly n: number; readonly at: number; readonly text: string; readonly about: About | null; answer?: string; /** The agent has been given it. */ read: boolean }
+export interface Held { /** For a person, such as "Key light, power". */ readonly name: string; now: string; readonly at: number }
+interface Base { readonly n: number; readonly at: number; readonly why: string; /** Id of the agent, when it gave one. */ readonly agent: string | null }
+/** `rejected` by the agent itself, `undone` by the person. */
+type Fate = 'done' | 'rejected' | 'undone';
+export interface EditStep extends Base { readonly kind: 'edit'; readonly changes: readonly Change[]; state: Fate; reason?: string }
+export interface SourceStep extends Base { readonly kind: 'source'; readonly path: string; readonly before: string | null; readonly after: string; state: Fate; reason?: string }
+/** Another scene took the place of the one before. It can be taken back only with the whole round. */
+export interface SceneStep extends Base { readonly kind: 'scene'; readonly scene: string; readonly title: string }
+export interface LookStep extends Base { readonly kind: 'look'; readonly what: 'frame' | 'sheet' | 'film'; readonly path: string; readonly width: number; readonly height: number; readonly time?: number; readonly shot?: string; /** A small copy is kept. */ readonly copy: boolean }
+export type Step = EditStep | SourceStep | SceneStep | LookStep;
+export interface Focus { readonly at: number; readonly node?: string; readonly time?: number; readonly shot?: string; readonly file?: string }
+export interface Past { readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null }
+/** The scene in a window, such as when a round began. */
+export interface Start { readonly document: SceneDocument; readonly project: ProjectRef | null; /** The scene as it was opened or last saved, when that is another one. */ readonly clean: SceneDocument | null; readonly unsaved: boolean }
+export interface ProjectRef { readonly name: string; readonly hash: string }
+export interface WorkState {
+  tasks: Task[]; status: 'idle' | 'working' | 'review'; paused: number | null; says: string | null; focus: Focus | null;
+  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; scene: string; /** Id of the window it happens in. */ readonly window: string } | null;
+  steps: Step[]; notes: Note[]; held: Record<string, Held>; past: Past[];
+  /** Counts tasks and notes, so that a number never means two things. */
+  count: number;
+  seen: number | null;
+  /** The agent that was here last, by the name it signs with. */
+  agent: string | null;
+  /** Counts what the person did. An agent waits for the next one. */
+  news: number; last: { readonly n: number; readonly what: string; readonly of?: string }[];
+}
+export interface WorkView extends WorkState { /** Agents that wait for the person at this moment. */ readonly listening: number }
+
+/** The studio windows, by their ids. A call waits a moment for a window that reloads, and fails when it is closed. */
+export interface Desk {
+  /** The open scene, and the project on disk behind it. */
+  scene(window: string): Promise<Start>;
+  /** The open scene with these edits, checked but not applied. */
+  tried(window: string, edits: readonly SceneEdit[]): Promise<SceneDocument>;
+  /** Writes edits into the history of the window. */
+  edit(window: string, edits: readonly SceneEdit[], label: string, author: string): Promise<void>;
+  open(window: string, start: Start): Promise<void>;
+  /** Tells every window that something about the work changed. */
+  changed(): void;
+}
+const fail = (code: string, message: string, hint?: string, path?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(path ? { path } : {}), ...(hint ? { hint } : {}) });
+const clock = (t: number): string => new Date(t).toTimeString().slice(0, 5);
+const labelsOf = (...docs: readonly SceneDocument[]) => (id: string): string | undefined => { for (const d of docs) { const n = d.nodes.find((x) => x.id === id); if (n) return n.label ?? n.id; } return undefined; };
+const aboutText = (a: About | null): string => { if (!a) return ''; const at = [a.node && (a.param ? `${a.node}.${a.param}` : a.node), a.file, a.time !== undefined && `${+a.time.toFixed(2)} s`, a.shot && `shot ${a.shot}`].filter(Boolean); return at.length ? ` (about ${at.join(', ')} in ${a.scene})` : ''; };
+/** Commands that change the scene or the code. Everything else an agent may do during a pause. */
+const CHANGES = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'scene.open', 'scene.create', 'scene.save', 'source.write']);
+const LOOKS: Readonly<Record<string, LookStep['what']>> = { 'render.frame': 'frame', 'render.sheet': 'sheet', 'render.video': 'film' };
+const LIMIT = 500, UNDONE = 'with undo';
+
+export class WorkDesk {
+  private readonly dir: string;
+  private readonly desk: Desk;
+  private readonly root: string;
+  private readonly s: WorkState;
+  private readonly waiting = new Set<() => void>();
+  private lane: Promise<unknown> = Promise.resolve();
+  constructor(dir: string, desk: Desk, root: string) { this.dir = dir; this.desk = desk; this.root = root; this.s = this.load(); }
+
+  // ---------------------------------------------------------------- state
+  private load(): WorkState {
+    const s: WorkState = { tasks: [], status: 'idle', paused: null, says: null, focus: null, round: null, steps: [], notes: [], held: {}, past: [], count: 0, seen: null, agent: null, news: 0, last: [] }, file = join(this.dir, 'state.json');
+    if (!existsSync(file)) return s;
+    // An unreadable file must not silently free what the person holds. It is kept aside, and the pause stays until a person lifts it.
+    try { return { ...s, ...(JSON.parse(readFileSync(file, 'utf8')) as WorkState) }; } catch { renameSync(file, join(this.dir, `state-unreadable-${Date.now()}.json`)); return { ...s, paused: Date.now() }; }
+  }
+  private save(): void {
+    mkdirSync(this.dir, { recursive: true });
+    const file = join(this.dir, 'state.json');
+    writeFileSync(`${file}.new`, JSON.stringify(this.s)); renameSync(`${file}.new`, file);
+    this.desk.changed();
+  }
+  /** Something that the person did. Agents that wait hear about it. News about the same thing replaces older news. */
+  private tell(what: string, of?: string): void {
+    const { s } = this;
+    s.last = [...s.last.filter((x) => of === undefined || x.of !== of), { n: ++s.news, what, ...(of === undefined ? {} : { of }) }].slice(-60);
+    this.save();
+    for (const f of [...this.waiting]) f();
+  }
+  private inLane<T>(f: () => Promise<T> | T): Promise<T> { const r = this.lane.then(f); this.lane = r.catch(() => undefined); return r; }
+  private alive(): void { this.s.seen = Date.now(); }
+  /** An agent called. Its name stands in the view. */
+  heard(agent: string): void { this.s.agent = agent; this.alive(); }
+  view(): WorkView { return { ...this.s, listening: this.waiting.size }; }
+  get open(): boolean { return this.s.round !== null; }
+  private start(): Start { return JSON.parse(readFileSync(join(this.dir, 'before.json'), 'utf8')) as Start; }
+  before(): SceneDocument { if (!this.s.round) throw fail('work.before', 'no round of work is open, so there is no "before"'); return this.start().document; }
+  /** Refuses while the person has paused the work. */
+  mayChange(): void { if (this.s.paused !== null) { this.alive(); throw fail('work.paused', `the person paused you at ${clock(this.s.paused)}`, 'wait with work.wait. You may still read, render and answer notes'); } }
+
+  // ---------------------------------------------------------------- what an agent does with other commands
+  /**
+   * Runs a command of an agent under the rules, and writes down what it changed. `window` is where the agent works. Beside
+   * the windows nobody watches, so scripts and headless work go on as if this desk were not there.
+   */
+  async around(method: string, params: Record<string, unknown>, agent: string | null, window: string | null, go: () => Promise<unknown>): Promise<unknown> {
+    if (window === null) return go();
+    if (!CHANGES.has(method)) {
+      const result = await go();
+      if (LOOKS[method] && window === this.s.round?.window) await this.inLane(() => this.looked(LOOKS[method], params, result as Record<string, unknown>, agent));
+      return result;
+    }
+    return this.inLane(async () => {
+      this.mayChange();
+      // One round at a time. Work in another window stands in the history of that window.
+      if (this.s.round && this.s.round.window !== window) return go();
+      if (method === 'source.write') return this.wrote(window, params as { path: string; base: string | null; why?: string }, agent, go);
+      if (method === 'scene.save') return go();
+      if (method === 'scene.open' || method === 'scene.create') return this.opened(window, agent, go);
+      const start = await this.desk.scene(window), { document: before } = start;
+      if (method === 'scene.edit') {
+        const { edits, label, why } = params as { edits: SceneEdit[]; label?: string; why?: string }, after = await this.desk.tried(window, edits);
+        this.guard(changesOf(before, after), before, after);
+        const result = await go();
+        this.ensure(window, start);
+        this.edited(before, (await this.desk.scene(window)).document, why ?? label ?? '', agent);
+        return result;
+      }
+      const result = await go();
+      this.stepped((await this.desk.scene(window)).document);
+      this.alive(); this.save();
+      return result;
+    });
+  }
+  /** After an undo or redo of the agent, its steps say whether they still stand. */
+  private stepped(d: SceneDocument): void {
+    for (const x of this.s.steps) if (x.kind === 'edit') {
+      if (x.state === 'done' && overtaken(d, x.changes.map((c) => ({ ...c, was: c.now, now: c.was }))).length === 0) { x.state = 'rejected'; x.reason = UNDONE; } else if (x.state === 'rejected' && x.reason === UNDONE && overtaken(d, x.changes).length === 0) { x.state = 'done'; delete x.reason; }
+    }
+  }
+  /** False for commands that this desk has nothing to do with. */
+  minds(method: string): boolean { return CHANGES.has(method) || LOOKS[method] !== undefined; }
+  /** Refuses changes at places that belong to the person. */
+  private guard(changes: readonly Change[], ...docs: readonly SceneDocument[]): void {
+    for (const c of changes) {
+      // A held setting also protects its node from being removed.
+      const at = this.s.held[c.place] ? c.place : c.now === null && !c.place.includes('.') ? Object.keys(this.s.held).find((k) => k.startsWith(`${c.place}.`)) : undefined, h = at === undefined ? undefined : this.s.held[at];
+      if (h) { this.alive(); this.save(); throw fail('work.held', `the person set "${placeName(at!, labelsOf(...docs))}" at ${clock(h.at)}${h.now ? ` (${h.now})` : ''}, so it is theirs. Nothing was changed`, 'leave it as it is and work with the rest. Only the person can release it', at); }
+    }
+  }
+  /** An agent that changes something without a word still gets a round, so that the person sees it and can take it back. */
+  private ensure(window: string, start: Start): void { if (!this.s.round) this.openRound(null, null, window, start); }
+  private add(step: Step): Step { this.s.steps.push(step); if (this.s.status !== 'idle') this.s.status = 'working'; this.alive(); this.save(); return step; }
+  private next(why: string, agent: string | null): Base { return { n: (this.s.steps.at(-1)?.n ?? 0) + 1, at: Date.now(), why, agent }; }
+  private edited(before: SceneDocument, after: SceneDocument, why: string, agent: string | null): void {
+    const changes = changesOf(before, after);
+    if (changes.length === 0) return;
+    if (this.s.steps.length >= LIMIT) throw fail('work.steps', `a round holds at most ${LIMIT} steps`, 'show the person what you have with work.show');
+    this.add({ ...this.next(why, agent), kind: 'edit', changes, state: 'done' });
+  }
+  private async wrote(window: string, p: { path: string; base: string | null; why?: string }, agent: string | null, go: () => Promise<unknown>): Promise<unknown> {
+    const old = p.base === null ? null : readSource(p.path).text;
+    const r = (await go()) as { path: string; hash: string };
+    if (!this.s.round) this.ensure(window, await this.desk.scene(window));
+    if (old !== null) this.keepText(old);
+    this.add({ ...this.next(p.why ?? '', agent), kind: 'source', path: r.path, before: old === null ? null : hashOf(old), after: r.hash, state: 'done' });
+    return r;
+  }
+  private async opened(window: string, agent: string | null, go: () => Promise<unknown>): Promise<unknown> {
+    const held = Object.values(this.s.held)[0];
+    if (held) throw fail('work.held', `the person holds "${held.name}" in the open scene, so another scene cannot take its place`, 'ask the person with work.show, or finish the work in this scene');
+    const start = await this.desk.scene(window), result = await go(), { document: d } = await this.desk.scene(window);
+    this.ensure(window, start);
+    this.s.round!.scene = d.name;
+    this.add({ ...this.next('', agent), kind: 'scene', scene: d.name, title: d.title });
+    return result;
+  }
+  private looked(what: LookStep['what'], p: Record<string, unknown>, r: Record<string, unknown>, agent: string | null): void {
+    // Outside a round a render is no part of any work. The Renders view shows it.
+    if (!this.s.round) return;
+    const base = this.next('', agent), from = typeof r['look'] === 'string' ? join(this.root, r['look']) : null, copy = from !== null && existsSync(from);
+    if (copy) { mkdirSync(join(this.dir, 'looks'), { recursive: true }); copyFileSync(from, join(this.dir, 'looks', `${base.n}.png`)); }
+    this.add({ ...base, kind: 'look', what, path: String(r['path'] ?? r['out'] ?? ''), width: Number(r['width'] ?? 0), height: Number(r['height'] ?? 0), copy, ...(what === 'frame' ? { time: Number(p['time'] ?? 0) } : {}), ...(typeof p['shot'] === 'string' ? { shot: p['shot'] } : {}) });
+  }
+  look(n: number): { png: string } {
+    const x = this.s.steps.find((y) => y.n === n), file = join(this.dir, 'looks', `${n}.png`);
+    if (x?.kind !== 'look' || !x.copy || !existsSync(file)) throw fail('work.look', `step ${n} has no picture`);
+    return { png: readFileSync(file).toString('base64') };
+  }
+  /** Texts that a step replaced, by their hash. */
+  private keepText(text: string): void { const dir = join(this.dir, 'texts'); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `${hashOf(text)}.ts.txt`), text); }
+  private textOf(hash: string): string { return readFileSync(join(this.dir, 'texts', `${hash}.ts.txt`), 'utf8'); }
+
+  // ---------------------------------------------------------------- the agent
+  private openRound(words: string | null, task: number | null, window: string, start: Start): void {
+    const { s } = this;
+    mkdirSync(this.dir, { recursive: true });
+    // The pictures of the round before are no longer shown anywhere.
+    rmSync(join(this.dir, 'looks'), { recursive: true, force: true });
+    writeFileSync(join(this.dir, 'before.json'), JSON.stringify(start));
+    Object.assign(s, { round: { at: Date.now(), words, task, scene: start.document.name, window }, status: 'working', says: null, focus: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), held: {} });
+    this.alive();
+  }
+  begin(i: { task?: number | undefined; words?: string | undefined }, window: string | null): Promise<{ words: string | null; scene: string; news: number }> {
+    return this.inLane(async () => {
+      const { s } = this;
+      this.mayChange();
+      if (window === null) throw fail('work.window', 'you have no studio window, so nobody would see your work', 'open one with studio.open, or move to one with scene.use');
+      const task = i.task === undefined ? null : s.tasks.find((t) => t.n === i.task);
+      if (task === undefined) throw fail('work.task', `there is no waiting task ${i.task}`, `waiting: ${s.tasks.map((t) => t.n).join(', ') || 'none'}`);
+      if (s.round) {
+        const words = task?.text ?? i.words!;
+        // Steps came first and the reason afterwards. The round gets its words now.
+        if (s.round.words === null) { s.round = { ...s.round, words, task: task?.n ?? null }; if (task) s.tasks = s.tasks.filter((t) => t !== task); this.alive(); this.save(); return this.brief(); }
+        throw fail('work.open', `a round is open already: "${s.round.words}"`, s.status === 'review' ? 'the person has not decided about it yet. Wait with work.wait' : 'go on with it, and ask for the decision with work.show');
+      }
+      this.openRound(task?.text ?? i.words!, task?.n ?? null, window, await this.desk.scene(window));
+      if (task) s.tasks = s.tasks.filter((t) => t !== task);
+      this.save();
+      return { ...this.brief(), ...(task?.about ? { about: task.about } : {}) };
+    });
+  }
+  private brief(): { words: string | null; scene: string; news: number } { return { words: this.s.round!.words, scene: this.s.round!.scene, news: this.s.news }; }
+  private needRound(): void { if (!this.s.round) throw fail('work.round', 'no round of work is open', 'start one with work.begin'); }
+  say(i: { says: string } & Omit<Focus, 'at'>): object {
+    const { s } = this, { says, ...at } = i;
+    this.needRound();
+    s.says = says; s.focus = Object.keys(at).length ? { ...at, at: Date.now() } : s.focus; this.alive(); this.save();
+    return { news: s.news, paused: s.paused !== null };
+  }
+  show(says: string): object {
+    this.needRound(); this.mayChange();
+    this.s.status = 'review'; this.s.says = says; this.alive(); this.save();
+    return { asked: true, news: this.s.news, next: 'work.wait returns when the person answers or decides' };
+  }
+  answer(n: number, text: string): object {
+    const note = this.s.notes.find((x) => x.n === n);
+    if (!note) throw fail('work.note', `there is no note ${n}`);
+    note.answer = text; note.read = true; this.alive(); this.save();
+    return note;
+  }
+  async wait(since: number, seconds: number): Promise<object> {
+    const { s } = this;
+    this.alive();
+    if (s.news <= since && seconds > 0) {
+      await new Promise<void>((done) => { const end = (): void => { clearTimeout(timer); this.waiting.delete(end); done(); }, timer = setTimeout(end, seconds * 1000); this.waiting.add(end); this.desk.changed(); });
+      this.alive();
+    }
+    const fresh = s.notes.filter((n) => !n.read);
+    for (const n of fresh) n.read = true;
+    if (fresh.length) this.save(); else this.desk.changed();
+    return {
+      news: s.news, happened: s.last.filter((x) => x.n > since).map((x) => x.what), status: s.status, paused: s.paused !== null,
+      tasks: s.tasks.map(({ n, text, about }) => ({ task: n, text, ...(about ? { about } : {}) })),
+      held: Object.entries(s.held).map(([place, h]) => ({ place, name: h.name, now: h.now })), openNotes: s.notes.filter((n) => n.answer === undefined).map(({ n, text, about }) => ({ note: n, text, ...(about ? { about } : {}) })),
+    };
+  }
+
+  // ---------------------------------------------------------------- the person
+  ask(text: string, about: About | null): object {
+    const task: Task = { n: ++this.s.count, at: Date.now(), text, about };
+    this.s.tasks.push(task); this.tell(`Task ${task.n}: ${text}${aboutText(about)}`);
+    return task;
+  }
+  drop(n: number): object {
+    if (!this.s.tasks.some((t) => t.n === n)) throw fail('work.task', `task ${n} is not waiting any more`);
+    this.s.tasks = this.s.tasks.filter((t) => t.n !== n); this.tell(`The person withdrew task ${n}.`);
+    return { dropped: n };
+  }
+  note(text: string, about: About | null): object {
+    const note: Note = { n: ++this.s.count, at: Date.now(), text, about, read: false };
+    this.s.notes.push(note);
+    // An answer to "look at this" is a wish for more.
+    if (this.s.status === 'review') this.s.status = 'working';
+    this.tell(`Note ${note.n}: ${text}${aboutText(about)}`);
+    return note;
+  }
+  pause(on: boolean): object {
+    const { s } = this;
+    if ((s.paused !== null) !== on) { s.paused = on ? Date.now() : null; this.tell(on ? 'The person paused you.' : 'The person lets you go on.'); }
+    return { paused: on };
+  }
+  mine(places: readonly { place: string; name: string; now: string }[], settled: boolean, window: string): object {
+    const { s } = this;
+    if (s.round?.window !== window) return { held: 0 };
+    for (const { place, name, now } of places) s.held[place] = { name, now, at: s.held[place]?.at ?? Date.now() };
+    if (settled) for (const { place, name, now } of places) this.tell(`The person changed "${name}"${now ? ` (${now})` : ''}. It is theirs now, so leave it alone.`, place); else this.save();
+    return { held: Object.keys(s.held).length };
+  }
+  release(place: string): object {
+    const h = this.s.held[place];
+    if (h) { delete this.s.held[place]; this.tell(`The person released "${h.name}". You may change it again.`, place); }
+    return { released: place };
+  }
+  /** Takes one step back, for the person or for the agent itself. */
+  takeBack(n: number, by: string, why?: string): Promise<object> {
+    return this.inLane(async () => {
+      this.needRound();
+      if (by !== 'you') this.mayChange();
+      const x = this.s.steps.find((y) => y.n === n);
+      if (!x || (x.kind !== 'edit' && x.kind !== 'source')) throw fail('work.step', x ? `step ${n} changed nothing that can be taken back alone` : `there is no step ${n}`);
+      if (x.state !== 'done') throw fail('work.step', `step ${n} was taken back already`);
+      const later = 'take the later steps back first';
+      if (x.kind === 'edit') {
+        const { window } = this.s.round!, { document: d } = await this.desk.scene(window), over = overtaken(d, x.changes);
+        if (over.length) throw fail('work.later', `"${placeName(over[0].place, labelsOf(d))}" changed again after step ${n}, so the step cannot be taken back alone`, later, over[0].place);
+        const edits = backEdits(x.changes);
+        if (by !== 'you') this.guard(changesOf(d, await this.desk.tried(window, edits)), d);
+        await this.desk.edit(window, edits, `Take back: ${x.why || `step ${n}`}`.slice(0, 120), by);
+      } else {
+        const now = readSource(x.path);
+        if (now.hash !== x.after) throw fail('work.later', `${x.path} changed again after step ${n}`, later, x.path);
+        if (x.before === null) throw fail('work.new-file', `step ${n} made the file ${x.path}, and the studio never removes files`, 'remove it yourself if you do not want it');
+        writeSource(x.path, this.textOf(x.before), now.hash);
+      }
+      x.state = by === 'you' ? 'undone' : 'rejected'; if (why) x.reason = why;
+      if (by === 'you') this.tell(`The person took step ${n} back${x.why ? `: ${x.why}` : ''}.`); else { this.alive(); this.save(); }
+      return x;
+    });
+  }
+  /** Keeps the round, or puts everything back that the agent changed. What the person changed stays. */
+  decide(keep: boolean): Promise<object> {
+    return this.inLane(async () => {
+      const { s } = this;
+      this.needRound();
+      const left: string[] = [];
+      if (!keep) {
+        for (const x of [...s.steps].reverse()) if (x.kind === 'source' && x.state === 'done') {
+          const now = readSource(x.path);
+          if (x.before === null || now.hash !== x.after) { left.push(x.path); continue; }
+          writeSource(x.path, this.textOf(x.before), now.hash); x.state = 'undone';
+        }
+        const { window } = s.round!, start = this.start(), { document: d } = await this.desk.scene(window);
+        if (s.steps.some((x) => x.kind === 'scene')) await this.desk.open(window, start);
+        else {
+          const mine = (c: Change): boolean => s.held[c.place] !== undefined || (c.was === null && Object.keys(s.held).some((k) => k.startsWith(`${c.place}.`)));
+          const edits = backEdits(changesOf(start.document, d).filter((c) => !mine(c)));
+          if (edits.length) await this.desk.edit(window, edits, 'Take back the work of the agent', 'you');
+        }
+        for (const x of s.steps) if (x.kind === 'edit' && x.state === 'done') x.state = 'undone';
+      }
+      const { round } = s;
+      s.past = [...s.past, { at: Date.now(), words: round!.words, verdict: keep ? 'kept' as const : 'undone' as const, steps: s.steps.filter((x) => x.kind !== 'look').length, says: s.says }].slice(-50);
+      Object.assign(s, { round: null, status: 'idle', says: null, focus: null, held: {}, steps: [] });
+      this.tell(keep ? 'The person kept the round. It is finished.' : 'The person took the whole round back. It is finished.');
+      return { verdict: keep ? 'kept' : 'undone', left };
+    });
+  }
+}

@@ -21,6 +21,7 @@ The first command starts a render host that stops by itself after 30 idle minute
 
 ## Working side by side
 - Agents that share a host set `GENESIS_AGENT` to a name of their own. Each then has its own open scene, or stays in the studio window where it began (`scene.use`), and undoes only its own steps. See "Several windows and agents" in docs/architecture.md.
+- When a person watches in a studio window, work in rounds: `work.wait` gives you their task, `work.begin` starts it, `why` in `scene.edit` and `source.write` says what a change is for, and `work.show` asks them to look. Only they keep or undo the round. See "Agents and the person who watches" in docs/architecture.md.
 - Add `--frozen` to any command for a second host that works from a snapshot of the source. Use it for long renders. `host.stop --frozen` ends it, and the next start takes a new snapshot.
 - A film that stopped continues when you run the same `render.video` command with the same `--out`. Its frames are in `<out>.frames`. See "Films" in docs/architecture.md.
 - `--mode preview` draws with the real-time backend. A whole film takes about a minute, so check motion with it before any path-traced film.

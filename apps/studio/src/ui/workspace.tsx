@@ -5,8 +5,8 @@ import 'dockview/dist/styles/dockview.css';
 import { Curves } from './curves.tsx';
 import { Inspector } from './inspector.tsx';
 import { Performance } from './performance.tsx';
-import type { Session } from './session.ts';
 import { Renders } from './renders.tsx';
+import type { Session } from './session.ts';
 import { Library, Steps, Tree, Variations } from './shelf.tsx';
 import { Stage } from './stage.tsx';
 import { Film } from './timeline.tsx';
@@ -26,15 +26,15 @@ const PANELS: Record<ViewName, Panel> = {
   picture: Stage, scene: Tree, library: Library, variations: Variations, history: Steps, settings: Inspector, film: Film, curves: Curves, performance: Performance, renders: Renders,
   files: later(async () => (await import('./source.tsx')).Files), code: later(async () => (await import('./source.tsx')).Code), problems: later(async () => (await import('./source.tsx')).Problems), explain: later(async () => (await import('./source.tsx')).Explain),
   sketch: later(async () => (await import('./source.tsx')).Sketch), 'sketch-picture': later(async () => (await import('./source.tsx')).SketchPicture), 'sketch-wgsl': later(async () => (await import('./source.tsx')).SketchWgsl),
-  agent: later(async () => (await import('../sound/panels.tsx')).Agent), network: later(async () => (await import('../sound/panels.tsx')).Network), score: later(async () => (await import('../sound/panels.tsx')).Score),
+  agent: later(async () => (await import('./agent.tsx')).Agent), network: later(async () => (await import('../sound/panels.tsx')).Network), score: later(async () => (await import('../sound/panels.tsx')).Score),
 };
 
 /** Where a closed view comes back when nothing is left of the group it was in. */
 interface Home { with: readonly ViewName[]; side: 'left' | 'right' | 'above' | 'below'; size: number }
 const HOME: Record<ViewName, Home> = {
   picture: { with: ['renders'], side: 'right', size: 640 }, renders: { with: ['picture'], side: 'right', size: 640 },
-  scene: { with: ['library', 'variations', 'history', 'files'], side: 'left', size: 252 }, library: { with: ['scene', 'variations', 'history', 'files'], side: 'left', size: 252 },
-  variations: { with: ['library', 'scene', 'history', 'files'], side: 'left', size: 300 }, history: { with: ['scene', 'library', 'variations', 'files'], side: 'left', size: 252 },
+  scene: { with: ['library', 'variations', 'history', 'files'], side: 'right', size: 304 }, library: { with: ['scene', 'variations', 'history', 'files'], side: 'right', size: 304 },
+  variations: { with: ['library', 'scene', 'history', 'files'], side: 'right', size: 304 }, history: { with: ['scene', 'library', 'variations', 'files'], side: 'right', size: 304 },
   settings: { with: ['explain'], side: 'right', size: 304 },
   film: { with: ['curves', 'performance', 'problems'], side: 'below', size: 170 }, curves: { with: ['film', 'performance', 'problems'], side: 'below', size: 300 }, performance: { with: ['film', 'curves', 'problems'], side: 'below', size: 300 },
   files: { with: ['scene', 'library'], side: 'left', size: 220 }, code: { with: ['sketch'], side: 'right', size: 760 }, problems: { with: ['film', 'curves', 'performance'], side: 'below', size: 170 }, explain: { with: ['settings'], side: 'right', size: 340 },
@@ -46,14 +46,15 @@ const HOME: Record<ViewName, Home> = {
 interface Place { views: readonly ViewName[]; at?: ViewName; side?: Home['side']; w?: number; h?: number }
 function starting(name: LayoutName, w: number, h: number): readonly Place[] {
   // A narrow window has room for one column.
-  if (w < 900) return name === 'picture' ? [{ views: ['picture', 'renders'] }, { views: ['settings', 'scene', 'film', 'library'], side: 'below', h: Math.round(h * 0.45) }]
+  if (w < 900) return name === 'picture' ? [{ views: ['picture', 'renders'] }, { views: ['agent', 'settings', 'scene', 'film', 'library'], side: 'below', h: Math.round(h * 0.45) }]
     : name === 'code' ? [{ views: ['code', 'files'] }, { views: ['picture', 'explain', 'problems', 'settings'], side: 'below', h: Math.round(h * 0.4) }]
       : name === 'sound' ? [{ views: ['agent', 'network', 'code'] }, { views: ['score', 'picture'], side: 'below', h: Math.round(h * 0.4) }]
         : [{ views: ['sketch', 'sketch-wgsl'] }, { views: ['sketch-picture', 'explain'], side: 'below', h: Math.round(h * 0.4) }];
   const side = Math.round(Math.min(560, w * 0.3));
   if (name === 'picture') return [
     { views: ['picture', 'renders'] }, { views: ['film', 'curves', 'performance'], side: 'below', h: 200 },
-    { views: ['scene', 'library', 'variations', 'history'], at: 'picture', side: 'left', w: 272 }, { views: ['settings'], at: 'picture', side: 'right', w: 304 },
+    // The agent works on the left, and the person sets things on the right.
+    { views: ['agent'], at: 'picture', side: 'left', w: 300 }, { views: ['scene', 'library', 'variations', 'history'], at: 'picture', side: 'right', w: 304 }, { views: ['settings'], at: 'scene', side: 'below', h: Math.round((h - 200) * 0.6) },
   ];
   if (name === 'code') return [
     { views: ['code'] }, { views: ['film', 'curves', 'problems'], side: 'below', h: 132 },

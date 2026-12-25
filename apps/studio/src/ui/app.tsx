@@ -1,3 +1,4 @@
+import { AgentLamp } from './agent-lamp.tsx';
 import type { JSX } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { Look } from '@genesis/render';
@@ -24,7 +25,7 @@ export function App({ session }: Props): JSX.Element {
       const field = (e.target as HTMLElement).matches('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable], [contenteditable] *, .monaco-editor *');
       if (field || (e.target as HTMLElement).closest('dialog')) return;
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
-      if (mod && k === 'z') { if (e.shiftKey) s.engine.redo(); else s.engine.undo(); } else if (mod && k === 'y') s.engine.redo();
+      if (mod && k === 'z') { if (e.shiftKey) s.redo(); else s.undo(); } else if (mod && k === 'y') s.redo();
       else if (mod || e.altKey) return;
       else if (s.free && 'wasdqe'.includes(k)) s.held.add(k);
       else if (k === ' ') s.set({ playing: !s.playing });
@@ -95,9 +96,9 @@ function Bar({ session: s, onExport, onStart, ask }: Props & { onExport: () => v
       {!listScenes().some((x) => x.name === s.document.name) && <option value={s.document.name}>{s.document.title}</option>}
     </select>
     <button onClick={() => ask({ what: 'projects' })}>Projects</button><button disabled={!s.unsaved} onClick={() => void saveOr(s, ask)} title="Ctrl+S">{s.unsaved ? 'Save' : 'Saved'}</button>
-    <ViewMenu session={s} />
-    <button disabled={h.cursor === 0} onClick={() => s.engine.undo()} title="Ctrl+Z">Undo</button>
-    <button disabled={h.cursor >= h.entries.length - 1} onClick={() => s.engine.redo()} title="Ctrl+Y">Redo</button>
+    <ViewMenu session={s} /><AgentLamp session={s} />
+    <button disabled={h.cursor === 0} onClick={() => s.undo()} title="Ctrl+Z">Undo</button>
+    <button disabled={h.cursor >= h.entries.length - 1} onClick={() => s.redo()} title="Ctrl+Y">Redo</button>
     <span class="gap" />
     {s.free && <><button onClick={() => s.shotFromView()} title="Cuts to this view at the playhead. At the start of a shot it takes the place of that shot.">New shot from here</button>{s.orbit && <button onClick={() => s.placeShotCamera()}>Put the shot camera here</button>}</>}
     <button aria-pressed={s.free !== null} onClick={() => (s.free ? s.set({ free: null }) : s.lookAround())} title="Leaves the shots as they are. Escape goes back.">Look around</button>

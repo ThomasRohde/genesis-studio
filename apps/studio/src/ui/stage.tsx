@@ -153,6 +153,7 @@ export function Stage({ session }: { session: Session }): JSX.Element {
     {handles && !s.playing && !s.presenting && !s.waiting && <Handles s={s} w={box.w} h={box.h} wheel={wheel} />}
     {!s.presenting && <button class="handles-switch" aria-pressed={handles} title="Move lights, objects and the point the camera looks at in the picture" onClick={() => setHandles(!handles)}>Handles</button>}
     <Value s={s} />
+    {s.comparing && <div class="notice before" role="status"><p>The scene as it was before this round of work</p><button onClick={() => s.compare(null)}>Show it as it is now</button></div>}
     <p class="readout"><span ref={read} /><span>{handles && !s.playing ? 'Drag a handle along the ground, Shift to raise it' : s.free ? 'Drag to orbit, right button to turn, Shift to slide, W A S D to fly' : s.orbit ? 'Drag to orbit, Shift to raise, wheel to move closer' : 'Drag to look around'}</span></p>
     {s.waiting && s.problems.length === 0 && <p class="waiting" role="status">Preparing the picture. A large scene takes a few seconds the first time.</p>}
     {s.notice && <div class="notice" role="status"><p>{s.notice.text}</p>{s.notice.action && <button onClick={() => { const { run } = s.notice!.action!; s.tell(null); run(); }}>{s.notice.action.label}</button>}<button onClick={() => s.tell(null)}>Close</button></div>}

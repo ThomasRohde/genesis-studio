@@ -1,0 +1,132 @@
+import type { JSX } from 'preact';
+import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
+import type { About, EditStep, LookStep, Note, SourceStep, Step, WorkView } from '@genesis/agent/work';
+import { Agent as SoundAgent, statusOf as soundStatus, useRoom } from '../sound/panels.tsx';
+import { AgentStart, chosenProgram, nameOfAgent, startChosen } from './agent-start.tsx';
+import { Dialog, useSession } from './parts.tsx';
+import type { Session } from './session.ts';
+import { workOf, type Work } from './work.ts';
+import { fateOf, laterOf, linesOf, statusOf, timeOf } from './work-words.ts';
+import './agent.css';
+
+type Props = { session: Session };
+
+/** One view for the agent, whatever it works on. The sound keeps its own list, because its steps are measured. */
+export function Agent({ session }: Props): JSX.Element {
+  const s = useSession(session), w = workOf(s), r = useRoom(s), sound = r.view?.began != null, [chosen, choose] = useState<'picture' | 'sound' | null>(null);
+  const both = sound || s.views.layout === 'sound', shown = !both ? 'picture' : chosen ?? (s.views.layout === 'sound' || !w.round ? 'sound' : 'picture');
+  useEffect(() => choose(null), [s.views.layout]);
+  return <div class="agent-view">
+    {both && <div class="agent-kind" role="group" aria-label="Work on"><button aria-pressed={shown === 'picture'} onClick={() => choose('picture')}>Picture</button><button aria-pressed={shown === 'sound'} onClick={() => choose('sound')}>Sound<i class={`lamp ${soundStatus(r.view).tone}`} /></button></div>}
+    {shown === 'sound' ? <SoundAgent session={s} /> : <Picture s={s} w={w} />}
+  </div>;
+}
+
+function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
+  const v = w.view, log = useRef<HTMLDivElement>(null), [, again] = useReducer((n: number) => n + 1, 0), last = v ? `${v.round?.at} ${v.steps.length} ${v.notes.length} ${v.status} ${v.notes.filter((n) => n.answer).length}` : '';
+  // The silence of an agent grows without any event.
+  useEffect(() => { const t = setInterval(() => again(undefined as never), 15_000); return () => clearInterval(t); }, []);
+  // New lines come into view, unless the person scrolled up to read.
+  const low = useRef(true);
+  useEffect(() => { const e = log.current; if (e && low.current) e.scrollTop = e.scrollHeight; }, [last]);
+  if (!v) return <p class="hint agent-empty">{w.offline ?? 'Asking the host'}</p>;
+  const status = statusOf(v, nameOfAgent(s, v.agent)), { round } = v, changed = v.steps.some((x) => x.kind !== 'look');
+  return <>
+    <header class="agent-head"><p role="status"><i class={`lamp ${status.tone}`} />{status.text}</p>
+      {(round || v.paused !== null || v.listening > 0) && <button disabled={w.busy} onClick={() => void w.act('work.pause', { on: v.paused === null })}>{v.paused === null ? 'Pause' : 'Let it continue'}</button>}</header>
+    <div class="agent-log" ref={log} onScroll={(e) => { const t = e.currentTarget; low.current = t.scrollHeight - t.scrollTop - t.clientHeight < 40; }}>
+      {round && <section class="agent-task"><h3>{round.words ?? 'The agent changes the scene. It has not said why.'}</h3>{v.says && v.status !== 'review' && <p>{v.says}</p>}</section>}
+      {!round && <Idle s={s} w={w} v={v} />}
+      {round && <ol>{lines(v).map((x) => ('kind' in x ? <StepRow key={`s${x.n}`} s={s} w={w} x={x} /> : <NoteRow key={`n${x.n}`} w={w} n={x} />))}</ol>}
+      {round && v.steps.length === 0 && <p class="hint">Nothing has changed yet.</p>}
+      <Yours w={w} v={v} />
+    </div>
+    {w.message && <p class="agent-message" role="alert">{w.message}</p>}
+    {round && (changed || v.status === 'review') && <Decide key={round.at} s={s} w={w} v={v} changed={changed} />}
+    <AgentStart session={s} />
+    <Composer s={s} w={w} v={v} />
+  </>;
+}
+const lines = (v: WorkView): (Step | Note)[] => [...v.steps, ...v.notes.filter((n) => n.at >= v.round!.at || n.answer === undefined)].sort((a, b) => a.at - b.at);
+
+function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
+  return <>
+    {v.tasks.length > 0 && <section><h3>Waiting</h3><ul class="agent-tasks">{v.tasks.map((t) => <li key={t.n}><p>{t.text}</p>{t.about?.node && <small>About {w.labels(t.about.node) ?? t.about.node}</small>}<button disabled={w.busy} onClick={() => void w.act('work.drop', { task: t.n })}>Remove</button></li>)}</ul></section>}
+    {v.listening === 0 && <section><h3>{chosenProgram(s) ? 'Give a task' : 'Start an agent'}</h3><p class="hint">{chosenProgram(s) ? `Write what you want below. The studio then starts ${chosenProgram(s)!.name}, and you see here what it does.` : 'Open your agent in the project folder and say: "Work in Genesis Studio and wait for my tasks." You then see here what it does.'}</p></section>}
+    {v.listening > 0 && v.tasks.length === 0 && <p class="hint">Write what you want below. The agent works in the open scene, {s.document.title}. You can watch, stop it and change things yourself at any time.</p>}
+    {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small></li>)}</ul></section>}
+  </>;
+}
+
+const SHOWN = 4;
+function StepRow({ s, w, x }: { s: Session; w: Work; x: Step }): JSX.Element {
+  if (x.kind === 'look') return <LookRow w={w} x={x} />;
+  if (x.kind === 'scene') return <li class="step"><time>{timeOf(x.at)}</time><p>Opened {x.title}</p></li>;
+  return x.kind === 'edit' ? <EditRow s={s} w={w} x={x} /> : <SourceRow s={s} w={w} x={x} />;
+}
+function EditRow({ s, w, x }: { s: Session; w: Work; x: EditStep }): JSX.Element {
+  const [all, setAll] = useState(false), what = linesOf(x, w.labels), fate = fateOf(x), later = laterOf(x, s.document), node = x.changes.map((c) => c.place.split('.')[0]).find((id) => s.document.nodes.some((n) => n.id === id));
+  return <li class={`step ${x.state}`}><time>{timeOf(x.at)}</time>
+    <p>{node ? <button class="link" title="Show it in Settings" onClick={() => w.go({ node }, 'person')}>{x.why || what[0]}</button> : x.why || what[0]}</p>
+    <ul>{(all ? what : what.slice(0, SHOWN)).map((l) => <li key={l}>{l}</li>)}</ul>
+    {what.length > SHOWN && !all && <button class="link more" onClick={() => setAll(true)}>{what.length - SHOWN} more</button>}
+    {fate ? <small>{fate}</small> : later > 0 ? <small>{later === x.changes.length ? 'Changed again since then.' : 'Partly changed again since then.'}</small> : <button class="back" disabled={w.busy} onClick={() => void w.act('work.revert', { step: x.n })}>Take back</button>}
+  </li>;
+}
+function SourceRow({ s, w, x }: { s: Session; w: Work; x: SourceStep }): JSX.Element {
+  const fate = fateOf(x), file = x.path.split('/').at(-1)!;
+  return <li class={`step ${x.state}`}><time>{timeOf(x.at)}</time><p>{x.why || (x.before === null ? 'New code' : 'Changed code')}</p>
+    <ul><li><button class="link" title={x.path} onClick={() => s.reveal({ file: x.path, by: 'person', focus: true })}>{file}</button></li></ul>
+    {fate ? <small>{fate}</small> : x.before !== null && <button class="back" disabled={w.busy} onClick={() => void w.act('work.revert', { step: x.n })}>Take back</button>}
+  </li>;
+}
+const LOOKED = { frame: 'Looked at a picture', sheet: 'Compared pictures', film: 'Started a film' } as const;
+function LookRow({ w, x }: { w: Work; x: LookStep }): JSX.Element {
+  const [src, setSrc] = useState(''), [large, setLarge] = useState(false);
+  useEffect(() => { let live = true; if (x.copy) w.look(x.n).then((u) => { if (live) setSrc(u); }, () => undefined); return () => { live = false; }; }, [w, x.n, x.copy]);
+  const words = `${LOOKED[x.what]}${x.time !== undefined ? ` at ${+x.time.toFixed(2)} s` : ''}`;
+  return <li class="step look"><time>{timeOf(x.at)}</time><p>{words}</p>
+    {src && <button class="picture" title="Show it larger" onClick={() => setLarge(true)}><img src={src} alt={words} style={{ aspectRatio: `${x.width} / ${x.height}` }} /></button>}
+    {x.what === 'film' && <small>{x.path}</small>}
+    {large && <Dialog title={words} onClose={() => setLarge(false)}><img class="agent-large" src={src} alt={words} /><p class="actions"><code>{x.path}</code>{x.time !== undefined && <button onClick={() => { setLarge(false); w.go({ time: x.time!, ...(x.shot ? { shot: x.shot } : {}) }, 'person'); }}>Go to this moment</button>}</p></Dialog>}
+  </li>;
+}
+function NoteRow({ w, n }: { w: Work; n: Note }): JSX.Element {
+  return <li class="note"><time>{timeOf(n.at)}</time><p>{n.text}</p>{n.about?.node && <small>About {w.labels(n.about.node) ?? n.about.node}</small>}
+    {n.answer !== undefined ? <blockquote>{n.answer}</blockquote> : <small>{n.read ? 'The agent has read this.' : 'Not read yet.'}</small>}</li>;
+}
+
+/** What the person changed during the round. The agent leaves it alone. */
+function Yours({ w, v }: { w: Work; v: WorkView }): JSX.Element | null {
+  const held = Object.entries(v.held);
+  if (!held.length) return null;
+  return <section class="agent-yours"><h3>Yours</h3><p class="hint">You changed these, so the agent leaves them alone.</p>
+    <ul>{held.map(([place, h]) => <li key={place}><span>{h.name}<small>{h.now}</small></span><button disabled={w.busy} title="The agent may change it again" onClick={() => void w.act('work.release', { place })}>Release</button></li>)}</ul></section>;
+}
+
+function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; changed: boolean }): JSX.Element {
+  const [sure, setSure] = useState(false), review = v.status === 'review', before = s.comparing !== null, code = v.steps.some((x) => x.kind === 'source' && x.state === 'done');
+  return <section class={`agent-decide${review ? ' review' : ''}`}>
+    {review && <p>{v.says}</p>}
+    {sure ? <><p>This takes back every change of the agent in this round. What you changed yourself stays.</p><p class="actions"><button disabled={w.busy} onClick={() => void w.act('work.decide', { keep: false })}>Take everything back</button><button onClick={() => setSure(false)}>Cancel</button></p></>
+      : <p class="actions"><button class={review ? 'main' : ''} disabled={w.busy} onClick={() => void w.act('work.decide', { keep: true })}>{changed ? 'Keep' : 'Done'}</button>{changed && <button disabled={w.busy} onClick={() => setSure(true)}>Undo all</button>}
+        {w.canCompare && w.changed.size > 0 && <button aria-pressed={before} title={code ? 'Shows the settings from before. Changes in code stay visible.' : 'Shows the scene as it was before this round'} onClick={() => w.compare(!before)}>Before</button>}</p>}
+  </section>;
+}
+
+/** A task while nothing is going on, and otherwise a word to the agent. */
+function Composer({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
+  const [text, setText] = useState(''), [point, setPoint] = useState(false), field = useRef<HTMLTextAreaElement>(null), working = v.round !== null, program = v.listening === 0 ? chosenProgram(s) : null, node = s.document.nodes.find((n) => n.id === s.selected);
+  const send = async (): Promise<void> => {
+    const words = text.trim(), about: About = { scene: s.document.name, ...(point ? { time: +s.snapped.toFixed(4), shot: s.activeShot.id, ...(node ? { node: node.id } : {}) } : {}) };
+    if (words.length < (working ? 1 : 3) || w.busy) return;
+    if (await w.act(working ? 'work.note' : 'work.ask', { text: words, about })) { setText(''); setPoint(false); field.current?.focus(); if (program) await startChosen(s); }
+  };
+  return <form class="agent-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+    <textarea ref={field} class="text" rows={3} maxLength={2000} aria-label={working ? 'Tell the agent' : 'Task for the agent'} placeholder={working ? 'Tell the agent something' : 'What should the agent do?'} value={text} onInput={(e) => setText(e.currentTarget.value)}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void send(); } }} />
+    <p><label class="inline" title="Tells the agent what you have selected and which moment you see"><input type="checkbox" class="switch" checked={point} onChange={(e) => setPoint(e.currentTarget.checked)} />About {node ? node.label ?? node.id : 'this moment'}, {+s.snapped.toFixed(1)} s</label>
+      <button class="main" type="submit" disabled={text.trim().length < (working ? 1 : 3) || w.busy}>{working ? 'Send' : program ? `Give to ${program.name}` : 'Give task'}</button></p>
+    <label class="inline follow"><input type="checkbox" class="switch" checked={w.follow} onChange={(e) => w.setFollow(e.currentTarget.checked)} />Follow the agent</label>
+  </form>;
+}

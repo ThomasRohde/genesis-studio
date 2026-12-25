@@ -1,0 +1,7 @@
+/* Rows of the Connections section. */
+.wiring .wide { grid-column: 2 / span 3; min-width: 0; } .wiring button.wide { justify-self: start; }
+.wiring p .link + .link { margin-left: 8px; }
+.wiring .many { align-items: start; } .wiring .many > div { grid-column: 2 / span 3; display: grid; gap: 4px; min-width: 0; }
+.wiring .many p { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+/* The agent changed this value, or the person did, since the round of work began. */
+.work-mark { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--ink); vertical-align: middle; }

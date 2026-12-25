@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+import type { EditStep } from '@genesis/agent/work';
+import { fateOf, linesOf, statusOf } from '../src/ui/work-words.ts';
+
+const now = 10_000_000, round = { at: now - 1000, words: 'x', task: 1, scene: 's', window: 'w' }, base = { round: null, paused: null, status: 'idle' as const, seen: null, listening: 0, tasks: [] };
+describe('what the Agent view says', () => {
+  it('about the agent', () => {
+    const say = (x: object, name: string | null = null): string => statusOf({ ...base, ...x }, name, now).text, task = { n: 1, at: 1, text: 't', about: null };
+    expect(statusOf(null).text).toBe('No connection to the host');
+    expect(say({})).toBe('No agent is connected');
+    expect(say({ listening: 1 }, 'Codex')).toBe('Codex waits for a task');
+    expect(say({ tasks: [task] })).toBe('Your task waits for an agent');
+    expect(say({ round, status: 'working', seen: now })).toBe('The agent works');
+    expect(say({ round, status: 'review' }, 'Claude')).toBe('Claude asks you to look');
+    expect(say({ round: { ...round, at: 0 }, status: 'working', seen: now - 600_000 }, 'Claude')).toBe('No sign of Claude for 10 minutes');
+    expect(say({ round, paused: now })).toMatch(/^Paused by you at/);
+  });
+  it('about a step', () => {
+    const step: EditStep = { n: 1, at: 1, why: 'w', agent: 'a', kind: 'edit', state: 'done', changes: [{ place: 'gear', was: null, now: { generator: 'g@1' } }, { place: 'gear.teeth', was: null, now: { value: 3 } }, { place: '~grade.bloom', was: 0.1, now: 0.2 }] };
+    const lines = linesOf(step, () => undefined);
+    expect(lines).toHaveLength(2); expect(lines[1]).toContain('0.1 to 0.2');
+    expect(fateOf(step)).toBe(''); expect(fateOf({ state: 'undone' })).toBe('You took this back.');
+  });
+});

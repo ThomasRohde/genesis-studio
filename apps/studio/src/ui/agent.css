@@ -1,0 +1,30 @@
+/* The Agent view is read like a log: time on the left edge, words in the middle, and one decision at the bottom. */
+.agent-view { height: 100%; display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+.lamp { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--track); }
+.lamp.on { background: var(--ink); } .lamp.wait { background: var(--alarm); }
+.agent-kind { display: flex; gap: 6px; padding: 8px 12px 0; } .agent-kind button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.agent-head { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 8px 12px; } .agent-head p { flex: 1; display: flex; align-items: center; gap: 8px; }
+.agent-empty { padding: 12px; }
+.agent-log { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 16px; overflow-wrap: anywhere; }
+.agent-log section { margin-bottom: 18px; } .agent-log section > h3 { margin-bottom: 4px; }
+.agent-task h3 { font-size: 15px; line-height: 1.35; white-space: pre-line; } .agent-task p { color: var(--quiet); }
+.agent-log > ol > li { position: relative; padding: 9px 0 9px 46px; border-top: 1px solid var(--line); }
+.agent-log time { position: absolute; left: 0; top: 10px; color: var(--quiet); font-size: 12px; }
+.step p .link, .step li .link { height: auto; padding: 0; background: none; text-align: left; font: inherit; color: inherit; } .step .link:hover { background: none; text-decoration: underline; }
+.step ul { color: var(--quiet); font-size: 12px; } .step .more { height: auto; padding: 0; background: none; color: var(--quiet); font-size: 12px; text-decoration: underline; }
+.step .back { margin-top: 6px; height: 22px; padding: 0 8px; font-size: 12px; }
+.step.undone p, .step.rejected p, .step.undone ul, .step.rejected ul { text-decoration: line-through; color: var(--quiet); }
+.step .picture { display: block; width: 100%; height: auto; margin-top: 6px; padding: 0; background: var(--surround); } .step img { display: block; width: 100%; }
+.agent-large { display: block; max-width: min(1200px, 86vw); max-height: 70vh; margin: 0 auto 12px; }
+.note { background: #323232; margin: 0 -12px; padding-left: 58px !important; padding-right: 12px !important; } .note time { left: 12px; } .note p { white-space: pre-line; }
+.note blockquote { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--track); }
+.agent-yours li, .agent-tasks li { display: flex; align-items: center; gap: 8px; padding: 4px 0; } .agent-yours li span, .agent-tasks li p { flex: 1; } .agent-yours li small { display: block; }
+.agent-past li { padding: 5px 0; } .agent-past p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .agent-past small { display: block; }
+.agent-message { padding: 8px 12px; color: var(--alarm); }
+.agent-decide { padding: 10px 12px; border-top: 1px solid var(--line); } .agent-decide > p:first-child:not(.actions) { margin-bottom: 8px; max-height: 30vh; overflow-y: auto; white-space: pre-line; } .agent-decide .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.agent-decide.review { background: #343434; }
+.agent-composer { padding: 10px 12px 12px; border-top: 1px solid var(--line); } .agent-composer textarea { display: block; width: 100%; height: auto; min-height: 58px; resize: vertical; padding: 6px 8px; }
+.agent-composer > p { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; } .agent-composer .inline { margin: 0; min-width: 0; }
+.agent-lamp { display: flex; align-items: center; gap: 8px; } .agent-lamp[aria-pressed=true] .lamp.on { background: #1a1a1a; }
+.agent-view > .sound-agent { flex: 1; min-height: 0; }
+.agent-start { padding: 10px 12px 0; border-top: 1px solid var(--line); } .agent-start + .agent-composer { border-top: 0; }
