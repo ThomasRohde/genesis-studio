@@ -2,6 +2,7 @@ import { createRandom, defineGenerator, mix, p, xform, smoothstep, type AreaLigh
 import { mergeMeshes, tube } from '@genesis/geometry';
 import { fixed, UNIT_SPHERE } from '../instances.ts';
 import { DAY, eruption, filling, flash, MOON, night, STRIKES, sunColour, sunDirection, type Strike } from './day.ts';
+import { skyMoments } from './moments.ts';
 
 const far = (d: Vec3, k: number): Vec3 => [d[0] * k, d[1] * k, d[2] * k];
 const times = (c: Vec3, k: number): Vec3 => [c[0] * k, c[1] * k, c[2] * k];
@@ -40,7 +41,7 @@ fn world_dome(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
 }` };
 
 export const sky = defineGenerator({
-  id: 'world.sky', version: '1.0.0', category: 'lighting',
+  id: 'world.sky', version: '1.1.0', category: 'lighting',
   title: 'Day and night of a small world', summary: 'Sun, sky, moon, the glare of the crater and volcanic lightning, all led by one clock that runs from 0 to 24.',
   notes: 'Lights stand still while a node is cooked, so give `clock` a straight track from 0 to 24 over the scene. The node then cooks again for every frame, which takes well under a millisecond.',
   tags: ['light', 'sun', 'moon', 'lightning'], temporal: 'static', cost: { cookMs: 1 },
@@ -52,8 +53,8 @@ export const sky = defineGenerator({
     peak: p.float(40, { min: 0, max: 100, group: 'Fire', description: 'Height of the crater.' }),
   },
   examples: { night: { clock: 14.9 }, dawn: { clock: 19.6 } },
-  inputs: {}, outputs: { scene: { type: 'scene' } },
-  cook({ params: q }) {
+  inputs: {}, outputs: { scene: { type: 'scene' }, events: { type: 'events', description: 'Lightning, sunset and sunrise.' } },
+  cook({ params: q, context }) {
     const t = q.clock, dir = sunDirection(t), dark = night(t), c = sunColour(t), lights: AreaLight[] = [], instances: InstanceSet[] = [];
     const disc = (name: string, position: Vec3, target: Vec3, size: number, radiance: Vec3, falloff = 0, spread?: number): void => { if (Math.max(...radiance) > 1e-5) lights.push({ name, shape: 'disc', position, target, size: [size, size], radiance, falloff, visible: false, ...(spread ? { spread } : {}) }); };
     const width = 2 * 900 * Math.tan((q.sunSize * Math.PI) / 360), solid = Math.PI * Math.tan((q.sunSize * Math.PI) / 360) ** 2;
@@ -73,6 +74,6 @@ export const sky = defineGenerator({
     const day = smoothstep(-0.04, 0.42, dir[1]), dusk = Math.exp(-((((Math.asin(dir[1]) * 180) / Math.PI - 3) / 8) ** 2));
     const dome: Material = { name: 'sky', baseColor: [0, 0, 0], metallic: 0, roughness: 1, unlit: true, finish: { program: DOME, a: [dir[0], dir[1], dir[2], day * q.dome], b: [dusk * q.dome, q.space * (1 - 0.85 * day), t > 14 ? 1 : 0, 0] } };
     instances.push(fixed('dome', UNIT_SPHERE, dome, [xform().scale(3000)]));
-    return { outputs: { scene: { kind: 'scene', instances, lights, environment: { wgsl: 'fn environment(d: vec3f) -> vec3f { return vec3f(0.0); }' } } } };
+    return { outputs: { scene: { kind: 'scene', instances, lights, environment: { wgsl: 'fn environment(d: vec3f) -> vec3f { return vec3f(0.0); }' } }, events: skyMoments(context.duration) } };
   },
 });

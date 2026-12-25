@@ -6,9 +6,10 @@ import { sky } from './sky.ts';
 import { dayRing } from './ring.ts';
 import { weather } from './weather.ts';
 import { bombs } from './bombs.ts';
+import { landMoments } from './moments.ts';
 
 export const land = defineGenerator({
-  id: 'world.land', version: '1.0.0', category: 'world',
+  id: 'world.land', version: '1.1.0', category: 'world',
   title: 'Eroded volcanic land',
   summary: 'Grows a round island: uplift and rivers carve old mountains, a young volcano rises between them, and lava finds its way to the sea.',
   notes: 'Runs on the processor. Every other world generator reads its result, so one seed gives one consistent world.',
@@ -21,8 +22,8 @@ export const land = defineGenerator({
     peak: p.float(40, { min: 15, max: 60, group: 'Volcano' }), crater: p.float(4.6, { min: 2, max: 9, group: 'Volcano' }),
     flowA: p.float(-160, { min: -360, max: 360, unit: '°', group: 'Volcano', description: 'Azimuth at which the first stream leaves the crater.' }), flowB: p.float(-12, { min: -360, max: 360, unit: '°', group: 'Volcano' }),
   },
-  inputs: {}, outputs: { land: { type: 'land' } },
-  cook: ({ params: q }) => ({ outputs: { land: growLand({ seed: q.seed, cells: q.detail, radius: q.radius, wedge: q.wedge, coast: q.coast, seaDepth: q.seaDepth, peak: q.peak, crater: q.crater, flows: [q.flowA, q.flowB] }) } }),
+  inputs: {}, outputs: { land: { type: 'land' }, events: { type: 'events', description: 'What the ground does in one day: melt, eruption, lava in the sea, steam and rain.' } },
+  cook: ({ params: q, context }) => { const land = growLand({ seed: q.seed, cells: q.detail, radius: q.radius, wedge: q.wedge, coast: q.coast, seaDepth: q.seaDepth, peak: q.peak, crater: q.crater, flows: [q.flowA, q.flowB] }); return { outputs: { land, events: landMoments(land, context.duration, `rain ${context.random.seed}`) } }; },
 });
 
 export { island, forest, sky, dayRing, weather, bombs };

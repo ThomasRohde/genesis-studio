@@ -1,18 +1,19 @@
-import { defineGenerator, p, xform, type Material } from '@genesis/sdk';
+import { defineGenerator, p, xform, type Material, type Vec3 } from '@genesis/sdk';
 import { extrude, lathe, tube } from '@genesis/geometry';
 import { fixed, moving, UNIT_SPHERE } from '../instances.ts';
 import { metals, F0 } from '../surface/metals.ts';
 import { DAY, night, sunDirection, wrapDay } from './day.ts';
+import { hourMoments } from './moments.ts';
 
 export const dayRing = defineGenerator({
-  id: 'world.day-ring', version: '1.0.0', category: 'world',
+  id: 'world.day-ring', version: '1.1.0', category: 'world',
   title: 'Ring of the hours', summary: 'A turned bronze ring with 24 marks that carries a small round world. A bead runs around it once a day and stands where the sun stands.',
   tags: ['bronze', 'clock', 'orrery'], temporal: 'closed-form', cost: { cookMs: 20, triangles: 9000, instances: 30 },
   params: {
     radius: p.float(109, { min: 20, max: 300, group: 'Ring' }), width: p.float(5, { min: 1, max: 20, group: 'Ring' }), height: p.float(-9, { min: -100, max: 50, group: 'Ring' }),
     bead: p.float(1.5, { min: 0.2, max: 8, group: 'Bead' }), glow: p.float(5, { min: 0, max: 60, group: 'Bead' }), carriers: p.int(3, { min: 0, max: 8, group: 'Ring', description: 'Curved arms from the ring to the foot of the world.' }), foot: p.float(-54, { min: -120, max: 0, group: 'Ring' }), inner: p.float(100, { min: 10, max: 280, group: 'Ring', description: 'Radius of the world that it carries.' }),
   },
-  inputs: {}, outputs: { scene: { type: 'scene' } },
+  inputs: {}, outputs: { scene: { type: 'scene' }, events: { type: 'events', description: 'The hours that the bead of the sun passes.' } },
   cook({ params: q, context }) {
     const R = q.radius, w = q.width / 2, t = q.width * 0.2, b = 0.35, dark: Material = { ...metals.darkSteel, name: 'dark bronze', baseColor: [0.2, 0.13, 0.08], roughness: 0.34, anisotropy: 0.3 };
     const ring = lathe([[R - w + b, -t], [R + w - b, -t], [R + w, -t + b], [R + w, t - b], [R + w - b, t], [R + 0.5, t], [R + 0.3, t - 0.4], [R - 0.3, t - 0.4], [R - 0.5, t], [R - w + b, t], [R - w, t - b], [R - w, -t + b], [R - w + b, -t]], 360, 0.5);
@@ -30,6 +31,7 @@ export const dayRing = defineGenerator({
       }),
     ];
     if (q.carriers > 0) instances.splice(3, 0, fixed('carriers', arm, dark, Array.from({ length: q.carriers }, (_, i) => xform().rotateY(((i + 0.25) / q.carriers) * Math.PI * 2))));
-    return { outputs: { scene: { kind: 'scene', lights: [], instances } } };
+    const bead = (time: number): Vec3 => { const [x, , z] = sunDirection((time * DAY) / context.duration), l = Math.hypot(x, z); return [(x / l) * R, q.height + t, (z / l) * R]; };
+    return { outputs: { scene: { kind: 'scene', lights: [], instances }, events: hourMoments(bead, context.duration) } };
   },
 });
