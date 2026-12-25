@@ -10,5 +10,5 @@ export default defineScene({
   ],
   output: [ref('room', 'scene')],
   shots: [{ id: 'main', start: 0, end: 8, camera: ref('camera', 'camera') }],
-  grade: { exposure: 0.3, contrast: 1.18, bloom: 0.06, vignette: 0.12, grain: 0 },
+  grade: { exposure: 0.3, contrast: 1.18, bloom: 0.06, vignette: 0.12, grain: 0, paint: 1 },
 });

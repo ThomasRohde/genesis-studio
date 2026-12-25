@@ -43,6 +43,10 @@ export interface Grade {
   readonly bloom: number;
   readonly vignette: number;
   readonly grain: number;
+  /** 0 … 1. Paints the finished picture again with layers of brush strokes. Off without it. */
+  readonly paint?: number;
+  /** Size of the brushes. 1 suits a room or a landscape, less a picture full of small things. */
+  readonly brush?: number;
 }
 export const DEFAULT_GRADE: Grade = { exposure: 0, contrast: 1, saturation: 1, temperature: 0, bloom: 0.04, vignette: 0.2, grain: 0.012 };
 

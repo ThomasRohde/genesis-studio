@@ -9,7 +9,7 @@ const SLOTS = 512, SETS = 3, KEPT = 240;
 interface Reader { readonly set: GPUQuerySet; readonly raw: GPUBuffer; readonly staging: GPUBuffer; busy: boolean }
 
 /** Passes in words for a person. */
-export const NAMES: Record<string, string> = { pathtracer: 'Path tracing', photons: 'Light beams', 'photon merge': 'Light beams: gather', guides: 'Denoise: guides', resolve: 'Denoise: resolve', atrous: 'Denoise: filter', 'to-texture': 'Denoise: copy', 'bloom down': 'Bloom, down', 'bloom up': 'Bloom, up', grade: 'Tone and grade', 'guide look': 'Data look', present: 'Copy to the window' };
+export const NAMES: Record<string, string> = { pathtracer: 'Path tracing', photons: 'Light beams', 'photon merge': 'Light beams: gather', guides: 'Denoise: guides', resolve: 'Denoise: resolve', atrous: 'Denoise: filter', 'to-texture': 'Denoise: copy', 'bloom down': 'Bloom, down', 'bloom up': 'Bloom, up', grade: 'Tone and grade', 'grade to paint': 'Tone and grade', 'paint blur': 'Brush: soften', 'paint strokes': 'Brush: strokes', 'paint slope': 'Brush: directions', 'paint hang': 'Brush: relief', 'guide look': 'Data look', present: 'Copy to the window' };
 export const nameOf = (n: string): string => NAMES[n] ?? (/^renderPipeline|^renderContext|^NodeMaterial/i.test(n) ? 'Preview drawing' : n);
 
 export class Profiler {

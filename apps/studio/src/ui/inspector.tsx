@@ -10,8 +10,10 @@ import { connect, film, isShown, listOf, mayBeEmpty, nameOf, readyMaterial, reti
 
 const GRADE: Record<keyof Grade, { label: string; min: number; max: number }> = {
   exposure: { label: 'Exposure', min: -4, max: 4 }, contrast: { label: 'Contrast', min: 0.6, max: 1.8 }, saturation: { label: 'Saturation', min: 0, max: 2 }, temperature: { label: 'Warmth', min: -1, max: 1 },
-  bloom: { label: 'Bloom', min: 0, max: 0.4 }, vignette: { label: 'Vignette', min: 0, max: 1.5 }, grain: { label: 'Grain', min: 0, max: 0.08 },
+  bloom: { label: 'Bloom', min: 0, max: 0.4 }, vignette: { label: 'Vignette', min: 0, max: 1.5 }, grain: { label: 'Grain', min: 0, max: 0.08 }, paint: { label: 'Painted', min: 0, max: 1 }, brush: { label: 'Brush size', min: 0.3, max: 3 },
 };
+/** What the picture does when a scene says nothing about a value. */
+const PLAIN: Record<keyof Grade, number> = { paint: 0, brush: 1, ...DEFAULT_GRADE };
 const RATES = [24, 25, 30, 50, 60];
 /** Length, frame rate and loop of the scene. */
 function Time({ s }: { s: Session }): JSX.Element {
@@ -64,7 +66,7 @@ export function Inspector({ session }: { session: Session }): JSX.Element {
   const s = useSession(session);
   const n = s.document.nodes.find((x) => x.id === s.selected);
   if (!n) return <div class="inspector"><section><h2>{s.document.title}</h2>{s.document.description && <p class="summary">{s.document.description}</p>}</section>
-    <section><h3>Picture grade</h3>{(Object.keys(GRADE) as (keyof Grade)[]).map((k) => { const g = GRADE[k]; return <div class={`row${s.document.grade[k] !== DEFAULT_GRADE[k] ? ' changed' : ''}`} key={k}><span onDblClick={() => s.edit([{ op: 'set-grade', value: { [k]: DEFAULT_GRADE[k] } }])}>{g.label}</span><Control def={{ type: 'float', default: DEFAULT_GRADE[k], min: g.min, max: g.max }} value={s.document.grade[k]} label={g.label} onChange={(v) => s.edit([{ op: 'set-grade', value: { [k]: v as number } }])} /></div>; })}</section>
+    <section><h3>Picture grade</h3>{(Object.keys(GRADE) as (keyof Grade)[]).map((k) => { const g = GRADE[k]; return <div class={`row${(s.document.grade[k] ?? PLAIN[k]) !== PLAIN[k] ? ' changed' : ''}`} key={k}><span onDblClick={() => s.edit([{ op: 'set-grade', value: { [k]: PLAIN[k] } }])}>{g.label}</span><Control def={{ type: 'float', default: PLAIN[k], min: g.min, max: g.max }} value={s.document.grade[k] ?? PLAIN[k]} label={g.label} onChange={(v) => s.edit([{ op: 'set-grade', value: { [k]: v as number } }])} /></div>; })}</section>
     <Time s={s} /></div>;
   const g = s.generatorOf(n), values = resolveParams(g.params, n.params ?? {}).values as Record<string, unknown>;
   const groups = new Map<string, [string, ParamDef][]>();

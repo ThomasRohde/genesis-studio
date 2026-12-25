@@ -66,7 +66,7 @@ export function backEdits(changes: readonly Change[]): SceneEdit[] {
 }
 
 // ---------------------------------------------------------------- words
-const GRADE_NAMES: Record<string, string> = { exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temperature: 'Warmth', bloom: 'Bloom', vignette: 'Vignette', grain: 'Grain' };
+const GRADE_NAMES: Record<string, string> = { exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temperature: 'Warmth', bloom: 'Bloom', vignette: 'Vignette', grain: 'Grain', paint: 'Painted', brush: 'Brush size' };
 const SCENE_NAMES: Record<string, string> = { name: 'File name', title: 'Title', description: 'Description', seed: 'Scene seed', duration: 'Length', fps: 'Frames per second', loop: 'Loop', shutter: 'Shutter', metresPerUnit: 'Scale', aspect: 'Format' };
 const words = (name: string): string => name.replace(/([A-Z])/g, (c) => ` ${c.toLowerCase()}`).replace(/^./, (c) => c.toUpperCase());
 /** Name of a place for a person. `labels` gives the names of nodes, also of those that are gone. */
