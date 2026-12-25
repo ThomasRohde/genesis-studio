@@ -2,12 +2,34 @@
 
 Procedural graphics and cinematic production on WebGPU, for people and coding agents. Everything is code. Nothing is imported.
 
-Needs Node 24 or newer, pnpm, Chrome with WebGPU, and ffmpeg for video.
+## What you need
+- Node 24 or newer
+- pnpm 11 (`npm install -g pnpm@11`)
+- Chrome with WebGPU, and a real graphics card. There is no fallback without WebGPU. If Chrome is not in its usual place, set `GENESIS_CHROME` to its program file.
+- ffmpeg on the path, only for video
 
+It is developed and tested on Windows 11.
+
+## Start
 ```
+git clone https://github.com/ThomasRohde/genesis-studio.git
+cd genesis-studio
 pnpm install
-pnpm genesis host.status     # prints the address of the studio
+pnpm check                   # types and tests, without the graphics card, in about a minute
+pnpm genesis studio.open     # opens the studio in its own window
+```
+
+Render a picture. It is saved in `out/`, which is not part of the repository:
+```
 pnpm genesis render.frame --scene perpetual-machine --samples 128 --out out/hero.png
 ```
 
-[Contracts](docs/contracts.md) · [Architecture](docs/architecture.md) · [Decisions](docs/adr/0001-foundations.md) · [Roadmap](docs/roadmap.md) · [Guide for agents](AGENTS.md)
+The first `pnpm genesis` command that needs it starts a render host in the background. The host stops by itself after 30 idle minutes, and `pnpm genesis host.stop` stops it at once. If something does not start, look in `.genesis/dev/host.log`.
+
+## Find your way
+- `pnpm genesis --help` lists all commands, and `pnpm genesis <command> --help` shows the arguments of one.
+- `pnpm genesis scene.list` lists the scenes. Their code is in `scenes/`.
+- `pnpm genesis host.status` shows the address of the studio, the graphics card and the running jobs.
+- `node tools/quality.ts` checks pictures, physics and speed on the graphics card. See [Quality checks](tools/README.md).
+
+[Contracts](docs/contracts.md) · [Architecture](docs/architecture.md) · [Decisions](docs/adr) · [Evaluations](docs/evaluations) · [Roadmap](docs/roadmap.md) · [Guide for agents](AGENTS.md)
