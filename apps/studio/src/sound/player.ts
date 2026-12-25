@@ -19,6 +19,8 @@ export class Player {
     if (!buffer) { buffer = c.createBuffer(2, pcm.left.length, RATE); buffer.copyToChannel(pcm.left, 0); buffer.copyToChannel(pcm.right, 1); this.buffers.set(pcm, buffer); }
     const source = c.createBufferSource(), gain = c.createGain(), at = c.currentTime + 0.005, duration = pcm.left.length / RATE;
     source.buffer = buffer; source.loop = true; source.connect(gain).connect(c.destination);
+    // The value before the first event counts for one sample, because no sample lies exactly at `at`. That one would be a click.
+    gain.gain.value = 0;
     gain.gain.setValueAtTime(0, at); gain.gain.linearRampToValueAtTime(1, at + FADE);
     source.start(at, placeIn(from, 0, duration));
     this.stop();

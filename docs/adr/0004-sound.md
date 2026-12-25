@@ -14,6 +14,7 @@ Date: 2026-12-24. Status: accepted. The architecture owner agreed to the contrac
 | 8 | A camera may report events, such as the halls that it passes. A mix with `scales: true` measures distance by what the camera looks at in that moment | The Infinite Cathedral shrinks to a third in one round, and its sound still closes exactly | The levels of two such moments can no longer be compared in metres |
 | 9 | A simulation that needs the graphics card gets a voice: a second generator with the same parameters that tells the events without simulating (`simulation.colony-voice`). The sound worker puts it in its place | Sound code never gets the card. The rules of the colony decide by drawn numbers, so many of its events are known without a single body | What only the bodies know, such as where a front really runs, is not heard. The light of the whole colony is an estimate |
 | 10 | A film that does not loop goes to silence in its last 0.3 seconds | Something may still ring when the picture stops, and a cut there is a click | A sound cannot be held into the last frame |
+| 11 | A scene that plays slower than real time is silent (`silence.ts`). The sound goes after 0.25 seconds and comes back after one quick second, at the place of the picture. A scene that falls behind again within 10 seconds waits twice as long each time, up to 16 seconds | Single slow pictures are common. Following each of them would tear holes into the sound | After a slow moment the picture runs without sound for at least a second |
 
 ## Rules of the work
 

@@ -5,6 +5,7 @@ import { networkOf, partsOf, planOf, stageOf, type AnyPart, type Network, type N
 import type { Session } from '../ui/session.ts';
 import { Player } from './player.ts';
 import type { Answer, Asked, Rendered } from './render.worker.ts';
+import { Silence } from './silence.ts';
 import { brokenTrack, onTracks, trackOf } from './tracks.ts';
 import { digits } from './words.ts';
 
@@ -58,6 +59,9 @@ export class Room {
   /** An answer of the host is on its way. */
   busy = false;
   private readonly player = new Player();
+  private readonly silence = new Silence();
+  /** The scene has drawn a picture since it began to play. Before that nobody knows whether it is quick enough. */
+  private seen = false;
   private worker: Worker | null = null;
   private asked: { id: number; key: string; plan: Plan } | null = null;
   private count = 0;
@@ -92,7 +96,7 @@ export class Room {
     if (name !== this.scene) {
       for (const f of s.changes.keys()) if (f.startsWith(`scenes/sound/${this.scene}/`)) s.mark(f, []);
       Object.assign(this, { scene: name, view: null, offline: null, track: null, network: null, stage: null, staged: null, moving: null, problem: null, picked: null, sound: null, follow: true, side: 'now', solo: false, drag: null, saved: null, message: null, beforeOf: null, trial: null, fresh: false });
-      this.plans.before = this.plans.now = null; this.renders.clear();
+      this.plans.before = this.plans.now = null; this.renders.clear(); this.silence.forget(); this.seen = false;
       this.recode(); void this.refresh();
     }
     if (s.codeAt !== this.line) { this.line = s.codeAt; if (s.codeAt) this.fromCode(s.codeAt.file, s.codeAt.line); }
@@ -277,7 +281,7 @@ export class Room {
     this.trial = performance.now() + TRIAL_MS; this.s.set({ playing: true });
   }
   private sync(): void {
-    const { s, player } = this, want = s.playing && this.heard && this.open && !s.behind ? this.playing : null;
+    const { s, player } = this, want = s.playing && this.seen && !this.silent && this.heard && this.open ? this.playing : null;
     if (!want) { player.stop(); if (s.clock === this.lead) s.clock = null; return; }
     if (player.playing !== want) { player.play(want, s.time); this.led = null; }
     s.clock = this.lead;
@@ -291,9 +295,10 @@ export class Room {
     return (this.led = t);
   };
   /** A scene that plays slower than real time is silent. Led by the sound, it would have to leap further with every picture. */
-  private quiet = false;
+  get silent(): boolean { return this.silence.on; }
   private tick(): void {
-    if (this.s.behind !== this.quiet) { this.quiet = this.s.behind; this.sync(); this.tell(); }
+    const { playing } = this.s, was = this.silent, now = this.silence.tick(performance.now(), playing, this.s.behind);
+    if (playing !== this.seen || now !== was) { this.seen = playing; this.sync(); this.tell(); }
     if (!this.open) { this.sync(); return; }
     this.watch();
     if (this.trial !== null && !this.s.playing) this.trial = null;
