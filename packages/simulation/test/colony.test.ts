@@ -4,6 +4,7 @@ import { validateDocument } from '@genesis/runtime';
 import { COLONY_FIELDS } from '../src/colony.wgsl.ts';
 import { colony } from '../src/index.ts';
 import emergence from '../../../scenes/emergence.scene.ts';
+import litHeart from '../../../scenes/emergence-lit-heart.scene.ts';
 
 describe('colony', () => {
   it('fits its step uniforms into one slot of 256 bytes and names each field once', () => {
@@ -16,7 +17,7 @@ describe('colony', () => {
   });
 });
 
-describe('Emergence', () => {
+describe.each([['Emergence', emergence], ['Emergence, the lit heart', litHeart]] as const)('%s', (_, emergence) => {
   it('is a valid document', () => expect(validateDocument(emergence, createLibrary())).toEqual([]));
   it('covers every moment with exactly one shot', () => {
     const shots = [...emergence.shots].sort((a, b) => a.start - b.start);

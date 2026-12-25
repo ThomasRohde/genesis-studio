@@ -39,7 +39,7 @@ function shellDistance(p: Vec3, radius: number, lobes: number): number {
  */
 export function colonyMoments(live: Live, c: ColonyShape): EventsValue {
   const { radius, duration, centre } = c, half = radius * 1.35, dt = 1 / c.stepsPerSecond, zones = Math.ceil(c.grid / ZONE);
-  const v = Object.fromEntries(['speed', 'align', 'trail', 'chemistry', 'inoculate', 'shells', 'shellWidth', 'lobes', 'period', 'threshold', 'spark', 'flash', 'shine'].map((k) => [k, live(k)])) as Record<string, (t: number) => number>;
+  const v = Object.fromEntries(['speed', 'align', 'trail', 'chemistry', 'inoculate', 'shells', 'shellWidth', 'lobes', 'period', 'threshold', 'spark', 'flash', 'shine', 'attack'].map((k) => [k, live(k)])) as Record<string, (t: number) => number>;
 
   const sparks = (): ColonyMoment[] => {
     const out: ColonyMoment[] = [], places: { key: number; at: Vec3; far: number }[] = [];
@@ -62,14 +62,14 @@ export function colonyMoments(live: Live, c: ColonyShape): EventsValue {
     if (light) return light;
     const n = Math.ceil(duration / dt) + 1, out = new Float32Array(n), ages = Array.from({ length: AGES }, (_, i) => (i / AGES) * v['period'](0));
     for (let i = 0; i < n; i++) {
-      const t = i * dt, period = v['period'](t), wait = 5 * v['threshold'](t), flash = v['flash'](t), shine = v['shine'](t);
+      const t = i * dt, period = v['period'](t), wait = 5 * v['threshold'](t), flash = v['flash'](t), shine = v['shine'](t), attack = v['attack'](t);
       let sum = 0;
       for (let k = 0; k < AGES; k++) {
         ages[k] += dt;
         // The waits differ, so the ages stay spread out as they are among fronts that run through each other.
         if (ages[k] > period + wait * 2 * ((k * 0.618034 + i * 0.0017) % 1) && v['spark'](t) > 0) ages[k] = 0;
         const since = ages[k] / period;
-        if (since < 1) sum += (shine * Math.min(1, since / 0.05) * Math.exp(-since * flash)) ** 2;
+        if (since < 1) sum += (shine * Math.min(1, since / attack) * Math.exp(-since * flash)) ** 2;
       }
       out[i] = sum / AGES;
     }

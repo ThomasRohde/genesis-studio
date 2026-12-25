@@ -51,6 +51,23 @@ Scores of version 6: composition 6, lighting and materials 7, motion 6, geometri
 
 Two faults outside this scene were found on the way and corrected: a grid at every second pixel in blurred areas (a26604e), and stills that showed an old state of a simulation after an edit (1f2826a). In version 5, the grid check finds nothing in 60 of the 840 frames. `inspectCamera` finds no jolts, after the camera keys went from 2 or 4 per second to 8. It still warns that the picture moves up to 0.33 widths per second at the start and 0.24 at 22.5 s, which can judder at 24 frames per second. Version 6 has the same results: no grid in 60 of 912 frames, no jolts, and the same warning (0.33 at the start, 0.27 at 22.5 s).
 
+## Thomas chose the first film
+
+On 2026-12-25 Thomas accepted the film of round 4, and work on version 7 stopped. So `scenes/emergence.scene.ts` is the scene of that film again (c33ed58), and `emergence-vertical` follows it. Version 6 stays as `emergence-lit-heart`.
+
+The code has changed since the film. From reading the differences between c33ed58 and today:
+
+| Part | Then | Now | What the scene does |
+|---|---|---|---|
+| Sparks | Whole cubes of six grid cells | Ragged balls, about a tenth of the volume, at the same places and times | `sparkSize: 6` fills the whole cube again. Smaller sparks may start fewer fronts |
+| Rise of the light | 0.05 of the time to recover | 0.09 | `attack: 0.05` |
+| Torch | Did not exist | Off unless a scene uses it | Nothing |
+| Bodies, veins, chemistry, seed, lights, cameras | | Unchanged | Nothing |
+| Path tracer | | New features that this scene does not use | Nothing |
+| Denoiser | Left white specks in blurred areas | Compares light over the blur disc of the lens, and has one more fine pass | The picture has less speckle and may be a little softer in blurred areas. This difference stays |
+
+So the bodies and the light should be those of the film, square patches in the glow at 12 s included, and only the noise should differ. This is expected from the code. Stills have not been compared with the film yet, and the changed vertical cameras (`dust` and `veins`) have not been looked at.
+
 ## Performance
 
 RTX 4060 Laptop, shared with other work and held back by heat, so these are not best cases.

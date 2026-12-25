@@ -10,7 +10,7 @@ const reference = (x: number, y: number, z: number): number => {
   mix(); for (let i = 0; i < 3; i++) v[i] ^= v[i] >> 16n; mix();
   return Number(v[0] >> 8n) / 16777216;
 };
-const usual: Record<string, number> = { speed: 20, align: 1, trail: 0, chemistry: 0, inoculate: 0, shells: 0, shellWidth: 11.5, lobes: 0.09, period: 1.4, threshold: 0.12, spark: 0.0004, flash: 7, shine: 1 };
+const usual: Record<string, number> = { speed: 20, align: 1, trail: 0, chemistry: 0, inoculate: 0, shells: 0, shellWidth: 11.5, lobes: 0.09, period: 1.4, threshold: 0.12, spark: 0.0004, flash: 7, shine: 1, attack: 0.05 };
 const make = (own: Record<string, (t: number) => number> = {}) => colonyMoments((k) => own[k] ?? (() => usual[k]), { radius: 95, grid: 192, stepsPerSecond: 60, seed: 12345, duration: 12, centre: [0, 0, 0] }).streams;
 const told = (s: ReturnType<typeof make>, name: string): readonly ColonyMoment[] => { const x = s[name]; if (x.kind !== 'contacts') throw new Error(name); return x.events() as readonly ColonyMoment[]; };
 

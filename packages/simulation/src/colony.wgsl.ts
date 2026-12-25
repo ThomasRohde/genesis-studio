@@ -3,7 +3,7 @@ import { BODY_WGSL } from './cloud.ts';
 /** Per-step uniform. The TypeScript side writes the fields in this order, see COLONY_FIELDS. */
 export const COLONY_FIELDS = [
   'dt', 'time', 'half', 'radius', 'speed', 'turn', 'reach', 'spread', 'trail', 'align', 'chemistry', 'level', 'pressure', 'packing', 'wander', 'wander_scale',
-  'swirl', 'hold', 'deposit', 'decay', 'feed', 'kill', 'inoculate', 'period', 'threshold', 'spark', 'body', 'per_cell', 'sharpness', 'flash', 'gather', 'shine', 'shells', 'shell_width', 'lobes', 'coarse', 'torch', 'torch_x', 'torch_y', 'torch_z',
+  'swirl', 'hold', 'deposit', 'decay', 'feed', 'kill', 'inoculate', 'period', 'threshold', 'spark', 'body', 'per_cell', 'sharpness', 'flash', 'gather', 'shine', 'shells', 'shell_width', 'lobes', 'coarse', 'torch', 'torch_x', 'torch_y', 'torch_z', 'attack', 'spark_size',
 ] as const;
 
 const HEAD = /* wgsl */ `
@@ -108,7 +108,7 @@ fn slope(t: texture_3d<f32>, c: vec3f, pick: vec4f) -> vec3f {
   // The zones form a lattice, but what lights up in one is a ragged ball somewhere inside it, so no straight edge ever shows.
   let q = at(s.p) * f32(u.grid) / 6.0; let zone = vec3u(q);
   let luck = hash3(vec3u(zone.x + zone.y * 512u + zone.z * 262144u, u.seed + 7u, u.step / 4u)); let spot = hash3(vec3u(bitcast<u32>(luck.x), zone.x, zone.y + zone.z * 512u));
-  let spark = luck.x < u.spark * u.dt * 4.0 && distance(q - vec3f(zone), 0.35 + 0.3 * spot) < 0.2 + 0.15 * fract(s.seed * 193.3);
+  let spark = luck.x < u.spark * u.dt * 4.0 && distance(q - vec3f(zone), 0.35 + 0.3 * spot) < u.spark_size * (0.2 + 0.15 * fract(s.seed * 193.3));
   if (s.phase > 0.0) { s.phase += u.dt * mix(0.94, 1.06, fract(s.seed * 57.31)); if (s.phase - 1.0 > u.period) { s.phase = 0.0; } }
   else if (spark || distance(s.p, vec3f(u.torch_x, u.torch_y, u.torch_z)) < u.torch || mark.y > u.threshold * max(mark.w, 0.05)) { s.phase = 1.0; }
   let firing = s.phase > 0.0 && s.phase - 1.0 < 0.1 * u.period;
@@ -190,7 +190,7 @@ ${BODY_WGSL}
   let near = textureSampleLevel(flow, smp, c, 0.0);
   let order = saturate(length(near.xyz) / max(near.a, 1e-3));
   let since = (s.phase - 1.0) / u.period;
-  let light = select(0.0, smoothstep(0.0, 0.09, since) * exp(-max(since, 0.0) * u.flash), s.phase > 0.0);
+  let light = select(0.0, smoothstep(0.0, u.attack, since) * exp(-max(since, 0.0) * u.flash), s.phase > 0.0);
   let rank = fract(s.seed * 91.7);                          // a few bodies are much larger than the rest
   let r = u.body * (0.7 + 0.55 * rank + 1.4 * smoothstep(0.985, 1.0, rank));
   bodies[g.x] = Body(s.p, r, s.h * u.speed * mix(0.65, 1.35, s.seed), pack4x8unorm(vec4f(u.shine * light, order, saturate(textureSampleLevel(chem, smp, c, 0.0).g * 2.0) * smoothstep(0.68, 0.5, length(s.p) / u.radius), rank)));

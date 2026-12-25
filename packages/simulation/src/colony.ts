@@ -68,8 +68,10 @@ export const colony = defineGenerator({
     period: p.float(1.4, { min: 0.05, max: 20, unit: 's', group: light, live: true, description: 'Time a body needs before it can fire again. Longer means more room between the fronts.' }),
     threshold: p.float(0.12, { min: 0.005, max: 0.9, group: light, live: true, description: 'Part of the neighbours that must fire. Higher values slow the fronts down and break them.' }),
     spark: p.float(0.0004, { min: 0, max: 1, unit: '1/s', group: light, live: true, description: 'How often a small patch fires by itself.' }),
+    sparkSize: p.float(1, { min: 0.2, max: 6, group: light, live: true, description: 'Size of a patch that fires by itself. It is a ragged ball inside one cube of a lattice. At 6 it fills the whole cube, straight edges included.' }),
     torch: p.float(0, { min: 0, max: 200, group: light, live: true, description: 'Radius of a ball in which every rested body fires at once. Use it for a front that must start at a chosen moment.' }),
     torchX: p.float(0, { min: -500, max: 500, group: light, live: true }), torchY: p.float(0, { min: -500, max: 500, group: light, live: true }), torchZ: p.float(0, { min: -500, max: 500, group: light, live: true }),
+    attack: p.float(0.09, { min: 0.005, max: 0.5, group: light, live: true, description: 'How softly the light of a body rises, as a part of the time to recover. Smaller gives a front a harder edge.' }),
     flash: p.float(7, { min: 0.5, max: 60, group: light, live: true, description: 'How quickly the light fades after a front.' }),
     shine: p.float(1, { min: 0, max: 1, group: light, live: true, description: 'Fades the light of every body.' }),
     body: p.float(0.36, { min: 0.01, max: 20, group: look, description: 'Typical radius of a body.' }),
@@ -101,7 +103,7 @@ export const colony = defineGenerator({
       const v: Record<(typeof COLONY_FIELDS)[number], number> = {
         dt, time: t, half, radius: q.radius, speed: s.speed(t), turn: s.turn(t), reach: s.reach(t), spread: s.spread(t) * deg, trail: s.trail(t), align: s.align(t), chemistry: s.chemistry(t), level: s.level(t),
         pressure: s.pressure(t), packing: s.packing(t), wander: s.wander(t), wander_scale: s.wanderScale(t), swirl: s.swirl(t), hold: s.hold(t), deposit: s.deposit(t), decay: s.decay(t), feed: s.feed(t), kill: s.kill(t), inoculate: s.inoculate(t),
-        period: s.period(t), threshold: s.threshold(t), spark: s.spark(t), body: q.body, per_cell: n / ((4 / 3) * Math.PI * (q.radius / ((2 * half) / G)) ** 3), sharpness: s.sharpness(t), flash: s.flash(t), gather: s.gather(t), shine: s.shine(t), shells: s.shells(t), shell_width: s.shellWidth(t), lobes: s.lobes(t), coarse: s.coarseness(t), torch: s.torch(t), torch_x: s.torchX(t), torch_y: s.torchY(t), torch_z: s.torchZ(t),
+        period: s.period(t), threshold: s.threshold(t), spark: s.spark(t), body: q.body, per_cell: n / ((4 / 3) * Math.PI * (q.radius / ((2 * half) / G)) ** 3), sharpness: s.sharpness(t), flash: s.flash(t), gather: s.gather(t), shine: s.shine(t), shells: s.shells(t), shell_width: s.shellWidth(t), lobes: s.lobes(t), coarse: s.coarseness(t), torch: s.torch(t), torch_x: s.torchX(t), torch_y: s.torchY(t), torch_z: s.torchZ(t), attack: s.attack(t), spark_size: s.sparkSize(t),
       };
       const data = new ArrayBuffer(16 + COLONY_FIELDS.length * 4);
       new Uint32Array(data).set([n, G, index, seed]);

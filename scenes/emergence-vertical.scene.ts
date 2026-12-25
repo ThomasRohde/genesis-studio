@@ -22,15 +22,11 @@ export default recut(emergence, {
   description: 'Emergence for a tall screen, with cameras of its own.',
   aspect: [9, 16],
   shots: {
-    dust: (start, end) => {
-      const shot = drift('dust', 'Dust', { focalLength: 85, fStop: 4 }, 0, { azimuth: -40, elevation: 4, fill: 3.5, above: 0, focus: -0.5 }, { azimuth: -62, elevation: 10, fill: 0.86, above: 0.1, focus: -0.44 }, AWAY)(start, end);
-      // The first bodies are sharp one by one, as in the wide film. The iris opens as the camera leaves.
-      return { ...shot, tracks: [...shot.tracks!, { node: 'cam-dust', param: 'fStop', keys: [{ t: start, value: 22, ease: 'linear' }, { t: start + 3, value: 5, ease: 'linear' }, { t: end, value: 4 }] }] };
-    },
+    dust: drift('dust', 'Dust', { focalLength: 85, fStop: 4 }, 0, { azimuth: -40, elevation: 4, fill: 1.9, above: 0, focus: -0.49 }, { azimuth: -62, elevation: 10, fill: 0.86, above: 0.1, focus: -0.44 }, AWAY),
     flock: drift('flock', 'Murmuration', { focalLength: 60, fStop: 8 }, 0, { azimuth: -118, elevation: -19, fill: 1.4, above: 0.06, focus: -0.32 }, { azimuth: -92, elevation: -12, fill: 1.55, above: 0.06, focus: -0.32 }),
-    veins: drift('veins', 'Veins', { focalLength: 135, fStop: 8 }, 20, { azimuth: -70, elevation: 2, fill: 2, above: 0.05, focus: -0.37 }, { azimuth: -56, elevation: 6, fill: 2.4, above: 0.05, focus: -0.37 }),
+    veins: drift('veins', 'Veins', { focalLength: 100, fStop: 8 }, 0, { azimuth: -110, elevation: -4, fill: 1.5, above: 0.05, focus: -0.32 }, { azimuth: -86, elevation: 6, fill: 1.9, above: 0.05, focus: -0.32 }),
     claim: drift('claim', 'Growth', { focalLength: 60, fStop: 8 }, 0, { azimuth: -40, elevation: 34, fill: 1.12, above: 0.08, focus: -0.32 }, { azimuth: -72, elevation: 24, fill: 0.98, above: 0.08, focus: -0.34 }),
     light: drift('light', 'Light', { focalLength: 100, fStop: 7 }, 10, { azimuth: -52, elevation: 4, fill: 1.9, above: 0.05, focus: -0.42 }, { azimuth: -78, elevation: 10, fill: 2.25, above: 0.05, focus: -0.42 }),
-    whole: drift('whole', 'Whole', { focalLength: 85, fStop: 4 }, 0, { azimuth: -96, elevation: 2, fill: 1.15, above: 0.08, focus: -0.41 }, { azimuth: -132, elevation: 14, fill: 0.84, above: 0.1, focus: -0.41 }),
+    whole: drift('whole', 'Whole', { focalLength: 85, fStop: 4 }, 0, { azimuth: -96, elevation: 2, fill: 1.15, above: 0.08, focus: -0.41 }, { azimuth: -128, elevation: 14, fill: 0.84, above: 0.1, focus: -0.41 }),
   },
 });
