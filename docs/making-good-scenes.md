@@ -58,8 +58,9 @@ Light decides more than shape. Decide the time and the place first: a grey studi
 - **One main light, from the side or from behind.** Light from the camera makes everything flat. A light behind the subject draws its edge and makes glass, leaves, water and smoke glow.
 - **Warm against cool.** A warm key and a cool sky, or the other way round. Neutral light on neutral things looks like a test.
 - **Dark places are good.** About a third of the picture may be nearly black, but the subject must be readable at a glance.
-- **Metal and glass show what stands around them.** Give them large bright shapes and dark gaps to reflect. Clear glass needs something bright behind it, otherwise it turns grey or black. Thin petals and wings: use `thin` materials.
+- **Metal and glass show what stands around them.** Give them large bright shapes and dark gaps to reflect. Clear glass needs something bright behind it, otherwise it turns grey or black. Wings and soap films: `thin`, with `transmission: 1`.
 - **Air.** A little mist gives distance and lets light beams be seen: `surroundings.mist@1`, or a `medium` of your own. The number of a medium is the share of light lost per scene unit, so 0.0005 is a haze over 1000 units.
+- **Curtains, leaves, petals, paper and lampshades glow** when the light stands behind them. Give their material `translucency` (begin with 0.4), and for open weave a little `openness`, and model them as one surface without thickness. Then the sun draws the window and the folds on the cloth by itself. Do not paint light into a finish: it stands still when the sun moves and ends in hard edges.
 - **Lamps in the picture** need both: a body that glows, and an area light in the same place that lights the things around it.
 - **Tones before colours.** Imagine the picture in grey. It needs three or four clear steps, most of it in one of them, and a small place that is the brightest. The eye goes there, so put the idea there. No large area is pure white or pure black.
 - **Shadows have colour,** from the sky or from the walls near by. Greys lean to warm or cool. A dead grey looks like a computer.
@@ -71,6 +72,7 @@ Light decides more than shape. Decide the time and the place first: a grey studi
 - Colours are linear light. Snow is 0.85, paper 0.7, skin about 0.45, grass 0.08, asphalt 0.04. Nothing is 0 or 1. Pick three colours that belong together, most of them quiet, and one small accent. Strong colour everywhere looks cheap.
 - **Three sizes of detail:** a clear outline, parts, and fine texture. An outline that says at once what it is comes first.
 - Many similar things differ in size, turn, colour and phase. Use `context.random` with a name.
+- **Dust, snow, sparks:** far smaller and fewer than you think. Dust in a room is visible only where the sun meets it. A point that is brighter than the window looks like snow.
 - Things stand on something, hang on something or fly. Let them sink in a little where they touch, so that no gap shows.
 
 ## 6. Movement
@@ -81,12 +83,13 @@ Light decides more than shape. Decide the time and the place first: a grey studi
 - The camera moves slowly and in one direction, 5 to 15° or a gentle push. It never passes through anything: ask `camera.inspect`.
 
 ## 7. Look at it like a stranger
-Render, and look at the picture before you read your own code. Ask in this order:
+Render, and look at the picture before you read your own code. The film strip and the quick preview have simple light: a closed room is pale and blue there, and only a rendered picture is right. Ask in this order:
 1. Would a person who does not know the task say what this is?
 2. What is the first thing that the eye finds? Is it the idea?
 3. Is anything floating, cut through, empty, flickering, black or burnt out? Look closely at one place where parts touch, with a second camera or `edits` of `render.frame`.
 4. Is it still good at other times? `render.sheet` with five times over the whole length, and two pictures a tenth of a second apart.
-5. Would somebody look at it for a minute? What can go, so that the rest gets stronger?
-6. What is the weakest thing in it? Improve that, and look again. Do this at least twice. The first version that works is never the good one.
+5. Look also at the closest view and at the edges of the picture: things that pass through each other, a lamp that shows, a surface that ends too early.
+6. Would somebody look at it for a minute? What can go, so that the rest gets stronger?
+7. What is the weakest thing in it? Improve that, and look again. Do this at least twice. The first version that works is never the good one.
 
 Then show it. Say honestly what is not as good as you wanted.
