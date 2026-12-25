@@ -40,8 +40,10 @@ The types are the contract. This page says what the types cannot.
 |---|---|---|
 | `mesh` | Everything with parts and edges. Up to 16.7 million unique triangles per scene | yes |
 | `sphere` | Exact spheres, never tessellated in the path tracer | tessellated |
-| `implicit` | Signed distance functions in WGSL, marched in object space inside a box | not yet |
-| `traced` | Particle clouds, density grids and anything else that lives in GPU buffers and brings its own ray intersection | not yet |
+| `implicit` | Signed distance functions in WGSL, marched in object space inside a box | yes, marched in the same way |
+| `traced` | Particle clouds, density grids and anything else that lives in GPU buffers and brings its own ray intersection | no |
+
+The preview never leaves out an object in silence. A scene with a traced shape, or with hardly anything beside its implicit shapes, is traced with 24 samples where a preview was asked for (`needsTracing`). Beams of light and haze are named under the picture and in the answer to an agent (`notInPreview`).
 
 A traced shape owns its buffers through `context.scope.own`. The path tracer reads them and never destroys them. It binds 8 storage buffers itself and leaves the rest of `maxStorageBuffersPerShaderStage` (16 on the reference GPU) to traced shapes. More than that is refused with `gpu.limit`.
 

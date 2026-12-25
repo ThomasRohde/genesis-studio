@@ -42,11 +42,17 @@ export function cameraBasis(pose: CameraPose, width: number, metresPerUnit: numb
 
 /**
  * Whether even a moving picture must come from the path tracer, because the raster preview would leave out the subject:
- * a simulation or a landscape that lives in GPU buffers, or implicit shapes with hardly anything beside them.
+ * a simulation or a landscape that lives in GPU buffers, or implicit shapes
+ * with hardly anything beside them, whose look depends on light between their parts.
  */
 export function needsTracing(scene: SceneValue): boolean {
   const all = scene.instances;
   return all.some((s) => s.shape.kind === 'traced') || (all.some((s) => s.shape.kind === 'implicit') && all.every((s) => s.shape.kind === 'implicit' || s.count < 4));
+}
+
+/** What a scene has and its quick preview leaves out, in words for a person, or nothing. Shadows and reflections of things are missing in every preview. */
+export function notInPreview(scene: SceneValue): string {
+  return needsTracing(scene) ? '' : [...(scene.beams?.length ? ['beams of light'] : []), ...(scene.medium ? ['haze'] : [])].join(' and ');
 }
 
 /** Axes of a light: n is the way it faces, u and v span it. */

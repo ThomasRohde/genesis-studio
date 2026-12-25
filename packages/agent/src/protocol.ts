@@ -41,7 +41,7 @@ const picture = {
   width: z.number().int().min(16).max(8192).optional().describe('Pixels. Without a size the picture takes its shape from the scene, and with one side the other follows.'),
   height: z.number().int().min(16).max(8192).optional(),
   samples: z.number().int().min(1).max(65536).default(48).describe('Paths per pixel. 32 for a look, 128 for judging, 256 or more for delivery.'),
-  mode: z.enum(['final', 'preview']).default('final').describe('final is path traced. preview is the real-time look: instant, without shadows, inter-reflections, motion blur or depth of field.'),
+  mode: z.enum(['final', 'preview']).default('final').describe('final is path traced. preview is the real-time look: instant, without shadows, inter-reflections, motion blur or depth of field. It cannot show clouds, water, liquids and scenes made mostly of implicit shapes. Those are traced with 24 samples instead, and the result says so.'),
   denoise: z.number().min(0).max(4).default(2.5).describe('0 is off. Scenes in fog need 3 to 4.'),
   bounces: z.number().int().min(1).max(32).default(7),
 };
@@ -131,6 +131,6 @@ export type CommandInput<N extends CommandName> = z.output<(typeof commands)[N][
 
 /** Page-only call behind every host render. The pixels travel separately over HTTP. */
 export interface PageRender { scene?: string | undefined; /** Used instead of a named scene. */ document?: unknown; edits?: unknown[] | undefined; variation?: { seed: number; amount: number; nodes?: string[] }; shot?: string; time: number; width: number; height: number; samples: number; denoise: number; bounces: number; mode: 'final' | 'preview'; depth?: 8 | 16; transparent?: boolean; upload: string }
-export interface PageRenderResult { ms: number; samples: number; variedParams?: Record<string, Record<string, unknown>> }
+export interface PageRenderResult { ms: number; samples: number; note?: string; variedParams?: Record<string, Record<string, unknown>> }
 
 export type RpcResult = { readonly ok: true; readonly result: unknown } | { readonly ok: false; readonly diagnostics: readonly { severity: string; code: string; message: string; path?: string; hint?: string }[] };

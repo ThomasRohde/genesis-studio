@@ -1,5 +1,5 @@
-import { BufferAttribute, BufferGeometry, DoubleSide, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, Scene, SphereGeometry, StorageBufferAttribute, Vector2, Vector4, WebGPURenderer, type Node } from 'three/webgpu';
-import { cameraPosition, context, frontFacing, instanceIndex, normalGeometry, positionGeometry, storage, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
+import { BackSide, BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, Scene, SphereGeometry, StorageBufferAttribute, Vector2, Vector4, WebGPURenderer, type Node } from 'three/webgpu';
+import { bool, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, context, frontFacing, instanceIndex, normalGeometry, positionGeometry, storage, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
 import { SURFACE_WGSL, type AreaLight, type InstanceSet, type SceneValue, type Shape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
 import { LOOKS, type FrameView } from './frame.ts';
@@ -13,7 +13,8 @@ import { CONE_WGSL, DEFAULT_ENVIRONMENT } from './pathtracer.wgsl.ts';
  *
  * It keeps what makes metal look like metal: the same surface programs, the same anisotropic lobes and mirror images of
  * the real area lights, found analytically. It leaves out what needs rays between objects: shadows, and objects that
- * mirror each other. Implicit and traced shapes are not drawn, and `skipped` names them. `needsTracing` says for which scenes that leaves too little.
+ * mirror each other. An implicit shape is marched inside its box, with the same function as in the tracer. Traced shapes are not drawn, and
+ * `skipped` names them. `needsTracing` is true for every scene that has one, and whoever shows a picture traces it then.
  */
 const COMMON = /* wgsl */ `
 const PI = 3.14159265359;
@@ -124,6 +125,40 @@ ${unlit ? '  return vec4f(min(s.emission, vec3f(200.0)), 1.0);' : /* wgsl */ `  
   return vec4f(min(spec + body + s.emission, vec3f(200.0)), 1.0);`}
 }`;
 
+/**
+ * Finds the surface of an implicit shape behind a pixel of its box: the place in object space, and in w how far away it is, or 0 for a miss. The tolerances are those of
+ * `march` in the tracer, except that a pixel is one size here. Rays start at the eye, so there is no surface to leave first.
+ */
+const march = (id: string): string => /* wgsl */ `
+fn raster_march(rows: ptr<storage, array<vec4f>, read>, id: u32, corner: vec3f, eye: vec3f, lo: vec4f, hi: vec4f, a: vec4f, b: vec4f, pixel: f32) -> vec4f {
+  let m0 = rows[id * 3u]; let m1 = rows[id * 3u + 1u]; let m2 = rows[id * 3u + 2u];
+  let c0 = vec3f(m0.x, m1.x, m2.x); let c1 = vec3f(m0.y, m1.y, m2.y); let c2 = vec3f(m0.z, m1.z, m2.z);
+  let q = eye - vec3f(m0.w, m1.w, m2.w); let x = cross(c1, c2);
+  let o = vec3f(dot(x, q), dot(cross(c2, c0), q), dot(cross(c0, c1), q)) / dot(c0, x);
+  let d = normalize(corner - o); let inv = 1.0 / select(d, vec3f(1e-20), abs(d) < vec3f(1e-20));
+  let q0 = (lo.xyz - o) * inv; let q1 = (hi.xyz - o) * inv; let near = min(q0, q1); let far = max(q0, q1);
+  let end = min(far.x, min(far.y, far.z)); var t = max(0.0, max(near.x, max(near.y, near.z)));
+  let least = 2e-6 * length(hi.xyz - lo.xyz);
+  for (var i = 0; i < i32(hi.w); i++) {
+    if (t >= end) { break; }
+    let p = o + d * t; let dist = abs(${id}(p, a, b)); let eps = max(least, pixel * t * 0.35);
+    if (dist < eps) { return vec4f(p, max(t, 1e-9)); }
+    t += max(dist * lo.w, eps * 0.5);
+  }
+  return vec4f(corner, 0.0);
+}`;
+const marchedNormal = (id: string): string => /* wgsl */ `
+fn raster_normal(hit: vec4f, lo: vec4f, hi: vec4f, a: vec4f, b: vec4f, pixel: f32) -> vec3f {
+  if (hit.w == 0.0) { discard; }
+  let p = hit.xyz; let k = vec2f(1.0, -1.0); let h = max(length(hi.xyz - lo.xyz) * 1e-5, hit.w * pixel * 0.5);
+  return normalize(k.xyy * ${id}(p + k.xyy * h, a, b) + k.yyx * ${id}(p + k.yyx * h, a, b) + k.yxy * ${id}(p + k.yxy * h, a, b) + k.xxx * ${id}(p + k.xxx * h, a, b) + 1e-20);
+}`;
+const MARCHED_DEPTH = /* wgsl */ `
+fn raster_depth(rows: ptr<storage, array<vec4f>, read>, id: u32, hit: vec4f, view: mat4x4f, projection: mat4x4f) -> f32 {
+  let h = vec4f(hit.xyz, 1.0); let c = projection * view * vec4f(dot(rows[id * 3u], h), dot(rows[id * 3u + 1u], h), dot(rows[id * 3u + 2u], h), 1.0);
+  return clamp(c.z / c.w, 0.0, 1.0);
+}`;
+
 type Rows = { attribute: StorageBufferAttribute; set: InstanceSet };
 interface Stage {
   value: SceneValue;
@@ -175,6 +210,9 @@ export class RasterPreview {
       g.setAttribute('position', new BufferAttribute(shape.positions, 3));
       g.setAttribute('normal', new BufferAttribute(shape.normals, 3));
       g.setIndex(new BufferAttribute(shape.indices, 1));
+    } else if (shape.kind === 'implicit') {
+      const { min, max } = shape;
+      g = new BoxGeometry(max[0] - min[0], max[1] - min[1], max[2] - min[2]).translate((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
     } else return null;
     this.geometries.set(shape, g);
     return g;
@@ -198,7 +236,7 @@ export class RasterPreview {
     const stage: Stage = { value: scene, scene: new Scene(), sets: [], shapes: new Set(), skipped: [], lights, count };
     const lightNode = storage(lights, 'vec4').toReadOnly();
     const common = wgsl(`${COMMON}\n${environmentOf(scene)}`);
-    const programs = new Map<string, unknown>();
+    const programs = new Map<string, unknown>(), once = (key: string, make: () => unknown): ((...a: unknown[]) => Node) => { if (!programs.has(key)) programs.set(key, make()); return programs.get(key) as (...a: unknown[]) => Node; };
     for (const set of scene.instances) {
       const geometry = this.geometryOf(set.shape);
       if (!geometry) { stage.skipped.push(set.name); continue; }
@@ -208,8 +246,7 @@ export class RasterPreview {
       set.sample(0, data, 0);
       const attribute = new StorageBufferAttribute(data, 4), rows = storage(attribute, 'vec4').toReadOnly();
       const m = set.material, f = m.finish, id = f?.program.id ?? '', unlit = unlitOf(m), key = unlit ? `${id} unlit` : id;
-      let fn = programs.get(key) as ((...a: unknown[]) => Node) | undefined;
-      if (!fn) { fn = wgslFn(shade(f ? id : null, unlit), [common, ...(f ? [wgsl(f.program.wgsl)] : [])]) as unknown as (...a: unknown[]) => Node; programs.set(key, fn); }
+      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit), [common, ...(f ? [wgsl(f.program.wgsl)] : [])]));
       const at = instanceIndex.mul(3), h = vec4(positionGeometry, 1);
       const material = new NodeMaterial();
       material.side = m.transmission ? FrontSide : DoubleSide;
@@ -217,13 +254,25 @@ export class RasterPreview {
       material.positionNode = vec4(world(0) as never, world(1) as never, world(2) as never, 1).xyz as never;
       // Uniforms and not constants: a constant would become part of the shader, and every material would compile one of its own.
       const c = (x: readonly number[], w = 0): Node => uniform(new Vector4(x[0], x[1], x[2], x[3] ?? w)) as unknown as Node;
+      const row = varying(instanceIndex).toUint(), solid = set.shape.kind === 'implicit' ? set.shape : null;
+      let place: unknown = varying(positionGeometry), normal: unknown = varying(normalGeometry), front: unknown = frontFacing;
+      if (solid) {
+        const { program: { id: of, wgsl: code }, min, max } = solid, lo = c(min, solid.relaxation ?? 1), hi = c(max, solid.maxSteps ?? 192), a = c(solid.a ?? [0, 0, 0, 0]), b = c(solid.b ?? [0, 0, 0, 0]), body = once(`body ${of}`, () => wgsl(code));
+        const hit = (once(`march ${of}`, () => wgslFn(march(of), [body as never]))(rows, row, place, cameraPosition, lo, hi, a, b, this.pixel) as unknown as Node<'vec4'>).toVar();
+        // The far side of the box, so that the shape is there with the camera inside it too.
+        material.side = BackSide;
+        material.depthNode = once('depth', () => wgslFn(MARCHED_DEPTH))(rows, row, hit, cameraViewMatrix, cameraProjectionMatrix) as never;
+        place = hit.xyz; normal = once(`normal ${of}`, () => wgslFn(marchedNormal(of), [body as never]))(hit, lo, hi, a, b, this.pixel); front = bool(true);
+      }
       material.fragmentNode = fn(
-        lightNode, count, rows, varying(instanceIndex).toUint(), varying(positionGeometry), varying(normalGeometry), cameraPosition,
+        lightNode, count, rows, row, place, normal, cameraPosition,
         c(m.baseColor, m.metallic), c([m.roughness, m.anisotropy ?? 0, m.coat ?? 0, m.ior ?? 1.5]), c([m.filmThickness ?? 0, m.filmIor ?? 1.5, 0, 0]),
-        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(m.absorption ?? [0, 0, 0], m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, frontFacing, this.look, this.part,
+        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(m.absorption ?? [0, 0, 0], m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, front, this.look, this.part,
       ) as never;
       const mesh = new Mesh(geometry, material);
       mesh.count = set.count; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+      stage.sets.push({ attribute, set });
+      if (solid) { stage.scene.add(mesh); continue; } // marching twice would cost more than it saves
       // Depth first, so that the long shader above runs once for a pixel and not once for every part behind it.
       const depth = new NodeMaterial();
       depth.side = material.side; depth.positionNode = material.positionNode; depth.fragmentNode = vec4(0, 0, 0, 1) as never; depth.colorWrite = false;
@@ -231,7 +280,6 @@ export class RasterPreview {
       const first = new Mesh(geometry, depth);
       first.count = set.count; first.frustumCulled = false; first.matrixAutoUpdate = false; first.renderOrder = -1;
       stage.scene.add(mesh, first);
-      stage.sets.push({ attribute, set });
     }
     this.stages.push(stage);
     while (this.stages.length > KEPT_STAGES) {

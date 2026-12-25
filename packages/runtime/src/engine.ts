@@ -3,7 +3,7 @@ import {
 } from '@genesis/sdk';
 import { Gpu } from '@genesis/gpu';
 import { Lane } from './lane.ts';
-import { needsTracing, PathTracer, PostChain, type FrameView } from '@genesis/render';
+import { needsTracing, notInPreview, PathTracer, PostChain, type FrameView } from '@genesis/render';
 import type { RasterPreview } from '@genesis/render/raster';
 import { checkLoop, Cooker, type CookedScene } from './cook.ts';
 import { applyEdit, describeEdits, History, validateDocument } from './document.ts';
@@ -29,7 +29,10 @@ export interface RenderOptions {
   readonly cancelled?: () => boolean;
 }
 /** RGBA in rows. With a depth of 16, every channel takes two bytes, low byte first. */
-export interface RenderedFrame { readonly width: number; readonly height: number; readonly depth: 8 | 16; readonly pixels: Uint8Array<ArrayBuffer>; readonly ms: number; readonly samples: number }
+export interface RenderedFrame { readonly width: number; readonly height: number; readonly depth: 8 | 16; readonly pixels: Uint8Array<ArrayBuffer>; readonly ms: number; readonly samples: number; /** Said when the picture was made in another way than asked. */ readonly note?: string }
+
+/** For a look at a scene that only the tracer can show. */
+const QUICK_SAMPLES = 24;
 
 /** Owns one device, one open document and the renderers. The studio, the CLI and MCP all drive this class. */
 export class Engine {
@@ -122,8 +125,8 @@ export class Engine {
         await this.check(cooked);
         this.tracer.reset(o.width, o.height);
         const view = this.view(cooked, o);
-        for (let i = 0; i < 24; i++) await this.tracer.sample(view, { seed: 1 });
-        await this.smallPost.resolve(o.width, o.height, this.tracer.accum!, this.tracer.guide!, 24, 2.5, false, this.tracer.lens);
+        for (let i = 0; i < QUICK_SAMPLES; i++) await this.tracer.sample(view, { seed: 1 });
+        await this.smallPost.resolve(o.width, o.height, this.tracer.accum!, this.tracer.guide!, QUICK_SAMPLES, 2.5, false, this.tracer.lens);
         return this.gpu.readRgba8(await this.smallPost.finish(cooked.document.grade, 1));
       }
       return this.gpu.readRgba8(await this.preview(this.view(cooked, o), 1, this.smallPost));
@@ -145,19 +148,22 @@ export class Engine {
       const view = this.view(cooked, { time, width, height, ...(options.shot ? { shot: options.shot } : {}) });
       const seed = 1 + Math.round(time * cooked.document.fps);
       const developed = async (): Promise<Uint8Array<ArrayBuffer>> => (depth === 16 ? new Uint8Array(await this.gpu.readBytes(await this.post.finishDeep(view.grade, seed, transparent))) : this.gpu.readRgba8(await this.post.finish(view.grade, seed, transparent)));
-      if (options.mode === 'preview') {
+      // Clouds, water and other traced shapes have no quick form. Leaving them out would show a different scene, so the picture is traced as the studio window does it.
+      const quick = options.mode === 'preview', traced = quick && needsTracing(cooked.scene), rays = traced ? QUICK_SAMPLES : samples;
+      if (quick && !traced) {
         await this.rasterise(view, this.post, transparent);
-        return { width, height, depth, pixels: await developed(), ms: performance.now() - began, samples: 0 };
+        const without = notInPreview(cooked.scene);
+        return { width, height, depth, pixels: await developed(), ms: performance.now() - began, samples: 0, ...(without ? { note: `the quick preview leaves out ${without}. mode final shows them` } : {}) };
       }
       await this.check(cooked, transparent);
       this.tracer.reset(width, height);
-      const hold = Math.min(8, Math.max(1, Math.floor(samples / 16))); // at least 16 moments of the shutter
-      for (let i = 0; i < samples && !options.cancelled?.(); i++) {
+      const hold = Math.min(8, Math.max(1, Math.floor(rays / 16))); // at least 16 moments of the shutter
+      for (let i = 0; i < rays && !options.cancelled?.(); i++) {
         await this.tracer.sample(view, { seed, hold, ...(options.maxBounces !== undefined ? { maxBounces: options.maxBounces } : {}) });
-        options.onProgress?.(i + 1, samples);
+        options.onProgress?.(i + 1, rays);
       }
       await this.post.resolve(width, height, this.tracer.accum!, this.tracer.guide!, this.tracer.samples, denoise, transparent, this.tracer.lens);
-      return { width, height, depth, pixels: await developed(), ms: performance.now() - began, samples: this.tracer.samples };
+      return { width, height, depth, pixels: await developed(), ms: performance.now() - began, samples: this.tracer.samples, ...(traced ? { note: `the quick preview cannot show this scene, so the picture was traced with ${QUICK_SAMPLES} samples, with shadows and reflections` } : {}) };
     });
   }
 

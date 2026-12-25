@@ -142,7 +142,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
       const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, mode: i.mode, depth: i.depth ?? 8, transparent: i.transparent ?? false, ...(i.shot ? { shot: i.shot } : {}) }, doc);
       const sent = await fetch(`/genesis/upload/${i.upload}`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: new Blob([f.pixels]) });
       if (!sent.ok) throw new Error(`upload failed with ${sent.status}`);
-      return { ms: f.ms, samples: f.samples, ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };
+      return { ms: f.ms, samples: f.samples, ...(f.note ? { note: f.note } : {}), ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };
     },
   };
   const run = (method: string, params: never, saw?: string): unknown => {

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createLibrary } from '@genesis/library';
 import { Engine } from '@genesis/runtime';
 import { toDiagnostics, type SceneDocument, type SceneEdit } from '@genesis/sdk';
@@ -12,6 +12,9 @@ import { findScene } from '../../../apps/studio/src/scenes.ts';
 import { sandbox } from '../../../tools/lab.ts';
 import { Kept } from '../src/kept.ts';
 import { Windows } from '../src/windows.ts';
+
+// Every test talks to a real host, which takes its time while the computer renders.
+vi.setConfig({ testTimeout: 30_000 });
 
 const library = createLibrary();
 /** The document side of an engine, without a GPU. */

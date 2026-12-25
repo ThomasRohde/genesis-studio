@@ -447,7 +447,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     return recorded(entry, async () => {
       const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }, who), screen = toScreen(r.rgba, i.depth);
       writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }, { depth: i.depth, alpha: i.transparent }));
-      return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, i.transparent ? overBoard(i.width, i.height, screen) : screen, i.transparent), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2) };
+      return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, i.transparent ? overBoard(i.width, i.height, screen) : screen, i.transparent), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2), ...(r.note ? { note: r.note } : {}) };
     });
   },
   'render.sheet': async (given, who) => {
@@ -461,13 +461,13 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
       ...(i.sweep?.values ?? []).map((v): Tile => ({ label: `${i.sweep!.param}=${String(v)}`, request: { ...b, edits: [...(i.edits ?? []), { op: 'set-param', node: i.sweep!.node, param: i.sweep!.param, value: v }] } })),
     ];
     if (tiles.length === 0 || tiles.length > 64) throw fail('sheet.size', `a sheet needs 1 to 64 pictures, got ${tiles.length}`, 'give times, shots, variations or sweep');
-    const images: Buffer[] = [], legend: object[] = [];
+    const images: Buffer[] = [], legend: object[] = [], notes = new Set<string>();
     const entry = renders.begin({ kind: 'sheet', by: by(who), ...from, ...sizeAndLook(i), total: tiles.length, time: i.time, out: shown(out) });
     return recorded(entry, async () => {
-      for (const t of tiles) { const r = await pixels(t.request, who); images.push(r.rgba); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); entry.update({ done: images.length }); }
+      for (const t of tiles) { const r = await pixels(t.request, who); images.push(r.rgba); if (r.note) notes.add(r.note); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); entry.update({ done: images.length }); }
       const sheet = composeSheet(images, i.width, i.height, i.columns ?? Math.ceil(Math.sqrt(tiles.length)));
       writeFileSync(out, encodePng(sheet.width, sheet.height, sheet.rgba, { Software: 'Genesis Studio', Genesis: latin({ ...i, out: undefined, tiles: tiles.map((t) => t.label) }) }));
-      return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, sheet.width, sheet.height, sheet.rgba), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend };
+      return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, sheet.width, sheet.height, sheet.rgba), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend, ...(notes.size ? { note: [...notes].join('. ') } : {}) };
     });
   },
   'render.video': async (given, who) => {

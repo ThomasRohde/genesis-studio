@@ -145,7 +145,7 @@ const lab = {
     const doc = documentOf(s.scene, s.edits), { time, width, height, samples, denoise } = s;
     if (s.noise === undefined || s.mode === 'preview') {
       const f = await engine.render({ time, width, height, samples, denoise, mode: s.mode ?? 'final', ...(s.shot ? { shot: s.shot } : {}) }, doc);
-      return { rgba: toBase64(f.pixels), ms: f.ms };
+      return { rgba: toBase64(f.pixels), ms: f.ms, ...(f.note ? { note: f.note } : {}) };
     }
     return engine.exclusive(async () => {
       const began = performance.now(), cooked = await engine.cook(time, doc), seed = 1_000_003 * (s.noise! + 1);

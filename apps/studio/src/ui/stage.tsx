@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useSession } from './parts.tsx';
 import { add, sub, type CameraPose, type Vec3 } from '@genesis/sdk';
+import { notInPreview } from '@genesis/render';
 import type { Session } from './session.ts';
 import { tidy } from '../code/graph.ts';
 import { besides, carry, grainOf, handlesOf, labelFor, markOf, moveTo, spotOf, startOf, type Handle, type Way } from './handles.ts';
@@ -122,8 +123,8 @@ export function Stage({ session }: { session: Session }): JSX.Element {
   // The top layer is above every panel, wherever the picture is docked.
   useEffect(() => { const el = area.current!; if (!s.presenting) return; el.setAttribute('popover', 'manual'); el.showPopover(); return () => { el.hidePopover(); el.removeAttribute('popover'); }; }, [s.presenting]);
   useEffect(() => s.onTick(() => {
-    const r = s.readout;
-    if (read.current) read.current.textContent = s.playing ? `${r.fps.toFixed(0)} frames per second, ${r.ms.toFixed(1)} ms` : r.samples ? `Path traced, ${r.samples} ${r.samples === 1 ? 'sample' : 'samples'}, ${r.ms.toFixed(0)} ms each` : `${s.reading ? 'Values' : s.look === 'picture' ? 'Preview' : 'Data look'}, ${r.ms.toFixed(1)} ms`;
+    const r = s.readout, out = s.look === 'picture' && !s.reading && r.samples === 0 && s.cooked ? notInPreview(s.cooked.scene) : '', without = out && `, without ${out}`;
+    if (read.current) read.current.textContent = s.playing ? `${r.fps.toFixed(0)} frames per second, ${r.ms.toFixed(1)} ms${without}` : r.samples ? `Path traced, ${r.samples} ${r.samples === 1 ? 'sample' : 'samples'}, ${r.ms.toFixed(0)} ms each` : `${s.reading ? 'Values' : s.look === 'picture' ? 'Preview' : 'Data look'}, ${r.ms.toFixed(1)} ms${without}`;
   }), [s]);
   const looking = (e: PointerEvent): void => {
     const el = e.currentTarget as HTMLElement, way = e.button === 2 ? 'turn' : e.button === 1 || e.shiftKey ? 'pan' : 'orbit'; let x = e.clientX, y = e.clientY;
