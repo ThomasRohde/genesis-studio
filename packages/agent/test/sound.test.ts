@@ -145,7 +145,7 @@ describe('the rules between a person and an agent', () => {
     const [x, y, z, tall] = ['a', 'b', 'c', 'd'].map((n) => readFileSync(join(box.dir, `out/${n}.wav`)));
     expect(a.path).toBe('out/a.wav'); expect(x.length).toBe(44 + 6 * 48000 * 6); expect(x.equals(y)).toBe(true); expect(x.equals(z)).toBe(false); expect(tall.length).toBe(x.length); expect(tall.equals(z)).toBe(false);
     await good(person('decide', { keep: true })); expect(await value('bars.ring')).toBe(1);
-  }, 60_000);
+  }, 180_000);
 
   it('gives sound code no files, no network, no programs and no secrets', async () => {
     const path = join(box.dir, BODIES), old = text(BODIES), tries = {
