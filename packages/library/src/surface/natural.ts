@@ -7,7 +7,7 @@ import type { SurfaceProgram } from '@genesis/sdk';
  */
 
 /** Smooth noise with its slope: xyz is the slope and w the value, 0 to 1. The hash works on whole numbers, so every card draws the same. */
-const noise = (id: string): string => /* wgsl */ `
+export const solidNoise = (id: string): string => /* wgsl */ `
 fn ${id}_h(p: vec3i) -> f32 {
   var h = (bitcast<u32>(p.x) * 0x8da6b343u) ^ (bitcast<u32>(p.y) * 0xd8163841u) ^ (bitcast<u32>(p.z) * 0xcb1ab31fu);
   h = (h ^ (h >> 15u)) * 0x2c1b3c6du; h = (h ^ (h >> 12u)) * 0x297a2d39u; h ^= h >> 15u;
@@ -37,7 +37,7 @@ fn ${id}_tilt(s: ptr<function, Surface>, g: vec3f) { let n = (*s).shade_n; (*s).
  * Wood with year rings, fibres and pores, cut from a trunk whose axis lies beside the piece. So ends show arcs and faces show flames.
  * a = [units per mm, ring width in mm, contrast, direction of the grain: 0 x, 1 y, 2 z], b = [colour of the late wood, pores 0 to 1].
  */
-export const WOOD: SurfaceProgram = { id: 'fin_wood', wgsl: /* wgsl */ `${noise('fin_wood')}
+export const WOOD: SurfaceProgram = { id: 'fin_wood', wgsl: /* wgsl */ `${solidNoise('fin_wood')}
 fn fin_wood(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   var q = (*s).p / a.x; let pixel = (*s).footprint / a.x;
   if (a.w > 1.5) { q = q.zxy; } else if (a.w > 0.5) { q = q.yzx; }
@@ -68,7 +68,7 @@ fn fin_wood(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
 }` };
 
 /** Matt sheet with fibres and a soft cloudiness. a = [units per mm, strength of the relief, flecks 0 to 1, cloudiness], b = [colour of the flecks, _]. */
-export const PAPER: SurfaceProgram = { id: 'fin_paper', wgsl: /* wgsl */ `${noise('fin_paper')}
+export const PAPER: SurfaceProgram = { id: 'fin_paper', wgsl: /* wgsl */ `${solidNoise('fin_paper')}
 fn fin_paper(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   let q = (*s).p / a.x + floor((*s).seed * 512.0) * 31.0; let pixel = (*s).footprint / a.x;
   var g = vec3f(0.0); var v = 0.0;
@@ -91,7 +91,7 @@ fn fin_paper(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
  * Woven threads. The weave lies on whichever of the three planes the surface faces most.
  * a = [units per mm, thread width in mm, 0 linen to 1 twill, unevenness of the threads], b = [colour of the crossing threads, _].
  */
-export const WEAVE: SurfaceProgram = { id: 'fin_weave', wgsl: /* wgsl */ `${noise('fin_weave')}
+export const WEAVE: SurfaceProgram = { id: 'fin_weave', wgsl: /* wgsl */ `${solidNoise('fin_weave')}
 fn fin_weave(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   let q = (*s).p / a.x; let pixel = (*s).footprint / a.x; let m = abs((*s).n); let own = i32((*s).seed * 512.0);
   var side = 0; if (m.y >= m.x && m.y >= m.z) { side = 1; } else if (m.z > m.x) { side = 2; }
@@ -115,7 +115,7 @@ fn fin_weave(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
 }` };
 
 /** Polished marble. a = [units per mm, size of the clouds in mm, width of the veins, strength], b = [colour of the veins, _]. */
-export const MARBLE: SurfaceProgram = { id: 'fin_marble', wgsl: /* wgsl */ `${noise('fin_marble')}
+export const MARBLE: SurfaceProgram = { id: 'fin_marble', wgsl: /* wgsl */ `${solidNoise('fin_marble')}
 fn fin_marble_f(p: vec3f, first: f32) -> f32 { var v = 0.0; var w = 0.5; var q = p; for (var i = 0; i < 4; i++) { v += (fin_marble_n(q).w - 0.5) * w * mix(1.0, first, f32(i == 0)); q = vec3f(q.y * 1.6 + q.x * 1.2, q.x * -1.6 + q.y * 1.2, q.z * 2.0) + 11.0; w *= 0.5; } return v; }
 fn fin_marble(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   let q = (*s).p / (a.x * a.y) + floor((*s).seed * 512.0) * 3.7; let pixel = (*s).footprint / (a.x * a.y);
@@ -130,7 +130,7 @@ fn fin_marble(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
 }` };
 
 /** Speckled hard stone of three kinds of crystal. a = [units per mm, size of the crystals in mm, dark share, _], b = [colour of the second crystal, _]. */
-export const GRANITE: SurfaceProgram = { id: 'fin_granite', wgsl: /* wgsl */ `${noise('fin_granite')}
+export const GRANITE: SurfaceProgram = { id: 'fin_granite', wgsl: /* wgsl */ `${solidNoise('fin_granite')}
 fn fin_granite(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   let q = (*s).p / (a.x * a.y) + floor((*s).seed * 512.0) * 3.7; let pixel = (*s).footprint / (a.x * a.y);
   let w = q + (vec3f(fin_granite_n(q * 2.3).w, fin_granite_n(q * 2.3 + 19.0).w, fin_granite_n(q * 2.3 + 37.0).w) - 0.5) * 0.7; let c = vec3i(floor(w)); let f = fract(w);
@@ -149,7 +149,7 @@ fn fin_granite(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
  * Broken or worn stone, sandstone, fired clay, concrete and plaster. a = [units per mm, size of the largest bumps in mm, height of
  * the relief, layers 0 to 1], b = [second colour, grit 0 to 1].
  */
-export const ROUGH: SurfaceProgram = { id: 'fin_rough', wgsl: /* wgsl */ `${noise('fin_rough')}
+export const ROUGH: SurfaceProgram = { id: 'fin_rough', wgsl: /* wgsl */ `${solidNoise('fin_rough')}
 fn fin_rough(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   let q = (*s).p / a.x + floor((*s).seed * 512.0) * 31.0; let pixel = (*s).footprint / a.x;
   var g = vec3f(0.0); var v = 0.0; var w = 0.5; var f = 1.0 / a.y; var r = q;
@@ -165,7 +165,7 @@ fn fin_rough(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
 }` };
 
 /** Hand-thrown pottery under its glaze. a = [units per mm, specks 0 to 1, height of the marks of the fingers, thin glaze on edges 0 to 1], b = [colour of specks and thin places, _]. */
-export const GLAZE: SurfaceProgram = { id: 'fin_pottery', wgsl: /* wgsl */ `${noise('fin_pottery')}
+export const GLAZE: SurfaceProgram = { id: 'fin_pottery', wgsl: /* wgsl */ `${solidNoise('fin_pottery')}
 fn fin_pottery(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   let own = floor((*s).seed * 512.0); let q = (*s).p / a.x + own * 31.0; let pixel = (*s).footprint / a.x;
   let wave = fin_pottery_n(q * 0.05); let turn = q.y * 1.15 + wave.w * 3.0; let ring = sin(turn) * 0.6 + sin(turn * 0.43 + 1.0) * 0.4;
@@ -181,7 +181,7 @@ fn fin_pottery(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
  * A leaf that lies in the xz plane: its stalk ends at the origin and the middle rib runs along +x.
  * a = [units per mm, length of the leaf in units, pairs of side veins, autumn 0 to 1], b = [autumn colour, _].
  */
-export const LEAF: SurfaceProgram = { id: 'fin_leaf', wgsl: /* wgsl */ `${noise('fin_leaf')}
+export const LEAF: SurfaceProgram = { id: 'fin_leaf', wgsl: /* wgsl */ `${solidNoise('fin_leaf')}
 fn fin_leaf(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   let own = floor((*s).seed * 512.0); let u = (*s).p.x / a.y; let v = (*s).p.z / a.y; let pixel = (*s).footprint / a.y; let m = abs(v);
   let rib = 0.011 * (1.15 - u); let middle = 1.0 - smoothstep(rib, rib + 0.006 + pixel, m);
@@ -202,7 +202,7 @@ fn fin_leaf(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
  * Wax. A flame lights it from within: the glow is strongest at the height `a.y` and fades downwards.
  * a = [units per mm, height of the flame's foot in units, reach of the glow in units, strength of the glow], b = [colour of the glow, _].
  */
-export const WAX: SurfaceProgram = { id: 'fin_wax', wgsl: /* wgsl */ `${noise('fin_wax')}
+export const WAX: SurfaceProgram = { id: 'fin_wax', wgsl: /* wgsl */ `${solidNoise('fin_wax')}
 fn fin_wax(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   let q = (*s).p / a.x + floor((*s).seed * 512.0) * 31.0; let pixel = (*s).footprint / a.x;
   let big = fin_wax_n(q * 0.06); let mid = fin_wax_n(q * vec3f(0.3, 0.12, 0.3) + 9.0); let fine = fin_wax_n(q * 1.3 + 27.0); let see = fin_wax_see(0.7, pixel);
