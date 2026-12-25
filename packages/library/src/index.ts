@@ -11,6 +11,7 @@ import { moveInScene } from './studio/place.ts';
 import { gyroidOrb } from './implicit/gyroid.ts';
 import { cathedral, cathedralCamera, cathedralLight } from './implicit/cathedral.ts';
 import { swatches } from './surface/swatches.ts';
+import { stockGenerators } from './surface/sampler.ts';
 import { orbitCamera } from './studio/cameras.ts';
 import { blendCameras, framing, handheld, move, pathCamera, rackFocus } from './camera/index.ts';
 import { spectrumEngine } from './optics/engine.ts';
@@ -24,6 +25,9 @@ import { shapeGenerators } from './shapes/index.ts';
 
 export * from './surface/finishes.ts';
 export * from './surface/metals.ts';
+export * from './surface/natural.ts';
+export * from './surface/stock.ts';
+export * from './surface/leaf.ts';
 export * from './instances.ts';
 export * from './camera/index.ts';
 export * from './mechanics/wave-cam.ts';
@@ -34,4 +38,4 @@ export { audible } from './audible.ts';
 
 export const generators: readonly AnyGenerator[] = [waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, rayToStone, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera, framing, move, rackFocus, handheld, blendCameras, pathCamera, spectrumEngine, opticsLight, moveInScene, importedModel];
 const orderGenerators: readonly AnyGenerator[] = [perfectOrder, daylightStudio];
-export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators, ...orderGenerators, ...simulationGenerators, ...worldGenerators, ...shapeGenerators, ...madeGenerators);
+export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators, ...orderGenerators, ...simulationGenerators, ...worldGenerators, ...shapeGenerators, ...stockGenerators, ...madeGenerators);

@@ -6,6 +6,13 @@ import { CAPITAL, setLine, THINNEST, type Glyph, type Placed } from './letters.t
 
 const LONGEST = 400, DEG = Math.PI / 180;
 
+/** One line of flat solid letters for labels, centred on 0. They lie in the xz plane with their feet towards +z. `at` holds the place of each repeat: right and up along the line. */
+export function letterRow(text: string, { size, depth, weight = 90, edge = 0 }: { readonly size: number; readonly depth: number; readonly weight?: number; readonly edge?: number }): { sign: string; mesh: MeshData; at: [number, number][] }[] {
+  const k = size / CAPITAL, line = setLine(text, { weight, width: 1 }, 0), at = new Map<Glyph, [number, number][]>();
+  for (const { glyph: g, x } of line.placed) at.set(g, [...(at.get(g) ?? []), [(x - line.w / 2) * k, 0]]);
+  return [...at].flatMap(([g, places]) => g.regions.map((r, i) => { const f = (o: Outline): Outline => o.map(([x, y]) => [x * k, y * k] as const); return { sign: i ? `${g.char}${i + 1}` : g.char, mesh: extrude({ outer: f(r.outer), holes: (r.holes ?? []).map(f) }, { y0: 0, y1: depth, bevel: edge }), at: places }; }));
+}
+
 export const solidText = defineGenerator({
   id: 'shape.text', version: '1.0.0', category: 'shape', temporal: 'closed-form',
   title: 'Text', summary: 'Words as solid letters that stand upright and face +z, for titles, signs, logos, labels and numbers.',
