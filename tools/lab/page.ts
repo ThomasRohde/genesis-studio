@@ -26,11 +26,14 @@ const toBase64 = (bytes: Uint8Array): string => { let s = ''; for (let i = 0; i 
 function documents(): { name: string; doc: SceneDocument }[] {
   const out = listScenes().map(({ name }) => ({ name: `scene ${name}`, doc: findScene(name) }));
   for (const g of engine.registry.list()) {
-    const port = Object.entries(g.outputs).find(([, p]) => p.type === 'scene')?.[0];
-    if (!port || Object.values(g.inputs).some((i) => !i.optional && !i.many)) continue;
+    // A material hangs on a sphere. A generator that changes another scene gets one with a sphere.
+    const find = (type: string): string | undefined => Object.entries(g.outputs).find(([, p]) => p.type === type)?.[0], port = find('scene'), stuff = port ? undefined : find('material');
+    const needs = Object.entries(g.inputs).filter(([, i]) => !i.optional && !i.many);
+    if (!(port || stuff) || needs.some(([, i]) => i.type !== 'scene')) continue;
+    const ball = { id: 'ball', generator: 'shape.sphere', ...(stuff ? { inputs: { material: ref('it', stuff) } } : {}) }, helped = needs.length > 0 || stuff !== undefined;
     for (const [example, params] of Object.entries({ defaults: {}, ...g.examples })) out.push({
       name: `${g.id} ${example}`,
-      doc: defineScene({ name: 'lab', title: 'lab', seed: 1, duration: 4, fps: 24, loop: true, nodes: [{ id: 'it', generator: g.id, params: params as never }, { id: 'cam', generator: 'camera.orbit' }], output: [ref('it', port)], shots: [{ id: 's', start: 0, end: 4, camera: ref('cam', 'camera') }] }),
+      doc: defineScene({ name: 'lab', title: 'lab', seed: 1, duration: 4, fps: 24, loop: true, nodes: [...(helped ? [ball] : []), { id: 'it', generator: g.id, params: params as never, ...(needs.length ? { inputs: Object.fromEntries(needs.map(([k]) => [k, ref('ball', 'scene')])) } : {}) }, { id: 'cam', generator: 'camera.orbit' }], output: [port ? ref('it', port) : ref('ball', 'scene')], shots: [{ id: 's', start: 0, end: 4, camera: ref('cam', 'camera') }] }),
     });
   }
   return out;

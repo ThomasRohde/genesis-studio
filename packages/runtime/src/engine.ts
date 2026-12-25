@@ -130,7 +130,7 @@ export class Engine {
     const before = this.small; let done = (): void => {}; this.small = new Promise((r) => { done = r; });
     await before;
     try {
-      if (doc) { const { scene } = await this.exclusive(() => from.cook(doc, o.time), true); if (needsTracing(scene)) await this.tracer.compile(scene).catch(() => undefined); }   // a fault comes again when it is drawn
+      const { scene } = await this.exclusive(() => (doc ? from.cook(doc, o.time) : this.cook(o.time)), true); if (needsTracing(scene)) await this.tracer.compile(scene, false, !doc).catch(() => undefined);   // a fault comes again when it is drawn
       return await this.shoot(o, doc, from);
     } finally { done(); }
   }

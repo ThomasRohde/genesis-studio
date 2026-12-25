@@ -26,7 +26,7 @@ import { fly, freeFrom, orbitParams, poseOf, type FreeCamera } from './view.ts';
 export interface Frame { w: number; h: number }
 /** The next turn of the browser, after the clicks and keys that wait. A timer would add 4 ms. */
 const soon = (): Promise<number> => new Promise((done) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); done(performance.now()); }; c.port2.postMessage(0); });
-export interface Readout { fps: number; ms: number; samples: number; refining: boolean }
+export interface Readout { fps: number; ms: number; samples: number; refining: boolean; /** The shaders of the scene are still being compiled. */ preparing?: boolean }
 /** Enough for smooth edges in the looks that come from the path tracer. */
 const GUIDE_SAMPLES = 12;
 /** Enough to read a traced picture. A scene that only the tracer can draw gets this many even without path tracing at rest. */
@@ -620,8 +620,8 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       const r = await this.picture.draw(cooked, view, { playing: this.playing, moved: fresh, began, fps: this.document.fps, quality: this.quality, refine: this.refine, mostSamples: this.mostSamples, adapt: this.smooth, busy: this.stripping || performance.now() < this.quietUntil, ...(overlay?.programs ? { knob } : {}) });
       if (r.texture) { this.present(r.texture); this.arrived(plain); }
       this.drawn = key; this.speed = r.scale;
-      if (!r.texture && r.samples === this.readout.samples) { if (this.readout.refining !== r.more) this.readout = { ...this.readout, refining: r.more }; return; }
-      this.readout = { fps: this.playing ? this.readout.fps * 0.9 + 0.1 / Math.max(since, 1e-3) : 0, ms: r.ms, samples: r.samples, refining: r.refining };
+      if (!r.texture && r.samples === this.readout.samples) { if (this.readout.refining !== r.more || this.readout.preparing !== r.preparing) this.readout = { ...this.readout, refining: r.more, preparing: r.preparing }; return; }
+      this.readout = { fps: this.playing ? this.readout.fps * 0.9 + 0.1 / Math.max(since, 1e-3) : 0, ms: r.ms, samples: r.samples, refining: r.refining, preparing: r.preparing };
       if (this.playing && !c.closest('.living')) this.engine.rest(500);   // small pictures beside the work wait until the scene stands still, but not behind the start page
       if (this.playing && r.kind === 'trace') cost(r.kind, r.ms); else cost(r.kind);
       return;

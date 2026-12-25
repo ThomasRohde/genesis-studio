@@ -45,6 +45,8 @@ export interface LivePictureResult {
   /** Samples of the picture at rest. A moving traced picture says 1, a preview 0. */
   readonly samples: number;
   readonly refining: boolean;
+  /** The shaders of this scene are still being compiled. Until then the picture before stays, or a preview shows what moves. */
+  readonly preparing: boolean;
   readonly ms: number;
   /** Size that the picture was drawn at, as a part of the full one. */
   readonly scale: number;
@@ -67,6 +69,8 @@ const FIRST = 4;
 const REST = 300;
 /** A picture is finished when fewer pixels than this change between two looks at it. */
 const STILL = 0.001;
+/** Shaders that the card knows are there within this time, in ms. New ones take seconds, and nobody waits for them. */
+const KNOWN = 30;
 const CHECKS = [32, 48, 64, 96, 128, 192, 256, 384, 512, 768];
 const halton = (i: number, base: number): number => { let f = 1, r = 0; for (let k = i; k > 0; k = Math.floor(k / base)) { f /= base; r += f * (k % base); } return r; };
 
@@ -130,11 +134,24 @@ export class LivePicture {
   private readonly tooSlow = new Set<string>();
   /** The picture that the card still draws, when the last one was ready, and how long it took. */
   private under: Promise<void> = Promise.resolve(); private ready = 0; private took = 0;
+  /** The last scene whose shaders were asked for. */
+  private wanted: { revision: unknown; ready: boolean } = { revision: null, ready: true };
+  /** Scene and moment that the window shows. */
+  private shown = { scene: '', pose: '', revision: '' };
   private samples = 0; private done = false; private kind: 'preview' | 'trace' = 'preview';
 
   constructor(engine: Engine) { this.engine = engine; this.filter = new LiveFilter(engine.gpu); this.settled = new Settled(engine.gpu); }
   /** The next picture does not follow on the last one. Cuts, loops and other scenes are found without this. */
   forget(): void { this.last = null; this.key = ''; }
+  /** Whether the shaders of a scene are there. Compiling them can take half a minute, so it goes on beside the work and never holds the card. */
+  private async prepared(cooked: CookedScene): Promise<boolean> {
+    if (this.wanted.revision !== cooked.revision) {
+      const want = { revision: cooked.revision, ready: false }, work = this.engine.tracer.compile(cooked.scene, false, true).catch(() => undefined).then(() => { want.ready = true; });   // a fault comes again when it is drawn
+      this.wanted = want;
+      await Promise.race([work, new Promise((r) => setTimeout(r, KNOWN))]);
+    }
+    return this.wanted.ready;
+  }
   /** Scenes may be traced again that were too slow before. */
   retry(): void { this.tooSlow.clear(); }
 
@@ -146,17 +163,25 @@ export class LivePicture {
     if (o.playing && !this.ran) this.started = entered;
     this.ran = o.playing;
     const only = needsTracing(scene) || o.knob !== undefined, name = `${document.name}|${o.quality}`, trace = only || (quality.traced && !this.tooSlow.has(name));
-    const result = (texture: GPUTexture | null, more: boolean, samples = this.samples, scale = 1): LivePictureResult => ({ texture, more, kind: this.kind, samples, refining: more, ms: performance.now() - began, scale });
+    const ready = !trace || (await this.prepared(cooked)), pose = `${view.time}|${JSON.stringify(view.camera(view.time))}|${W}x${H}`;
+    const result = (texture: GPUTexture | null, more: boolean, samples = Math.max(this.samples, this.kind === 'trace' ? 1 : 0), scale = 1): LivePictureResult => ({ texture, more, kind: this.kind, samples, refining: more, preparing: !ready, ms: performance.now() - began, scale });
     const finish = (): Promise<GPUTexture> => engine.post.finish(document.grade, 1), refine = (o.refine ?? true) || only, most = o.refine === false ? 32 : (o.mostSamples ?? quality.samples);
 
     const resting = !fresh && began - this.touched > REST;
-    if (fresh || (trace && !resting && this.kind === 'trace')) {
-      if (!trace) {
+    if (!ready) {
+      this.key = '';   // drawn as soon as the shaders are there
+      const { shown } = this;
+      // An edit at rest keeps the picture before, because a preview for some seconds would only flicker. What moves or was just opened shows at once.
+      if (only || (shown.scene === document.name && shown.pose === pose && (this.kind === 'trace' || shown.revision === cooked.revision))) return result(null, true);
+    }
+    if (!ready || fresh || (trace && !resting && this.kind === 'trace')) {
+      this.shown = { scene: document.name, pose, revision: cooked.revision };
+      if (!trace || !ready) {
         const s = o.playing ? SHARES[this.shares.at] : 1, small = s === 1 ? view : { ...view, width: Math.max(64, Math.round((W * s) / 8) * 8), height: Math.max(64, Math.round((H * s) / 8) * 8) };
         this.kind = 'preview'; this.last = null;
         const texture = await engine.preview(small);
         await engine.gpu.device.queue.onSubmittedWorkDone();
-        const r = result(texture, refine, 0, s);
+        const r = result(texture, refine || !ready, 0, s);
         if (o.playing && (o.adapt ?? true)) this.shares.tick(r.ms, o.fps, SHARES.length - 1, fixed);
         return r;
       }
@@ -177,7 +202,7 @@ export class LivePicture {
       await before;
       return { ...r, ms: this.took };
     }
-    if (!refine || this.done || this.samples >= most) return result(null, false, Math.max(this.samples, this.kind === 'trace' ? 1 : 0));
+    if (!refine || this.done || this.samples >= most) return result(null, false);
     if (!resting || o.busy) return result(null, true);
 
     const { tracer, post } = engine;
