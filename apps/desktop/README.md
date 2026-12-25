@@ -1,0 +1,46 @@
+# Genesis Studio as a program
+
+An Electron window around the same studio and the same host as `pnpm studio`. The decisions are in [ADR 0006](../../docs/adr/0006-desktop-program.md).
+
+## Build
+This folder is a project of its own with its own lock file, so that nobody downloads Electron who only works on the studio. In the main folder, run `pnpm install` first. Then here:
+```
+pnpm install
+pnpm check        # the types; the tests run with all others in the main folder
+pnpm folder       # out/installer/release/win-unpacked, to try it
+pnpm installer    # out/installer/release/Genesis-Studio-Setup-<version>.exe
+```
+The first build downloads Node and FFmpeg from the addresses in `build/runtime.json` and checks their hashes. If the program of Electron is missing, run `node node_modules/electron/install.js` in this folder once.
+
+`GENESIS_APP_DATA` and `GENESIS_APP_FOLDER` lead the program to other folders. Set both for a test, so that it stays away from your own files.
+
+## The release key
+Without a key the program only says that there is a new version and opens its page. With a key it can also install it. The owner does this once:
+
+1. Run `node apps/desktop/build/sign.ts key` in the project folder. It makes two halves. The private half is written to `.genesis-studio-release/private-key.pem` in your user folder, outside the project.
+2. Copy that file into your password manager. Give it to nobody, and never put it into the project, a chat or GitHub.
+3. Copy the public half, which the command prints, into `src/release-key.ts`. It is no secret.
+
+Without the private half nobody can make updates that the program accepts, not even the owner. People then have to install the next version by hand. If somebody else gets it, they still need the GitHub account to reach anyone. In both cases make a new pair and tell people to install by hand once.
+
+## A release
+1. Look at `build/runtime.json`. BtbN deletes its daily builds of FFmpeg after some weeks and keeps the last one of a month for longer, so choose that one, with its hash. Take the newest Node of the same line.
+2. Raise `version` in `package.json`, and build the installer.
+3. Run `node apps/desktop/build/sign.ts release "What is new, in one or two sentences"`.
+4. Make a release on GitHub with the tag `v<version>` and upload the installer, `update.json`, `update.json.sig` and the source of FFmpeg, see below. The program looks at the newest full release, so a pre-release reaches nobody.
+
+## What others ask of us
+The program brings the licences in `resources/studio/licences`, and Electron's in `LICENSE.electron.txt` and `LICENSES.chromium.html` next to the program.
+
+| Part | Licence | What we do |
+|---|---|---|
+| FFmpeg with x264 and x265 | GPL 3 | It stays a program of its own that the studio starts, so the studio does not come under the GPL. We bring the licence, name the exact build, and put the matching source of FFmpeg, x264 and x265 beside the installer in the same release. A build with `--enable-nonfree` must not be given to anybody, and `build/stage.ts` refuses it |
+| lightningcss, DOMPurify | MPL 2.0 | Not changed. We bring the licence and the address of the source |
+| Node, Electron, Chromium, Three.js, Monaco and the other packages | MIT, BSD, Apache and similar | We bring their notices |
+
+H.264 and H.265 are also covered by patents in some countries. That is apart from the licences above, and we have no legal advice on it.
+
+## Other systems
+The code knows no Windows paths beyond `build/`, but nobody has tried it elsewhere.
+- **macOS**: Node and FFmpeg for Apple chips, a `.dmg` for each kind of chip, and an update by hand. An unsigned program is blocked until the person allows it in the system settings. To avoid that, Apple asks for a paid developer account.
+- **Linux**: Node and FFmpeg for Linux, an AppImage, and a test of WebGPU with the drivers of each maker.

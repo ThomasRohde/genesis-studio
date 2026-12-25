@@ -15,7 +15,8 @@ interface Card { readonly id: string; readonly name: string; readonly title: str
 interface Info { name: string; title: string; savedAt: string }
 
 /** What a person gives to an agent that they started themselves, so that it takes its tasks from this window. */
-export const agentText = (host: string): string => `Read AGENTS.md. I have Genesis Studio open. Work with me in my window through pnpm genesis${host === 'dev' ? '' : `, and set GENESIS_HOST=${host} first`}. I give you tasks in the Agent view. Wait for them with work.wait, and work in rounds as AGENTS.md says.`;
+const inApp = (host: string): boolean => host === 'app';
+export const agentText = (host: string): string => inApp(host) ? 'I have Genesis Studio open. Work with me in my window through the MCP server genesis-studio. I give you tasks in the Agent view. Wait for them with work_wait, start one with work_begin, say with work_say what you do, look at a render of your result, and then ask me with work_show to look. Only I keep or undo a round.' : `Read AGENTS.md. I have Genesis Studio open. Work with me in my window through pnpm genesis${host === 'dev' ? '' : `, and set GENESIS_HOST=${host} first`}. I give you tasks in the Agent view. Wait for them with work.wait, and work in rounds as AGENTS.md says.`;
 
 /** Longest time that the simulation of one card may run. The picture then shows how far it came. */
 const RUN_MS = 20_000;
@@ -83,7 +84,7 @@ export function Welcome({ session, leave, onClose }: { session: Session; leave: 
       <p class="hint">Write what you want in the Agent view, watch each step the agent takes, and keep or undo the result.</p>
       <button onClick={() => { s.views.show('agent'); close(); }}>Give an agent a task</button>
       <details><summary>Use an agent in your own terminal</summary>
-      <p class="hint">Start it in the project folder and give it this text. In the Agent view, choose "I start it myself".</p>
+      <p class="hint">{inApp(host) ? 'First connect it: the menu Agents of this window copies the command, and you need it only once. Then give your agent this text.' : 'Start it in the project folder and give it this text.'} In the Agent view, choose "I start it myself".</p>
       <pre>{text}</pre>
       <button onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => setWrong('The text could not be copied. Select it and press Ctrl+C.'))}>{copied ? 'Copied' : 'Copy the text'}</button></details>
     </aside>

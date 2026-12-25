@@ -1,0 +1,22 @@
+{
+  "name": "@genesis/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Genesis Studio as a program for Windows",
+  "author": "Thomas Rohde",
+  "license": "MIT",
+  "main": "src/main.ts",
+  "scripts": {
+    "check": "tsc",
+    "stage": "node build/stage.ts",
+    "folder": "node build/stage.ts && electron-builder --win dir",
+    "installer": "node build/stage.ts && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "typescript": "7.1.2"
+  }
+}

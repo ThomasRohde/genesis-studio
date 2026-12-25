@@ -1,0 +1,5 @@
+# A project of its own, so that nobody has to download Electron who only works on the studio.
+packages: []
+# It makes installers of another kind, which nobody here uses. pnpm wants a decision for each package with a script.
+allowBuilds:
+  electron-winstaller: false

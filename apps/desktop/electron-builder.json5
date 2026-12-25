@@ -1,0 +1,22 @@
+{
+  appId: 'dk.thomasrohde.genesis-studio',
+  productName: 'Genesis Studio',
+  // Names the folder that the installer makes.
+  extraMetadata: { name: 'genesis-studio' },
+  copyright: 'Copyright © 2026 Thomas Rohde',
+  directories: { output: '../../out/installer/release', buildResources: 'build' },
+  files: ['src/**/*', 'package.json', '!node_modules'],
+  extraResources: [{ from: '../../out/installer/studio', to: 'studio', filter: ['**/*'] }],
+  npmRebuild: false,
+  asar: true,
+  // The studio brings its own Node, so nobody needs this program as one.
+  electronFuses: {
+    runAsNode: false, enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false,
+    enableEmbeddedAsarIntegrityValidation: true, onlyLoadAppFromAsar: true, grantFileProtocolExtraPrivileges: false, enableCookieEncryption: true,
+  },
+  electronLanguages: ['en-US'],
+  // There is no certificate. The app checks its updates with a key of its own, see src/update.ts.
+  win: { icon: '../../out/installer/icon.ico', signAndEditExecutable: true, verifyUpdateCodeSignature: false },
+  nsis: { oneClick: true, perMachine: false, deleteAppDataOnUninstall: false, artifactName: 'Genesis-Studio-Setup-${version}.${ext}', include: 'build/installer.nsh', differentialPackage: false },
+  publish: null,
+}

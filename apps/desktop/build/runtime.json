@@ -1,0 +1,14 @@
+{
+  "node": {
+    "version": "26.15.1",
+    "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip",
+    "sums": "https://nodejs.org/dist/v26.15.1/SHASUMS256.txt",
+    "source": "https://github.com/nodejs/node/tree/v26.15.1"
+  },
+  "ffmpeg": {
+    "version": "n9.1-58-gdc3fa0e87b, GPL, shared libraries",
+    "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-24-14-01/ffmpeg-n9.1-58-gdc3fa0e87b-win64-gpl-shared-9.1.zip",
+    "sha256": "590a5ed3a7ce224f96afeb0732ceff800e0e2f5beb889d912efb1756d44fe94f",
+    "source": "https://github.com/FFmpeg/FFmpeg/commit/dc3fa0e87b and the build scripts at https://github.com/BtbN/FFmpeg-Builds"
+  }
+}

@@ -1,3 +1,5 @@
 packages:
   - packages/*
   - apps/*
+  # Only who builds the program for Windows needs Electron, so it has a lock file of its own.
+  - '!apps/desktop'

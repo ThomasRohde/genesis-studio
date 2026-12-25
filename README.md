@@ -2,7 +2,26 @@
 
 Procedural graphics and cinematic production on WebGPU, for people and coding agents. Everything that comes with it is made by code: no models, no textures, no pictures. You can bring in 3D models of your own.
 
-## What you need
+## The program for Windows
+The first release is not out yet. Until then, start the studio from its source, as described below. When it is out, the installer is on the [release page](https://github.com/ThomasRohde/genesis-studio/releases). It brings everything with it, so you need no Node, no Chrome and no terminal. You need Windows 11, a graphics card that supports WebGPU, and about 1.2 GB on the disk. The download has about 210 MB.
+
+**The program is not signed.** Windows does not know who made it and warns you:
+- Your browser may say that the file is not often downloaded. Choose to keep it.
+- Windows shows "Windows protected your PC". Press **More info**, then **Run anyway**.
+- If **Smart App Control** is on, Windows blocks the program and offers no way around it for a single program. Then start the studio from its source instead. We do not advise you to switch this protection off for the studio.
+
+Download it only from the release page above. If you do not want to trust an unsigned program, the source below is the same studio.
+
+**Your files** are in the folder `Genesis Studio` in your user folder: projects, generators, models and renders. An update or a removal of the program leaves this folder alone. The menu **File → Open my folder** leads there. A generator is program code, so put only files there that you trust.
+
+**Updates.** The program asks GitHub once a day whether there is a newer version. GitHub sees your internet address then, as with any visit, and nothing else about you is sent. You can switch this off in the menu **Help**. Nothing is downloaded or installed before you say yes. The program installs only a file that was signed with the release key of this project, so it refuses a damaged file and one from somebody else. This protects updates, but not your first download, and it cannot help if the release key itself is stolen.
+
+**Agents.** The Agent view starts Claude, Codex or Antigravity if you have them. To use an agent in your own terminal, copy its command from the menu **Agents**.
+
+How the program is built, and what macOS and Linux need: [apps/desktop](apps/desktop/README.md).
+
+## Start from the source
+You need:
 - Node 25 or newer
 - pnpm 11 (`npm install -g pnpm@11`)
 - Chrome with WebGPU, and a real graphics card. There is no fallback without WebGPU. If Chrome is not in its usual place, set `GENESIS_CHROME` to its program file.
@@ -10,7 +29,7 @@ Procedural graphics and cinematic production on WebGPU, for people and coding ag
 
 It is developed and tested on Windows 11.
 
-## Start
+Then:
 ```
 git clone https://github.com/ThomasRohde/genesis-studio.git
 cd genesis-studio
