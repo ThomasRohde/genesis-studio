@@ -85,7 +85,8 @@ Give parts the same `InstanceSet.name` in every picture. The renderer finds the 
 
 - It dims everything seen through it: surfaces, area lights, the environment, emission and shadow rays.
 - Each of the first three path segments scatters light once, from one area light, with one shadow ray. Points are drawn half towards the light (equiangular) and half by transmittance. For a light with a `spread` they are all equiangular, inside its cone.
-- Not modelled: scattering more than once, and scattering of the environment or of emissive surfaces. Thick fog therefore comes out too dark.
+- With `sky: true`, a medium also scatters the light of the environment. Without it, fog under a grey sky is black. A medium may bring `<id>_depth` and `<id>_reach`, which save marching: see `packages/sdk/src/values.ts`.
+- Not modelled: scattering more than once, and scattering of the light of emissive surfaces. Thick fog lit by lamps alone therefore comes out too dark.
 - Optical depth is marched in 12 jittered steps per segment and 5 per shadow ray. Density that changes within a step makes the transmittance slightly too high. `maxDistance` shortens the march when segments are long.
 - The denoiser sees fog as the albedo of the medium, weighted by its opacity. Scenes with visible shafts need `denoise` near 3 or 4, or more samples.
 - A scene without a medium compiles the same kernel as before.

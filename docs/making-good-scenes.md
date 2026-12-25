@@ -33,6 +33,8 @@ Take these before you write your own. They are tested and good with their standa
 | For | Take | Good to know |
 |---|---|---|
 | Everything outdoors, and everything in the air or in space | `surroundings.sky@1` | Sky, sun, clouds, moon and stars, and the whole light of the scene: take the studio light out, add no lamp for the day, and leave the exposure at 0. `sunHeight` alone sets the time: 50 noon, 24 afternoon, 6 golden hour, 0 sunset, −5 dusk, −20 night. `sunDirection` 90 puts the sun behind the subject, for glowing edges and long shadows, −90 behind the camera. Its examples have storm, overcast, two suns and a red planet. |
+| Air with depth: mist, thick fog, smoke, dust, sunbeams | `surroundings.mist@1` | Stands beside the sky or beside your own lamps. `distance` is how far one can see, `height` where the fog ends. `shafts` makes sunbeams, and they make the picture slower. The quick preview does not show it: look at a rendered picture. |
+| Everything under water | `surroundings.underwater@1` | The whole light: rays, the net of light on the ground, the surface above, floating particles. No sky and no mist beside it. Its examples have a lagoon, the open sea, the deep sea and a lake. |
 | Still life, food, everyday things, a desk | `surroundings.room@1` | A table by a sunny window. The table top is at y = 0. It brings its own light, so take the studio light out. The camera stands in front, azimuth −40 to −130. Evening: `warmth` 2500, `sunHeight` 17, `sky` 0.4, `bounce` 0.6. |
 | A product, a machine, jewellery | `lighting.product-studio@1` | The light of the empty stage. Black surroundings, soft boxes. |
 | Wood, stone, paper, cloth, ceramic, leaf, wax, water | `material` of every plain shape: oak, walnut, pine, paper, card, linen, cotton, denim, marble, granite, sandstone, slate, concrete, plaster, terracotta, ceramic, leaf, wax, frosted glass, water | Another colour or grain: the node `material.stock@1`, connected to the input `material`. In a generator: `import { stock } from '../surface/stock.ts'`, then `stock.oak({ grain: 'y' })`. |
@@ -57,7 +59,7 @@ Light decides more than shape. Decide the time and the place first: a grey studi
 - **Warm against cool.** A warm key and a cool sky, or the other way round. Neutral light on neutral things looks like a test.
 - **Dark places are good.** About a third of the picture may be nearly black, but the subject must be readable at a glance.
 - **Metal and glass show what stands around them.** Give them large bright shapes and dark gaps to reflect. Clear glass needs something bright behind it, otherwise it turns grey or black. Thin petals and wings: use `thin` materials.
-- **Air.** A little mist (`medium`) gives distance and lets light beams be seen. Its number is the share of light lost per scene unit, so 0.0005 is a haze over 1000 units.
+- **Air.** A little mist gives distance and lets light beams be seen: `surroundings.mist@1`, or a `medium` of your own. The number of a medium is the share of light lost per scene unit, so 0.0005 is a haze over 1000 units.
 - **Lamps in the picture** need both: a body that glows, and an area light in the same place that lights the things around it.
 - **Tones before colours.** Imagine the picture in grey. It needs three or four clear steps, most of it in one of them, and a small place that is the brightest. The eye goes there, so put the idea there. No large area is pure white or pure black.
 - **Shadows have colour,** from the sky or from the walls near by. Greys lean to warm or cool. A dead grey looks like a computer.

@@ -91,9 +91,12 @@ export async function startChosen(s: Session): Promise<string | null> {
  * has the task. Otherwise the answer says why not, for a person. The caller asks about unsaved changes first.
  */
 export async function giveTask(s: Session, words: string, scene: 'new' | 'open'): Promise<string | null> {
-  const w = workOf(s), text = words.trim(), run = deskOf(s).state?.run, p = chosenProgram(s);
+  const w = workOf(s), text = words.trim(), d = deskOf(s);
   if (text.length < 3) return 'Write a few words about what you want.';
   if (text.length > 2000) return `Your text has ${text.length} characters, and an agent takes at most 2000.`;
+  // On a cold start a person can be faster than the list of agents. Without the list nobody would start, and the task would wait for ever.
+  if (!d.state) { const got = await s.call<LaunchState>('agent.list', {}); d.state ??= got; for (const f of d.tell) f(); }
+  const run = d.state.run, p = chosenProgram(s);
   // An agent that has no work waits for more, so it takes the words without another start.
   const waits = (w.view?.listening ?? 0) > 0 || run?.state === 'running';
   if (w.view?.tasks.length && waits) return 'The agent is about to begin with your last task. Remove that task or stop the agent first.';
