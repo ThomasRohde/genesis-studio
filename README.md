@@ -19,7 +19,7 @@ pnpm check                   # types and tests, without the graphics card, in ab
 pnpm studio                  # opens the studio in its own window
 ```
 
-The studio begins with a start page. It has all scenes, your projects and "New scene", a short guide to the window, and a text that you give to your coding agent so that it works on the scene in your window. The button "Start page" brings you back to it. The first time, the pictures of the scenes appear one after the other.
+The studio begins with a start page. It has all scenes, your projects and "New scene", a short guide to the window, and the way to an agent: you write what you want in the Agent view, watch each step, and keep or undo the result. The button "Start page" brings you back to it. The first time, the pictures of the scenes appear one after the other.
 
 You can also work without the window. This renders a picture. It is saved in `out/`, which is not part of the repository:
 ```

@@ -13,10 +13,8 @@ export const startsHere = (): boolean => sessionStorage.getItem(SEEN) !== 'done'
 interface Card { readonly id: string; readonly name: string; readonly title: string; readonly note: string; readonly load: () => Promise<SceneDocument> }
 interface Info { name: string; title: string; savedAt: string }
 
-/** What a person gives to a coding agent, so that it works on the scene in this window. */
-export const agentText = (host: string): string => `Read AGENTS.md. I have Genesis Studio open. Work in my window with pnpm genesis${host === 'dev' ? '' : `, and set GENESIS_HOST=${host} first`}: scene.get reads my scene, scene.edit changes it where I can see it and undo it, and render.frame shows you the picture.
-
-My task: `;
+/** What a person gives to an agent that they started themselves, so that it takes its tasks from this window. */
+export const agentText = (host: string): string => `Read AGENTS.md. I have Genesis Studio open. Work with me in my window through pnpm genesis${host === 'dev' ? '' : `, and set GENESIS_HOST=${host} first`}. I give you tasks in the Agent view. Wait for them with work.wait, and work in rounds as AGENTS.md says.`;
 
 /** One after the other, and only while the page is open. The picture of the open scene keeps still meanwhile. */
 async function draw(s: Session, cards: readonly Card[], live: () => boolean, put: (id: string, url: string) => void): Promise<void> {
@@ -73,16 +71,19 @@ export function Welcome({ session, leave, onClose }: { session: Session; leave: 
         <li><b>Change.</b> Choose a part under Scene and turn its values under Settings. Ctrl+Z takes a step back.</li>
         <li><b>Add.</b> The Library has all parts that a scene can be made of.</li>
         <li><b>Save.</b> Ctrl+S keeps your version as a project. The scene you started from stays as it is.</li>
-        <li><b>Render.</b> Makes a finished picture or a video.</li>
+        <li><b>Render.</b> Makes a finished picture or a video. The Renders view shows all of them.</li>
       </ul>
       <h2>With an agent</h2>
-      <p class="hint">Start your coding agent in the project folder, give it this text and add your task. Its changes appear here as steps that you can undo.</p>
+      <p class="hint">Write what you want in the Agent view, watch each step the agent takes, and keep or undo the result.</p>
+      <button onClick={() => { s.views.show('agent'); close(); }}>Give an agent a task</button>
+      <details><summary>Use an agent in your own terminal</summary>
+      <p class="hint">Start it in the project folder and give it this text. In the Agent view, choose "I start it myself".</p>
       <pre>{text}</pre>
-      <button onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => setWrong('The text could not be copied. Select it and press Ctrl+C.'))}>{copied ? 'Copied' : 'Copy the text'}</button>
+      <button onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => setWrong('The text could not be copied. Select it and press Ctrl+C.'))}>{copied ? 'Copied' : 'Copy the text'}</button></details>
     </aside>
     <main>
       {wrong && <p class="error" role="alert">{wrong}</p>}
-      {s.notice && <p class="notice" role="status">{s.notice.text}{s.notice.action && <button onClick={() => { s.notice?.action?.run(); s.tell(null); }}>{s.notice.action.label}</button>}</p>}
+      {s.notice && <p class="notice" role="status">{s.notice.text}{s.notice.action && <button onClick={() => { const { action } = s.notice!; s.tell(null); close(); action!.run(); }}>{s.notice.action.label}</button>}</p>}
       {brokenScenes().map((b) => <p key={b.path} class="error">{b.path} cannot be read: {b.reason}</p>)}
       {list('Your projects', saved)}
       {list('Scenes', scenes)}
