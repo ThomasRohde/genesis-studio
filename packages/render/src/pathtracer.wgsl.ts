@@ -33,10 +33,10 @@ fn cone_share(packed: f32, c: f32) -> f32 {
 }`;
 
 /** Ray marching for implicit shapes. Scenes without any compile a stub, which keeps their kernel small. */
-const implicitWgsl = (shapes: readonly SurfaceProgram[]): string => shapes.length === 0 ? `
+const implicitWgsl = (shapes: readonly SurfaceProgram[], live: boolean): string => shapes.length === 0 ? `
 fn march(root: u32, o: vec3f, d: vec3f, tmax: f32) -> f32 { return INF; }
 fn implicit_normal(root: u32, p: vec3f, h: f32) -> vec3f { return vec3f(0.0, 1.0, 0.0); }
-fn implicit_size(m: Mat, p: vec3f) -> f32 { return 1.0; }` : /* wgsl */ `
+fn implicit_size(m: Mat, p: vec3f) -> f32 { return 1.0; }${live ? '\nvar<private> loose: f32 = 1.0;' : ''}` : /* wgsl */ `${live ? '\nvar<private> loose: f32 = 1.0;   // a moving picture finds out less exactly where shadows and reflections end' : ''}
 ${shapes.map((q) => q.wgsl).join('\n')}
 fn implicit_distance(slot: u32, p: vec3f, a: vec4f, b: vec4f) -> f32 {
   switch slot {
@@ -59,11 +59,11 @@ fn march(root: u32, o: vec3f, d: vec3f, tmax: f32) -> f32 {
   if (t >= t1) { return INF; }
   let speed = length(d); let size = implicit_size(m, o);
   let floor_eps = size * 2e-6;
-  // A ray that starts on the surface first leaves its own neighbourhood.
+${live ? '  let b = select(m.b, vec4f(m.emission, m.coat_roughness), loose > 1.0);\n' : ''}  // A ray that starts on the surface first leaves its own neighbourhood.
   if (t == 0.0) { t = 4.0 * max(floor_eps, 3e-5 * size) / speed; }
   for (var i = 0u; i < u32(m.film); i++) {
-    let dist = abs(implicit_distance(m.finish, o + d * t, m.a, m.b));
-    let eps = max(floor_eps, frame.pixel_angle * t * speed * 0.35);
+    let dist = abs(implicit_distance(m.finish, o + d * t, m.a, ${live ? 'b' : 'm.b'}));
+    let eps = max(floor_eps, frame.pixel_angle * t * speed * 0.35${live ? ' * loose' : ''});
     if (dist < eps) { return t; }
     t += max(dist * m.roughness, eps * 0.5) / speed;
     if (t >= t1) { return INF; }
@@ -207,7 +207,26 @@ export interface KernelOptions {
   /** Some material has images. `holes`: some of them cut holes. */
   readonly maps?: boolean;
   readonly holes?: boolean;
+  /** Also writes what a moving picture needs to follow its surfaces, see LIVE_WGSL. `frame.live.z` switches it on. */
+  readonly live?: boolean;
+  /** Some traced shape is a volume. A live kernel keeps what it shows apart from the surfaces behind it. */
+  readonly volumes?: boolean;
 }
+/**
+ * What a live kernel adds behind the other planes of the guides, for the sample it takes now. `first` is the number of planes before.
+ * Moved: how far the first surface went since the picture before, and its depth along the view, negative when it is clear or a mirror.
+ * Clean: light that must not be smoothed along the first surface, because it comes straight from there without any chance in it or
+ * because it is a mirror or glass that shows other things. Then the sum of the depths in the volume.
+ * Volume: light of the volume in front of it, and how much it covers. The last two are sums over the samples of the picture.
+ */
+const LIVE_WGSL = (volumes: boolean, first: number): string => /* wgsl */ `
+  if (frame.live.z > 0.5) {
+    let all = frame.size.x * frame.size.y;
+    guide[all * ${first}u + index] = vec4f(l_moved, l_depth);
+    guide[all * ${first + 1}u + index] += vec4f(l_clean, ${volumes ? 'l_cover * l_far' : '0.0'});${volumes ? `
+    guide[all * ${first + 2}u + index] += vec4f(l_volume * l_cover, l_cover);` : ''}
+  }
+`;
 /**
  * Images of materials. They change the row of the material, which the caller holds as a copy, and return the normal. The meshes that
  * show images come first among the triangles, so a triangle finds its three places by its own number.
@@ -233,7 +252,7 @@ const GLOW_STEPS = 40;
  * Haze that beams light, for all paths that do not come straight from the camera. The photon pass joins its points to the
  * lens, and that cannot reach anything in a mirror or behind glass. The grid holds fluence, summed over the samples so far.
  */
-const glowWgsl = (medium: Medium): string => /* wgsl */ `
+const glowWgsl = (medium: Medium, live: boolean): string => /* wgsl */ `
 struct Region { lo: vec3f, cell: f32, dims: vec3u, pad: u32 }
 @group(2) @binding(0) var<uniform> region: Region;
 @group(2) @binding(1) var<storage, read> cells: array<vec4f>;
@@ -248,13 +267,13 @@ fn beam_glow(o: vec3f, d: vec3f, tmax: f32) -> vec3f {
     let sigma = max(${medium.program.id}(p, m.a, m.b), 0.0); let slab = sigma * dt;
     sum += light * (sigma * exp(-depth - 0.5 * slab)); depth += slab;
   }
-  return sum * m.base * (dt / (4.0 * PI * f32(frame.sample_index + 1u)));
+  return sum * m.base * (dt / (4.0 * PI * ${live ? 'select(f32(frame.sample_index + 1u), frame.since.y, frame.live.z > 0.5)' : 'f32(frame.sample_index + 1u)'}));
 }`;
 /**
  * Everything that a kernel needs to follow light through a scene: bindings, sampling, traversal, shading, lights and fog.
  * The path tracer and other kernels put their own entry point behind it. `TANGENT_WGSL` completes it.
  */
-export const sceneWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { sampleIndex = 'frame.sample_index', optics = false, maps = false, holes = false }: KernelOptions = {}): string => /* wgsl */ `
+export const sceneWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { sampleIndex = 'frame.sample_index', optics = false, maps = false, holes = false, live = false, volumes = false }: KernelOptions = {}): string => /* wgsl */ `
 const PI = 3.14159265359;
 const INF = 1e30;
 const LEAF = 0x80000000u;
@@ -269,7 +288,7 @@ struct Frame {
   time: f32,                           // instant of this sample, seconds
   knob: f32,                           // a number that somebody drags in the studio's editor, 0 everywhere else
   mats_at: u32, lights_at: u32,        // where materials and lights begin in the table, in rows
-  env_a: vec4f, env_b: vec4f,          // numbers of the surroundings
+  env_a: vec4f, env_b: vec4f,          // numbers of the surroundings${live ? '\n  live: vec4f,                         // place in the pixel, and 1 while the picture moves\n  since: vec4f,                        // seconds since the picture before, samples of this picture' : ''}
 }
 struct Node { lo0: vec3f, c0: u32, hi0: vec3f, p0: u32, lo1: vec3f, c1: u32, hi1: vec3f, p1: u32 }
 struct Tri { v0: vec3f, n0: u32, e1: vec3f, n1: u32, e2: vec3f, n2: u32 }
@@ -345,7 +364,7 @@ fn rand1() -> f32 { return rand2().x; }
 
 // ---------------------------------------------------------------- traversal
 struct Hit { t: f32, u: f32, v: f32, tri: u32, inst: u32 }
-var<private> stack: array<u32, 64>;
+${live && volumes ? 'var<private> only: u32;   // which instances rays meet: 0 all, 1 volumes, 2 everything else\n' : ''}var<private> stack: array<u32, 64>;
 ${maps ? dressWgsl(holes) : ''}
 fn slab(lo: vec3f, hi: vec3f, o: vec3f, inv: vec3f, tmax: f32) -> f32 {
   let a = (lo - o) * inv; let b = (hi - o) * inv;
@@ -402,7 +421,7 @@ fn hit_blas(root: u32, o: vec3f, d: vec3f, base: u32, inst: u32, any: bool, hit:
   return false;
 }
 
-${implicitWgsl(implicits)}
+${implicitWgsl(implicits, live)}
 ${tracedWgsl(traced)}
 
 fn to_object_p(i: Inst, p: vec3f) -> vec3f { let q = vec4f(p, 1.0); return vec3f(dot(i.r0, q), dot(i.r1, q), dot(i.r2, q)); }
@@ -428,7 +447,7 @@ fn trace(o: vec3f, d: vec3f, tmax: f32) -> Hit {
     } else {
       let count = (cur >> 24u) & 0x3fu; let first = cur & 0xffffffu;
       for (var k = first; k < first + count; k++) {
-        let it = inst_at(k);
+        let it = inst_at(k);${live && volumes ? '\n        if (only != 0u && ((it.flags & 128u) != 0u) != (only == 1u)) { continue; }' : ''}
         let oo = to_object_p(it, o); let od = to_object_d(it, d);
         if ((it.flags & 1u) != 0u) {
           let t = sphere_hit(oo, od, 0.0);
@@ -596,12 +615,26 @@ fn dielectric(c: f32, eta: f32) -> f32 {   // eta = n_incident / n_transmitted
 fn clamp_lum(c: vec3f, m: f32) -> vec3f { let l = lum(c); return select(c, c * (m / l), l > m); }
 ${optics ? OPTICS_WGSL : ''}`;
 
+/** How far a point of an instance went since the picture before. Behind the instances stand their places in that picture, from object to world. */
+const movedWgsl = (traced: readonly TracedShape[]): string => /* wgsl */ `
+fn moved_since(it: Inst, hit: Hit, world: vec3f, p: vec3f) -> vec3f {
+  if ((it.flags & 256u) == 0u) { return vec3f(0.0); }
+  var q = p;${traced.some((s) => s.moves) ? `
+  if ((it.flags & 8u) != 0u) { let m = mat_at(it.root); switch m.finish {
+${traced.map((s, i) => (s.moves ? `    case ${i}u: { q -= ${s.program.id}_moved(hit.tri, p, frame.time, frame.since.x, m.a, m.b); }
+` : '')).join('')}    default: {}
+  } }` : ''}
+  let was = inst_at(hit.inst + frame.mats_at / 8u);
+  return world - to_object_p(was, q);
+}
+`;
+
 export const TANGENT_WGSL = /* wgsl */ `
 // World direction of an object-space tangent. Valid for rigid transforms with uniform scale.
 fn to_world_t(i: Inst, t: vec3f) -> vec3f { return i.r0.xyz * t.x + i.r1.xyz * t.y + i.r2.xyz * t.z; }
 `;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false, unlit = false, maps = false, holes = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes })}${medium && glow ? glowWgsl(medium) : ''}
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false, unlit = false, maps = false, holes = false, live = false, volumes = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes, live, volumes })}${medium && glow ? glowWgsl(medium, live) : ''}${live ? `const LOOSE = 8.0; const SHARP = 0.16;\n${movedWgsl(traced)}` : ''}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let px = vec2u(gid.x, gid.y + frame.tile.x);
@@ -609,10 +642,13 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let index = px.y * frame.size.x + px.x;
   px_seed = hash_u(index ^ hash_u(frame.seed)); dim = 0u;
 
-  // Tent-filtered pixel footprint, thin lens.
+${live ? `  // Mirrors and glass cannot be smoothed afterwards, so they get more paths.
+  let first_seed = px_seed; var l_sum = vec3f(0.0); var l_paths = 1u; var l_path = 0u;
+  loop { px_seed = hash_u(first_seed + l_path * 1664525u); if (l_path == 0u) { px_seed = first_seed; } dim = 0u;
+` : ''}  // Tent-filtered pixel footprint, thin lens.
   let j = rand2(); let k = j * 2.0 - 1.0;
-  let tent = sign(k) * (1.0 - sqrt(max(vec2f(0.0), 1.0 - abs(k)))) * 0.9;
-  let ndc = (vec2f(px) + 0.5 + tent - vec2f(frame.size) * 0.5) / f32(frame.size.x);
+  ${live ? 'var' : 'let'} tent = sign(k) * (1.0 - sqrt(max(vec2f(0.0), 1.0 - abs(k)))) * 0.9;
+${live ? '  if (frame.live.z > 0.5) { tent = frame.live.xy; }   // all pixels alike, so that the filter knows where each sample lies\n' : ''}  let ndc = (vec2f(px) + 0.5 + tent - vec2f(frame.size) * 0.5) / f32(frame.size.x);
   var d = normalize(frame.cam_forward + frame.cam_right * ndc.x * 2.0 - frame.cam_up * ndc.y * 2.0);
   var o = frame.cam_pos;
   let lens = rand2();
@@ -626,33 +662,40 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   var radiance = vec3f(0.0); var beta = vec3f(1.0);
   var pdf_prev = 0.0; var specular = true; var medium = vec3f(0.0); var cone = 0.0; var travelled = 0.0;
   var g_albedo = vec3f(0.0); var g_normal = vec3f(0.0); var g_depth = 0.0; var guided = false;${optics ? ' var lambda = 0.0;' : ''}${medium ? ' var air = vec3f(0.0);' : ''}${transparent ? ' var cover = 1.0;' : ''}
-
-  for (var bounce = 0u; bounce <= frame.max_bounces; bounce++) {
-    let hit = trace(o, d, INF);
+${live ? `  var l_moved = vec3f(0.0); var l_depth = 0.0; var l_clean = vec3f(0.0); var l_volume = vec3f(0.0); var l_cover = 0.0; var l_far = 0.0; var l_sharp = false;
+` : ''}${live && volumes ? `
+  // The first turn asks only the volumes and the second everything else. So the picture has a surface in every pixel, however thick the cloud.
+  let ahead = select(0u, 1u, frame.live.z > 0.5);
+  for (var turn = 0u; turn <= frame.max_bounces + ahead; turn++) {
+    let bounce = max(turn, ahead) - ahead; let veil = turn < ahead; only = select(0u, select(2u, 1u, veil), turn <= ahead && ahead == 1u);` : `
+  for (var bounce = 0u; bounce <= frame.max_bounces; bounce++) {`}
+    ${live ? 'loose = select(1.0, LOOSE, bounce > 0u && frame.live.z > 0.5);\n    ' : ''}let hit = trace(o, d, INF);${live ? ' let near = loose; if (frame.live.z > 0.5) { loose = LOOSE; }' : ''}
     let lh = hit_lights(o, d, hit.t, bounce == 0u);
 ${medium ? `    var haze = 1.0;
-    if (all(medium == vec3f(0.0))) {
-      let seg = medium_segment(o, d, min(min(hit.t, lh.t), 1e6), bounce <= 2u); haze = seg.through;
+    if (all(medium == vec3f(0.0))${live && volumes ? ' && !veil' : ''}) {
+      let seg = medium_segment(o, d, min(min(hit.t, lh.t), 1e6), bounce <= ${live ? 'select(2u, 0u, frame.live.z > 0.5)' : '2u'}); haze = seg.through;
       let c = beta * seg.light; radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce == 0u);
       if (bounce == 0u) { air = c; }${glow ? `
       if (bounce > 0u && bounce <= 3u) { let g = beta * beam_glow(o, d, min(min(hit.t, lh.t), 1e6)); radiance += select(clamp_lum(g, frame.clamp_indirect), g, specular); }` : ''}
       beta *= haze;
     }` : ''}
     if (any(medium > vec3f(0.0))) { beta *= exp(-medium * min(min(hit.t, lh.t), 1e4)); }
-    if (lh.index != 0xffffffffu) {
+${live && volumes ? `    if (veil && hit.inst == 0xffffffffu) { continue; }
+    if (!veil && turn == ahead && ahead == 1u && l_cover > 0.0 && l_far >= min(hit.t, lh.t)) { l_cover = 0.0; }
+` : ''}    if (lh.index != 0xffffffffu${live && volumes ? ' && !veil' : ''}) {
       let w = select(pdf_prev * pdf_prev / (pdf_prev * pdf_prev + lh.pdf * lh.pdf), 1.0, specular);
       let c = beta * lh.radiance * w;
-      radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
+      ${live ? 'if (bounce == 0u && frame.live.z > 0.5) { l_clean = c; break; }\n      ' : ''}radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
       break;
     }
     if (hit.inst == 0xffffffffu) {
 ${transparent ? `      if (bounce == 0u) { cover = ${medium ? '1.0 - haze' : '0.0'}; break; }   // seen directly, the surroundings are what the picture leaves out
 ` : ''}      let c = beta * surroundings(d, frame.env_a, frame.env_b);
-      radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
+${live ? '      if (bounce == 0u && frame.live.z > 0.5) { l_clean = c; break; }\n' : ''}      radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
       break;
     }
     let it = inst_at(hit.inst); ${maps ? 'var' : 'let'} m = mat_at(it.material);
-    travelled += hit.t; 
+    ${live && volumes ? 'if (!veil) { travelled += hit.t; }' : 'travelled += hit.t; '}
     let p_obj = to_object_p(it, o) + to_object_d(it, d) * hit.t;
     var ng: vec3f; var ns: vec3f; var data = vec4f(0.0);
     if ((it.flags & 1u) != 0u) { ng = normalize(p_obj); ns = ng; }
@@ -669,7 +712,12 @@ ${traced.length ? '    else if ((it.flags & 8u) != 0u) { let q = traced_point(it
     let scale = length(it.r0.xyz);
     var s = Surface(p_obj, ns, ns, vec3f(1.0, 0.0, 0.0), m.base, m.roughness, m.anisotropy, m.film, m.coat, (travelled * frame.pixel_angle + cone) * scale, it.seed, data, m.emission);
     if (m.finish > 0u) { apply_finish(m.finish, &s, m.a, m.b); }
-    var gn = to_world_n(it, ng);
+${live ? `${volumes ? '    if (veil) { l_volume = s.emission; l_cover = 1.0; l_far = hit.t; continue; }\n' : ''}    if (bounce == 0u && frame.live.z > 0.5) {
+      l_moved = moved_since(it, hit, o + d * hit.t, p_obj); l_depth = dot(o + d * hit.t - frame.cam_pos, frame.cam_forward);
+      l_sharp = m.transmission > 0.5 || (m.metallic > 0.5 && s.roughness < SHARP) || (s.coat > 0.5 && m.coat_roughness < SHARP && lum(s.base) < 0.02);
+      l_depth = select(l_depth, -l_depth, l_sharp); if (l_sharp) { l_paths = select(2u, 4u, m.transmission > 0.5); }
+    }
+` : ''}    var gn = to_world_n(it, ng);
     var n = to_world_n(it, s.shade_n);
     let p = o + d * hit.t;
     let entering = dot(d, gn) < 0.0;
@@ -683,10 +731,12 @@ ${unlit ? '      if ((it.flags & 16u) != 0u) { g_albedo = vec3f(1.0); }   // its
     }
     if (any(s.emission > vec3f(0.0)) && ${unlit ? '(entering || (it.flags & 16u) != 0u)' : 'entering'}) {
       let c = beta * s.emission;
-      radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
+      ${live ? `// Light of the first surface has no noise, except where the lens spreads it.
+      if (bounce == 0u && frame.live.z > 0.5 && frame.lens_radius * abs(1.0 / frame.focus - 1.0 / max(abs(l_depth), 1e-6)) < 0.7 * frame.pixel_angle) { l_clean = c; } else {
+      ` : ''}radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);${live ? '\n      }' : ''}
     }
 ${unlit ? '    if ((it.flags & 16u) != 0u) { break; }\n' : ''}    // Marched hits stop short of the surface by up to a pixel, so secondary rays start further out.
-    let slack = select(0.0, travelled * frame.pixel_angle, (it.flags & 4u) != 0u);
+    let slack = select(0.0, travelled * frame.pixel_angle${live ? ' * near' : ''}, (it.flags & 4u) != 0u);
     let eps = slack + 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z)))) * 0.25;
 
     if (m.transmission > 0.5) {
@@ -773,18 +823,24 @@ ${optics ? `      let a = s.roughness * s.roughness;
       o = start;
       cone += alpha * hit.t;
     }
-    if (bounce >= 2u) {
+${live ? `    // Half of the light paths, in blocks because a card works in blocks, count twice. The next picture takes the other half.
+    if (bounce == 0u && frame.live.w > 0.5 && !l_sharp) { if ((((px.x >> 3u) + (px.y >> 2u) + frame.sample_index) & 1u) == 0u) { break; } beta *= 2.0; }
+` : ''}    if (bounce >= 2u) {
       let q = clamp(max(beta.x, max(beta.y, beta.z)), 0.05, 0.98);
       if (rand1() > q) { break; }
       beta /= q;
     }
   }
-${beams ? '  radiance += clamp_lum(guide[frame.size.x * frame.size.y * 4u + index].rgb, frame.clamp_indirect);\n' : ''}  if (all(radiance < vec3f(INF)) && all(radiance >= vec3f(0.0))) {
+${beams ? '  radiance += clamp_lum(guide[frame.size.x * frame.size.y * 4u + index].rgb, frame.clamp_indirect);\n' : ''}${live ? `  if (all(radiance < vec3f(INF)) && all(radiance >= vec3f(0.0))) { l_sum += radiance; }
+  l_path++; if (l_path < l_paths) { continue; }
+  radiance = l_sum / f32(l_paths);
+  if (l_sharp) { l_clean += max(radiance - ${medium ? 'air' : '0.0'}, vec3f(0.0)); radiance = ${medium ? 'air' : 'vec3f(0.0)'}; }
+` : ''}  if (all(radiance < vec3f(INF)) && all(radiance >= vec3f(0.0))) {
     let y = lum(radiance);
     accum[index] += vec4f(radiance, y * y);
     guide[index * 2u] += vec4f(g_albedo, g_depth);
     guide[index * 2u + 1u] += vec4f(g_normal, ${transparent ? 'cover' : 'select(0.0, 1.0, g_depth > 0.0)'});   // w: share of the samples that met something
 ${medium ? '    let ya = lum(air); guide[frame.size.x * frame.size.y * 2u + index] += vec4f(air, ya * ya);   // kept apart for the denoiser' : ''}
-  }
+  }${live ? `${LIVE_WGSL(volumes, beams ? 5 : medium ? 3 : 2)}  break; }` : ''}
 }
 ${TANGENT_WGSL}`;

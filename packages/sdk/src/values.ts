@@ -52,6 +52,8 @@ export interface ImplicitShape {
    * Smaller values cost more steps. Below 0.000006 of the distance to the origin 32-bit floats give out, and that bound is used.
    */
   readonly detail?: number;
+  /** Takes the place of `b` for shadows and reflected light while a scene plays, where less detail is not missed. Pictures at rest and films never use it. */
+  readonly quick?: readonly [number, number, number, number];
 }
 /**
  * Geometry that lives in GPU buffers and brings its own ray intersection: particle clouds, density grids, strands.
@@ -73,6 +75,13 @@ export interface TracedShape {
   readonly max: Vec3;
   /** Read-only for the backend. `type` is the WGSL element type and may name a struct that the program declares. */
   readonly storage: readonly { readonly name: string; readonly type: string; readonly buffer: GPUBuffer }[];
+  /** Rays meet it by chance, as in a cloud, so what lies behind shows through. Its material must be `unlit`. A moving picture then smooths it apart from the surfaces behind it. */
+  readonly volume?: boolean;
+  /**
+   * The program also has `fn <id>_moved(prim: u32, p: vec3f, time: f32, dt: f32, a: vec4f, b: vec4f) -> vec3f`: how far the point `p` of
+   * what the ray met has come in the last `dt` seconds. Without it a moving picture takes the shape as still, and fast parts get noisy.
+   */
+  readonly moves?: boolean;
   readonly a?: readonly [number, number, number, number];
   readonly b?: readonly [number, number, number, number];
 }

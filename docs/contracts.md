@@ -69,6 +69,16 @@ A finish may write `Surface.emission`. Paths that hit such a surface see its lig
 - A scene with images binds 10 storage buffers in the path tracer and not 8. Every other scene has the same shader text, buffers and memory as before.
 - One scene shows at most 512 MB of images, or less where the card allows less in one buffer. Above that the largest are halved, and the cook reports `scene.images`. An image that the browser cannot unpack is left out with `model.image`.
 
+## Pictures in motion
+
+`LivePicture` in `@genesis/runtime` draws a scene that plays, and refines it at rest (ADR 0008). A generator works without knowing about it. Three optional fields make it better:
+
+- `TracedShape.volume: true` for clouds and other shapes that a ray meets by chance. They are asked first and keep their light apart from the surface behind.
+- `TracedShape.moves: true` for shapes whose parts move by themselves, such as a crowd of grains. The program then also has `<id>_moved(prim, p, time, dt, a, b) -> vec3f`, the way of the point `p` in the last `dt` seconds. Without it, light trails behind the parts.
+- `ImplicitShape.quick` takes the place of `b` for shadows and reflected light in motion, for a cheaper field.
+
+Give parts the same `InstanceSet.name` in every picture. The renderer finds the place of a part in the picture before by this name.
+
 ## Air
 
 `SceneValue.medium` fills the scene with fog, dust or haze. Its WGSL function returns the extinction per scene unit at a world-space point. In `mergeScenes` the last medium wins.

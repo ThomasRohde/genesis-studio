@@ -63,7 +63,7 @@ export const weather = defineGenerator({
     const W = Math.ceil(N / 4), H = Math.ceil(M / 4); let steps = 0;
     const id = `air_${context.random.seed.toString(36)}`, cloud: TracedShape = {
       kind: 'traced', min: [-half, 0, -half], max: [half, half, half], program: { id, wgsl: traceWgsl(id, z) }, a: [q.density, q.haze, q.bow, 0],
-      storage: [{ name: 'air', type: 'vec4u', buffer: whole }],
+      storage: [{ name: 'air', type: 'vec4u', buffer: whole }], volume: true,
     };
     const material: Material = { name: 'cloud', baseColor: [0, 0, 0], metallic: 0, roughness: 1, unlit: true, finish: { program: { id: `${id}_skin`, wgsl: skinWgsl(`${id}_skin`) } } };
     return {

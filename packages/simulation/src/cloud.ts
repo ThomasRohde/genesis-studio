@@ -161,7 +161,8 @@ fn ${id}(o: vec3f, d: vec3f, tmax: f32, time: f32, any_hit: bool, a: vec4f, b: v
 fn ${id}_at(prim: u32, p: vec3f, time: f32, a: vec4f, b: vec4f) -> TracedPoint {
   let s = ${id}_bodies[prim];
   return TracedPoint(normalize(p - s.p - s.v * (time - ${id}_state[0])), unpack4x8unorm(s.data));
-}`;
+}
+fn ${id}_moved(prim: u32, p: vec3f, time: f32, dt: f32, a: vec4f, b: vec4f) -> vec3f { return ${id}_bodies[prim].v * dt; }`;
 
 export interface Cloud {
   /** Written by the simulation: `Body` records in any order. */
@@ -197,7 +198,7 @@ export async function createCloud(store: Store, o: { id: string; count: number; 
   const order = (pass: GPUComputePassEncoder): void => { run(pass, morton, groups.morton, Math.ceil(count / 256)); sorter.encode(pass); };
   return {
     bodies, sorted, nodes, pairs: sorter.pairs,
-    shape: { kind: 'traced', program: { id: o.id, wgsl: trace(o.id) }, min, max, storage: [{ name: 'nodes', type: `${o.id}_Node`, buffer: nodes }, { name: 'bodies', type: `${o.id}_Body`, buffer: sorted }, { name: 'state', type: 'f32', buffer: state }] },
+    shape: { kind: 'traced', program: { id: o.id, wgsl: trace(o.id) }, min, max, storage: [{ name: 'nodes', type: `${o.id}_Node`, buffer: nodes }, { name: 'bodies', type: `${o.id}_Body`, buffer: sorted }, { name: 'state', type: 'f32', buffer: state }], moves: true },
     build(encoder, time) {
       device.queue.writeBuffer(state, 0, new Float32Array([time]));
       const pass = encoder.beginComputePass({ label: 'cloud tree' });

@@ -68,4 +68,4 @@ export const rippledDrop = defineGenerator({
 | A finish may read and write | `SURFACE_WGSL` in `packages/sdk/src/values.ts` |
 | Simulations on the graphics card | `packages/simulation/src/` |
 
-The sandbox has no graphics card, so a simulation is tried only when you use it in a scene. The studio shows `implicit` and `traced` shapes while the picture stands still. While it plays, a quicker preview leaves them out. `render.frame` always shows them.
+The sandbox has no graphics card, so a simulation is tried only when you use it in a scene. The studio shows `implicit` and `traced` shapes. Only in the picture quality `light`, or on a slow graphics card, a quicker preview can leave them out while the scene plays. `render.frame` always shows them.

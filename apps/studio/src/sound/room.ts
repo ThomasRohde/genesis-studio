@@ -277,7 +277,7 @@ export class Room {
     this.trial = performance.now() + TRIAL_MS; this.s.set({ playing: true });
   }
   private sync(): void {
-    const { s, player } = this, want = s.playing && this.heard && this.open ? this.playing : null;
+    const { s, player } = this, want = s.playing && this.heard && this.open && !s.behind ? this.playing : null;
     if (!want) { player.stop(); if (s.clock === this.lead) s.clock = null; return; }
     if (player.playing !== want) { player.play(want, s.time); this.led = null; }
     s.clock = this.lead;
@@ -290,7 +290,10 @@ export class Room {
     if (this.led !== null && Math.abs(this.s.time - this.led) > 1e-6 && this.player.playing) { this.player.play(this.player.playing, this.s.time); this.led = null; return this.s.time + dt; }
     return (this.led = t);
   };
+  /** A scene that plays slower than real time is silent. Led by the sound, it would have to leap further with every picture. */
+  private quiet = false;
   private tick(): void {
+    if (this.s.behind !== this.quiet) { this.quiet = this.s.behind; this.sync(); this.tell(); }
     if (!this.open) { this.sync(); return; }
     this.watch();
     if (this.trial !== null && !this.s.playing) this.trial = null;

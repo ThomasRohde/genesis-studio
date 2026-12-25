@@ -34,7 +34,7 @@ export const cathedral = defineGenerator({
     const box = { min: [-12, -0.2, -12] as const, max: [12, 6.5, 12] as const, relaxation: 0.9, maxSteps: 260, detail: 1e-4 };
     const profile = [q.halfWidth, q.spring, q.apex, q.lantern] as const, detail = [q.detail, q.rib, GLASS_DEPTH, 0] as const;
     const stone: Material = { name: 'limestone, paint and glass', baseColor: q.stone, metallic: 0, roughness: 0.8, finish: { program: CATHEDRAL_FINISH, a: profile, b: [q.detail, q.rib, GLASS_DEPTH, q.glow] } };
-    const instances = [fixed('halls', { kind: 'implicit', program: CATHEDRAL_STONE, ...box, a: profile, b: detail }, stone, [xform()])];
+    const instances = [fixed('halls', { kind: 'implicit', program: CATHEDRAL_STONE, ...box, a: profile, b: detail, quick: [Math.max(1, q.detail - 1.2), q.rib, GLASS_DEPTH, 0] }, stone, [xform()])];
     return { outputs: { scene: { kind: 'scene', lights: [], instances } } };
   },
 });

@@ -1,7 +1,7 @@
 import { limitsOf, partsOf, shiftKeys } from './tracks.ts';
 import { defineScene, GenesisError, ref, resolveParams, toDiagnostics, sampleTrack, type AnyGenerator, type Diagnostic, type ParamDef, type ParamTrack, type ParamValue, type SceneDocument, type SceneEdit, type SceneNode, type SceneValue, type Shot } from '@genesis/sdk';
 import type { ComponentChild } from 'preact';
-import type { CookedScene, Engine } from '@genesis/runtime';
+import { LIVE_QUALITIES, LivePicture, type CookedScene, type Engine, type LiveQuality } from '@genesis/runtime';
 import type { RpcResult, WindowNews, WindowReport } from '@genesis/agent';
 import type { Start } from '@genesis/agent/work';
 import { LOOKS, needsTracing, type FrameView, type Look } from '@genesis/render';
@@ -10,7 +10,7 @@ import { inPlainWords } from './bring-text.ts';
 import { brokenScenes, findScene, isSaved, listScenes, onScenes } from '../scenes.ts';
 import { formatOf, nextFormat, ratioOf } from './format.ts';
 import { GuideLook, TRACED_LOOKS } from './guides.ts';
-import { guidesPref, handlesPref, refinePref, samplesPref, smoothPref } from './prefs.ts';
+import { guidesPref, handlesPref, qualityPref, refinePref, samplesPref, smoothPref } from './prefs.ts';
 import { Profiler } from './profiler.ts';
 import { bringView, RateWatch, reportOf, WindowLog } from './report.ts';
 import { capLoops } from '../code/loops.ts';
@@ -23,6 +23,8 @@ import { adding } from './wiring.ts';
 import { fly, freeFrom, orbitParams, poseOf, type FreeCamera } from './view.ts';
 
 export interface Frame { w: number; h: number }
+/** The next turn of the browser, after the clicks and keys that wait. A timer would add 4 ms. */
+const soon = (): Promise<number> => new Promise((done) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); done(performance.now()); }; c.port2.postMessage(0); });
 export interface Readout { fps: number; ms: number; samples: number; refining: boolean }
 /** Enough for smooth edges in the looks that come from the path tracer. */
 const GUIDE_SAMPLES = 12;
@@ -45,8 +47,12 @@ export class Session {
   time = 0;
   playing = false;
   refine = refinePref.get();
-  /** Paths per pixel after which a resting picture is good enough. */
-  mostSamples = samplesPref.get();
+  /** How much of the graphics card the window may use. */
+  quality: LiveQuality = qualityPref.get();
+  private chosenSamples = samplesPref.get();
+  /** Paths per pixel after which a resting picture is good enough. The quality says it until a person does. */
+  get mostSamples(): number { return this.chosenSamples ?? LIVE_QUALITIES[this.quality].samples; }
+  set mostSamples(n: number) { this.chosenSamples = n; }
   /** Lowers the resolution of a heavy scene while it plays. */
   smooth = smoothPref.get();
   /** Shape of the picture, such as 16:9. */
@@ -133,12 +139,11 @@ export class Session {
   stripping = false;
   /** Until then nothing here is refined, and no small pictures are drawn, because the host measures the speed of a scene. The host says when it is over, and a lost word ends by itself. */
   private quietUntil = 0;
-  /** Samples in the traced picture on the screen. */
-  private shown = 0;
-  private touched = 0;
+  /** The picture of the scene, in motion and at rest. The other looks are drawn here. */
+  private readonly picture: LivePicture;
   /** The view that the guides in the tracer belong to. */
   private guided = '';
-  /** Share of the full resolution while playing. It follows the measured time per frame. */
+  /** Part of the full resolution that the last picture was drawn at. While playing it follows the measured time. */
   private speed = 1;
   get share(): number { return this.speed; }
   /** Size of the picture on the screen, or null while there is none. */
@@ -151,7 +156,7 @@ export class Session {
   private alive = true;
 
   constructor(engine: Engine, token: string) {
-    this.engine = engine; this.token = token; this.profiler = new Profiler(engine.gpu.device);
+    this.engine = engine; this.token = token; this.picture = new LivePicture(engine); this.profiler = new Profiler(engine.gpu.device);
     this.views = new Views(() => { if (this.views.shown.has('performance')) this.profiler.start(); else this.profiler.stop(); this.changed(); });
     this.lostBefore = sessionStorage.getItem(LOST) !== null; sessionStorage.removeItem(LOST);
     this.selected = this.document.nodes[0]?.id ?? null;
@@ -164,7 +169,7 @@ export class Session {
     // Shift in the middle of a drag belongs to the drag.
     for (const other of ['keydown', 'wheel']) addEventListener(other, () => { if (!this.pressed) this.gesture = undefined; }, { capture: true, passive: true });
     engine.subscribe(() => {
-      this.touched = performance.now();
+     
       this.time = Math.min(this.time, this.document.duration - 1e-6);
       if (this.selected && !this.document.nodes.some((n) => n.id === this.selected)) this.selected = null;
       if (this.shot && !this.document.shots.some((s) => s.id === this.shot)) this.shot = null;
@@ -176,16 +181,17 @@ export class Session {
   /** Called for every drawn frame. Keep it to direct DOM writes. */
   onTick(f: () => void): () => void { this.tickers.add(f); return () => { this.tickers.delete(f); }; }
   changed(): void { for (const f of this.listeners) f(); }
-  set(patch: Partial<Pick<Session, 'playing' | 'refine' | 'format' | 'shot' | 'selected' | 'presenting' | 'look' | 'free' | 'guides' | 'handles' | 'mostSamples' | 'smooth'>>): void {
+  set(patch: Partial<Pick<Session, 'playing' | 'refine' | 'format' | 'shot' | 'selected' | 'presenting' | 'look' | 'free' | 'guides' | 'handles' | 'mostSamples' | 'smooth' | 'quality'>>): void {
     Object.assign(this, patch);
     // The next window begins the same way.
     if (patch.refine !== undefined) refinePref.set(patch.refine);
     if (patch.handles !== undefined) handlesPref.set(patch.handles);
     if (patch.guides !== undefined) guidesPref.set(patch.guides);
     if (patch.mostSamples !== undefined) samplesPref.set(patch.mostSamples);
+    if (patch.quality !== undefined) qualityPref.set(patch.quality);
     if (patch.smooth !== undefined) { smoothPref.set(patch.smooth); if (!patch.smooth) this.speed = 1; }
     if (!this.free) this.held.clear();
-    this.touched = performance.now(); this.changed();
+    this.changed();
   }
 
   // ---------------------------------------------------------------- document
@@ -197,7 +203,7 @@ export class Session {
   redo(): void { this.stale(); const before = this.document; if (this.engine.redo()) this.onEdit?.(before, this.document); }
   /** An earlier state of the open scene that the picture shows instead. Nothing else changes. */
   comparing: SceneDocument | null = null;
-  compare(d: SceneDocument | null): void { this.comparing = d; this.touched = performance.now(); this.drawn = ''; this.changed(); }
+  compare(d: SceneDocument | null): void { this.comparing = d; this.drawn = ''; this.changed(); }
   edit(edits: SceneEdit[], label?: string): boolean {
     const before = this.document;
     try { this.engine.edit(edits, 'you', label, this.gesture); this.problems = []; this.onEdit?.(before, this.document); return true; } catch (e) { this.problems = toDiagnostics(e); this.changed(); return false; }
@@ -301,7 +307,7 @@ export class Session {
   async reloadLibrary(generators: readonly AnyGenerator[]): Promise<void> {
     await this.engine.exclusive(async () => { this.engine.registry.register(...generators); this.draft = null; this.engine.gpu.errors.length = 0; });
     libraryChanged();
-    this.problems = []; this.touched = performance.now(); this.changed();
+    this.problems = []; this.changed();
   }
 
   // ---------------------------------------------------------------- reload
@@ -331,9 +337,9 @@ export class Session {
   // ---------------------------------------------------------------- drafts of shaders
   /** The document that a trial of a draft runs with. */
   get drafted(): boolean { return this.draft !== null; }
-  dropDraft(): void { this.settleKnob(); if (this.draft) { this.draft = null; this.touched = performance.now(); this.changed(); } }
+  dropDraft(): void { this.settleKnob(); if (this.draft) { this.draft = null; this.changed(); } }
   /** The code holds the number now, so the copy that reads the knob is not needed. */
-  private settleKnob(): void { if (this.overlay?.programs) { this.overlay = this.overlay.shown ? { ...this.overlay, programs: null } : null; this.touched = performance.now(); } }
+  private settleKnob(): void { if (this.overlay?.programs) { this.overlay = this.overlay.shown ? { ...this.overlay, programs: null } : null; } }
   /** Compiles the programs of a draft, tries them on a small picture and then shows them. Returns what is wrong with them. */
   tryDraft(programs: ReadonlyMap<string, string>, file: string, show: boolean): Promise<readonly Problem[]> {
     this.untouched = false;
@@ -364,7 +370,7 @@ export class Session {
         if (ms > DRAFT_LIMIT_MS && ms > 2 * (await cost(cooked.scene, 0.4))) { this.dropDraft(); return [{ severity: 'warning', message: `This shader would need about ${(ms / 1000).toFixed(0)} seconds for one sample of the picture, so it is not shown.`, hint: 'use fewer steps' }]; }
       } catch (e) { this.dropDraft(); return toDiagnostics(e).map((d): Problem => ({ severity: 'error', message: d.message, hint: 'the draft compiles, but not with a limit on its loops' })); }
       this.draft = { programs: limited, revision: ++this.drafts }; this.settleKnob();
-      this.touched = performance.now(); this.changed();
+      this.changed();
       return [];
     });
   }
@@ -402,9 +408,9 @@ export class Session {
     });
   }
   /** The number that the knob stands for. The picture starts again with it. */
-  turn(value: number): void { this.knob = value; this.touched = performance.now(); }
+  turn(value: number): void { this.knob = value; }
   get turning(): boolean { return !!this.overlay?.programs; }
-  hideValue(): void { if (!this.overlay?.shown) return; this.overlay = this.overlay.programs ? { ...this.overlay, shown: null } : null; this.reading = null; this.valueShown = null; this.touched = performance.now(); this.changed(); }
+  hideValue(): void { if (!this.overlay?.shown) return; this.overlay = this.overlay.programs ? { ...this.overlay, shown: null } : null; this.reading = null; this.valueShown = null; this.changed(); }
   /** Where the mouse is over the picture, from 0 to 1, or null. */
   pointAt(at: { x: number; y: number } | null): void { this.pointer = at; this.asked = true; }
   generatorOf(n: SceneNode): AnyGenerator { return this.engine.registry.resolve(n.generator); }
@@ -467,7 +473,7 @@ export class Session {
   }
 
   // ---------------------------------------------------------------- time
-  seek(t: number): void { const d = this.document.duration; this.time = this.document.loop ? ((t % d) + d) % d : Math.min(d - this.frameStep, Math.max(0, t)); this.touched = performance.now(); if (!this.playing) this.changed(); }
+  seek(t: number): void { const d = this.document.duration; this.time = this.document.loop ? ((t % d) + d) % d : Math.min(d - this.frameStep, Math.max(0, t)); if (!this.playing) this.changed(); }
   step(frames: number): void { this.set({ playing: false }); this.seek(this.snapped + frames * this.frameStep); }
   get activeShot(): Shot { const d = this.document; return d.shots.find((s) => s.id === this.shot) ?? d.shots.find((s) => this.time >= s.start && this.time < s.end) ?? d.shots[0]; }
   /** The camera node behind the picture, when it is an orbit camera that the pointer can drive. */
@@ -477,7 +483,7 @@ export class Session {
   /** Changes many times a second, so it redraws the picture and leaves the panels alone. */
   steer(f: (c: FreeCamera) => FreeCamera): void {
     if (!this.free) { this.lookAround(); if (!this.free) return; }
-    this.free = f(this.free!); this.touched = performance.now();
+    this.free = f(this.free!);
   }
   lookAround(): void { const shot = this.activeShot; if (this.cooked && shot) this.set({ free: freeFrom(this.cooked.pose(shot, this.snapped)) }); }
   /** Tracks in the order of the nodes and their parameters. In the document an edited track moves to the end. */
@@ -549,15 +555,17 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
   }
   private async loop(): Promise<void> {
     while (this.alive) {
-      const now = await new Promise<number>((r) => requestAnimationFrame(r));
-      const dt = Math.min(0.1, (now - this.last) / 1000);
+      // A heavy picture that has just missed the screen would wait up to 17 ms for the next one, so it goes on at once.
+      const now = this.playing && performance.now() - this.last > 20 && !document.hidden ? await soon() : await new Promise<number>((r) => requestAnimationFrame(r));
+      // A simulation that takes longer than the time it simulates cannot catch up. The scene then plays slower, one frame for each picture.
+      const dt = Math.min(this.heavy && this.playing ? this.frameStep : 0.1, (now - this.last) / 1000), since = (now - this.last) / 1000;
       this.last = now;
       if (this.playing) this.time = Math.max(0, this.clock?.(dt) ?? this.time + dt) % this.document.duration;
       if (this.free && this.held.size) {
         const h = this.held, way = (plus: string, minus: string): number => (Number(h.has(plus)) - Number(h.has(minus))) * dt * 0.6;
         this.steer((c) => fly(c, way('d', 'a'), way('e', 'q'), way('w', 's')));
       }
-      try { await this.engine.exclusive(() => this.draw(dt)); } catch (e) {
+      try { await this.engine.exclusive(() => this.draw(since)); } catch (e) {
         const found = toDiagnostics(e);
         if (JSON.stringify(found) !== JSON.stringify(this.problems)) { this.problems = found; this.changed(); }
         await new Promise((r) => setTimeout(r, 250));
@@ -568,6 +576,11 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     }
   }
   private slow = 0;
+  /** The simulations of this scene run slower than its clock. */
+  private heavy = false;
+  /** The scene plays slower than real time, so no sound can go along with it. */
+  get behind(): boolean { return this.playing && this.heavy; }
+  private simulated = 0;
   /** Images that the browser could not unpack, as many as the notes know of. */
   private unreadable = 0;
   /** Steps the resolution down when frames keep missing the scene's rate, and up again when there is ample room. */
@@ -577,7 +590,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     this.slow = ms > budget * 0.75 ? Math.max(1, this.slow + 1) : ms < budget * 0.3 ? Math.min(-1, this.slow - 1) : 0;
     if (this.slow > 6 && at > 0) { this.speed = steps[at - 1]; this.slow = 0; } else if (this.slow < -48 && at < steps.length - 1) { this.speed = steps[at + 1]; this.slow = 0; }
   }
-  private async draw(dt: number): Promise<void> {
+  private async draw(since: number): Promise<void> {
     const c = this.canvas;
     if (!c || c.clientWidth === 0 || c.ownerDocument !== this.place) {
       // Closed or behind another tab. The scene is still built, because the other views read from it.
@@ -586,8 +599,9 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       this.drawn = '';
       return;
     }
-    // A multiple of 8 fits the compute workgroups, and 1920 is plenty for a window.
-    const scale = Math.min(devicePixelRatio, 1920 / Math.max(1, c.clientWidth)) * (this.playing ? this.speed : 1) * (this.look === 'picture' && !this.overlay?.shown && (this.onlyTraced || this.turning) && (this.playing || performance.now() - this.touched < 300) ? 0.4 : 1), w = Math.max(64, Math.round((c.clientWidth * scale) / 8) * 8), h = Math.max(64, Math.round((c.clientHeight * scale) / 8) * 8);
+    // A multiple of 8 fits the compute workgroups. The picture keeps its size while it plays, and the other looks get smaller when they are slow.
+    const drawsPicture = (this.look === 'picture' || (this.overlay?.programs && !TRACED_LOOKS.includes(this.look))) && !this.overlay?.shown, most = LIVE_QUALITIES[this.quality].width;
+    const scale = Math.min(devicePixelRatio, most / Math.max(1, c.clientWidth)) * (this.playing && !drawsPicture ? this.speed : 1), w = Math.max(64, Math.round((c.clientWidth * scale) / 8) * 8), h = Math.max(64, Math.round((c.clientHeight * scale) / 8) * 8);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const time = this.playing ? this.time : this.snapped, began = performance.now();
     this.profiler.begin();
@@ -599,6 +613,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       if (JSON.stringify(notes) !== JSON.stringify(this.problems)) { this.problems = notes; this.changed(); }
     }
     const afterCook = performance.now(), moved = await this.engine.advance(time, true), afterSteps = performance.now();
+    if (this.playing) { const passed = (time - this.simulated) * 1000; if (moved && passed > 0) this.heavy = afterSteps - afterCook > passed * (this.heavy ? 0.6 : 0.9); else if (!moved) this.heavy = false; this.simulated = time; }
     const { free, overlay, knob } = this, look = overlay?.programs && !TRACED_LOOKS.includes(this.look) ? 'picture' : this.look, shot = this.engine.view(cooked, { time, width: w, height: h, shot: (comparing?.shots.find((x) => x.id === this.activeShot.id || (time >= x.start && time < x.end)) ?? comparing?.shots[0] ?? this.activeShot).id });
     const view: FrameView = { ...shot, look, ...(free ? { camera: () => poseOf(free) } : {}) };
     const cost = (kind: 'preview' | 'trace'): void => this.profiler.end({ kind, cook: afterCook - began, simulate: afterSteps - afterCook, draw: performance.now() - afterSteps });
@@ -606,42 +621,25 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     const fresh = key !== this.drawn || moved || this.playing;
     if (overlay?.shown) { if (await this.drawValue(view, cooked, overlay.parts, fresh)) { this.drawn = key; this.arrived(plain); cost('trace'); } return; }
     if (look !== 'picture' && (this.tracedOnly || overlay?.programs)) { if (await this.drawGuides(view, cooked, key.replace(`|${look}|`, '|'), fresh)) { this.drawn = key; this.arrived(plain); cost('trace'); } return; }
-    // The quick preview knows no knob, so a number that is being dragged is always traced.
-    const onlyTraced = this.onlyTraced || !!overlay?.programs;
-    if (fresh && look === 'picture' && onlyTraced) {
-      const { tracer, post } = this.engine;
-      await this.engine.check(cooked); tracer.reset(w, h); this.engine.tracerOwner = this;
-      await tracer.sample(view, { seed: 1, knob });
-      await post.resolve(w, h, tracer.accum!, tracer.guide!, 1, 2.5, false, tracer.lens); this.present(await post.finish(cooked.document.grade, 1));
-      await this.engine.gpu.device.queue.onSubmittedWorkDone();
-      const ms = performance.now() - began;
-      this.readout = { fps: this.playing ? this.readout.fps * 0.9 + 0.1 / Math.max(dt, 1e-3) : 0, ms, samples: 1, refining: true };
-      this.shown = 1; this.drawn = key; this.arrived(plain); cost('trace');
-      if (this.playing) this.pace(ms);
+    if (look === 'picture') {
+      // The quick preview knows no knob, so a number that is being dragged is always traced.
+      const r = await this.picture.draw(cooked, view, { playing: this.playing, moved: fresh, began, fps: this.document.fps, quality: this.quality, refine: this.refine, mostSamples: this.mostSamples, adapt: this.smooth, busy: this.stripping || performance.now() < this.quietUntil, ...(overlay?.programs ? { knob } : {}) });
+      if (r.texture) { this.present(r.texture); this.arrived(plain); }
+      this.drawn = key; this.speed = r.scale;
+      if (!r.texture && r.samples === this.readout.samples) { if (this.readout.refining !== r.more) this.readout = { ...this.readout, refining: r.more }; return; }
+      this.readout = { fps: this.playing ? this.readout.fps * 0.9 + 0.1 / Math.max(since, 1e-3) : 0, ms: r.ms, samples: r.samples, refining: r.refining };
+      cost(r.kind);
       return;
     }
-    if (fresh) {
-      this.present(await this.engine.preview(view));
-      await this.engine.gpu.device.queue.onSubmittedWorkDone();
-      const ms = performance.now() - began;
-      this.readout = { fps: this.playing ? this.readout.fps * 0.9 + 0.1 / Math.max(dt, 1e-3) : 0, ms, samples: 0, refining: false };
-      this.drawn = key;
-      this.arrived(plain);
-      cost('preview');
-      if (this.playing) this.pace(ms);
-      return;
-    }
-    const resting = !this.playing && performance.now() - this.touched > 300;
-    if ((!this.refine && !(onlyTraced && this.readout.samples < QUICK_SAMPLES)) || this.stripping || performance.now() < this.quietUntil || look !== 'picture' || !resting || this.readout.samples >= this.mostSamples) return;
-    const { tracer, post } = this.engine;
-    if (this.readout.samples === 0 || this.engine.tracerOwner !== this) { await this.engine.check(cooked); tracer.reset(w, h); this.engine.tracerOwner = this; }
-    const traced = performance.now();
-    await tracer.sample(view, { seed: 1, knob });
-    const n = tracer.samples;
-    // The preview stays up until the traced picture is better than it.
-    if ((onlyTraced ? n > this.shown : n >= 6) && (n < 32 || n % 4 === 0)) { this.shown = n; await post.resolve(w, h, tracer.accum!, tracer.guide!, n, 2.5, false, tracer.lens); this.present(await post.finish(cooked.document.grade, 1)); }
-    this.readout = { fps: 0, ms: performance.now() - traced, samples: n, refining: true };
-    cost('trace');
+    if (!fresh) return;
+    this.present(await this.engine.preview(view));
+    await this.engine.gpu.device.queue.onSubmittedWorkDone();
+    const ms = performance.now() - began;
+    this.readout = { fps: this.playing ? this.readout.fps * 0.9 + 0.1 / Math.max(since, 1e-3) : 0, ms, samples: 0, refining: false };
+    this.drawn = key;
+    this.arrived(plain);
+    cost('preview');
+    if (this.playing) this.pace(ms);
   }
   /** A picture that was still under way when another scene opened does not count. */
   private arrived(cooked: CookedScene): void { if (this.waiting && cooked.document === this.document) { this.waiting = false; this.changed(); } }
@@ -651,7 +649,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     if (!fresh && same && tracer.samples >= GUIDE_SAMPLES) return false;
     // Another look at the same picture needs no new tracing, which can take seconds in a large implicit scene.
     if (same && fresh && tracer.samples > 0) { this.drawLook(view); return true; }
-    if (!same) { await this.engine.check(cooked); tracer.reset(view.width, view.height); this.engine.tracerOwner = this; this.guided = seen; }
+    if (!same) { await this.engine.check(cooked, false, true); tracer.reset(view.width, view.height); this.engine.tracerOwner = this; this.guided = seen; }
     const began = performance.now();
     // The guides belong to the first surface, so deeper paths would be wasted.
     await tracer.sample(view, { seed: 1, maxBounces: 1, knob: this.knob });
@@ -663,7 +661,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
   private async drawValue(view: FrameView, cooked: CookedScene, parts: number, fresh: boolean): Promise<boolean> {
     const { tracer } = this.engine, { width: w, height: h } = view, began = performance.now(), again = fresh || (this.asked && this.engine.tracerOwner !== this);
     if (again) {
-      await this.engine.check(cooked); tracer.reset(w, h); this.engine.tracerOwner = this; this.guided = '';
+      await this.engine.check(cooked, false, true); tracer.reset(w, h); this.engine.tracerOwner = this; this.guided = '';
       // Values are no light, so nothing may be scattered: the tracer would drop the path.
       await tracer.sample(view, { seed: 1, maxBounces: 0, knob: this.knob });
     }

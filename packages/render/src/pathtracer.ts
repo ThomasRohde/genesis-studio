@@ -1,7 +1,7 @@
 import { GenesisError, invertAffine, type AreaLight, type ImplicitShape, type InstanceSet, type Material, type Medium, type SceneValue, type SurfaceProgram, type TracedShape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
 import { buildBlas, BvhBuilder, graft, joinRoots, NODE_FLOATS, type Blas, type Bvh } from './bvh.ts';
-import { cameraBasis, lightFrame, type FrameView } from './frame.ts';
+import { cameraBasis, lightFrame, type CameraBasis, type FrameView } from './frame.ts';
 import { mapFlags, mapped, MapStore, trianglePlaces, type Atlas } from './maps.ts';
 import { LightTracer } from './lighttracer.ts';
 export { lightFrame };
@@ -16,11 +16,19 @@ export interface TraceOptions { readonly maxBounces?: number; readonly clampIndi
   /** Samples that share one moment of the shutter. More is faster, and fewer moments blur motion less smoothly. */
   readonly hold?: number;
   /** Value of `frame.knob`, for the studio's editor alone. Reset the picture when it changes. */
-  readonly knob?: number }
+  readonly knob?: number;
+  /** One sample of a moving picture. Only after `prepare(scene, live)` and `begin`. */
+  readonly live?: LiveSample }
+export interface LiveSample {
+  /** Where all pixels are sampled, from the middle of the pixel. */ readonly jitter: readonly [number, number];
+  /** Number of the sample since the scene began to move. */ readonly index: number;
+  /** Seconds since the picture before. */ readonly dt: number;
+  /** Follows light beyond the first surface in half of the pixels, and in the other half in the next picture. */ readonly sparse?: boolean;
+}
 
 const UNIFORM_STRIDE = 256;
 const MAX_TILES = 64;
-const FRAME_BYTES = 144;
+const FRAME_BYTES = 144, LIVE_BYTES = 176;
 const NONE = [0, 0, 0, 0] as const;
 /** Storage buffers that the kernel binds for itself, out of the limit per shader stage. */
 const OWN_STORAGE_BUFFERS = 5, MAP_STORAGE_BUFFERS = 2;
@@ -87,12 +95,14 @@ export class PathTracer {
   private readonly tlasBuilder = new BvhBuilder();
 
   private scene: SceneValue | null = null;
-  private static_: { /** The tree over the instances, then those of the meshes. */ nodes: GPUBuffer; tris: GPUBuffer; /** Instances, materials and lights. */ table: GPUBuffer; places?: GPUBuffer } | null = null;
+  private static_: { live: boolean; /** The tree over the instances, then those of the meshes. */ nodes: GPUBuffer; tris: GPUBuffer; /** Instances, materials and lights. */ table: GPUBuffer; places?: GPUBuffer } | null = null;
   /** Rows of the table where materials and lights begin. */
   private matsAt = 0;
   private lightsAt = 0;
   private sets: { set: InstanceSet; first: number; root: number; box: Float32Array; material: number; flags: number }[] = [];
   private count = 0;
+  /** The meshes on the GPU, in their order there. */
+  private models: Blas[] = [];
   private world = new Float32Array(0);
   private boxes = new Float32Array(0);
   private instData = new Float32Array(0);
@@ -103,6 +113,11 @@ export class PathTracer {
   private photons: LightTracer | null = null;
   private lit = false;
   private transparent = false;
+  private live = false;
+  /** Compiles the kernel for moving pictures of this scene while the picture stands still. It can take many seconds, and whoever presses play should not wait for it. */
+  warm: () => void = () => undefined;
+  /** A live scene has shapes that rays meet by chance. */
+  private volumes = false;
   private glowLayout: GPUBindGroupLayout | null = null;
   private glowBind: GPUBindGroup | null = null;
   private glowUniform: GPUBuffer | null = null;
@@ -128,17 +143,20 @@ export class PathTracer {
 
   get stats(): PathTracerStats { return { ...this.stats_, instances: this.count, lights: this.scene?.lights.length ?? 0, samples: this.samples }; }
 
-  /** Compiles shaders and uploads everything that does not move. Unchanged scenes return at once. `transparent` leaves out what camera rays see of the environment and records how much of each pixel is covered. */
-  async prepare(scene: SceneValue, transparent = false): Promise<void> {
-    if (scene === this.scene && this.static_ && transparent === this.transparent) return;
+  /**
+   * Compiles shaders and uploads everything that does not move. Unchanged scenes return at once. `transparent` leaves out what camera
+   * rays see of the environment and records how much of each pixel is covered. `live` can also draw moving pictures, see `begin`.
+   */
+  async prepare(scene: SceneValue, transparent = false, live = false): Promise<void> {
+    if (scene === this.scene && this.static_ && transparent === this.transparent && live === this.live) return;
     // Old and new images do not always fit together. Without the old ones nothing can be drawn until a scene is prepared, which also holds if this one fails.
     const next = this.atlas && this.maps.plan(scene);
     if (this.atlas && next && next.key !== this.atlas.key && this.atlas.buffer.size + next.bytes > this.maps.room) { this.releaseScene(); this.atlas.release(); this.atlas = null; this.scene = null; this.bind = null; }
     const atlas = await this.maps.take(scene);
-    try { await this.build(scene, transparent, atlas); } catch (e) { atlas?.release(); throw e; }
+    try { await this.build(scene, transparent, atlas, live); } catch (e) { atlas?.release(); throw e; }
     this.atlas?.release(); this.atlas = atlas;
   }
-  private async build(scene: SceneValue, transparent: boolean, atlas: Atlas | null): Promise<void> {
+  private async build(scene: SceneValue, transparent: boolean, atlas: Atlas | null, live: boolean): Promise<void> {
     const programs = programsOf(scene), implicits = implicitsOf(scene), traced = tracedOf(scene);
     const external = tracedBuffers(traced).length, limit = this.gpu.device.limits.maxStorageBuffersPerShaderStage, OWN = OWN_STORAGE_BUFFERS + (atlas ? MAP_STORAGE_BUFFERS : 0);
     const own = atlas ? (this.mapLayout ??= this.ownLayout([6, 7])) : this.plainLayout, flagsOf = (s: InstanceSet): number => (mapped(s) ? mapFlags(s.material, atlas) : 0), holes = scene.instances.some((s) => (flagsOf(s) & 64) !== 0);
@@ -158,12 +176,15 @@ export class PathTracer {
       this.glowLayout = this.gpu.device.createBindGroupLayout({ label: 'beam region', entries: [at(0, 'uniform'), at(1, 'read-only-storage')] });
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout ?? this.gpu.device.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), this.glowLayout] });
     }
-    this.pipeline = await this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit, transparent, unlit: scene.instances.some((s) => unlitOf(s.material)), maps: atlas !== null, holes }), layout);
+    const kernel = (live: boolean): Promise<GPUComputePipeline> => this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit, transparent, unlit: scene.instances.some((s) => unlitOf(s.material)), maps: atlas !== null, holes, live, volumes: live && traced.some((s) => s.volume) }), layout);
+    this.pipeline = await kernel(live);
+    this.warm = () => void kernel(true).catch(() => undefined);   // whoever needs it hears of the fault
     this.layout = own;
-    this.lit = lit; this.transparent = transparent;
+    this.lit = lit; this.transparent = transparent; this.live = live; this.volumes = live && traced.some((s) => s.volume); this.posedAt = NaN;
     this.tracedLayout = tracedLayout; this.traced = traced; this.tracedBind = null;
     const began = performance.now();
 
+    const was = { sets: this.sets, count: this.count, live: this.static_?.live === live };
     const meshes = new Map<string, { blas: Blas; root: number; triBase: number }>(), pictured = scene.instances.filter((s) => flagsOf(s) !== 0), places: Float32Array<ArrayBuffer>[] = [];
     // The tree over the instances goes in front of those of the meshes and gets its place here. It is filled when the instances are placed.
     const top = scene.instances.reduce((n, s) => n + s.count, 0) + 2;
@@ -172,17 +193,17 @@ export class PathTracer {
     for (const { shape } of pictured.length ? [...pictured, ...scene.instances] : scene.instances) {
       if (shape.kind !== 'mesh' || meshes.has(shape.key)) continue;
       let blas = PathTracer.blasCache.get(shape);
-      if (!blas) PathTracer.blasCache.set(shape, (blas = buildBlas(shape)));
+      if (!blas) {   // a lamp whose brightness follows a track is made again for every picture, with the same model, and the key follows the content
+        const old = live ? was.sets.find(({ set }) => set.shape.kind === 'mesh' && set.shape.key === shape.key)?.set.shape : undefined;
+        PathTracer.blasCache.set(shape, (blas = (old && PathTracer.blasCache.get(old)) || buildBlas(shape)));
+      }
       meshes.set(shape.key, { blas, root: nodes, triBase: tris });
       if (shape.uvs && pictured.some((s) => s.shape === shape)) places.push(trianglePlaces(shape.uvs, shape.indices, blas.order!));
       nodes += blas.nodeCount; tris += blas.triangleCount;
     }
     if (tris >= 1 << 24) throw new Error(`${tris} unique triangles exceed the 16.7 million that a leaf can address`);
-    const nodeData = new Float32Array(nodes * NODE_FLOATS), triData = new Float32Array(Math.max(1, tris) * 12);
-    for (const { blas, root, triBase } of meshes.values()) {
-      graft(nodeData, root, blas, triBase);
-      triData.set(blas.triangles, triBase * 12);
-    }
+    // A clock that turns the sun makes a new scene for every picture. The models in it are the same, and they can be tens of megabytes.
+    const models = [...meshes.values()].map((m) => m.blas), same = this.static_ !== null && !atlas && !this.static_.places && models.length === this.models.length && was.count + 2 === top && models.every((m, i) => m === this.models[i]);
 
     const slots = new Map(programs.map((q, i) => [q.id, i + 1]));
     const materials: Material[] = [];
@@ -195,26 +216,40 @@ export class PathTracer {
       const material = materials.indexOf(set.material), { shape } = set;
       const mesh = set.shape.kind === 'mesh' ? meshes.get(set.shape.key) : undefined;
       const boxed = shape.kind === 'implicit' || shape.kind === 'traced';
-      this.sets.push({ set, first: this.count, root: boxed ? materials.length + shapes.indexOf(shape) : (mesh?.root ?? 0), box: boxed ? new Float32Array([...shape.min, ...shape.max]) : (mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1])), material, flags: (shape.kind === 'sphere' ? 1 : shape.kind === 'implicit' ? 4 : shape.kind === 'traced' ? 8 : 0) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) | (unlitOf(set.material) ? 16 : 0) | flagsOf(set) });
+      this.sets.push({ set, first: this.count, root: boxed ? materials.length + shapes.indexOf(shape) : (mesh?.root ?? 0), box: boxed ? new Float32Array([...shape.min, ...shape.max]) : (mesh?.blas.box ?? new Float32Array([-1, -1, -1, 1, 1, 1])), material, flags: (shape.kind === 'sphere' ? 1 : shape.kind === 'implicit' ? 4 : shape.kind === 'traced' ? 8 : 0) | ((set.material.transmission ?? 0) > 0.5 ? 2 : 0) | (unlitOf(set.material) ? 16 : 0) | (shape.kind === 'traced' && shape.volume ? 128 : 0) | flagsOf(set) });
       this.count += set.count;
     }
-    this.world = new Float32Array(this.count * 12);
-    this.boxes = new Float32Array(this.count * 6);
-    this.instData = new Float32Array(Math.max(1, this.count) * 16);
-    this.instBits = new Uint32Array(this.instData.buffer);
-    for (const s of this.sets) if (!s.set.dynamic) s.set.sample(0, this.world, s.first * 12);
-    this.placed = false;
+    const g = this.gpu, mats = packMaterials(materials, slots, shapes, implicits, traced, scene.medium, atlas), lights = packLights(scene.lights), kept = this.static_;
     const crowds = this.sets.filter((s) => !s.set.dynamic && s.set.count >= CROWD), many = crowds.reduce((n, s) => n + s.set.count, 0);
-    this.crowds = many >= CROWDED && (this.count - many) * 8 <= many ? crowds : [];
-    if (this.crowds.length === 0) { this.crowdTree = null; this.topNodes = new Float32Array(0); }   // lets go of the last forest
-
-    const g = this.gpu, mats = packMaterials(materials, slots, shapes, implicits, traced, scene.medium, atlas), lights = packLights(scene.lights);
-    this.matsAt = this.instData.length / 4; this.lightsAt = this.matsAt + mats.length / 4;
-    this.releaseScene();
-    this.static_ = {
-      nodes: g.storage('pt trees', nodeData), tris: g.storage('pt triangles', triData), table: g.storage('pt table', joined([this.instData, mats, lights])),
-      ...(atlas ? { places: g.storage('pt places on images', joined(places)) } : {}),
-    };
+    const crowded = many >= CROWDED && (this.count - many) * (live ? 2 : 8) <= many ? crowds : [];   // placing a picture must be quick when it plays
+    const own4 = Math.max(1, this.count) * (live ? 8 : 4), lightRoom = Math.max(16 * 20, lights.length), rows = own4 + mats.length / 4 + lightRoom / 4;
+    const settled = same && was.live && this.placed && crowded.length > 0 && was.sets.length === this.sets.length && kept!.table.size === rows * 16 && this.matsAt === own4 && this.lightsAt === own4 + mats.length / 4
+      && this.sets.every((s, k) => { const o = was.sets[k]; return o.first === s.first && o.set.count === s.set.count && o.root === s.root && o.material === s.material && o.flags === s.flags && (o.set === s.set || !crowded.includes(s)); });
+    this.crowds = crowded;
+    if (settled) {   // the crowds stand where they stood
+      for (const s of this.sets) if (!s.set.dynamic && !crowded.includes(s)) { s.set.sample(0, this.world, s.first * 12); this.enclose(s); }
+      g.device.queue.writeBuffer(kept!.table, own4 * 16, joined([mats, lights]));
+    } else {
+      this.world = new Float32Array(this.count * 12);
+      this.boxes = new Float32Array(this.count * 6);
+      this.instData = new Float32Array(Math.max(1, this.count) * 16);
+      this.instBits = new Uint32Array(this.instData.buffer);
+      for (const s of this.sets) if (!s.set.dynamic) s.set.sample(0, this.world, s.first * 12);
+      this.placed = false;
+      if (crowded.length === 0) { this.crowdTree = null; this.topNodes = new Float32Array(0); }   // lets go of the last forest
+      let trees = kept?.nodes, triangles = kept?.tris;
+      if (same) g.free(kept!.table);
+      else {
+        const nodeData = new Float32Array(nodes * NODE_FLOATS), triData = new Float32Array(Math.max(1, tris) * 12);
+        for (const m of meshes.values()) { graft(nodeData, m.root, m.blas, m.triBase); triData.set(m.blas.triangles, m.triBase * 12); }
+        this.releaseScene();
+        trees = g.storage('pt trees', nodeData); triangles = g.storage('pt triangles', triData);
+      }
+      // A live kernel also reads where each instance was before, which lies behind the instances.
+      const table = new Float32Array(rows * 4); table.set(mats, own4 * 4); table.set(lights, own4 * 4 + mats.length);
+      this.matsAt = own4; this.lightsAt = own4 + mats.length / 4; this.models = models;
+      this.static_ = { live, nodes: trees!, tris: triangles!, table: g.storage('pt table', table), ...(atlas ? { places: g.storage('pt places on images', joined(places)) } : {}) };
+    }
     this.scene = scene;
     this.bind = null;
     this.stats_ = { ...this.stats_, triangles: tris, uniqueMeshes: meshes.size, blasMs: performance.now() - began };
@@ -222,6 +257,8 @@ export class PathTracer {
 
   /** Focus distance, and the lens radius over the angle of a pixel. The denoiser derives the blur of each pixel from them. */
   lens: readonly [number, number] = [1, 0];
+  /** The camera of the last sample. */
+  camera: CameraBasis | null = null;
   /** Clears the picture. Call it whenever anything visible changes. */
   reset(width: number, height: number): void {
     const g = this.gpu;
@@ -244,6 +281,22 @@ export class PathTracer {
     if (this.lit) this.photons!.reset(width, height);
     this.glowBind = null;
   }
+  /** Planes of the guides in front of those of a moving picture. */
+  get planes(): number { return this.lit ? 5 : this.scene?.medium ? 3 : 2; }
+  /** Like `reset`, for one picture of a scene in motion: the guides also hold where every surface was in the picture before. */
+  begin(width: number, height: number): { planes: number; volumes: boolean } {
+    if (!this.live) throw new Error('prepare the scene for moving pictures first');
+    const g = this.gpu, px = width * height, planes = this.planes, bytes = px * 16 * (planes + (this.volumes ? 3 : 2));
+    if (width !== this.width || height !== this.height || !this.accum || this.guide?.size !== bytes) {
+      g.free(this.accum, this.guide); this.accum = this.guide = null;   // the card may refuse the next ones
+      this.accum = g.storage('pt accumulation', px * 16, GPUBufferUsage.COPY_SRC); this.guide = g.storage('pt guides', bytes, GPUBufferUsage.COPY_SRC);
+      this.width = width; this.height = height; this.bind = null;
+    } else { const e = g.device.createCommandEncoder(); e.clearBuffer(this.accum); e.clearBuffer(this.guide); g.device.queue.submit([e.finish()]); }
+    this.samples = 0;
+    if (this.lit) this.photons!.reset(width, height);
+    this.glowBind = null;
+    return { planes, volumes: this.volumes };
+  }
 
   /** Adds one sample per pixel. Work is cut into submissions short enough to stay clear of the Windows GPU timeout. */
   private posedAt = NaN;
@@ -252,21 +305,22 @@ export class PathTracer {
     if (!s || !pipeline || !accum || !guide || !scene) throw new Error('prepare() and reset() must run before sample()');
     const device = this.gpu.device;
     // Golden-ratio-free stratification: any prefix of samples covers the shutter evenly.
-    const t = view.time + view.shutter * radicalInverse(Math.floor(this.samples / Math.max(1, options.hold ?? 1)) + 1);
+    const { live } = options, t = view.time + view.shutter * (live ? 0.5 : radicalInverse(Math.floor(this.samples / Math.max(1, options.hold ?? 1)) + 1));
     // Placing thousands of parts costs as much as a small picture, so it happens only when they moved.
     const at = this.sets.some((x) => x.set.dynamic) ? t : 0;
-    if (at !== this.posedAt) {
+    if (at !== this.posedAt || (live && this.moving && this.samples === 0)) {
       const began = performance.now();
-      this.pose(t);
+      this.pose(t, live !== undefined);
       this.posedAt = at;
       this.stats_.topLevelMs = performance.now() - began;
     }
 
-    this.bind ??= device.createBindGroup({ label: 'pathtracer', layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.uniforms, size: FRAME_BYTES } }, ...[s.nodes, s.tris, s.table, accum, guide, ...(this.atlas && s.places ? [this.atlas.buffer, s.places] : [])].map((buffer, i) => ({ binding: i + 1, resource: { buffer } }))] });
+    this.bind ??= device.createBindGroup({ label: 'pathtracer', layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.uniforms, size: this.live ? LIVE_BYTES : FRAME_BYTES } }, ...[s.nodes, s.tris, s.table, accum, guide, ...(this.atlas && s.places ? [this.atlas.buffer, s.places] : [])].map((buffer, i) => ({ binding: i + 1, resource: { buffer } }))] });
     this.bindTraced();
     const cam = cameraBasis(view.camera(t), this.width, view.metresPerUnit);
-    this.lens = [cam.focus, cam.lensRadius / cam.pixelAngle];
-    const rows = Math.max(this.rowsPerTile, Math.ceil(this.height / MAX_TILES / 8) * 8);
+    this.lens = [cam.focus, cam.lensRadius / cam.pixelAngle]; this.camera = cam;
+    // A moving picture is small, and its cost is known from the one before. Waiting for each part would take longer than drawing it.
+    const rows = live ? Math.ceil(this.height / 16) * 8 : Math.max(this.rowsPerTile, Math.ceil(this.height / MAX_TILES / 8) * 8);
     const tiles = Math.ceil(this.height / rows);
     const data = new ArrayBuffer(UNIFORM_STRIDE * tiles), f = new Float32Array(data), u = new Uint32Array(data);
     for (let i = 0; i < tiles; i++) {
@@ -279,6 +333,7 @@ export class PathTracer {
       f.set([cam.lensRadius, cam.focus, options.clampIndirect ?? 6, cam.pixelAngle, t, options.knob ?? 0], o + 20);
       u[o + 26] = this.matsAt; u[o + 27] = this.lightsAt;
       f.set([...(scene.environment?.a ?? NONE), ...(scene.environment?.b ?? NONE)], o + 28);
+      if (live) { u[o + 3] = live.index; f.set([...live.jitter, 1, live.sparse ? 1 : 0, live.dt, this.samples + 1], o + 36); }
     }
     device.queue.writeBuffer(this.uniforms, 0, data);
     // Photons go first, so that the path tracer finds their light in the grid. Pictures of data (one or no bounce) have none.
@@ -296,6 +351,7 @@ export class PathTracer {
       pass.end();
       device.queue.submit([e.finish()]);
     }
+    if (live) { this.samples++; return; }
     await device.queue.onSubmittedWorkDone();
     const ms = performance.now() - start;
     this.stats_.msPerSample = this.samples === 0 ? ms : this.stats_.msPerSample * 0.8 + ms * 0.2;
@@ -339,30 +395,57 @@ export class PathTracer {
   private treeOver(sets: PathTracer['sets']): Bvh {
     const members = Uint32Array.from(sets.flatMap((s) => Array.from({ length: s.set.count }, (_, i) => s.first + i))), boxes = new Float32Array(members.length * 6);
     members.forEach((i, k) => boxes.set(this.boxes.subarray(i * 6, i * 6 + 6), k * 6));
-    const tree = this.tlasBuilder.build(boxes, members.length, 2);
+    const tree = this.tlasBuilder.build(boxes, members.length, 2, 128, this.live);
     return { ...tree, order: Uint32Array.from(tree.order.subarray(0, members.length), (k) => members[k]) };
   }
 
+  /** Where the instances of each set were in the last moving picture, by name and place among sets of that name. */
+  private past = new Map<string, { set: InstanceSet; world: Float32Array | null }>();
+  /** Something had moved in the last moving picture, so the next one has to say that it stopped. */
+  private moving = false;
+  /** Forgets where things were, for a picture that does not follow on the last one. */
+  forget(): void { this.past.clear(); }
+  /** Compares the places with those of the last moving picture. Returns them by set, or null for a set that stands still. */
+  private since(): (Float32Array | null)[] {
+    const seen = new Map<string, number>(), next: PathTracer['past'] = new Map();
+    const out = this.sets.map(({ set, first }) => {
+      const n = seen.get(set.name) ?? 0, key = `${set.name}/${n}`, old = this.past.get(key); seen.set(set.name, n + 1);
+      const own = set.shape.kind === 'traced' && set.shape.moves === true;
+      if (old?.set === set && !set.dynamic && !own) { next.set(key, old); return null; }
+      const now = this.world.slice(first * 12, (first + set.count) * 12), was = old?.world?.length === now.length ? old.world : now;
+      next.set(key, { set, world: now });
+      return own || was.some((x, i) => x !== now[i]) ? was : null;
+    });
+    this.past = next; this.moving = out.some((x) => x !== null);
+    return out;
+  }
+
+  /** Boxes in the world of the instances of one set. */
+  private enclose(s: PathTracer['sets'][number]): void {
+    const { world, boxes } = this;
+    const b = s.box, sphere = (s.flags & 1) !== 0;
+    const cx = (b[0] + b[3]) / 2, cy = (b[1] + b[4]) / 2, cz = (b[2] + b[5]) / 2, ex = (b[3] - b[0]) / 2, ey = (b[4] - b[1]) / 2, ez = (b[5] - b[2]) / 2;
+    for (let i = s.first; i < s.first + s.set.count; i++) {
+      for (let r = 0; r < 3; r++) {
+        const o = i * 12 + r * 4, x = world[o], y = world[o + 1], z = world[o + 2];
+        const c = x * cx + y * cy + z * cz + world[o + 3];
+        const e = sphere ? Math.sqrt(x * x + y * y + z * z) : Math.abs(x) * ex + Math.abs(y) * ey + Math.abs(z) * ez;
+        boxes[i * 6 + r] = c - e; boxes[i * 6 + 3 + r] = c + e;
+      }
+    }
+  }
+
   /** Places every instance at time t and rebuilds the top-level BVH. What stands still is placed only once. */
-  private pose(t: number): void {
+  private pose(t: number, live: boolean): void {
     const { world, boxes, sets, instData, instBits, count, crowds, placed } = this;
     for (const s of sets) {
       if (s.set.dynamic) s.set.sample(t, world, s.first * 12); else if (placed) continue;
-      const b = s.box, sphere = (s.flags & 1) !== 0;
-      const cx = (b[0] + b[3]) / 2, cy = (b[1] + b[4]) / 2, cz = (b[2] + b[5]) / 2, ex = (b[3] - b[0]) / 2, ey = (b[4] - b[1]) / 2, ez = (b[5] - b[2]) / 2;
-      for (let i = s.first; i < s.first + s.set.count; i++) {
-        for (let r = 0; r < 3; r++) {
-          const o = i * 12 + r * 4, x = world[o], y = world[o + 1], z = world[o + 2];
-          const c = x * cx + y * cy + z * cz + world[o + 3];
-          const e = sphere ? Math.sqrt(x * x + y * y + z * z) : Math.abs(x) * ex + Math.abs(y) * ey + Math.abs(z) * ez;
-          boxes[i * 6 + r] = c - e; boxes[i * 6 + 3 + r] = c + e;
-        }
-      }
+      this.enclose(s);
     }
     const q = this.gpu.device.queue, st = this.static_!, owner = this.owner();
     let order: Uint32Array, from = 0, depth: number;
     if (crowds.length === 0) {
-      const bvh = this.tlasBuilder.build(boxes, count, 2);
+      const bvh = this.tlasBuilder.build(boxes, count, 2, 128, live);
       order = bvh.order; depth = bvh.depth;
       q.writeBuffer(st.nodes, 0, bvh.nodes as Float32Array<ArrayBuffer>, 0, bvh.nodeCount * NODE_FLOATS);
     } else {
@@ -385,13 +468,16 @@ export class PathTracer {
     }
     this.stats_.topLevels = depth;
     if (depth > TOP_LEVELS) throw new GenesisError({ severity: 'error', code: 'scene.depth', message: `the tree over the ${count} instances is ${depth} levels deep, but the path tracer can follow only ${TOP_LEVELS}`, hint: 'spread the instances out, or merge many that lie almost at one place into one mesh' });
+    const was = live ? this.since() : null, before = was && this.moving ? new Float32Array((count - from) * 16) : null;
     for (let k = from; k < count; k++) {
-      const i = order[k], s = sets[owner[i]], o = k * 16;
+      const i = order[k], j = owner[i], s = sets[j], o = k * 16, old = was?.[j];
       invertAffine(world, instData, i * 12, o);
-      instBits[o + 12] = s.root; instBits[o + 13] = s.material; instData[o + 14] = ((i * 0.61803398875) % 1); instBits[o + 15] = s.flags;
+      instBits[o + 12] = s.root; instBits[o + 13] = s.material; instData[o + 14] = ((i * 0.61803398875) % 1); instBits[o + 15] = s.flags | (old ? 256 : 0);
+      if (old) before!.set(old.subarray((i - s.first) * 12, (i - s.first) * 12 + 12), (k - from) * 16);
     }
     if (count > from) q.writeBuffer(st.table, from * INST_ROWS * 16, instData as Float32Array<ArrayBuffer>, from * 16, (count - from) * 16);
-    this.placed = true;
+    if (before) q.writeBuffer(st.table, (Math.max(1, count) + from) * INST_ROWS * 16, before);
+    this.placed = !was || !crowds.some((c) => was[sets.indexOf(c)]);   // a crowd that moved once has to be told that it stopped
   }
   private owners: Uint32Array | null = null;
   private ownersFor: unknown = null;
@@ -404,7 +490,7 @@ export class PathTracer {
     return this.owners!;
   }
 
-  private releaseScene(): void { if (this.static_) this.gpu.free(...Object.values(this.static_)); this.static_ = null; }
+  private releaseScene(): void { if (this.static_) { const { live: _, ...buffers } = this.static_; this.gpu.free(...Object.values(buffers)); } this.static_ = null; this.models = []; }
   dispose(): void {
     this.releaseScene();
     this.atlas?.release(); this.atlas = null;
@@ -445,7 +531,7 @@ function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string
   shapes.forEach((s, i) => { // layout documented next to march() in the kernel
     const o = (materials.length + i) * row;
     f.set(s.min, o); f.set(s.max, o + 8);
-    if (s.kind === 'implicit') { f[o + 4] = s.relaxation ?? 1; f[o + 5] = s.detail ?? 0; f[o + 16] = s.maxSteps ?? 192; }
+    if (s.kind === 'implicit') { f[o + 4] = s.relaxation ?? 1; f[o + 5] = s.detail ?? 0; f[o + 16] = s.maxSteps ?? 192; f.set(s.quick ?? s.b ?? [0, 0, 0, 0], o + 12); }
     u[o + 18] = s.kind === 'implicit' ? implicits.findIndex((q) => q.id === s.program.id) : traced.indexOf(s);
     f.set(s.a ?? [0, 0, 0, 0], o + 20); f.set(s.b ?? [0, 0, 0, 0], o + 24);
   });

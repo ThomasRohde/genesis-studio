@@ -43,10 +43,11 @@ export class BvhBuilder {
   private next = 0;
   private deepest = 0;
   private levels = 128;
+  private quick = false;
 
-  /** `boxes` holds min and max per primitive (6 floats). The result aliases scratch memory until the next build. A tree never gets deeper than `levels`. */
-  build(boxes: Float32Array, count: number, leafSize: number, levels = 128): Bvh {
-    this.levels = levels;
+  /** `boxes` holds min and max per primitive (6 floats). The result aliases scratch memory until the next build. A tree never gets deeper than `levels`. `quick` looks for cuts only along the longest side, in a third of the time. */
+  build(boxes: Float32Array, count: number, leafSize: number, levels = 128, quick = false): Bvh {
+    this.levels = levels; this.quick = quick;
     if (this.order.length < count) {
       this.order = new Uint32Array(count);
       this.centres = new Float32Array(count * 3);
@@ -124,7 +125,9 @@ export class BvhBuilder {
   private split(boxes: Float32Array, a: number, b: number, box: Float32Array, mayStop: boolean): number {
     const { order, centres, bins, binBox, binCount, right, run } = this;
     let best = Infinity, bestAxis = -1, bestBin = 0, bestLo = 0, bestScale = 0;
+    const x = box[3] - box[0], y = box[4] - box[1], z = box[5] - box[2], only = !this.quick || b - a < 5 ? -1 : x >= y && x >= z ? 0 : y >= z ? 1 : 2;
     for (let axis = 0; axis < 3; axis++) {
+      if (only >= 0 && axis !== only) continue;
       let lo = Infinity, hi = -Infinity;
       for (let i = a; i < b; i++) { const c = centres[order[i] * 3 + axis]; if (c < lo) lo = c; if (c > hi) hi = c; }
       if (hi - lo < 1e-9) continue;
