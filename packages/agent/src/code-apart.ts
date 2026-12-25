@@ -24,7 +24,7 @@ export function readCode(files: readonly CodeFile[], limit = LIMIT_MS): Promise<
       clearTimeout(timer);
       if (code === 0) try { const read = JSON.parse(Buffer.concat(out).toString('utf8')) as CodeRead[]; if (read.length === files.length) { resolve(read); return; } } catch { /* cut off */ }
       console.error('code reader ended without an answer:', code, err.slice(0, 600));
-      reject(new GenesisError({ severity: 'error', code: 'source.unreadable', message: `the studio cannot read ${files.length === 1 ? files[0].path.split('/').at(-1) : 'this code'}, because it is nested too deeply or too large`, hint: 'honest code is simpler than that' }));
+      reject(new GenesisError({ severity: 'error', code: 'source.unreadable', message: `the studio cannot read ${files.length === 1 ? files[0].path.split('/').at(-1) : 'this code'}, because it is nested too deeply or too large`, hint: 'ask for the file again, because code like this is damaged or not honest' }));
     });
     child.stdin.end(JSON.stringify(files));
   });

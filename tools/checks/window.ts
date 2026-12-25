@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Page } from 'playwright-core';
 import type { SceneDocument } from '../../packages/sdk/src/index.ts';
 import { launchChrome, sandbox } from '../lab.ts';
+import { checkForeign } from './foreign.ts';
 import { report, type Report } from './report.ts';
 
 /** Pictures of the window on its way, to look at. */
@@ -29,6 +30,9 @@ export async function checkWindow(): Promise<Report> {
   const ask = async <T>(...args: string[]): Promise<T> => { const x = await cli(...args); if (x.code !== 0) throw new Error(`genesis ${args.join(' ')} failed: ${x.err.slice(0, 500)}`); return JSON.parse(x.out) as T; };
   const setKey = (key: number) => cli('scene.edit', '--edits', JSON.stringify([{ op: 'set-param', node: 'light', param: 'key', value: key }]));
   const browser = await launchChrome(), context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const breaches = new Set<string>();
+  await context.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => console.error(`page rule ${e.effectiveDirective}: ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}`)));
+  context.on('console', (m) => { if (m.text().startsWith('page rule ')) breaches.add(m.text().replace(/#\S+/g, '')); });
   const until = async (page: Page, ok: (s: Seen) => boolean, seconds = 60): Promise<Seen | null> => {
     let s: Seen | null = null;
     for (const end = Date.now() + seconds * 1000; Date.now() < end; await new Promise((f) => setTimeout(f, 250))) { s = await see(page); if (s && ok(s)) return s; }
@@ -101,6 +105,21 @@ export async function checkWindow(): Promise<Report> {
     const kept = (await ask<SceneDocument>('scene.get')).nodes.find((n) => n.id === 'light')?.params;
     expect('  the person keeps the result', kept?.['keyTemperature'] === 3200 && kept['key'] === 30, kept);
 
+    // The person says in App settings what agents may do.
+    const show = (view: string): Promise<void> => page.evaluate((v) => (window as unknown as { genesis: { views: { show(v: string): void } } }).genesis.views.show(v), view);
+    await show('app'); const may = page.locator('.app-settings').getByLabel(/^Change scenes and sound/);
+    await may.waitFor(); await page.waitForTimeout(500); await pictureOf(page, '2b-app-settings');
+    type Look = { views: { inFront: string[] }; scene: string };
+    const looked = await ask<Look | { window: Look }>('studio.look'), seen = 'views' in looked ? looked : looked.window;
+    expect('App settings opens, and an agent sees that it is in front', JSON.stringify(seen).includes('"app"') || JSON.stringify(seen).includes('App settings'), looked);
+    await may.click(); await page.waitForTimeout(1000);
+    const held = await setKey(34), itself = await cli('settings.set', '--agents', '{"change":true}');
+    expect('  a switch that the person turns off holds the agent back', held.code === 1 && !(await may.isChecked()) && (await see(page))?.key === 30, held.err || held.out);
+    expect('  the agent cannot turn it on again', itself.code === 1 && !(await may.isChecked()), itself.err || itself.out);
+    await may.click(); await page.waitForTimeout(1000);
+    expect('  and back on, the agent may go on', (await setKey(30)).code === 0 && (await may.isChecked()));
+    await show('settings');
+
     // The source changes, breaks and is repaired.
     const file = join(box.dir, 'packages/library/src/implicit/gyroid.ts'), source = readFileSync(file, 'utf8');
     writeFileSync(file, `${source}\n// touched\n`); await page.waitForTimeout(4000);
@@ -154,6 +173,13 @@ export async function checkWindow(): Promise<Report> {
       await offer.click(); s = await until(page, (x) => x.key === 41, 20);
       expect('  they come back', s?.key === 41 && s.unsaved && (await page.locator('.welcome').count()) === 0, s);
     }
+
+    // A project from somebody else.
+    await page.locator('select.scene-name').selectOption('calibration'); await page.getByRole('button', { name: 'Drop the changes' }).click();
+    s = await until(page, (x) => x.name === 'calibration' && !x.waiting);
+    expect('another scene opens after a question about the edits', s?.name === 'calibration' && !s.unsaved, s);
+    await checkForeign(page, box.dir, await page.evaluate(async () => (await import('/src/scenes.ts' as string) as { findScene(n: string): SceneDocument }).findScene('calibration')), expect, (name) => pictureOf(page, name));
+    expect('no view breaks the rules of the page', breaches.size === 0, [...breaches]);
 
     // The browser keeps the layout and the pictures by address.
     await cli('host.stop', '--force'); await new Promise((f) => setTimeout(f, 2000)); await page.close();
