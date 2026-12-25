@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { Look } from '@genesis/render';
 import { toDiagnostics } from '@genesis/sdk';
 import { listScenes } from '../scenes.ts';
-import { Control, Dialog, useSession } from './parts.tsx';
+import { Control, Dialog, Notice, useSession } from './parts.tsx';
 import { formatsFor } from './format.ts';
 import { showRender } from './renders.tsx';
 import type { Session } from './session.ts';
@@ -51,6 +51,7 @@ export function App({ session }: Props): JSX.Element {
     <Bar session={s} onExport={() => setExporting(true)} ask={setAsk} onStart={() => setStart(true)} />
     {worked.current ? <Workspace session={s} onWindow={listen} /> : <div class="workspace" />}
     <Transport session={s} />
+    {!start && !s.presenting && <Notice session={s} />}
     {start && <Welcome session={s} leave={leave} onClose={() => { worked.current = true; setStart(false); }} />}
     <Bringing session={s} leave={leave} />
     {ask && <ProjectDialogs key={ask.what} session={s} ask={ask} setAsk={setAsk} />}

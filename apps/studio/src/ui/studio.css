@@ -152,7 +152,10 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 5px; height: 
 .graph label { display: grid; grid-template-columns: 60px minmax(0, 1fr) 44px; align-items: center; gap: 10px; color: var(--quiet); padding: 2px 0; } .graph output { text-align: right; color: var(--ink); }
 button.link { background: none; padding: 0 2px; height: auto; color: var(--quiet); text-decoration: underline; text-underline-offset: 3px; }
 .stage .waiting { place-self: center; color: var(--quiet); }
-.stage .notice { place-self: start center; margin-top: 20px; z-index: 2; display: flex; align-items: center; gap: 10px; background: #333; padding: 6px 8px 6px 14px; border-radius: 4px; max-width: 80%; } .notice p { margin: 0; } .notice button { background: #4a4a4a; flex: none; white-space: nowrap; }
+.studio > .bar { grid-area: 1 / 1; } .studio > .workspace { grid-area: 2 / 1; isolation: isolate; } .studio > .transport { grid-area: 3 / 1; }
+.notices { grid-area: 2 / 1; place-self: start center; display: grid; justify-items: center; max-width: 80%; margin-top: 42px; z-index: 1; } .notices.lower { margin-top: 90px; } .stage .notices { grid-area: 1 / 1; }
+.notices .notice { box-shadow: 0 6px 24px #0008; } .stage .notice.before { place-self: start center; margin-top: 20px; z-index: 2; max-width: 80%; }
+.notices .notice, .stage .notice.before { display: flex; align-items: center; gap: 10px; background: #333; padding: 6px 8px 6px 14px; border-radius: 4px; } .notice p { margin: 0; } .notice button { background: #4a4a4a; flex: none; white-space: nowrap; }
 dialog:has(.projects) { width: 700px; } .projects ul { max-height: 50vh; overflow-y: auto; margin: 0 18px 18px; } .projects ul > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 4px; border-top: 1px solid var(--line); } .projects li > div { flex: 1; min-width: 180px; } .projects small { display: block; color: var(--quiet); }
 .projects ol { flex-basis: 100%; margin: 0; padding: 0 0 0 16px; list-style: none; } .projects ol li { display: flex; align-items: center; justify-content: space-between; padding: 3px 0; color: var(--quiet); }
 

@@ -38,13 +38,12 @@ function Contents({ d, gift }: { d: BringDesk; gift: Gift }): JSX.Element {
 
 /** Foreign code runs only after this question. The safe answer is the one that Enter gives, and closing the window is a no. */
 function Question({ d, offer }: { d: BringDesk; offer: Offer }): JSX.Element {
-  const [open, setOpen] = useState(0), file = offer.code[Math.min(open, offer.code.length - 1)], seen = inSight(file.text), busy = d.busy !== null, never = offer.code.filter((c) => c.notes.length > 0), main = useRef<HTMLButtonElement>(null), hidden = offer.code.reduce((n, c) => n + inSight(c.text).hidden + inSight(c.path).hidden, 0);
-  useEffect(() => main.current?.focus(), []);
+  const [open, setOpen] = useState(0), file = offer.code[Math.min(open, offer.code.length - 1)], seen = inSight(file.text), busy = d.busy !== null, never = offer.code.filter((c) => c.notes.length > 0), hidden = offer.code.reduce((n, c) => n + inSight(c.text).hidden + inSight(c.path).hidden, 0);
   return <Dialog title="This project brings its own code" onClose={() => d.refuse()}><div class="bring">
     <p><b>{shortName(offer.title)}</b> was written by somebody else, and the studio cannot tell whether its code is safe. If you run it, it runs in your studio from now on, with every scene, until you take it out in the Library. It can do there what you can do: read and change your projects, and start agents.</p>
     <p>Run it only if you trust the person it comes from.</p>
     <p>{offer.opens ? 'Without the code the project still opens.' : 'Without the code nothing of this project can be shown.'}{offer.opens && offer.without.length > 0 && ` ${offer.without.length === 1 ? 'This part is' : 'These parts are'} then missing: ${listed(offer.without)}.`}</p>
-    <p class="actions">{offer.opens ? <button ref={main} class="main" disabled={busy} onClick={() => void d.accept(false)}>Open without the code</button> : <button ref={main} class="main" disabled={busy} onClick={() => d.refuse()}>Do not open it</button>}<button disabled={busy || never.length > 0} onClick={() => void d.accept(true)}>Run the code and open</button></p>
+    <p class="actions">{offer.opens ? <button class="main" autofocus disabled={busy} onClick={() => void d.accept(false)}>Open without the code</button> : <button class="main" autofocus disabled={busy} onClick={() => d.refuse()}>Do not open it</button>}<button disabled={busy || never.length > 0} onClick={() => void d.accept(true)}>Run the code and open</button></p>
     {never.length > 0 && <p class="error">The studio will not run this code, because it uses what a picture has no need for. {never.slice(0, 3).map((c) => `${shortName(c.path.split('/').at(-1)!, 40)}, ${shortName(c.notes[0], 120)}.`).join(' ')}</p>}
     {busy && <p role="status">{d.busy === 'trying' ? 'The studio tries each file first. This can take half a minute.' : 'The project opens.'}</p>}
     {d.error && <p class="error" role="alert">{d.error}</p>}

@@ -1,7 +1,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ModelDrop } from './models.tsx';
-import { useSession } from './parts.tsx';
+import { Notice, useSession } from './parts.tsx';
 import { add, sub, type CameraPose, type Vec3 } from '@genesis/sdk';
 import { notInPreview } from '@genesis/render';
 import type { Session } from './session.ts';
@@ -164,7 +164,7 @@ export function Stage({ session }: { session: Session }): JSX.Element {
     {s.comparing && <div class="notice before" role="status"><p>The scene as it was before this round of work</p><button onClick={() => s.compare(null)}>Show it as it is now</button></div>}
     <p class="readout"><span ref={read} /><span>{handles && !s.playing ? 'Drag a handle along the ground, Shift to raise it' : s.free ? 'Drag to orbit, right button to turn, Shift to slide, W A S D to fly' : s.orbit ? 'Drag to orbit, Shift to raise, wheel to move closer' : 'Drag to look around'}</span></p>
     {s.waiting && s.problems.length === 0 && <p class="waiting" role="status">Preparing the picture. A large scene takes a few seconds the first time.</p>}
-    {s.notice && <div class="notice" role="status"><p>{s.notice.text}</p>{s.notice.action && <button onClick={() => { const { run } = s.notice!.action!; s.tell(null); run(); }}>{s.notice.action.label}</button>}<button onClick={() => s.tell(null)}>Close</button></div>}
+    {s.presenting && <Notice session={s} />}
     {s.problems.length > 0 && <div class="problems" role="alert">{s.problems.map((p, i) => <p key={i} class={p.severity}><b>{p.message}</b>{p.path && <code>{p.path}</code>}{p.hint && <span>{p.hint}</span>}</p>)}</div>}
   </main>;
 }

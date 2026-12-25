@@ -76,3 +76,8 @@ export function Dialog(props: { title: string; onClose: () => void; children: Co
   useEffect(() => { box.current?.showModal(); }, []);
   return <dialog ref={box} onClose={props.onClose} onKeyDown={(e) => e.stopPropagation()}><header><h2>{props.title}</h2><button onClick={() => box.current?.close()}>Close</button></header>{props.children}</dialog>;
 }
+/** What the studio has to say. It stands over all views once, and in the picture only while that fills the screen. */
+export function Notice({ session: s }: { session: Session }): JSX.Element {
+  const n = s.notice;
+  return <div class={`notices${s.comparing ? ' lower' : ''}`} role="status">{n && <div class="notice"><p>{n.text}</p>{n.action && <button onClick={() => { s.tell(null); n.action!.run(); }}>{n.action.label}</button>}<button onClick={() => s.tell(null)}>Close</button></div>}</div>;
+}
