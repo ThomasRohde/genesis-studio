@@ -19,12 +19,12 @@ function standIn(): Gpu {
     storage: (label: string, x: number | Float32Array) => { const m = make(label, typeof x === 'number' ? x : x.byteLength); if (typeof x !== 'number') m.data.set(new Uint8Array(x.buffer, x.byteOffset, x.byteLength)); return m; },
   } as unknown as Gpu;
 }
-interface Inside { static_: { tlas: Memory; insts: Memory }; pose(t: number): void }
+interface Inside { static_: { nodes: Memory; table: Memory }; pose(t: number): void }
 const floats = (m: Memory): Float32Array => new Float32Array(m.data.buffer);
 
 /** Centres of the balls that a walk through the whole tree meets, each of which must lie inside all boxes above it. */
 function walk(tracer: PathTracer): string[] {
-  const { tlas, insts } = (tracer as unknown as Inside).static_, n = floats(tlas), bits = new Uint32Array(n.buffer), f = floats(insts), met: string[] = [];
+  const { nodes, table } = (tracer as unknown as Inside).static_, n = floats(nodes), bits = new Uint32Array(n.buffer), f = floats(table), met: string[] = [];
   const visit = (node: number, lo: number[], hi: number[]): void => {
     for (const s of [0, 8]) {
       const o = node * 16 + s, r = bits[o + 3], a = [0, 1, 2].map((k) => Math.max(lo[k], n[o + k])), b = [0, 1, 2].map((k) => Math.min(hi[k], n[o + 4 + k]));

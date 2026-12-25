@@ -51,7 +51,7 @@ fn implicit_size(m: Mat, p: vec3f) -> f32 {
   return select(length(m.absorption - m.base), max(m.anisotropy / 3e-5, 0.2 * max(abs(p.x), max(abs(p.y), abs(p.z)))), m.anisotropy > 0.0);
 }
 fn march(root: u32, o: vec3f, d: vec3f, tmax: f32) -> f32 {
-  let m = mats[root]; let inv = safe_inv(d);
+  let m = mat_at(root); let inv = safe_inv(d);
   let q0 = (m.base - o) * inv; let q1 = (m.absorption - o) * inv;
   let lo = min(q0, q1); let hi = max(q0, q1);
   let t1 = min(min(hi.x, hi.y), min(hi.z, tmax));
@@ -71,20 +71,34 @@ fn march(root: u32, o: vec3f, d: vec3f, tmax: f32) -> f32 {
   return INF;
 }
 fn implicit_normal(root: u32, p: vec3f, h: f32) -> vec3f {
-  let m = mats[root]; let k = vec2f(1.0, -1.0);
+  let m = mat_at(root); let k = vec2f(1.0, -1.0);
   return normalize(k.xyy * implicit_distance(m.finish, p + k.xyy * h, m.a, m.b) + k.yyx * implicit_distance(m.finish, p + k.yyx * h, m.a, m.b)
     + k.yxy * implicit_distance(m.finish, p + k.yxy * h, m.a, m.b) + k.xxx * implicit_distance(m.finish, p + k.xxx * h, m.a, m.b) + 1e-20);
 }`;
 
+/** Rows of four numbers that one entry takes in the table of the kernel. Instances come first, then materials, then lights. */
+export const INST_ROWS = 4, LIGHT_ROWS = 5;
+export const matRows = (maps: boolean): number => (maps ? 9 : 7);
+
+/** The buffers of all traced shapes, each one once, also when several shapes read it. `names` are all names that the shapes have for it. */
+export function tracedBuffers(shapes: readonly TracedShape[]): { readonly type: string; readonly buffer: GPUBuffer; readonly names: readonly string[] }[] {
+  const all: { type: string; buffer: GPUBuffer; names: string[] }[] = [];
+  for (const s of shapes) for (const { name, type, buffer } of s.storage) {
+    const same = all.find((x) => x.buffer === buffer && x.type === type);
+    if (same) same.names.push(`${s.program.id}_${name}`); else all.push({ type, buffer, names: [`${s.program.id}_${name}`] });
+  }
+  return all;
+}
+
 /** Shapes that bring their own buffers and intersection. Scenes without any compile neither the calls nor the branches. */
-const tracedWgsl = (shapes: readonly TracedShape[]): string => shapes.length === 0 ? '' : /* wgsl */ `
+const tracedWgsl = (shapes: readonly TracedShape[], buffers = tracedBuffers(shapes)): string => shapes.length === 0 ? '' : /* wgsl */ `
 struct TracedHit { t: f32, prim: u32 }
 struct TracedPoint { n: vec3f, data: vec4f }
-${shapes.flatMap((s) => s.storage.map((b) => ({ ...b, id: s.program.id }))).map((b, i) => `@group(1) @binding(${i}) var<storage, read> ${b.id}_${b.name}: array<${b.type}>;`).join('\n')}
-${shapes.map((s) => s.program.wgsl).join('\n')}
+${buffers.map((b, i) => `@group(1) @binding(${i}) var<storage, read> ${b.names[0]}: array<${b.type}>;`).join('\n')}
+${buffers.reduce((code, b) => b.names.slice(1).reduce((c, name) => c.replace(new RegExp(`\\b${name}\\b`, 'g'), b.names[0]), code), shapes.map((s) => s.program.wgsl).join('\n'))}
 // The box and the parameters share the row layout of implicit shapes, see march().
 fn traced_hit(root: u32, o: vec3f, d: vec3f, tmax: f32, any_hit: bool) -> TracedHit {
-  let m = mats[root];
+  let m = mat_at(root);
   if (slab(m.base, m.absorption, o, safe_inv(d), tmax) >= INF) { return TracedHit(INF, 0u); }
   switch m.finish {
 ${shapes.map((s, i) => `    case ${i}u: { return ${s.program.id}(o, d, tmax, frame.time, any_hit, m.a, m.b); }`).join('\n')}
@@ -92,7 +106,7 @@ ${shapes.map((s, i) => `    case ${i}u: { return ${s.program.id}(o, d, tmax, fra
   }
 }
 fn traced_point(root: u32, prim: u32, p: vec3f) -> TracedPoint {
-  let m = mats[root];
+  let m = mat_at(root);
   switch m.finish {
 ${shapes.map((s, i) => `    case ${i}u: { return ${s.program.id}_at(prim, p, frame.time, m.a, m.b); }`).join('\n')}
     default: { return TracedPoint(vec3f(0.0, 1.0, 0.0), vec4f(0.0)); }
@@ -106,10 +120,10 @@ const MEDIUM_SHADOW_STEPS = 5;
  * reach. Optical depth is marched in a few jittered steps, so transmittance carries a small bias where the density
  * changes quickly. Each segment scatters light once, from one light, with one shadow ray.
  */
-const mediumWgsl = (medium: Medium): string => /* wgsl */ `
+const mediumWgsl = (medium: Medium, maps: boolean): string => /* wgsl */ `
 ${medium.program.wgsl}
 struct Segment { through: f32, light: vec3f }
-fn medium_row() -> Mat { return mats[arrayLength(&mats) - 1u]; }
+fn medium_row() -> Mat { return mat_row(frame.lights_at - ${matRows(maps)}u); }
 fn medium_depth(o: vec3f, d: vec3f, t: f32) -> f32 {
   let m = medium_row(); let step = min(t, m.film) / ${MEDIUM_SHADOW_STEPS}.0; let j = rand1(); var tau = 0.0;
   for (var i = 0; i < ${MEDIUM_SHADOW_STEPS}; i++) { tau += ${medium.program.id}(o + d * (f32(i) + j) * step, m.a, m.b); }
@@ -137,7 +151,7 @@ fn medium_segment(o: vec3f, d: vec3f, t_hit: f32, scatter: bool) -> Segment {
   // Pick a light by what it could send to the segment at most: power times the integral of 1 / distance².
   var chosen = 0xffffffffu; var chosen_w = 0.0; var sum = 0.0;
   for (var i = 0u; i < frame.light_count; i++) {
-    let l = lights[i]; let pick = rand1(); let to = l.pos - o; let c = dot(to, d);
+    let l = light_at(i); let pick = rand1(); let to = l.pos - o; let c = dot(to, d);
     let h = max(length(to - d * c), 0.5 * (l.half_u + l.half_v));
     let span = light_span(l, o, d, t1);
     let w = lum(l.radiance) * light_area(l) * (atan((span.y - c) / h) - atan((span.x - c) / h)) / h;
@@ -145,7 +159,7 @@ fn medium_segment(o: vec3f, d: vec3f, t_hit: f32, scatter: bool) -> Segment {
     sum += w; if (pick * sum < w) { chosen = i; chosen_w = w; }
   }
   if (chosen == 0xffffffffu) { return out; }
-  let l = lights[chosen]; let u = rand2(); let c = dot(l.pos - o, d);
+  let l = light_at(chosen); let u = rand2(); let c = dot(l.pos - o, d);
   let h = max(length(l.pos - o - d * c), 0.25 * (l.half_u + l.half_v));
   let span = light_span(l, o, d, t1); let a0 = atan((span.x - c) / h); let a1 = atan((span.y - c) / h); let grid = light_has_grid(l);
 
@@ -213,7 +227,7 @@ fn dress(m: ptr<function, Mat>, hit: Hit, n: vec3f, footprint: f32) -> vec3f {
   if (map.z == 0u) { return n; }
   return map_turn(n, map_frame(n, tr.e1, tr.e2, d1, d2), map_read(&maps, map.z, uv, spread, false).xyz, (*m).map_normal);
 }${holes ? /* wgsl */ `
-fn is_hole(material: u32, tri: u32, u: f32, v: f32) -> bool { return map_level(&maps, mats[material].map.x, place_on(tri, u, v), 0u, false).a < mats[material].map_cutoff; }` : ''}`;
+fn is_hole(material: u32, tri: u32, u: f32, v: f32) -> bool { return map_level(&maps, mat_at(material).map.x, place_on(tri, u, v), 0u, false).a < mat_at(material).map_cutoff; }` : ''}`;
 const GLOW_STEPS = 40;
 /**
  * Haze that beams light, for all paths that do not come straight from the camera. The photon pass joins its points to the
@@ -254,6 +268,7 @@ struct Frame {
   lens_radius: f32, focus: f32, clamp_indirect: f32, pixel_angle: f32,
   time: f32,                           // instant of this sample, seconds
   knob: f32,                           // a number that somebody drags in the studio's editor, 0 everywhere else
+  mats_at: u32, lights_at: u32,        // where materials and lights begin in the table, in rows
   env_a: vec4f, env_b: vec4f,          // numbers of the surroundings
 }
 struct Node { lo0: vec3f, c0: u32, hi0: vec3f, p0: u32, lo1: vec3f, c1: u32, hi1: vec3f, p1: u32 }
@@ -277,16 +292,28 @@ fn light_edge(l: Light) -> f32 { return cone_edge(l.grid); }
 fn light_grid(l: Light, c: f32) -> f32 { return cone_share(l.grid, c); }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
-@group(0) @binding(1) var<storage, read> blas: array<Node>;
+// WebGPU promises only 8 storage buffers, and shapes bring some of their own. So related data shares a buffer.
+@group(0) @binding(1) var<storage, read> nodes: array<Node>;           // the tree over the instances, then those of the meshes
 @group(0) @binding(2) var<storage, read> tris: array<Tri>;
-@group(0) @binding(3) var<storage, read> tlas: array<Node>;
-@group(0) @binding(4) var<storage, read> insts: array<Inst>;
-@group(0) @binding(5) var<storage, read> mats: array<Mat>;
-@group(0) @binding(6) var<storage, read> lights: array<Light>;
-@group(0) @binding(7) var<storage, read_write> accum: array<vec4f>;   // sum of radiance, sum of luminance²
-@group(0) @binding(8) var<storage, read_write> guide: array<vec4f>;   // sum of [albedo, log depth] then [normal, coverage]${maps ? `
-@group(0) @binding(9) var<storage, read> maps: array<u32>;
-@group(0) @binding(10) var<storage, read> places: array<vec2f>;` : ''}
+@group(0) @binding(3) var<storage, read> table: array<vec4u>;          // instances, materials, lights
+@group(0) @binding(4) var<storage, read_write> accum: array<vec4f>;   // sum of radiance, sum of luminance²
+@group(0) @binding(5) var<storage, read_write> guide: array<vec4f>;   // sum of [albedo, log depth] then [normal, coverage]${maps ? `
+@group(0) @binding(6) var<storage, read> maps: array<u32>;
+@group(0) @binding(7) var<storage, read> places: array<vec2f>;` : ''}
+fn table_f(row: u32) -> vec4f { return bitcast<vec4f>(table[row]); }
+fn inst_at(i: u32) -> Inst {
+  let o = i * 4u; let r = table[o + 3u];
+  return Inst(table_f(o), table_f(o + 1u), table_f(o + 2u), r.x, r.y, bitcast<f32>(r.z), r.w);
+}
+fn mat_row(o: u32) -> Mat {
+  let q0 = table_f(o); let q1 = table_f(o + 1u); let q2 = table_f(o + 2u); let q3 = table_f(o + 3u); let q4 = table[o + 4u];
+  return Mat(q0.xyz, q0.w, q1.x, q1.y, q1.z, q1.w, q2.xyz, q2.w, q3.xyz, q3.w, bitcast<f32>(q4.x), bitcast<f32>(q4.y), q4.z, ${optics ? 'bitcast<f32>(q4.w)' : 'q4.w'}, table_f(o + 5u), table_f(o + 6u)${maps ? ', table[o + 7u], table_f(o + 8u).x, table_f(o + 8u).y, vec2f(0.0)' : ''});
+}
+fn mat_at(i: u32) -> Mat { return mat_row(frame.mats_at + i * ${matRows(maps)}u); }
+fn light_at(i: u32) -> Light {
+  let o = frame.lights_at + i * ${LIGHT_ROWS}u; let q0 = table_f(o); let q1 = table_f(o + 1u); let q2 = table_f(o + 2u); let q3 = table_f(o + 3u); let q4 = table_f(o + 4u);
+  return Light(q0.xyz, q0.w, q1.xyz, q1.w, q2.xyz, q2.w, q3.xyz, q3.w, q4.xyz, q4.w);
+}
 
 ${SURFACE_WGSL}
 ${surfaceDispatch(programs)}
@@ -343,10 +370,10 @@ fn sphere_hit(o: vec3f, d: vec3f, tmin: f32) -> f32 {
 fn hit_blas(root: u32, o: vec3f, d: vec3f, base: u32, inst: u32, any: bool, hit: ptr<function, Hit>) -> bool {
   let inv = safe_inv(d);
   var sp = base;
-  var cur = root;${holes ? '\n  let holed = (insts[inst].flags & 64u) != 0u;' : ''}
+  var cur = root;${holes ? '\n  let holed = (inst_at(inst).flags & 64u) != 0u;' : ''}
   loop {
     if ((cur & LEAF) == 0u) {
-      let n = blas[cur];
+      let n = nodes[cur];
       let t0 = slab(n.lo0, n.hi0, o, inv, (*hit).t);
       let t1 = slab(n.lo1, n.hi1, o, inv, (*hit).t);
       let near0 = t0 <= t1;
@@ -366,7 +393,7 @@ fn hit_blas(root: u32, o: vec3f, d: vec3f, base: u32, inst: u32, any: bool, hit:
         let u = f * dot(s, p); if (u < 0.0 || u > 1.0) { continue; }
         let q = cross(s, tr.e1); let v = f * dot(d, q); if (v < 0.0 || u + v > 1.0) { continue; }
         let t = f * dot(tr.e2, q);
-        if (t > 0.0 && t < (*hit).t${holes ? ' && !(holed && is_hole(insts[inst].material, i, u, v))' : ''}) { *hit = Hit(t, u, v, i, inst); if (any) { return true; } }
+        if (t > 0.0 && t < (*hit).t${holes ? ' && !(holed && is_hole(inst_at(inst).material, i, u, v))' : ''}) { *hit = Hit(t, u, v, i, inst); if (any) { return true; } }
       }
     }
     if (sp == base) { break; }
@@ -388,7 +415,7 @@ fn trace(o: vec3f, d: vec3f, tmax: f32) -> Hit {
   var sp = 0u; var cur = 0u;
   loop {
     if ((cur & LEAF) == 0u) {
-      let n = tlas[cur];
+      let n = nodes[cur];
       let t0 = slab(n.lo0, n.hi0, o, inv, hit.t);
       let t1 = slab(n.lo1, n.hi1, o, inv, hit.t);
       let near0 = t0 <= t1;
@@ -401,7 +428,7 @@ fn trace(o: vec3f, d: vec3f, tmax: f32) -> Hit {
     } else {
       let count = (cur >> 24u) & 0x3fu; let first = cur & 0xffffffu;
       for (var k = first; k < first + count; k++) {
-        let it = insts[k];
+        let it = inst_at(k);
         let oo = to_object_p(it, o); let od = to_object_d(it, d);
         if ((it.flags & 1u) != 0u) {
           let t = sphere_hit(oo, od, 0.0);
@@ -428,7 +455,7 @@ fn visibility(o: vec3f, d: vec3f, tmax: f32) -> vec3f {
   var sp = 0u; var cur = 0u;
   loop {
     if ((cur & LEAF) == 0u) {
-      let n = tlas[cur];
+      let n = nodes[cur];
       let t0 = slab(n.lo0, n.hi0, o, inv, tmax);
       let t1 = slab(n.lo1, n.hi1, o, inv, tmax);
       if (min(t0, t1) < INF) {
@@ -440,7 +467,7 @@ fn visibility(o: vec3f, d: vec3f, tmax: f32) -> vec3f {
     } else {
       let count = (cur >> 24u) & 0x3fu; let first = cur & 0xffffffu;
       for (var k = first; k < first + count; k++) {
-        let it = insts[k];
+        let it = inst_at(k);
         let oo = to_object_p(it, o); let od = to_object_d(it, d);
         var h = Hit(tmax, 0.0, 0.0, 0u, 0u);
         var blocked = false;
@@ -450,7 +477,7 @@ ${traced.length ? '        else if ((it.flags & 8u) != 0u) { blocked = traced_hi
         else { blocked = hit_blas(it.root, oo, od, sp, k, true, &h); }
         if (blocked) {
           if ((it.flags & 2u) == 0u) { return vec3f(0.0); }
-          through *= 0.85 * exp(-mats[it.material].absorption * 0.3);
+          through *= 0.85 * exp(-mat_at(it.material).absorption * 0.3);
         }
       }
     }
@@ -537,7 +564,7 @@ struct LightHit { t: f32, index: u32, radiance: vec3f, pdf: f32 }
 fn hit_lights(o: vec3f, d: vec3f, tmax: f32, camera: bool) -> LightHit {
   var best = LightHit(tmax, 0xffffffffu, vec3f(0.0), 0.0);
   for (var i = 0u; i < frame.light_count; i++) {
-    let l = lights[i];
+    let l = light_at(i);
     let c = -dot(d, l.n);
     if (c <= 1e-5 || (camera && !light_seen(l))) { continue; }
     let t = dot(o - l.pos, l.n) / c;
@@ -551,7 +578,7 @@ fn hit_lights(o: vec3f, d: vec3f, tmax: f32, camera: bool) -> LightHit {
   }
   return best;
 }
-${medium ? mediumWgsl(medium) : ''}
+${medium ? mediumWgsl(medium, maps) : ''}
 fn basis(n: vec3f, t: vec3f) -> mat3x3f {
   var x = t - n * dot(n, t);
   if (dot(x, x) < 1e-8) { x = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9); x -= n * dot(n, x); }
@@ -624,13 +651,13 @@ ${transparent ? `      if (bounce == 0u) { cover = ${medium ? '1.0 - haze' : '0.
       radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
       break;
     }
-    let it = insts[hit.inst]; ${maps ? 'var' : 'let'} m = mats[it.material];
+    let it = inst_at(hit.inst); ${maps ? 'var' : 'let'} m = mat_at(it.material);
     travelled += hit.t; 
     let p_obj = to_object_p(it, o) + to_object_d(it, d) * hit.t;
     var ng: vec3f; var ns: vec3f; var data = vec4f(0.0);
     if ((it.flags & 1u) != 0u) { ng = normalize(p_obj); ns = ng; }
     else if ((it.flags & 4u) != 0u) {
-      let size = implicit_size(mats[it.root], p_obj);
+      let size = implicit_size(mat_at(it.root), p_obj);
       ng = implicit_normal(it.root, p_obj, max(size * 1e-5, travelled * frame.pixel_angle * length(it.r0.xyz) * 0.5)); ns = ng;
     }
 ${traced.length ? '    else if ((it.flags & 8u) != 0u) { let q = traced_point(it.root, hit.tri, p_obj); ng = q.n; ns = ng; data = q.data; }' : ''}
@@ -708,7 +735,7 @@ ${optics ? `      let a = s.roughness * s.roughness;
       // One sample on every light, then a single shadow ray for one of them, chosen by contribution.
       var chosen_wi = vec3f(0.0); var chosen_t = 0.0; var chosen_c = vec3f(0.0); var total = 0.0;
       for (var i = 0u; i < frame.light_count; i++) {
-        let lt = lights[i];
+        let lt = light_at(i);
         let u = rand2(); let pick = rand1();
         var q = u * 2.0 - 1.0;
         if (lt.disc > 0.5) { let r = sqrt(u.x); q = vec2f(r * cos(2.0 * PI * u.y), r * sin(2.0 * PI * u.y)); }

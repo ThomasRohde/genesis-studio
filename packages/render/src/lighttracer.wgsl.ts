@@ -185,11 +185,11 @@ ${medium ? `    if (!solid) {
     if (solid) { beta *= exp(-absorb * hit.t); }
     way += hit.t * ior;
 
-    let it = insts[hit.inst]; ${maps ? 'var' : 'let'} m = mats[it.material]; let p = o + d * hit.t;
+    let it = inst_at(hit.inst); ${maps ? 'var' : 'let'} m = mat_at(it.material); let p = o + d * hit.t;
 ${unlit ? '    if ((it.flags & 16u) != 0u) { break; }   // an unlit surface takes light in and sends none on\n' : ''}    let away = length(p - frame.cam_pos) * frame.pixel_angle; let p_obj = to_object_p(it, o) + to_object_d(it, d) * hit.t;
     var ng: vec3f; var ns: vec3f; var data = vec4f(0.0);
     if ((it.flags & 1u) != 0u) { ng = normalize(p_obj); ns = ng; }
-    else if ((it.flags & 4u) != 0u) { ng = implicit_normal(it.root, p_obj, max(implicit_size(mats[it.root], p_obj) * 1e-5, away * length(it.r0.xyz) * 0.5)); ns = ng; }
+    else if ((it.flags & 4u) != 0u) { ng = implicit_normal(it.root, p_obj, max(implicit_size(mat_at(it.root), p_obj) * 1e-5, away * length(it.r0.xyz) * 0.5)); ns = ng; }
 ${traced.length ? '    else if ((it.flags & 8u) != 0u) { let h = traced_point(it.root, hit.tri, p_obj); ng = h.n; ns = ng; data = h.data; }' : ''}
     else {
       let tr = tris[hit.tri]; ng = normalize(cross(tr.e1, tr.e2));

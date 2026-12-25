@@ -19,11 +19,11 @@ describe('images of materials', () => {
   it('leave the shaders of every other scene as they are', () => {
     const kernels = (o: object): string => pathTracerWgsl([], DEFAULT_ENVIRONMENT, [], [], undefined, o) + lightTracerWgsl([], DEFAULT_ENVIRONMENT, [], [], undefined, false, false, 'maps' in o, 'holes' in o);
     const without = kernels({}), some = kernels({ maps: true }), holes = kernels({ maps: true, holes: true });
-    expect(/\bmaps\b|\bplaces\b|\bmap_|\bdress\b|is_hole|undefined/.test(without)).toBe(false); expect(without.includes('let m = mats[it.material]')).toBe(true);
+    expect(/\bmaps\b|\bplaces\b|\bmap_|\bdress\b|is_hole|undefined/.test(without)).toBe(false); expect(without.includes('let m = mat_at(it.material)')).toBe(true);
     // The other scenes lose nothing either: every line of theirs is still there, apart from the two that images change.
     const lines = new Set(some.split('\n').map((l) => l.trim())), gone = [...new Set(without.split('\n').map((l) => l.trim()))].filter((l) => !lines.has(l));
-    expect(gone).toHaveLength(2); for (const l of gone) expect(l).toContain('let m = mats[it.material]');
-    expect([some.includes('fn dress('), some.includes('is_hole')]).toEqual([true, false]); expect(holes.match(/is_hole\(insts/g)).toHaveLength(2);
+    expect(gone).toHaveLength(5); for (const l of gone) expect(l).toMatch(/let m = mat_at\(it\.material\)|^return Mat\(|^fn mat_at\(/);
+    expect([some.includes('fn dress('), some.includes('is_hole')]).toEqual([true, false]); expect(holes.match(/is_hole\(inst_at/g)).toHaveLength(2);
     expect(MAPS_WGSL).not.toContain('/**');
   });
   it('lie on the card once, for colours and for numbers apart', () => {
@@ -56,7 +56,7 @@ describe('images in the path tracer', () => {
       storage: (label: string, x: number | Float32Array) => { const m = make(label, typeof x === 'number' ? x : x.byteLength); if (typeof x !== 'number') m.data.set(new Uint8Array(x.buffer, x.byteOffset, x.byteLength)); return m; },
     } as unknown as Gpu };
   };
-  type Inside = { static_: Record<'tris' | 'mats' | 'insts' | 'places', Memory | undefined>; pose(t: number): void };
+  type Inside = { static_: Record<'tris' | 'table' | 'places', Memory | undefined>; matsAt: number; lightsAt: number; pose(t: number): void };
   const releases = vi.fn(), keyOf = (s: SceneValue): string => (mapPlan(s)?.images ?? []).map((i) => i.image.key).join();
   const store = (room = 1e9, taken = vi.fn()): MapStore => ({
     room, plan: (s: SceneValue) => { const p = mapPlan(s); return p && { ...p, key: keyOf(s) }; },
@@ -67,8 +67,8 @@ describe('images in the path tracer', () => {
   it('stand first among the triangles, and their materials name them', async () => {
     const { gpu, layouts } = standIn(), tracer = new PathTracer(gpu, store()), t = tracer as unknown as Inside, bare = sheet('bare'), seen = sheet('seen', true, 100);
     await tracer.prepare(scene(put(bare, plain), put(seen, { ...plain, name: 'pictured', maps })));
-    const places = new Float32Array(t.static_.places!.data.buffer), tris = new Float32Array(t.static_.tris!.data.buffer), mats = new Uint32Array(t.static_.mats!.data.buffer), rows = new Float32Array(mats.buffer);
-    expect(places).toHaveLength(12); expect(tris).toHaveLength(4 * 12); expect(layouts).toEqual([9, 11]);
+    const places = new Float32Array(t.static_.places!.data.buffer), tris = new Float32Array(t.static_.tris!.data.buffer), mats = new Uint32Array(t.static_.table!.data.buffer).slice(t.matsAt * 4, t.lightsAt * 4), rows = new Float32Array(mats.buffer);
+    expect(places).toHaveLength(12); expect(tris).toHaveLength(4 * 12); expect(layouts).toEqual([6, 8]);
     // A corner at x = 0 has the number 0, and one at x = 50 the number 3. Both renderers read them by the number of the triangle.
     for (let i = 0; i < 2; i++) expect(places[i * 6]).toBe(tris[i * 12] < 25 ? 100 : 103);
     expect(mats).toHaveLength(2 * 36); expect([...mats.slice(28, 32)]).toEqual([0, 0, 0, 0]);
@@ -78,7 +78,7 @@ describe('images in the path tracer', () => {
     const { gpu, layouts } = standIn(), tracer = new PathTracer(gpu, store()), t = tracer as unknown as Inside; releases.mockClear();
     await tracer.prepare(scene(put(sheet('seen'), { ...plain, maps }))); expect(releases).not.toHaveBeenCalled();
     await tracer.prepare(scene(put(sheet('bare', false), plain))); expect(releases).toHaveBeenCalledTimes(1);
-    expect(t.static_.places).toBeUndefined(); expect(t.static_.mats!.data).toHaveLength(28 * 4); expect(layouts).toEqual([9, 11]);
+    expect(t.static_.places).toBeUndefined(); expect(t.lightsAt - t.matsAt).toBe(7); expect(layouts).toEqual([6, 8]);
   });
   it('leave before the next ones come when there is no room for both, and nothing is drawn with them after a failure', async () => {
     const one = scene(put(sheet('seen'), { ...plain, maps })), other = scene(put(sheet('seen'), { ...plain, maps: { base: { image: image('b') } } })), size = mapPlan(one)!.bytes;
@@ -90,7 +90,7 @@ describe('images in the path tracer', () => {
     }
   });
   it('count among the buffers that a shader may bind', async () => {
-    const tracer = new PathTracer(standIn(9).gpu, store()); await tracer.prepare(scene(put(sheet('bare'), plain)));
+    const tracer = new PathTracer(standIn(6).gpu, store()); await tracer.prepare(scene(put(sheet('bare'), plain)));
     await expect(tracer.prepare(scene(put(sheet('seen'), { ...plain, maps })))).rejects.toThrow('storage buffers'); expect(releases).toHaveBeenCalled();
   });
 });
