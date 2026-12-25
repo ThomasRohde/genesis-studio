@@ -6,6 +6,7 @@ export interface Act {
   /** "Reading the scene" while it goes on, and "Read the scene" afterwards. */
   readonly text: string;
   /** Null while it goes on. */ readonly end: number | null;
+  /** How far it is, such as "3 of 6". */ readonly note?: string;
   /** Why it did not work. */ readonly problem?: string;
   /** The same thing several times in a row. */ readonly times?: number;
 }
@@ -127,7 +128,7 @@ export function problemIn(text: string, failed = false): string | undefined {
 }
 
 const KEPT = 60, LINES = 60, WORDS_KEPT = 600, REST_MS = 120;
-interface Open { readonly n: number; readonly kind: Act['kind']; readonly at: number; readonly tool?: string; json: string; input: Input; /** The input is complete, so the tool runs. */ runs: boolean; text?: string }
+interface Open { readonly n: number; readonly kind: Act['kind']; readonly at: number; readonly tool?: string; json: string; input: Input; /** The input is complete, so the tool runs. */ runs: boolean; text?: string; note?: string }
 
 /** Follows one run of a program. It always knows one thing that goes on, so the view never has to be silent. */
 export class Watch {
@@ -157,6 +158,19 @@ export class Watch {
   ready(): void { this.idle(); this.moved(); }
   think(text: string): void { this.say('think', text); }
   talk(text: string): void { this.say('say', text); }
+  /** How much it has thought so far, for a program that does not show its thoughts. Three words are about four tokens. */
+  thought(tokens: number): void {
+    this.idle('think');
+    const x = this.open.get('@'), words = Math.round((tokens * 0.75) / 50) * 50;
+    if (x?.kind === 'think' && words > 0) x.note = `about ${words.toLocaleString('en')} words so far`;
+    this.moved();
+  }
+  /** The studio itself knows how far a tool is. `given` tells two calls of the same tool apart. */
+  step(command: CommandName, given: Input, note: string): void {
+    const all = [...this.open.values()].filter((x) => x.tool !== undefined && commandOf(x.tool) === command);
+    const x = all.find((o) => o.runs && Object.entries(o.input).every(([k, v]) => JSON.stringify(given[k]) === JSON.stringify(v))) ?? all[0];
+    if (x && x.note !== note) { x.note = note; this.moved(); }
+  }
   /** While a tool runs, the tool is what counts. */
   private say(kind: 'think' | 'say', text: string): void { this.idle(kind); if (this.open.has('@')) this.words = (this.words + text).slice(-WORDS_KEPT); this.moved(); }
   /** The service did not answer, and the program tries again on its own. */
@@ -213,7 +227,7 @@ export class Watch {
     return text ? { path, code: lines.slice(-LINES).join('\n'), lines: lines.length, on: c.on } : null;
   }
   view(): Live {
-    const now = [...this.open.values()].map((x): Act => ({ n: x.n, kind: x.kind, at: x.at, text: this.wordsOf(x), end: null }));
+    const now = [...this.open.values()].map((x): Act => ({ n: x.n, kind: x.kind, at: x.at, text: this.wordsOf(x), end: null, ...(x.note === undefined ? {} : { note: x.note }) }));
     return { acts: [...this.done, ...now], typing: this.typing(), words: this.words.trim() || null, sign: this.sign };
   }
 }

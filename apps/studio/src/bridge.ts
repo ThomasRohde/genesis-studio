@@ -59,11 +59,13 @@ interface Desk { history: History | null; clean: SceneDocument | null; told: Sce
 /** What a command leaves behind: its result, the name of the open scene, and in the render page the open scene itself when it changed, because a reload would lose it. */
 export interface Outcome { readonly result: unknown; readonly scene?: string; readonly desk?: { readonly document: SceneDocument; readonly unsaved: boolean } }
 
+/** How often a render says how far it is. */
+const DRAWN_MS = 500;
 /**
  * Executes protocol commands against an engine. The headless page and the studio use the same code.
  * A studio window has one open scene, which the person and the agents in it share. The render page has one for each agent.
  */
-export function createExecutor(engine: Engine, token: string, view?: StudioView): (method: string, params: never, notes?: CallNotes) => Promise<Outcome> {
+export function createExecutor(engine: Engine, token: string, view?: StudioView, drawn: (upload: string, part: number) => void = () => undefined): (method: string, params: never, notes?: CallNotes) => Promise<Outcome> {
   const desks = new Map<string, Desk>();
   /** Set for the first, synchronous part of a command. */
   let me = 'agent', clean: SceneDocument | null = null, saving: SceneDocument | null = null;
@@ -173,7 +175,8 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
     'page.render': async (i: PageRender): Promise<PageRenderResult> => {
       const from = pick(i.scene, i.edits, i.document as SceneDocument | undefined);
       const doc = i.variation ? engine.variation(i.variation.seed, i.variation.amount, i.variation.nodes, from) : from;
-      const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, mode: i.mode, depth: i.depth ?? 8, transparent: i.transparent ?? false, ...(i.shot ? { shot: i.shot } : {}) }, doc);
+      let told = performance.now();
+      const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, mode: i.mode, depth: i.depth ?? 8, transparent: i.transparent ?? false, ...(i.shot ? { shot: i.shot } : {}), onProgress: (n, of) => { if (performance.now() - told >= DRAWN_MS) { told = performance.now(); drawn(i.upload, n / of); } } }, doc);
       await deliver(i.upload, f.pixels);
       return { ms: f.ms, samples: f.samples, ...(f.note ? { note: f.note } : {}), ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };
     },
@@ -219,7 +222,7 @@ const TELL_MS = 700;
 
 /** Connects a page to the host. Returns a function that closes the connection. With a view the page is a studio window, and the host also tells it about events. Null means that the connection ended. */
 export function connectBridge(engine: Engine, token: string, view?: StudioView): () => void {
-  const execute = createExecutor(engine, token, view), known = view ? sessionStorage.getItem(WINDOW) : null;
+  const execute = createExecutor(engine, token, view, (upload, part) => send({ drawn: { upload, part } })), known = view ? sessionStorage.getItem(WINDOW) : null;
   const ws = new WebSocket(`ws://${location.host}/genesis/bridge?role=${view ? 'studio' : 'render'}&token=${token}${known ? `&window=${known}` : ''}`);
   const send = (m: object): void => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
   let told = { document: null as SceneDocument | null, unsaved: false }, timer = 0;

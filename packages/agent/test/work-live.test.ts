@@ -32,6 +32,14 @@ describe('Claude', () => {
     expect(end.acts.find((a) => a.problem)!.problem).toBe('no generator "no.such"');
   });
   it('always has something that goes on', () => { for (const { live } of play(readClaude(), recorded('claude')).heard) expect(doing(live).length).toBeGreaterThan(0); });
+  it('says how much it has thought, because it keeps the thoughts to itself', () => {
+    const tokens = (n: number) => ({ line: { type: 'system', subtype: 'thinking_tokens', estimated_tokens: n, estimated_tokens_delta: 100 } });
+    const { watch } = play(readClaude(), [{ line: { type: 'system', subtype: 'init' } }, tokens(20), tokens(4200)]);
+    expect(watch.view().acts.at(-1)).toMatchObject({ kind: 'think', note: 'about 3,150 words so far' });
+    // The next thought begins at nothing again.
+    watch.run('a', 'mcp__genesis-studio__scene_get', {}); watch.end('a');
+    expect(watch.view().acts.at(-1)!.note).toBeUndefined();
+  });
   it('says when the service does not answer', () => {
     const { watch } = play(readClaude(), [{ line: { type: 'system', subtype: 'init' } }, { line: { type: 'system', subtype: 'api_retry', attempt: 2, max_retries: 10 } }]);
     expect(doing(watch.view())).toEqual(['The service of Claude does not answer. Trying again, 2 of 10']);
@@ -87,5 +95,19 @@ describe('the words', () => {
     expect(problemIn('[{ "severity": "error", "code": "x", "message": "Type \\"a\\" is wrong\\nmore" }]')).toBe('Type "a" is wrong');
     expect(problemIn('{ "message": "error" }')).toBeUndefined();
     expect(problemIn('', true)).toBe('It gave no reason.');
+  });
+});
+
+describe('how far a tool is', () => {
+  it('stands beside the call that it belongs to, and is gone with it', () => {
+    const watch = new Watch('X', () => undefined), notes = (): (string | undefined)[] => watch.view().acts.filter((a) => a.end === null).map((a) => a.note);
+    watch.run('a', 'render_frame', { time: 1 }); watch.run('b', 'render_frame', { time: 2 });
+    watch.step('render.frame', { time: 2, samples: 64 }, '50 %');
+    expect(notes()).toEqual([undefined, '50 %']);
+    watch.step('source.write', { path: 'a.ts' }, 'checks the types');
+    expect(notes()).toEqual([undefined, '50 %']);
+    watch.end('b');
+    expect(watch.view().acts.find((a) => a.end !== null)!.note).toBeUndefined();
+    watch.close();
   });
 });

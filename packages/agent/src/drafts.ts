@@ -33,21 +33,24 @@ const refuse = (list: readonly Diagnostic[]): GenesisError => new GenesisError([
 
 let lane: Promise<unknown> = Promise.resolve();
 /** One at a time, because each write changes what the next one is tried against. */
-export function writeTried(path: string, text: string, base: string | null, pages: Pages): Promise<Written> { const r = lane.then(() => tried(path, text, base, pages)); lane = r.catch(() => undefined); return r; }
+export function writeTried(path: string, text: string, base: string | null, pages: Pages, step: (note: string) => void = () => undefined): Promise<Written> { step('waits for its turn'); const r = lane.then(() => tried(path, text, base, pages, step)); lane = r.catch(() => undefined); return r; }
 
-async function tried(path: string, text: string, base: string | null, pages: Pages): Promise<Written> {
+async function tried(path: string, text: string, base: string | null, pages: Pages, step: (note: string) => void): Promise<Written> {
   const at = locate(path, 'write'), old = at.exists ? readSource(at.path) : null;
   if ((old?.hash ?? null) !== base) throw fail('source.conflict', old === null ? `there is no file ${at.path}` : base === null ? `${at.path} exists already` : `${at.path} changed on disk after you read it`, old === null ? 'use base null for a new file' : 'read it again and repeat the change');
   if (old?.text === text) return { path: at.path, hash: old.hash, generators: [], notes: ['The text is the same as before, so nothing changed.'] };
+  step('checks the types');
   const [{ notes: out }] = await readCode([{ path: at.path, text }]);
   if (out.length) throw refuse(out);
   const types = errorsIn((await checkSource(at.path, text)).map((p) => placed(at.path, p)));
   if (types.length) throw refuse(types);
+  step('runs it on its own');
   const bundle = await bundleTrial(at.path, text);
   if ('diagnostics' in bundle) throw refuse(bundle.diagnostics);
   const trial = await pages.trial(bundle, text), found = trial.problems.map((p) => placed(at.path, p));
   if (errorsIn(found).length) throw refuse(errorsIn(found));
 
+  step('brings it into the studio');
   const known = new Set(listSource().flatMap((f) => f.generators)), inLibrary = at.path.startsWith('packages/'), before = await pages.libraries(), had = await pages.errors();
   const made = writeSource(at.path, text, base), notes = found.map((d) => `${d.path ? `${d.path}: ` : ''}${d.message}${d.hint ? `. ${d.hint}` : ''}`);
   const back = async (why: readonly Diagnostic[]): Promise<never> => {
@@ -57,6 +60,7 @@ async function tried(path: string, text: string, base: string | null, pages: Pag
     throw refuse(why);
   };
   try { if (inLibrary && !(await arrived(pages, before))) notes.push('The pages have not taken over the new code yet. If a picture still shows the old one, wait a moment and render again.'); } catch (e) { return back(e instanceof GenesisError ? e.diagnostics : [{ severity: 'error', code: 'page.broken', message: String(e) }]); }
+  step('looks at the open scene with it');
   const now = errorsIn(await pages.errors()).filter((d) => !had.some((h) => h.message === d.message));
   if (now.length) return back(now);
   if (trial.skipped.length) notes.push(`Not tried yet, because it needs the graphics card: ${trial.skipped.join(', ')}. Use it in the scene and call scene.validate.`);

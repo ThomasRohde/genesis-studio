@@ -16,6 +16,8 @@ export function readClaude(): Reader {
     const e = m.type === 'stream_event' ? m.event : undefined;
     if (m.type === 'system' && m.subtype === 'init') w.ready();
     else if (m.type === 'system' && m.subtype === 'api_retry') w.retry(`The service of Claude does not answer. Trying again${m.attempt ? `, ${m.attempt} of ${m.max_retries}` : ''}`);
+    // It keeps its thoughts to itself, but it says how long they are.
+    else if (m.type === 'system' && m.subtype === 'thinking_tokens' && typeof m.estimated_tokens === 'number') w.thought(m.estimated_tokens);
     else if (e?.type === 'message_start') blocks.clear();
     else if (e?.type === 'content_block_start' && e.content_block?.type === 'tool_use') { const { id, name } = e.content_block; blocks.set(e.index, { id, tool: name }); w.call(id, name); }
     else if (e?.type === 'content_block_start' && e.content_block?.type === 'thinking') w.think('');

@@ -110,6 +110,8 @@ const pageBroken = (given: unknown): GenesisError => {
 let gpuInfo: unknown = null;
 const pending = new Map<string, { ws: WebSocket; agent: string | null; resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
 const uploads = new Map<string, (b: Buffer) => void>();
+/** Hears how much of a picture is done, from 0 to 1. The key is the one of its upload. */
+const drawing = new Map<string, (part: number) => void>();
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 });
 
 // Before Vite, which answers some questions of other sites on its own socket.
@@ -120,7 +122,7 @@ http.prependListener('upgrade', (q, socket, head) => {
   if (q.headers.host !== `127.0.0.1:${port}` || q.headers.origin !== origin || !sameToken(url.searchParams.get('token'))) { socket.destroy(); return; }
   wss.handleUpgrade(q, socket, head, (ws) => {
     ws.on('message', (raw) => {
-      const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; failed?: unknown; id?: string; reply?: RpcResult; scene?: string; desk?: { document: SceneDocument; unsaved: boolean }; front?: true; state?: WindowState; document?: SceneDocument };
+      const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; failed?: unknown; id?: string; reply?: RpcResult; drawn?: { upload: string; part: number }; scene?: string; desk?: { document: SceneDocument; unsaved: boolean }; front?: true; state?: WindowState; document?: SceneDocument };
       if (m.log) say('[page]', m.log);
       if (m.ready && url.searchParams.get('role') === 'studio') { say('studio connected', windows.open(ws, url.searchParams.get('window'))); } else if (m.ready) {
         gpuInfo = m.ready; page = ws; broken = null;
@@ -136,6 +138,7 @@ http.prependListener('upgrade', (q, socket, head) => {
         for (const f of waiting) f.no(broken.error);
         waiting = [];
       }
+      if (m.drawn) drawing.get(m.drawn.upload)?.(m.drawn.part);
       if (m.id && m.reply) {
         const p = pending.get(m.id);
         pending.delete(m.id);
@@ -186,12 +189,13 @@ async function send(ws: WebSocket, method: string, params: unknown, who: Caller)
   const { replaced, ...rest } = (result ?? {}) as { replaced?: SceneDocument };
   return replaced ? { ...rest, kept: kept.put(`replaced-${randomBytes(4).toString('hex')}`, replaced), note: 'the scene that was open had unsaved edits of yours. scene.kept gives it back' } : result;
 }
-async function pixels(given: Omit<PageRender, 'upload'>, who: Caller): Promise<PageRenderResult & { rgba: Buffer }> {
+async function pixels(given: Omit<PageRender, 'upload'>, who: Caller, part?: (p: number) => void): Promise<PageRenderResult & { rgba: Buffer }> {
   // The open scene belongs to a window or to one agent, so it travels with the request.
   const request = !given.scene && !given.document ? { ...given, document: (await ask('page.document', {}, who)) as SceneDocument } : given;
   const upload = randomBytes(16).toString('hex');
   const body = new Promise<Buffer>((r) => uploads.set(upload, r));
-  try { const result = (await ask('page.render', { ...request, upload }, who)) as PageRenderResult; return { ...result, rgba: sized(await body, given) }; } finally { uploads.delete(upload); }
+  if (part) drawing.set(upload, part);
+  try { const result = (await ask('page.render', { ...request, upload }, who)) as PageRenderResult; return { ...result, rgba: sized(await body, given) }; } finally { uploads.delete(upload); drawing.delete(upload); }
 }
 
 /** A page from before a source change may not know every option. Its picture must not end up in a file as something else. */
@@ -338,6 +342,9 @@ async function goOn(who: Caller, wait = true): Promise<void> {
 }
 const renders = new Renders(ROOT, basename(STATE_DIR), () => { renders.forget(); windows.tell('renders', null); }), media = new Media(ROOT);
 const why = (e: unknown): string => toDiagnostics(e).map((d) => `${d.message}${d.hint ? `. ${d.hint}` : ''}`).join('. ');
+/** Says in the Agent view how far a tool of the started agent is. */
+const step = (who: Caller, command: CommandName, given: object, note: string): void => { if (!who.person) launcher.step(who.agent, command, given as Record<string, unknown>, note); };
+const percent = (p: number): string => `${Math.round(p * 100)} %`;
 const by = (who: Caller): 'person' | 'agent' => (who.person ? 'person' : 'agent');
 /** The scene of a render in words. A render must not fail because its name is not known. */
 async function called(i: { scene?: string | undefined; edits?: unknown[] | undefined }, who: Caller): Promise<{ scene: string; title: string }> {
@@ -444,14 +451,15 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'source.trial': async ({ path, text }) => bundleTrial(path, text),
   'source.guide': async () => guide(),
   'scene.guide': async () => sceneGuide(),
-  'source.write': async ({ path, text, base }, who) => {
+  'source.write': async (given, who) => {
+    const { path, text, base } = given;
     const { person } = who;
     // The real path counts, so another spelling does not get around the rule.
     const at = locate(path, 'write').path;
     if (!isSoundPath(at)) {
       // A film that renders here would mix two versions of the code. The editor asks the person about it.
       if (!person && [...jobs.values()].some((j) => j.state === 'running')) throw fail('source.busy', 'a film renders on this host, and new code would break it', 'wait until job.status says that it is done, and do something else meanwhile');
-      const r = person ? writeSource(path, text, base) : await writeTried(path, text, base, pagesOf(who)); say('source written', r.path); return r;
+      const r = person ? writeSource(path, text, base) : await writeTried(path, text, base, pagesOf(who), (note) => step(who, 'source.write', given, note)); say('source written', r.path); return r;
     }
     if (!person) throw fail('source.sound', `${at} is sound code, and a person may have paused the work or hold a value in it`, 'an agent uses sound.write. In the studio, wait until the window is connected again and save once more. The text in the editor is still there');
     return sound.saved(at, text, base);
@@ -539,7 +547,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const from = await called(given, who), out = inside(given.out ?? `out/frames/${from.scene}-${stamp()}.png`), i = { ...given, ...(await sizeOf(given, 960, who)) };
     const entry = renders.begin({ kind: 'still', by: by(who), ...from, ...sizeAndLook(i), total: 1, time: i.time, ...(i.shot ? { shot: i.shot } : {}), out: shown(out) });
     return recorded(entry, async () => {
-      const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }, who), screen = toScreen(r.rgba, i.depth);
+      const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }, who, (p) => step(who, 'render.frame', given, percent(p))), screen = toScreen(r.rgba, i.depth);
       writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }, { depth: i.depth, alpha: i.transparent }));
       return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, i.transparent ? overBoard(i.width, i.height, screen) : screen, i.transparent), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2), ...(r.note ? { note: r.note } : {}) };
     });
@@ -558,7 +566,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const images: Buffer[] = [], legend: object[] = [], notes = new Set<string>();
     const entry = renders.begin({ kind: 'sheet', by: by(who), ...from, ...sizeAndLook(i), total: tiles.length, time: i.time, out: shown(out) });
     return recorded(entry, async () => {
-      for (const t of tiles) { const r = await pixels(t.request, who); images.push(r.rgba); if (r.note) notes.add(r.note); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); entry.update({ done: images.length }); }
+      for (const t of tiles) { const n = `picture ${images.length + 1} of ${tiles.length}`; step(who, 'render.sheet', given, n); const r = await pixels(t.request, who, (p) => step(who, 'render.sheet', given, `${n}, ${percent(p)}`)); images.push(r.rgba); if (r.note) notes.add(r.note); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); entry.update({ done: images.length }); }
       const sheet = composeSheet(images, i.width, i.height, i.columns ?? Math.ceil(Math.sqrt(tiles.length)));
       writeFileSync(out, encodePng(sheet.width, sheet.height, sheet.rgba, { Software: 'Genesis Studio', Genesis: latin({ ...i, out: undefined, tiles: tiles.map((t) => t.label) }) }));
       return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, sheet.width, sheet.height, sheet.rgba), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend, ...(notes.size ? { note: [...notes].join('. ') } : {}) };

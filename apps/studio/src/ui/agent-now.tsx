@@ -29,7 +29,7 @@ export function AgentNow({ session: s, review }: { session: Session; review: boo
   return <section class="agent-now" aria-label="What the agent does now">
     {done.length > 0 && <ul ref={list} class={all ? 'all' : ''}>{(all ? done : done.slice(-SHOWN)).map((a) => <Done key={a.n} a={a} />)}</ul>}
     {done.length > SHOWN && <button class="link" onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${done.length}`}</button>}
-    {now.map((a) => <p key={a.n} class="now"><i class="lamp on beat" /><span>{a.text}</span><time>{clockOf(Date.now() - a.at)}</time></p>)}
+    {now.map((a) => <p key={a.n} class="now"><i class="lamp on beat" /><span>{a.text}{a.note && <small>{a.note}</small>}</span><time>{clockOf(Date.now() - a.at)}</time></p>)}
     {live.words && !live.typing && <p class="words">{live.words.replace(/[`*#]/g, '')}</p>}
     {live.typing && <Code t={live.typing} />}
   </section>;

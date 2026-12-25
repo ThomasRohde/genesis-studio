@@ -9,6 +9,7 @@ import { ROOT } from './client.ts';
 import { removeFolder } from './remove.ts';
 import type { Effort, ProgramId } from './launch-commands.ts';
 import { readAcp, readClaude, readCodex, type Reader } from './launch-read.ts';
+import type { CommandName } from './protocol.ts';
 import { Watch, type Live } from './work-live.ts';
 
 /**
@@ -197,6 +198,8 @@ export class Launcher {
     const now = this.state(); this.changed(now); return now;
   }
 
+  /** The studio tells how far a tool of the started agent is. Other agents have no place to show it. */
+  step(agent: string, command: CommandName, given: Readonly<Record<string, unknown>>, note: string): void { if (this.run?.agent === agent) this.watch?.step(command, given, note); }
   private quiet(): void { this.watch?.close(); this.watch = null; }
   stop(): LaunchState {
     const child = this.child;

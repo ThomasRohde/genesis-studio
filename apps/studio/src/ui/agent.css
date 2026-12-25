@@ -10,7 +10,7 @@
 .agent-now ul { flex: 0 1 auto; min-height: 0; overflow-y: auto; font-size: 12px; color: var(--quiet); } .agent-now li { display: flex; gap: 8px; padding: 2px 0 2px 16px; } .agent-now li > span { flex: 1; }
 .agent-now li small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--alarm); }
 .agent-now > .link { flex: none; align-self: flex-start; height: auto; margin-left: 16px; padding: 0; background: none; color: var(--quiet); font-size: 12px; text-decoration: underline; }
-.agent-now .now { flex: none; display: flex; align-items: baseline; gap: 8px; margin: 6px 0 0; } .agent-now .now span { flex: 1; }
+.agent-now .now { flex: none; display: flex; align-items: baseline; gap: 8px; margin: 6px 0 0; } .agent-now .now span { flex: 1; } .agent-now .now small { display: block; font-weight: 400; opacity: .75; font-variant-numeric: tabular-nums; }
 .agent-now .words { flex: none; margin: 4px 0 0 16px; color: var(--quiet); font-size: 12px; max-height: 4.2em; line-height: 1.4; overflow: hidden; display: flex; align-items: flex-end; white-space: pre-line; }
 .agent-now figure { flex: 1 1 150px; min-height: 90px; max-height: 230px; display: flex; flex-direction: column; margin: 8px 0 0; }
 .agent-now pre { flex: 1; min-height: 0; margin: 0; overflow: hidden; padding: 6px 8px; background: #1d1d1d; font: 11px/1.45 Consolas, "Cascadia Mono", monospace; mask-image: linear-gradient(transparent, #000 34px); }
