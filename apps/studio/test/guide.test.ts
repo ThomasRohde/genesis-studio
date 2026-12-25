@@ -16,3 +16,10 @@ it('the rough version in the guide for agents goes into the empty stage', async 
   expect(doc.nodes.map((n) => n.id)).toEqual(['light', 'ground', 'hull', 'nose', 'window', 'fins', 'view']);
   expect([got.scene.instances.length, got.scene.lights.length > 3]).toEqual([5, true]);
 });
+
+it('names only generators and materials that exist', () => {
+  const text = readFileSync('docs/making-good-scenes.md', 'utf8'), library = createLibrary(), ids = [...new Set([...text.matchAll(/([a-z]+\.[a-z-]+)@1/g)].map((m) => m[1]))];
+  expect(ids.filter((id) => !library.list().some((g) => g.id === id))).toEqual([]);
+  const list = /every plain shape: ([^|]+) \|/.exec(text)![1].split(', '), kinds = library.list().find((g) => g.id === 'shape.box')!.params['material'] as { options: readonly string[] };
+  expect(list.filter((m) => !kinds.options.includes(m))).toEqual([]);
+});

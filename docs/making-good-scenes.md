@@ -27,6 +27,17 @@ This turns the empty stage into a small rocket on a moon at dusk. Change the sha
 
 Then replace it piece by piece, the most important piece first. Write several small generators instead of one large one, and put each into the scene as soon as it works, so that the picture grows every minute or two. Keep the names of the nodes that you replace. Give a file at most about 150 lines. You can always write the next one.
 
+### Places and materials that are ready
+Take these before you write your own. They are light, tested, and good with their standard values.
+
+| For | Take | Good to know |
+|---|---|---|
+| Still life, food, everyday things, a desk | `surroundings.room@1` | A table by a sunny window. The table top is at y = 0. It brings its own light, so take the studio light out. The camera stands in front, azimuth −40 to −130. Evening: `warmth` 2500, `sunHeight` 17, `sky` 0.4, `bounce` 0.6. |
+| A product, a machine, jewellery | `lighting.product-studio@1` | The light of the empty stage. Black surroundings, soft boxes. |
+| Wood, stone, paper, cloth, ceramic, leaf, wax, water | `material` of every plain shape: oak, walnut, pine, paper, card, linen, cotton, denim, marble, granite, sandstone, slate, concrete, plaster, terracotta, ceramic, leaf, wax, frosted glass, water | Another colour or grain: the node `material.stock@1`, connected to the input `material`. In a generator: `import { stock } from '../surface/stock.ts'`, then `stock.oak({ grain: 'y' })`. |
+
+`generators.list` may show more places than this table. When none fits, write a light of your own, with surroundings that belong to the place.
+
 ## 2. One idea
 Say to yourself in one sentence what a person will remember. "The beam finds a ship." "The last petal opens and it lights up." Everything in the picture serves that sentence, and what does not serve it goes. A request leaves much open. Fill it with a decision, never with an average.
 
@@ -49,7 +60,7 @@ Light decides more than shape. Decide the time and the place first: a grey studi
 - Set the exposure with `set-grade`, bloom 0.05 to 0.15 for things that glow, and not more.
 
 ## 5. Things
-- **Nothing in the world is one colour and one roughness.** A finish in WGSL that varies both by a few per cent does more than more triangles. Edges are round: give each a small radius.
+- **Nothing in the world is one colour and one roughness.** The ready materials vary both. For your own, a finish in WGSL that varies them by a few per cent does more than more triangles. Edges are round: give each a small radius.
 - Colours are linear light. Snow is 0.85, paper 0.7, skin about 0.45, grass 0.08, asphalt 0.04. Nothing is 0 or 1. Pick three colours, one of them for a small accent.
 - **Three sizes of detail:** a clear outline, parts, and fine texture. An outline that says at once what it is comes first.
 - Many similar things differ in size, turn, colour and phase. Use `context.random` with a name.
