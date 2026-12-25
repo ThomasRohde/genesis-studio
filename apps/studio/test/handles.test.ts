@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { add, defineScene, ref, resolveParams, sub, type CameraPose, type ParamValue, type SceneDocument, type SceneEdit, type SceneNode, type SceneValue, type Vec3 } from '@genesis/sdk';
 import { applyEdit, Cooker, validateDocument } from '@genesis/runtime';
 import { createLibrary } from '@genesis/library';
-import { carry, handlesOf, markOf, middleOf, moveTo, removal, spotOf, startOf, type Handle, type Stagecraft } from '../src/ui/handles.ts';
+import { besides, carry, handlesOf, markOf, middleOf, moveTo, removal, spotOf, startOf, type Handle, type Stagecraft } from '../src/ui/handles.ts';
 
 const registry = createLibrary(), RATIO = 16 / 9;
 const base = defineScene({
@@ -89,6 +89,12 @@ describe('a drag in the picture', () => {
     expect(carry(down, RATIO, [0, 0, 0], 0, -0.1, 'raise')![1]).toBeGreaterThan(0);
     const behind = carry(level, RATIO, [0, 300, 900], 0.1, 0, 'ground')!;
     expect(behind[0]).toBeGreaterThan(0); expect(behind.every(Number.isFinite)).toBe(true);
+  });
+  it('keeps marks apart and inside, also in a corner', () => {
+    const put: { x: number; y: number }[] = [];
+    for (let i = 0; i < 12; i++) put.push(besides({ x: 16, y: 16 }, put, 800, 450));
+    expect(put[0]).toEqual({ x: 16, y: 16 });
+    put.forEach((a, i) => { expect(Math.min(a.x, a.y)).toBeGreaterThanOrEqual(14); put.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(22)); });
   });
   it('marks what is outside at the nearest edge', () => {
     const inset = { x: 0.02, y: 0.04 }, level: CameraPose = { position: [0, 0, 500], target: [0, 0, 0], focalLength: 50, fStop: 8 };

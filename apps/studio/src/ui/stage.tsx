@@ -4,7 +4,7 @@ import { useSession } from './parts.tsx';
 import { add, sub, type CameraPose, type Vec3 } from '@genesis/sdk';
 import type { Session } from './session.ts';
 import { tidy } from '../code/graph.ts';
-import { carry, grainOf, handlesOf, labelFor, markOf, moveTo, spotOf, startOf, type Handle, type Way } from './handles.ts';
+import { besides, carry, grainOf, handlesOf, labelFor, markOf, moveTo, spotOf, startOf, type Handle, type Way } from './handles.ts';
 import { dolly, fly, look, orbit, poseOf } from './view.ts';
 
 /** Height of the strip above the picture that explains the colours of a value. */
@@ -28,8 +28,8 @@ const NUDGE: Record<string, readonly [number, number]> = { ArrowLeft: [-0.01, 0]
 /** Marks on lights, objects and the point the camera looks at. A drag is an ordinary edit, and each drag is one step in the history. */
 function Handles({ s, w, h, wheel }: { s: Session; w: number; h: number; wheel: (e: WheelEvent) => void }): JSX.Element {
   const [list, setList] = useState<readonly Handle[]>([]), marks = useRef(new Map<string, HTMLButtonElement>()), all = useRef<readonly Handle[]>([]);
-  /** The handle in the hand. `ahead` is how far a mark runs before the picture, while a shot is looked at through the camera that it aims. */
-  const held = useRef<{ id: string; ahead: Vec3 | null } | null>(null);
+  /** The handle in the hand and where the hand has it. The picture can take seconds to follow. */
+  const held = useRef<{ id: string; at: Vec3 } | null>(null);
   const view = (): CameraPose | null => (s.free ? poseOf(s.free) : s.cooked?.pose(s.activeShot, s.time) ?? null);
   useEffect(() => {
     let seen: readonly unknown[] = [];
@@ -42,12 +42,14 @@ function Handles({ s, w, h, wheel }: { s: Session; w: number; h: number; wheel: 
       }
       const pose = view(), hand = held.current, put: { x: number; y: number }[] = [];
       if (!pose) return;
-      // The one in the hand keeps its place, and marks that would cover each other stand side by side.
-      for (const one of [...all.current].sort((a, b) => Number(b.id === hand?.id) - Number(a.id === hand?.id))) {
-        const el = marks.current.get(one.id), at = hand?.id === one.id && hand.ahead ? add(one.at, hand.ahead) : one.at;
+      // The one in the hand keeps its place, then the few that are no light. Marks that would cover each other stand side by side.
+      const rank = (o: Handle): number => (o.id === hand?.id ? 0 : o.kind === 'light' ? 2 : 1);
+      for (const one of [...all.current].sort((a, b) => rank(a) - rank(b))) {
+        const el = marks.current.get(one.id), at = hand?.id === one.id ? hand.at : one.at;
         if (!el) continue;
-        const m = markOf(spotOf(pose, w / h, at), { x: 16 / w, y: 16 / h }), q = { x: m.x * w, y: m.y * h };
-        for (let i = 0; i < 40 && put.some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 22); i++) { q.x += 24; if (q.x > w - 12) { q.x = 16; q.y += q.y > h - 40 ? 24 - h : 24; } }
+        const m = markOf(spotOf(pose, w / h, at), { x: 16 / w, y: 16 / h });
+        if (m.away && one.many && hand?.id !== one.id) { el.style.visibility = 'hidden'; continue; }
+        const q = besides({ x: m.x * w, y: m.y * h }, put, w, h);
         put.push(q);
         el.style.transform = `translate(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px)`; el.style.visibility = 'visible';
         el.classList.toggle('away', m.away); el.classList.toggle('left', q.x > w * 0.7);
@@ -55,8 +57,11 @@ function Handles({ s, w, h, wheel }: { s: Session; w: number; h: number; wheel: 
         if (says.textContent !== text) says.textContent = text;
       }
     };
-    place();
-    return s.onTick(place);
+    // Not with the frames of the picture: a traced one takes seconds, and the marks must follow the hand.
+    const home = s.window; let frame = 0;
+    const run = (): void => { place(); frame = home.requestAnimationFrame(run); };
+    run();
+    return () => home.cancelAnimationFrame(frame);
   }, [s, w, h, list]);
   const apply = (one: Handle, start: Vec3, by: Vec3, grain: number): void => { const m = moveTo(s, one, start, by, grain); if (m) { if ('node' in m) s.setParams(m.node, m.values, labelFor(one)); else s.edit([...m.edits], labelFor(one)); } };
   const wayOf = (e: MouseEvent | KeyboardEvent): Way => (e.shiftKey ? 'raise' : 'ground');
@@ -69,12 +74,13 @@ function Handles({ s, w, h, wheel }: { s: Session; w: number; h: number; wheel: 
     let x = e.clientX, y = e.clientY, way = wayOf(e), before: Vec3 = [0, 0, 0], by: Vec3 = [0, 0, 0], moved = false;
     const move = (m: PointerEvent): void => {
       if (!moved && Math.hypot(m.clientX - x, m.clientY - y) < 4) return;
-      if (!moved) { moved = true; held.current = { id, ahead: null }; el.classList.add('held'); if (s.playing) s.set({ playing: false }); }
+      if (!moved) { moved = true; held.current = { id, at: one.at }; el.classList.add('held'); if (s.playing) s.set({ playing: false }); }
       if (wayOf(m) !== way) { way = wayOf(m); before = by; x = m.clientX; y = m.clientY; }
       const step = carry(pose, w / h, add(one.at, before), (m.clientX - x) / w, (m.clientY - y) / h, way);
       if (!step) return;
       by = add(before, step);
-      if (later) held.current = { id, ahead: by }; else apply(one, start, by, grain);
+      held.current = { id, at: add(one.at, by) };
+      if (!later) apply(one, start, by, grain);
     };
     const up = (u: PointerEvent): void => {
       el.removeEventListener('pointermove', move); for (const end of ['pointerup', 'pointercancel'] as const) el.removeEventListener(end, up);

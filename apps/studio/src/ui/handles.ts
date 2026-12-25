@@ -18,6 +18,8 @@ export interface Handle {
   readonly node: string;
   readonly at: Vec3;
   readonly grip: Grip;
+  /** One of many in its rig. It has a mark only while it is in the picture, because marks for all of them would fill the edge. */
+  readonly many: boolean;
 }
 /** What the handles need to know. The session of the studio fits. */
 export interface Stagecraft {
@@ -85,13 +87,14 @@ function aimOf(s: Stagecraft): Handle | null {
     const keys = TRIPLES[0].every((k) => k in params) ? TRIPLES[0] : params.subject?.type === 'vec3' && !('look' in params && s.valueOf(n, 'look') !== 'subject') ? (['subject'] as const) : null;
     // An orbit camera can look beside its centre, at a rim. The mark stands on the point that is really in the middle of the picture.
     const seenAt = keys?.length === 3 && n.id === s.activeShot.camera.node ? s.cooked?.pose(s.activeShot, s.time).target : undefined;
-    if (keys) return { id: `target:${n.id}`, kind: 'target', label: 'Where the camera looks', node: n.id, at: seenAt ?? point(s, n, keys), grip: { way: 'params', node: n.id, keys } };
+    if (keys) return { id: `target:${n.id}`, kind: 'target', label: 'Where the camera looks', node: n.id, at: seenAt ?? point(s, n, keys), many: false, grip: { way: 'params', node: n.id, keys } };
     const from = inputOf(n, 'camera');
     n = from ? nodeIn(s.document, from.node) : undefined;
   }
   return null;
 }
 
+const MANY = 12;
 /** Everything in the scene that a person can take hold of. Lights are named by their rig, so one rig gives several. */
 export function handlesOf(s: Stagecraft): readonly Handle[] {
   const d = s.document, all: Handle[] = [], taken = new Set<string>();
@@ -107,10 +110,11 @@ export function handlesOf(s: Stagecraft): readonly Handle[] {
     if (g.category !== 'lighting' && scene.instances.length) {
       const by = offsetOf(s, moves, ''), own = TRIPLES[1].every((k) => g.params[k]?.type === 'float');
       // A simulation would start over for every step of the way, so it moves as a finished thing.
-      if (own && g.temporal !== 'stateful') put({ id: `object:${n.id}`, kind: 'object', label: name, node: n.id, at: add(point(s, n, TRIPLES[1]), by), grip: { way: 'params', node: n.id, keys: TRIPLES[1] } });
-      else { const mid = middleOf(scene); if (mid) put({ id: `object:${n.id}`, kind: 'object', label: name, node: n.id, at: add(mid, by), grip: { way: 'offset', source, light: '' } }); }
+      if (own && g.temporal !== 'stateful') put({ id: `object:${n.id}`, kind: 'object', label: name, node: n.id, at: add(point(s, n, TRIPLES[1]), by), many: false, grip: { way: 'params', node: n.id, keys: TRIPLES[1] } });
+      else { const mid = middleOf(scene); if (mid) put({ id: `object:${n.id}`, kind: 'object', label: name, node: n.id, at: add(mid, by), many: false, grip: { way: 'offset', source, light: '' } }); }
     }
-    for (const l of [...scene.lights, ...(scene.beams ?? [])]) put({ id: `light:${n.id}:${l.name}`, kind: 'light', label: `${cap(l.name)}, ${name}`, node: n.id, at: add(l.position, offsetOf(s, moves, l.name)), grip: { way: 'offset', source, light: l.name } });
+    const lamps = [...scene.lights, ...(scene.beams ?? [])], many = lamps.length > MANY;
+    for (const l of lamps) put({ id: `light:${n.id}:${l.name}`, kind: 'light', label: `${cap(l.name)}, ${name}`, node: n.id, at: add(l.position, offsetOf(s, moves, l.name)), many, grip: { way: 'offset', source, light: l.name } });
   }
   const aim = aimOf(s);
   if (aim) put(aim);
@@ -131,6 +135,17 @@ export function markOf(spot: Spot, inset: { readonly x: number; readonly y: numb
   if (!behind && Math.abs(dx) <= hx && Math.abs(dy) <= hy) return { x: spot.x, y: spot.y, away: false };
   const k = Math.min(hx / Math.max(Math.abs(dx), 1e-9), hy / Math.max(Math.abs(dy), 1e-9));
   return { x: 0.5 + dx * k, y: 0.5 + dy * k, away: true };
+}
+
+/** A free place for a mark, as near as possible to where it belongs. Marks that cover each other cannot be told apart. */
+export function besides(q: { readonly x: number; readonly y: number }, taken: readonly { readonly x: number; readonly y: number }[], w: number, h: number): { x: number; y: number } {
+  const free = (p: { x: number; y: number }): boolean => taken.every((o) => Math.hypot(o.x - p.x, o.y - p.y) >= 22);
+  if (free({ ...q })) return { ...q };
+  for (let ring = 1; ring < 8; ring++) for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4, p = { x: clamp(q.x + Math.cos(a) * 24 * ring, 14, w - 14), y: clamp(q.y + Math.sin(a) * 24 * ring, 14, h - 14) };
+    if (free(p)) return p;
+  }
+  return { ...q };
 }
 
 /** `ground` keeps the height, `raise` changes nothing else. */
