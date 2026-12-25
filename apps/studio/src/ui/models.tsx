@@ -19,7 +19,7 @@ export function Models({ session: s, find, portrait }: Props & { find: string; p
     <header><h3 id="models-title">Your models</h3><button disabled={d.reading !== null} onClick={() => pick.current!.click()}>{d.reading ? 'Reading the file' : 'Bring in a model'}</button></header>
     <input ref={pick} type="file" multiple hidden accept={PICKED} aria-label="Model files" onChange={(e) => { const files = [...e.currentTarget.files!]; e.currentTarget.value = ''; if (files.length) void d.bringIn(files, false); }} />
     {d.error && <p class="models-error" role="alert">{d.error}</p>}
-    {d.list && all.length === 0 && <p>None yet. Bring in a .glb, .gltf, .obj or .stl file, or drop one on the picture. Its shape and plain colours come in, textures do not.</p>}
+    {d.list && all.length === 0 && <p>None yet. Bring in a .glb, .gltf, .obj or .stl file, or drop one on the picture. Choose its image files together with it when they lie beside it.</p>}
     <ul>{shown.map((m) => <li key={m.id}>
       <Picture w={272} h={152} alt={m.title} deps={[m.id]} load={() => portrait(m.id)} />
       <h4>{m.title}</h4>

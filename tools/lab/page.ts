@@ -406,6 +406,7 @@ const lab = {
   optics: async () => (await import('./optics.ts')).optics(engine),
   /** Transparent pictures against geometry and against pictures with their background. */
   alpha: async () => (await import('./alpha.ts')).alpha(engine),
+  images: async () => (await import('./images.ts')).images(engine),
 
   /** Cooks random siblings of a scene, as the variation explorer does. Refusals are legal, but each one is a blank tile. */
   async variations(s: { scene: string; count: number; amount: number }) {

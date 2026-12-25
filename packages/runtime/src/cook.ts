@@ -4,6 +4,7 @@ import {
   type ParamValue, type SceneDocument, type SceneNode, type SceneValue, type Shot,
 } from '@genesis/sdk';
 import { Scope } from '@genesis/gpu';
+import { mapPlan, mapRoom } from '@genesis/render';
 import { topological, validateDocument } from './document.ts';
 
 /** Finds the models that a person brought into the project. It must give the same objects for the same id while it can, and must not remember a failure. */
@@ -65,7 +66,7 @@ export class Cooker {
   private readonly device: GPUDevice | null;
   private cache = new Map<string, Entry>();
   private readonly models: ModelSource;
-  private merged: { key: string; scene: SceneValue } | null = null;
+  private merged: { key: string; scene: SceneValue; smaller: number } | null = null;
 
   constructor(registry: GeneratorRegistry, device: GPUDevice | null = null, models: ModelSource = (id) => Promise.reject(modelMissing(id))) { this.registry = registry; this.device = device; this.models = models; }
 
@@ -112,8 +113,9 @@ export class Cooker {
 
     const outputs = doc.output, mergedKey = outputs.map((r) => `${keys.get(r.node)}.${r.output}`).join('|');
     // Keeps object identity for unchanged content, so that renderers skip the upload.
-    if (this.merged?.key !== mergedKey) this.merged = { key: mergedKey, scene: mergeScenes(...outputs.map((r) => this.value(next, r) as SceneValue)) };
-    const scene = this.merged.scene;
+    if (this.merged?.key !== mergedKey) { const scene = mergeScenes(...outputs.map((r) => this.value(next, r) as SceneValue)); this.merged = { key: mergedKey, scene, smaller: mapPlan(scene, mapRoom(this.device))?.smaller ?? 0 }; }
+    const { scene, smaller } = this.merged;
+    if (smaller) diagnostics.push({ severity: 'warning', code: 'scene.images', message: `${smaller === 1 ? 'one image' : `${smaller} images`} of the models in this scene ${smaller === 1 ? 'is' : 'are'} shown smaller, because all of them together may take ${mapRoom(this.device) >> 20} MB on the graphics card`, hint: 'show fewer models with images at once, or give some of them another material' });
     const value = (r: NodeRef): unknown => this.value(next, r);
     const { name: _n, title: _t, description: _d, ...visible } = document;
     return {

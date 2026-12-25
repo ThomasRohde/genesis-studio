@@ -1,5 +1,6 @@
 import { SURFACE_WGSL, type Environment, type Medium, type SurfaceProgram, type TracedShape } from '@genesis/sdk';
 import { FILM_WGSL } from './film.wgsl.ts';
+import { MAPS_WGSL } from './maps.wgsl.ts';
 import { OPTICS_WGSL } from './optics.wgsl.ts';
 
 export const DEFAULT_ENVIRONMENT: Environment = {
@@ -185,7 +186,30 @@ export interface KernelOptions {
   readonly transparent?: boolean;
   /** Some material is `unlit`: a path that hits it takes its emission and ends. */
   readonly unlit?: boolean;
+  /** Some material has images. `holes`: some of them cut holes. */
+  readonly maps?: boolean;
+  readonly holes?: boolean;
 }
+/**
+ * Images of materials. They change the row of the material, which the caller holds as a copy, and return the normal. The meshes that
+ * show images come first among the triangles, so a triangle finds its three places by its own number.
+ */
+const dressWgsl = (holes: boolean): string => /* wgsl */ `
+${MAPS_WGSL}
+fn place_on(tri: u32, u: f32, v: f32) -> vec2f { return places[tri * 3u] * (1.0 - u - v) + places[tri * 3u + 1u] * u + places[tri * 3u + 2u] * v; }
+fn dress(m: ptr<function, Mat>, hit: Hit, n: vec3f, footprint: f32) -> vec3f {
+  let tr = tris[hit.tri]; let uv = place_on(hit.tri, hit.u, hit.v);
+  let d1 = places[hit.tri * 3u + 1u] - places[hit.tri * 3u]; let d2 = places[hit.tri * 3u + 2u] - places[hit.tri * 3u];
+  // How much of uv lies under a pixel. Rays already spread over the pixel, so a little sharper than that is right.
+  let spread = 0.7 * footprint * sqrt(abs(d1.x * d2.y - d2.x * d1.y) / max(length(cross(tr.e1, tr.e2)), 1e-30));
+  let map = (*m).map;
+  if (map.x != 0u) { (*m).base *= map_read(&maps, map.x, uv, spread, true).rgb; }
+  if (map.y != 0u) { let s = map_read(&maps, map.y, uv, spread, false); (*m).roughness *= s.g; (*m).metallic *= s.b; }
+  if (map.w != 0u) { (*m).emission *= map_read(&maps, map.w, uv, spread, true).rgb; }
+  if (map.z == 0u) { return n; }
+  return map_turn(n, map_frame(n, tr.e1, tr.e2, d1, d2), map_read(&maps, map.z, uv, spread, false).xyz, (*m).map_normal);
+}${holes ? /* wgsl */ `
+fn is_hole(material: u32, tri: u32, u: f32, v: f32) -> bool { return map_level(&maps, mats[material].map.x, place_on(tri, u, v), 0u, false).a < mats[material].map_cutoff; }` : ''}`;
 const GLOW_STEPS = 40;
 /**
  * Haze that beams light, for all paths that do not come straight from the camera. The photon pass joins its points to the
@@ -212,7 +236,7 @@ fn beam_glow(o: vec3f, d: vec3f, tmax: f32) -> vec3f {
  * Everything that a kernel needs to follow light through a scene: bindings, sampling, traversal, shading, lights and fog.
  * The path tracer and other kernels put their own entry point behind it. `TANGENT_WGSL` completes it.
  */
-export const sceneWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { sampleIndex = 'frame.sample_index', optics = false }: KernelOptions = {}): string => /* wgsl */ `
+export const sceneWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { sampleIndex = 'frame.sample_index', optics = false, maps = false, holes = false }: KernelOptions = {}): string => /* wgsl */ `
 const PI = 3.14159265359;
 const INF = 1e30;
 const LEAF = 0x80000000u;
@@ -236,7 +260,7 @@ struct Mat {
   absorption: vec3f, coat: f32,
   emission: vec3f, coat_roughness: f32,
   film: f32, film_ior: f32, finish: u32, ${optics ? 'optic: f32' : 'pad: u32'},
-  a: vec4f, b: vec4f,
+  a: vec4f, b: vec4f,${maps ? '\n  map: vec4u, map_normal: f32, map_cutoff: f32, map_pad: vec2f,' : ''}
 }
 struct Light { pos: vec3f, half_u: f32, u: vec3f, half_v: f32, v: vec3f, disc: f32, n: vec3f, grid: f32, radiance: vec3f, falloff: f32 }
 // Light.grid holds two things. Its sign says whether camera rays see the light. Its size is the packed cone.
@@ -255,7 +279,9 @@ fn light_grid(l: Light, c: f32) -> f32 { return cone_share(l.grid, c); }
 @group(0) @binding(5) var<storage, read> mats: array<Mat>;
 @group(0) @binding(6) var<storage, read> lights: array<Light>;
 @group(0) @binding(7) var<storage, read_write> accum: array<vec4f>;   // sum of radiance, sum of luminance²
-@group(0) @binding(8) var<storage, read_write> guide: array<vec4f>;   // sum of [albedo, log depth] then [normal, coverage]
+@group(0) @binding(8) var<storage, read_write> guide: array<vec4f>;   // sum of [albedo, log depth] then [normal, coverage]${maps ? `
+@group(0) @binding(9) var<storage, read> maps: array<u32>;
+@group(0) @binding(10) var<storage, read> places: array<vec2f>;` : ''}
 
 ${SURFACE_WGSL}
 ${surfaceDispatch(programs)}
@@ -288,7 +314,7 @@ fn rand1() -> f32 { return rand2().x; }
 // ---------------------------------------------------------------- traversal
 struct Hit { t: f32, u: f32, v: f32, tri: u32, inst: u32 }
 var<private> stack: array<u32, 64>;
-
+${maps ? dressWgsl(holes) : ''}
 fn slab(lo: vec3f, hi: vec3f, o: vec3f, inv: vec3f, tmax: f32) -> f32 {
   let a = (lo - o) * inv; let b = (hi - o) * inv;
   let n = min(a, b); let f = max(a, b);
@@ -312,7 +338,7 @@ fn sphere_hit(o: vec3f, d: vec3f, tmin: f32) -> f32 {
 fn hit_blas(root: u32, o: vec3f, d: vec3f, base: u32, inst: u32, any: bool, hit: ptr<function, Hit>) -> bool {
   let inv = safe_inv(d);
   var sp = base;
-  var cur = root;
+  var cur = root;${holes ? '\n  let holed = (insts[inst].flags & 64u) != 0u;' : ''}
   loop {
     if ((cur & LEAF) == 0u) {
       let n = blas[cur];
@@ -335,7 +361,7 @@ fn hit_blas(root: u32, o: vec3f, d: vec3f, base: u32, inst: u32, any: bool, hit:
         let u = f * dot(s, p); if (u < 0.0 || u > 1.0) { continue; }
         let q = cross(s, tr.e1); let v = f * dot(d, q); if (v < 0.0 || u + v > 1.0) { continue; }
         let t = f * dot(tr.e2, q);
-        if (t > 0.0 && t < (*hit).t) { *hit = Hit(t, u, v, i, inst); if (any) { return true; } }
+        if (t > 0.0 && t < (*hit).t${holes ? ' && !(holed && is_hole(insts[inst].material, i, u, v))' : ''}) { *hit = Hit(t, u, v, i, inst); if (any) { return true; } }
       }
     }
     if (sp == base) { break; }
@@ -543,7 +569,7 @@ export const TANGENT_WGSL = /* wgsl */ `
 fn to_world_t(i: Inst, t: vec3f) -> vec3f { return i.r0.xyz * t.x + i.r1.xyz * t.y + i.r2.xyz * t.z; }
 `;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false, unlit = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics })}${medium && glow ? glowWgsl(medium) : ''}
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false, unlit = false, maps = false, holes = false }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes })}${medium && glow ? glowWgsl(medium) : ''}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let px = vec2u(gid.x, gid.y + frame.tile.x);
@@ -593,7 +619,7 @@ ${transparent ? `      if (bounce == 0u) { cover = ${medium ? '1.0 - haze' : '0.
       radiance += select(clamp_lum(c, frame.clamp_indirect), c, bounce <= 1u);
       break;
     }
-    let it = insts[hit.inst]; let m = mats[it.material];
+    let it = insts[hit.inst]; ${maps ? 'var' : 'let'} m = mats[it.material];
     travelled += hit.t; 
     let p_obj = to_object_p(it, o) + to_object_d(it, d) * hit.t;
     var ng: vec3f; var ns: vec3f; var data = vec4f(0.0);
@@ -606,7 +632,7 @@ ${traced.length ? '    else if ((it.flags & 8u) != 0u) { let q = traced_point(it
     else {
       let tr = tris[hit.tri];
       ng = normalize(cross(tr.e1, tr.e2));
-      ns = normalize(oct(tr.n0) * (1.0 - hit.u - hit.v) + oct(tr.n1) * hit.u + oct(tr.n2) * hit.v);
+      ns = normalize(oct(tr.n0) * (1.0 - hit.u - hit.v) + oct(tr.n1) * hit.u + oct(tr.n2) * hit.v);${maps ? '\n      if ((it.flags & 32u) != 0u) { ns = dress(&m, hit, ns, (travelled * frame.pixel_angle + cone) * length(it.r0.xyz)); }' : ''}
     }
     let scale = length(it.r0.xyz);
     var s = Surface(p_obj, ns, ns, vec3f(1.0, 0.0, 0.0), m.base, m.roughness, m.anisotropy, m.film, m.coat, (travelled * frame.pixel_angle + cone) * scale, it.seed, data, m.emission);

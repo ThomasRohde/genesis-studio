@@ -3,8 +3,8 @@
  * one after the other. The window, the command line and the process that reads models all speak it, so it needs neither Node nor a page.
  */
 export interface NamedBytes { readonly name: string; readonly bytes: Uint8Array }
-export const MODEL_FILES = 16;
-const HEAD = 16 << 10;
+export const MODEL_FILES = 64;
+const HEAD = 32 << 10;
 
 export function packFiles(files: readonly NamedBytes[]): Uint8Array<ArrayBuffer> {
   const list = new TextEncoder().encode(JSON.stringify(files.map((f) => ({ name: f.name.slice(0, 200), size: f.bytes.length })))), out = new Uint8Array(4 + list.length + files.reduce((n, f) => n + f.bytes.length, 0));

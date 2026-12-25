@@ -1,12 +1,14 @@
-import type { Material, Vec3 } from '@genesis/sdk';
-import type { RawModel } from './format.ts';
+import type { Vec3 } from '@genesis/sdk';
+import type { RawMaterial, RawModel } from './format.ts';
+import { ImageShelf } from './images.ts';
+import type { Zip } from './png.ts';
 import { count, damaged, MODEL_LIMITS, modelError, tooMany } from './limits.ts';
 
-export type Look = Omit<Material, 'name'>;
+export type Look = Omit<RawMaterial, 'name'>;
 export const PLAIN: Look = { baseColor: [0.62, 0.62, 0.62], metallic: 0, roughness: 0.5 };
 
 /** Triangles of one material, in double precision, because files may lie far from their origin. */
-interface Piece { readonly positions: Float64Array; readonly normals: Float32Array; readonly indices: Uint32Array }
+interface Piece { readonly positions: Float64Array; readonly normals: Float32Array; readonly indices: Uint32Array; /** Two for each point. */ readonly uvs: Float32Array | null }
 interface Part { readonly name: string; readonly look: Look; readonly pieces: Piece[] }
 
 /** Collects what a reader finds and turns it into one mesh for each material, standing on the ground, with a longest side of 1. */
@@ -14,17 +16,20 @@ export class ModelBuilder {
   private readonly parts = new Map<string, Part>();
   private triangles = 0;
   readonly notes: string[] = [];
+  readonly shelf: ImageShelf;
+  constructor(zip: Zip | null = null) { this.shelf = new ImageShelf(zip); }
 
   /** Call it before the numbers are read, so that a small file cannot ask for a huge amount of memory. */
   reserve(triangles: number): void { this.triangles += triangles; if (this.triangles > MODEL_LIMITS.triangles) throw tooMany(this.triangles); }
 
   /** Normals that are missing or no direction come from the triangles. Materials with equal values are one, whatever they are called. */
-  add(name: string, look: Look, positions: Float64Array, normals: Float32Array | null, indices: Uint32Array): void {
-    this.part(name, look, positions).pieces.push(normals ? { positions, normals: repaired(positions, normals, indices), indices } : smoothed(positions, indices, 0));
+  add(name: string, look: Look, positions: Float64Array, normals: Float32Array | null, indices: Uint32Array, uvs: Float32Array | null = null): void {
+    const at = placed(look, uvs);
+    this.part(name, look, positions).pieces.push(normals ? { positions, normals: repaired(positions, normals, indices), indices, uvs: at } : smoothed(positions, indices, 0, at));
   }
   /** Triangles without normals. Edges flatter than `crease` (radians) become round. */
-  addSoup(name: string, look: Look, positions: Float64Array, crease: number): void {
-    this.part(name, look, positions).pieces.push(smoothed(positions, null, crease));
+  addSoup(name: string, look: Look, positions: Float64Array, crease: number, uvs: Float32Array | null = null): void {
+    this.part(name, look, positions).pieces.push(smoothed(positions, null, crease, placed(look, uvs)));
   }
   private part(name: string, look: Look, positions: Float64Array): Part {
     for (const x of positions) if (!(Math.abs(x) < 1e100)) throw damaged('a point has no place');
@@ -47,14 +52,21 @@ export class ModelBuilder {
       const joined = join(pieces, from, longest);
       lost += joined.lost;
       // Light is swallowed along a way, which is now measured in lengths of the model.
-      const { absorption, ...rest } = look, material: Material = { name, ...rest, ...(absorption ? { absorption: absorption.map((x) => Math.min(1e6, x * longest)) as unknown as Vec3 } : {}) };
-      return joined.indices.length ? [{ name, material, positions: joined.positions, normals: joined.normals, indices: joined.indices }] : [];
+      const { absorption, ...rest } = look, material: RawMaterial = { name, ...rest, ...(absorption ? { absorption: absorption.map((x) => Math.min(1e6, x * longest)) as unknown as Vec3 } : {}) };
+      return joined.indices.length ? [{ name, material, positions: joined.positions, normals: joined.normals, indices: joined.indices, ...(joined.uvs ? { uvs: joined.uvs } : {}) }] : [];
     });
     if (parts.length === 0) throw modelError('model.empty', 'the file holds no surface that can be shown', 'export the object as a mesh of triangles');
     if (lost > 0) this.notes.push(`${count(lost, 'triangle')} without any area ${lost === 1 ? 'was' : 'were'} left out.`);
-    const half = size.map((x) => x / longest / 2);
-    return { title, source, size: size as unknown as Vec3, min: [-half[0], 0, -half[2]], max: [half[0], 2 * half[1], half[2]], notes: this.notes, parts };
+    const images = this.shelf.finish(this.notes), half = size.map((x) => x / longest / 2);
+    return { title, source, size: size as unknown as Vec3, min: [-half[0], 0, -half[2]], max: [half[0], 2 * half[1], half[2]], notes: this.notes, parts, ...(images.length ? { images } : {}) };
   }
+}
+
+/** Only a look with images needs places on them. One that is no number, or lies absurdly far away, would spoil the whole triangle. */
+function placed(look: Look, uvs: Float32Array | null): Float32Array | null {
+  if (!look.maps) return null;
+  if (!uvs) throw new Error('a look with images needs places on them');
+  return uvs.map((x) => (Math.abs(x) < 1e5 ? x : 0));
 }
 
 const cross = (p: Float64Array, a: number, b: number, c: number, out: Float64Array): void => {
@@ -102,8 +114,9 @@ export function numbering(points: Float64Array | Float32Array, stride = 3): { id
 }
 
 /** Normals from the triangles. With a crease of 0 every triangle is flat. */
-function smoothed(given: Float64Array, indices: Uint32Array | null, crease: number): Piece {
-  const corners = indices ? indices.length : given.length / 3, positions = new Float64Array(corners * 3), normals = new Float32Array(corners * 3);
+function smoothed(given: Float64Array, indices: Uint32Array | null, crease: number, places: Float32Array | null): Piece {
+  const corners = indices ? indices.length : given.length / 3, positions = new Float64Array(corners * 3), normals = new Float32Array(corners * 3), uvs = places && new Float32Array(corners * 2);
+  if (uvs) for (let i = 0; i < corners; i++) { const from = (indices ? indices[i] : i) * 2; uvs[i * 2] = places![from]; uvs[i * 2 + 1] = places![from + 1]; }
   for (let i = 0; i < corners; i++) { const from = (indices ? indices[i] : i) * 3; positions[i * 3] = given[from]; positions[i * 3 + 1] = given[from + 1]; positions[i * 3 + 2] = given[from + 2]; }
   const faces = new Float64Array(corners), f = new Float64Array(3); // three numbers for each triangle, as long as its area
   for (let t = 0; t < corners; t += 3) { cross(positions, t * 3, t * 3 + 3, t * 3 + 6, f); faces.set(f, t); }
@@ -124,27 +137,28 @@ function smoothed(given: Float64Array, indices: Uint32Array | null, crease: numb
       put(i, sx, sy, sz);
     }
   }
-  return { positions, normals, indices: Uint32Array.from({ length: corners }, (_, i) => i) };
+  return { positions, normals, indices: Uint32Array.from({ length: corners }, (_, i) => i), uvs };
 }
 
 /** One mesh from all pieces, moved and scaled, without corners that are there twice and triangles that have no area. */
-function join(pieces: readonly Piece[], from: readonly number[], longest: number): { positions: Float32Array; normals: Float32Array; indices: Uint32Array; lost: number } {
-  const corners = pieces.reduce((n, p) => n + p.indices.length, 0), all = new Float32Array(corners * 6);
+function join(pieces: readonly Piece[], from: readonly number[], longest: number): { positions: Float32Array; normals: Float32Array; indices: Uint32Array; uvs: Float32Array | null; lost: number } {
+  const corners = pieces.reduce((n, p) => n + p.indices.length, 0), wide = pieces.some((p) => p.uvs) ? 8 : 6, all = new Float32Array(corners * wide);
   let at = 0;
   for (const p of pieces) for (const i of p.indices) {
     for (let k = 0; k < 3; k++) { all[at + k] = (p.positions[i * 3 + k] - from[k]) / longest; all[at + 3 + k] = p.normals[i * 3 + k]; }
-    at += 6;
+    if (p.uvs) { all[at + 6] = p.uvs[i * 2]; all[at + 7] = p.uvs[i * 2 + 1]; }
+    at += wide;
   }
-  const { ids } = numbering(all, 6), keep: number[] = [], number = new Int32Array(corners).fill(-1), order: number[] = [], first = new Map<number, number>();
+  const { ids } = numbering(all, wide), keep: number[] = [], number = new Int32Array(corners).fill(-1), order: number[] = [], first = new Map<number, number>();
   for (let i = 0; i < corners; i++) if (!first.has(ids[i])) first.set(ids[i], i);
   let lost = 0;
   for (let t = 0; t < corners; t += 3) {
-    const [a, b, c] = [t * 6, t * 6 + 6, t * 6 + 12];
+    const [a, b, c] = [t * wide, (t + 1) * wide, (t + 2) * wide];
     const ux = all[b] - all[a], uy = all[b + 1] - all[a + 1], uz = all[b + 2] - all[a + 2], vx = all[c] - all[a], vy = all[c + 1] - all[a + 1], vz = all[c + 2] - all[a + 2];
     if (!(Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) > 1e-16)) { lost++; continue; }
     for (let k = 0; k < 3; k++) { const id = ids[t + k]; if (number[id] < 0) { number[id] = order.length; order.push(first.get(id)!); } keep.push(number[id]); }
   }
-  const positions = new Float32Array(order.length * 3), normals = new Float32Array(order.length * 3);
-  order.forEach((o, i) => { positions.set(all.subarray(o * 6, o * 6 + 3), i * 3); normals.set(all.subarray(o * 6 + 3, o * 6 + 6), i * 3); });
-  return { positions, normals, indices: new Uint32Array(keep), lost };
+  const positions = new Float32Array(order.length * 3), normals = new Float32Array(order.length * 3), uvs = wide === 8 ? new Float32Array(order.length * 2) : null;
+  order.forEach((o, i) => { const at = o * wide; positions.set(all.subarray(at, at + 3), i * 3); normals.set(all.subarray(at + 3, at + 6), i * 3); uvs?.set(all.subarray(at + 6, at + 8), i * 2); });
+  return { positions, normals, indices: new Uint32Array(keep), uvs, lost };
 }

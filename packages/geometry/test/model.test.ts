@@ -49,9 +49,9 @@ describe('glTF', () => {
     expect(glass.absorption![1]).toBeCloseTo(Math.LN2, 6); // the cube is 2 units long, and half of the green is left after 2
     expect(one({ extensions: { KHR_materials_transmission: { transmissionFactor: 1 } } }).thin).toBe(true);
   });
-  it('leaves textures out and says so', () => {
+  it('leaves images out when the shape does not say where they belong, and says so', () => {
     const m = withMaterial({ pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicRoughnessTexture: { index: 1 } }, normalTexture: { index: 2 } }, { textures: [{}, {}, {}] });
-    expect(m.notes.join(' ')).toContain('3 textures were left out');
+    expect(m.notes.join(' ')).toContain('3 images were left out, because the shape');
     expect(m.parts[0].material).toMatchObject({ metallic: 0, roughness: 0.6 });
   });
   it('puts equal materials into one part', () => {
@@ -134,11 +134,11 @@ describe('STL and OBJ', () => {
     expect(count(hollow)).toBe(4); expect(area.every((x, i) => Math.abs(x - (i % 3 === 1 ? 1 : 0)) < 1e-6)).toBe(true);
   });
   it('takes colours from the .mtl file, and says when it is missing', () => {
-    const obj = text(`mtllib cube.mtl\n${points}\nusemtl red\n${faces.slice(0, 3).map((f) => `f ${f.join(' ')}`).join('\n')}\nusemtl clear\n${faces.slice(3).map((f) => `f ${f.join(' ')}`).join('\n')}`), mtl = text('newmtl red\nKd 0.5 0 0\nNs 250\nnewmtl clear\nKd 1 1 1\nd 0.2\nmap_Kd C:\\Users\\x\\photo.png');
+    const obj = text(`mtllib cube.mtl\n${points}\nusemtl red\n${faces.slice(0, 3).map((f) => `f ${f.join(' ')}`).join('\n')}\nusemtl clear\n${faces.slice(3).map((f) => `f ${f.join(' ')}`).join('\n')}`), mtl = text('newmtl red\nKd 0.5 0 0\nNs 250\nmap_Ke C:\\Users\\x\\photo.png\nnewmtl clear\nKd 1 1 1\nd 0.2');
     const m = read('cube.obj', obj, ['cube.mtl', mtl]);
     expect(m.parts.map((p) => p.name)).toEqual(['red', 'clear']);
     expect(m.parts[0].material.baseColor[0]).toBeCloseTo(0.214, 3); expect(m.parts[0].material.roughness).toBeCloseTo(0.5, 6); expect(m.parts[1].material.thin).toBe(true);
-    expect(m.notes.join(' ')).toContain('1 texture was left out');
+    expect(m.notes.join(' ')).toContain('1 image was left out, because its file was not picked with the model: photo.png');
     const alone = read('cube.obj', obj); expect(alone.parts).toHaveLength(1); expect(alone.notes.join(' ')).toContain('.mtl');
   });
 });

@@ -14,6 +14,8 @@ export interface MeshData {
   readonly positions: Float32Array;
   readonly normals: Float32Array;
   readonly indices: Uint32Array;
+  /** Places on the images of the material, two numbers for each point. v counts downwards, and both go from 0 to 1 across an image. */
+  readonly uvs?: Float32Array;
 }
 /**
  * A model that a person brought into the project from a file. It stands on y = 0, its middle is at x = z = 0, and its longest
@@ -86,6 +88,41 @@ export interface SurfaceProgram {
   readonly wgsl: string;
 }
 
+/** An image from a model that a person brought in. It stays packed as it was in the file, and the renderers unpack it on the graphics card. */
+export interface MapImage {
+  /** Name of the content. Two images with one key are the same. */
+  readonly key: string;
+  readonly type: 'image/png' | 'image/jpeg' | 'image/webp';
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  /** Size at which it is shown. The picture in the bytes may be larger. */
+  readonly width: number;
+  readonly height: number;
+}
+export type MapWrap = 'repeat' | 'mirror' | 'clamp';
+export interface TextureMap {
+  readonly image: MapImage;
+  /** What happens beyond the edges, along u and v. Default: repeat. */
+  readonly wrap?: readonly [MapWrap, MapWrap];
+  /** Shows single pixels as squares, as in drawings made of few pixels. */
+  readonly nearest?: boolean;
+}
+/**
+ * Images of a material, laid out by the `uvs` of the mesh. A mesh without them shows the plain values. They change the values of the
+ * material before a finish runs. Only imported models have them: everything that the studio makes itself gets its look from code.
+ */
+export interface MaterialMaps {
+  /** Colour, multiplied by `baseColor`. */
+  readonly base?: TextureMap;
+  /** Green times `roughness`, blue times `metallic`. */
+  readonly surface?: TextureMap;
+  /** Directions in the plane of the surface, with green up. `scale` makes them stronger or weaker. */
+  readonly normal?: TextureMap & { readonly scale?: number };
+  /** Colour, multiplied by `emission`. */
+  readonly emission?: TextureMap;
+  /** The surface has a hole wherever the alpha of `base` is below this. Without it alpha does nothing. */
+  readonly cutoff?: number;
+}
+
 export interface Material {
   readonly name: string;
   /** Linear RGB. Metals: reflectance at normal incidence. */
@@ -123,6 +160,7 @@ export interface Material {
   readonly thin?: boolean;
   /** Lines per millimetre of a transmission grating on a `thin` sheet, from 10 to 3000. They stand across the tangent that the finish chooses. */
   readonly grating?: number;
+  readonly maps?: MaterialMaps;
   readonly finish?: { readonly program: SurfaceProgram; readonly a?: readonly [number, number, number, number]; readonly b?: readonly [number, number, number, number] };
 }
 

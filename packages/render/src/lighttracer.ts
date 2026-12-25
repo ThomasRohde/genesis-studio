@@ -69,11 +69,11 @@ export class LightTracer {
     this.job = gpu.buffer('photon jobs', 256 * 256, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   }
 
-  async prepare(scene: SceneValue, own: GPUBindGroupLayout, tracedLayout: GPUBindGroupLayout | null, parts: { programs: readonly SurfaceProgram[]; environment: Environment; implicits: readonly SurfaceProgram[]; traced: readonly TracedShape[] }): Promise<void> {
+  async prepare(scene: SceneValue, own: GPUBindGroupLayout, tracedLayout: GPUBindGroupLayout | null, parts: { programs: readonly SurfaceProgram[]; environment: Environment; implicits: readonly SurfaceProgram[]; traced: readonly TracedShape[]; maps: boolean; holes: boolean }): Promise<void> {
     const data = packBeams(scene.beams ?? []), region = scene.beamRegion && scene.medium ? scene.beamRegion : undefined;
     const layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout ?? this.none, this.layout] });
     [this.pipeline, this.merge] = await Promise.all([
-      this.gpu.compute('photons', lightTracerWgsl(parts.programs, parts.environment, parts.implicits, parts.traced, scene.medium, region !== undefined, scene.instances.some((s) => unlitOf(s.material))), layout),
+      this.gpu.compute('photons', lightTracerWgsl(parts.programs, parts.environment, parts.implicits, parts.traced, scene.medium, region !== undefined, scene.instances.some((s) => unlitOf(s.material)), parts.maps, parts.holes), layout),
       this.gpu.compute('photon merge', mergeWgsl(region !== undefined)),
     ]);
     this.release();

@@ -3,7 +3,7 @@ import {
 } from '@genesis/sdk';
 import { Gpu } from '@genesis/gpu';
 import { Lane } from './lane.ts';
-import { needsTracing, notInPreview, PathTracer, PostChain, type FrameView } from '@genesis/render';
+import { MapStore, needsTracing, notInPreview, PathTracer, PostChain, type FrameView } from '@genesis/render';
 import type { RasterPreview } from '@genesis/render/raster';
 import { checkLoop, Cooker, type CookedScene, type ModelSource } from './cook.ts';
 import { applyEdit, describeEdits, History, validateDocument } from './document.ts';
@@ -40,6 +40,8 @@ export class Engine {
   readonly registry: GeneratorRegistry;
   readonly tracer: PathTracer;
   readonly post: PostChain;
+  /** Images of imported models, on the card once for all renderers. */
+  readonly maps: MapStore;
   private raster: Promise<RasterPreview> | null = null;
   private readonly cooker: Cooker;
   /** Cooks documents that are not open, such as thumbnails, without disturbing the cache of the open one. */
@@ -51,7 +53,7 @@ export class Engine {
 
   private constructor(gpu: Gpu, registry: GeneratorRegistry, models?: ModelSource) {
     this.gpu = gpu; this.registry = registry;
-    this.tracer = new PathTracer(gpu); this.post = new PostChain(gpu);
+    this.maps = new MapStore(gpu); this.tracer = new PathTracer(gpu, this.maps); this.post = new PostChain(gpu);
     this.cooker = new Cooker(registry, gpu.device, models); this.aside = new Cooker(registry, gpu.device, models); this.smallPost = new PostChain(gpu);
   }
   static async create(registry: GeneratorRegistry, onLost?: (reason: string, message: string) => void, models?: ModelSource): Promise<Engine> {
@@ -108,8 +110,8 @@ export class Engine {
   }
 
   private async rasterise(view: FrameView, post: PostChain, transparent = false): Promise<void> {
-    this.raster ??= import('@genesis/render/raster').then((m) => m.RasterPreview.create(this.gpu));
-    (await this.raster).render(view, post.target(view.width, view.height), transparent);
+    this.raster ??= import('@genesis/render/raster').then((m) => m.RasterPreview.create(this.gpu, this.maps));
+    await (await this.raster).render(view, post.target(view.width, view.height), transparent);
   }
 
   /** Whoever accumulates samples over several calls checks this first, because the tracer holds one picture. */
@@ -188,8 +190,8 @@ export class Engine {
 
   async validate(): Promise<Diagnostic[]> {
     const cooked = await this.cook(0);
-    return [...cooked.diagnostics, ...checkLoop(cooked), ...this.gpu.errors];
+    return [...cooked.diagnostics, ...checkLoop(cooked), ...this.maps.notes(cooked.scene), ...this.gpu.errors];
   }
   stats(): object { return { tracer: this.tracer.stats, memory: this.gpu.memory, gpu: this.gpu.info, errors: this.gpu.errors }; }
-  dispose(): void { this.cooker.dispose(); this.aside.dispose(); this.smallPost.dispose(); this.tracer.dispose(); this.post.dispose(); this.gpu.device.destroy(); }
+  dispose(): void { this.cooker.dispose(); this.aside.dispose(); this.smallPost.dispose(); this.tracer.dispose(); this.maps.dispose(); this.post.dispose(); this.gpu.device.destroy(); }
 }

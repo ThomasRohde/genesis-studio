@@ -1,6 +1,6 @@
 # Shared contracts
 
-Status: **stable at 0.6 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. 0.5 adds `AreaLight.spread` and `ImplicitShape.detail`. 0.6 adds `SceneValue.beams`, `SceneValue.beamRegion`, `Material.dispersion`, `Material.thin` and `Material.grating`. 0.7 defines what a transparent picture holds. 0.8 adds the value type `events` (thread "Build the Sound view"). 0.9 adds `SceneDocument.aspect` and `recut`. 0.10 adds `Material.unlit`. 0.11 adds `CookContext.model` and `ImportedModel`. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
+Status: **stable at 0.6 (2026-12-24)**. 0.2 adds the `traced` shape, `Surface.data`, `Surface.emission`, `Simulation.present`, `context.fps` and `context.shutterSeconds`, and defines how several simulations step together ([ADR 0002](adr/0002-traced-shapes.md)). 0.3 adds `SceneValue.medium`. 0.4 lets the `ease` of a key be the four handles of a cubic Bézier. 0.5 adds `AreaLight.spread` and `ImplicitShape.detail`. 0.6 adds `SceneValue.beams`, `SceneValue.beamRegion`, `Material.dispersion`, `Material.thin` and `Material.grating`. 0.7 defines what a transparent picture holds. 0.8 adds the value type `events` (thread "Build the Sound view"). 0.9 adds `SceneDocument.aspect` and `recut`. 0.10 adds `Material.unlit`. 0.11 adds `CookContext.model` and `ImportedModel`. 0.12 adds `MeshData.uvs` and `Material.maps`. Additive changes need a note here. Breaking changes need an ADR and the agreement of the architecture owner.
 
 The types are the contract. This page says what the types cannot.
 
@@ -22,7 +22,7 @@ The types are the contract. This page says what the types cannot.
 5. **Ids are permanent.** The same document must give the same picture. If it would not, raise the major version. Scenes pin majors, as in `mechanics.gear@1`.
 6. **Refuse, do not repair.** Impossible parameters throw a `GenesisError` with a code, a path and a hint. Never clamp silently. Use `context.report` for warnings.
 7. **WGSL is the shared shading language.** A `SurfaceProgram` or an implicit shape is a WGSL function with a globally unique id. Its helpers carry that id as a prefix. Backends compose the functions into their own kernels.
-8. **Nothing is imported, except models that a person brings in.** No textures, HDRIs, trained weights or pictures. The owner decided the exception on 25 December 2026. A model gives its shape and plain material values, only through `context.model(id)` and the generator `model.imported`. The library and the seven flagship scenes stay made by code alone.
+8. **Nothing is imported, except models that a person brings in.** No HDRIs, trained weights or pictures, and no textures except those inside such a model. The owner decided the exception on 25 December 2026. A model gives its shape, its material values and the images inside it, only through `context.model(id)` and the generator `model.imported`. The library and the seven flagship scenes stay made by code alone.
 9. **Own what you allocate.** GPU memory goes through `context.scope.own(...)`.
 10. **Off means out of the picture.** A node that is switched off (`enabled: false`) shows nothing, also through the nodes that change its scene. A node that takes one scene and gives a scene is such a changer. Switched off, it passes the scene on as it came.
 
@@ -60,6 +60,14 @@ A finish may write `Surface.emission`. Paths that hit such a surface see its lig
 - It casts a shadow like any other surface. A `traced` shape can let shadow rays pass by chance in its `any_hit` test. Photons of beams end at it.
 - A pixel of a transparent picture is covered as often as its paths hit the surface.
 - The raster preview shows the emission alone. Shapes that the preview cannot draw stay out of it as before.
+
+`Material.maps` holds images for colour, roughness and metal, normals and emission. `MeshData.uvs` says where they lie. Only imported models have them.
+
+- An image stays packed (`MapImage.bytes`) until a renderer needs it. `MapStore` brings the images of a scene onto the card once for all renderers, in one storage buffer with all smaller sizes. Both renderers read it with the same functions (`maps.wgsl.ts`).
+- The images change the values of the material and the normal before a finish runs. So `Surface` is the same with and without them.
+- Alpha does nothing, unless `cutoff` is set. Then the surface has holes, also for shadows and for the light of beams. Half-transparent pixels do not exist.
+- A scene with images binds 10 storage buffers in the path tracer and not 8. Every other scene has the same shader text, buffers and memory as before.
+- One scene shows at most 512 MB of images, or less where the card allows less in one buffer. Above that the largest are halved, and the cook reports `scene.images`. An image that the browser cannot unpack is left out with `model.image`.
 
 ## Air
 

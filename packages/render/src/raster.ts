@@ -1,10 +1,13 @@
 import { BackSide, BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, Scene, SphereGeometry, StorageBufferAttribute, Vector2, Vector4, WebGPURenderer, type Node } from 'three/webgpu';
-import { bool, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, context, frontFacing, instanceIndex, normalGeometry, positionGeometry, storage, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
+import { attribute as meshData, bool, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, context, frontFacing, instanceIndex, normalGeometry, positionGeometry, storage, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
 import { SURFACE_WGSL, type AreaLight, type InstanceSet, type SceneValue, type Shape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
 import { LOOKS, type FrameView } from './frame.ts';
 import { FILM_WGSL } from './film.wgsl.ts';
 import { lightFrame, packSpread } from './pathtracer.ts';
+import { lend, type ThreeStore } from './lend.ts';
+import { mapFlags, mapped, MapStore, type Atlas } from './maps.ts';
+import { MAPS_WGSL } from './maps.wgsl.ts';
 import { unlitOf } from './unlit.ts';
 import { CONE_WGSL, DEFAULT_ENVIRONMENT } from './pathtracer.wgsl.ts';
 
@@ -68,20 +71,45 @@ fn lights_along(lights: ptr<storage, array<vec4f>, read>, count: i32, p: vec3f, 
 }
 `;
 
-const shade = (finish: string | null, unlit = false): string => /* wgsl */ `
+/** Images look longer across than along where a surface leans away, so a pixel reads several places in a row. */
+const PICTURED = /* wgsl */ `${MAPS_WGSL}
+fn map_seen(maps: ptr<storage, array<u32>, read>, map: u32, uv: vec2f, dx: vec2f, dy: vec2f, light: bool) -> vec4f {
+  let a = length(dx); let b = length(dy); let long = max(a, b); let short = max(min(a, b), long / 8.0); let n = i32(clamp(ceil(long / max(short, 1e-12)), 1.0, 8.0)); let axis = select(dy, dx, a > b);
+  var sum = vec4f(0.0);
+  for (var i = 0; i < n; i++) { sum += map_read(maps, map, uv + axis * ((f32(i) + 0.5) / f32(n) - 0.5), short, light); }
+  return sum / f32(n);
+}
+// Leaves and grates would melt away in the distance, because the mean of their holes is a half. Smaller sizes therefore count for more.
+fn map_hole(maps: ptr<storage, array<u32>, read>, map: u32, uv: vec2f, dx: vec2f, dy: vec2f, cutoff: f32) -> bool {
+  let spread = min(length(dx), length(dy)); return cutoff > 0.0 && map_read(maps, map, uv, spread, false).a * (1.0 + 0.15 * max(0.0, log2(max(spread * 1024.0, 1e-6)))) < cutoff;
+}`;
+const HOLES = /* wgsl */ `
+fn raster_hole(maps: ptr<storage, array<u32>, read>, map: vec4f, hold: vec4f, uv: vec2f) -> vec4f {
+  if (map_hole(maps, u32(map.x), uv, dpdx(uv), dpdy(uv), hold.y)) { discard; }
+  return vec4f(0.0, 0.0, 0.0, 1.0);
+}`;
+const DRESS = /* wgsl */ `
+  { let dx = dpdx(uv); let dy = dpdy(uv); let ox = dpdx(op); let oy = dpdy(op);
+    if (map_hole(maps, u32(map.x), uv, dx, dy, hold.y)) { discard; }
+    if (map.x > 0.0) { s.base *= map_seen(maps, u32(map.x), uv, dx, dy, true).rgb; }
+    if (map.y > 0.0) { let q = map_seen(maps, u32(map.y), uv, dx, dy, false); s.roughness *= q.g; metal *= q.b; }
+    if (map.w > 0.0) { s.emission *= map_seen(maps, u32(map.w), uv, dx, dy, true).rgb; }
+    if (map.z > 0.0) { s.n = map_turn(s.n, map_frame(s.n, ox, oy, dx, dy), map_seen(maps, u32(map.z), uv, dx, dy, false).xyz, hold.x); s.shade_n = s.n; } }`;
+
+const shade = (finish: string | null, unlit = false, maps = false): string => /* wgsl */ `
 fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<storage, array<vec4f>, read>, id: u32, op: vec3f, on: vec3f, eye: vec3f,
-                base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool, view_look: vec2f, part: f32) -> vec4f {
+                base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool, view_look: vec2f, part: f32${maps ? ',\n                maps: ptr<storage, array<u32>, read>, map: vec4f, hold: vec4f, uv: vec2f' : ''}) -> vec4f {
   let m0 = rows[id * 3u]; let m1 = rows[id * 3u + 1u]; let m2 = rows[id * 3u + 2u];
   let h = vec4f(op, 1.0); let p = vec3f(dot(m0, h), dot(m1, h), dot(m2, h));
   let size = max(1e-6, length(vec3f(m0.x, m1.x, m2.x)));
   let dist = distance(eye, p);
   var s: Surface;
   s.p = op; s.n = normalize(on); s.shade_n = s.n; s.tangent = vec3f(1.0, 0.0, 0.0); s.base = base.rgb; s.roughness = look.x; s.anisotropy = look.y; s.film = film.x; s.coat = look.z;
-  s.footprint = dist * pixel / size; s.seed = fract(f32(id) * 0.61803398875); s.data = vec4f(0.0); s.emission = glow;
+  s.footprint = dist * pixel / size; s.seed = fract(f32(id) * 0.61803398875); s.data = vec4f(0.0); s.emission = glow;${maps ? ` var metal = base.w;${DRESS}` : ''}
   ${finish ? `${finish}(&s, fa, fb);` : ''}
   let wo = normalize(eye - p);
   // Instances scale uniformly enough that the direct transform serves normals too.
-  var n = normalize(row_vec(m0, m1, m2, s.shade_n)); if (!facing) { n = -n; }
+  var n = normalize(row_vec(m0, m1, m2, s.shade_n)); if (${maps ? 'facing == (dot(cross(m0.xyz, m1.xyz), m2.xyz) < 0.0)' : '!facing'}) { n = -n; }${maps ? '   // a mirror turns the triangles around' : ''}
   if (dot(n, wo) < 0.02) { n = normalize(n + wo * (0.02 - dot(n, wo))); }
   var t = row_vec(m0, m1, m2, s.tangent); t -= n * dot(n, t);
   if (dot(t, t) < 1e-8) { t = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9); t -= n * dot(n, t); }
@@ -92,7 +120,7 @@ ${unlit ? '  return vec4f(min(s.emission, vec3f(200.0)), 1.0);' : /* wgsl */ `  
   let bend = min(0.18, 0.5 * dot(fwidth(n), fwidth(n)));
   let alpha = sqrt(s.roughness * s.roughness * s.roughness * s.roughness + bend); let aspect = sqrt(max(0.05, 1.0 - 0.9 * s.anisotropy));
   let ax = clamp(alpha / aspect, 0.002, 1.0); let ay = clamp(alpha * aspect, 0.002, 1.0);
-  let metal = base.w; let f0 = mix(vec3f(pow((look.w - 1.0) / (look.w + 1.0), 2.0)), s.base, metal);
+  ${maps ? '' : 'let metal = base.w; '}let f0 = mix(vec3f(pow((look.w - 1.0) / (look.w + 1.0), 2.0)), s.base, metal);
   let taps = select(16, 4, ax < 0.02);
   var spec = vec3f(0.0);
   for (var i = 0; i < taps; i++) {
@@ -164,6 +192,7 @@ interface Stage {
   value: SceneValue;
   readonly scene: Scene; readonly sets: Rows[]; readonly shapes: Set<Shape>; readonly skipped: string[];
   readonly lights: StorageBufferAttribute; readonly count: { value: number };
+  readonly atlas: Atlas | null; giveBack(): void;
 }
 /** Lamps that move or change colour make a new scene value in every frame. Everything else in it is still the same object. */
 const fits = (s: Stage, scene: SceneValue): boolean => s.value === scene || (environmentOf(s.value) === environmentOf(scene) && scene.lights.length * 16 <= s.lights.array.length
@@ -172,10 +201,12 @@ const environmentOf = (scene: SceneValue): string => (scene.environment ?? DEFAU
 /** Both passes must land on exactly the same depth. */
 const SAME_POSITION = context({ invariant: true }) as never;
 const KEPT_STAGES = 3, KEPT_SIZES = 3;
-interface NativeTexture { texture: GPUTexture }
+/** A use of Three's internals, for which its version is pinned: the texture behind a target. The other use is in `lend.ts`. */
+interface Native extends ThreeStore { get(t: unknown): { texture: GPUTexture; buffer?: unknown } }
 
 export class RasterPreview {
   private readonly gpu: Gpu;
+  private readonly maps: MapStore;
   private readonly renderer: WebGPURenderer;
   private readonly camera = new PerspectiveCamera();
   private readonly targets = new Map<string, RenderTarget>();
@@ -188,16 +219,16 @@ export class RasterPreview {
   /** Least recently used first. The studio switches between the open scene and thumbnails all the time. */
   private stages: Stage[] = [];
 
-  private constructor(gpu: Gpu, renderer: WebGPURenderer) { this.gpu = gpu; this.renderer = renderer; this.camera.matrixAutoUpdate = true; }
+  private constructor(gpu: Gpu, renderer: WebGPURenderer, maps: MapStore) { this.gpu = gpu; this.maps = maps; this.renderer = renderer; this.camera.matrixAutoUpdate = true; }
 
-  static async create(gpu: Gpu): Promise<RasterPreview> {
+  static async create(gpu: Gpu, maps = new MapStore(gpu)): Promise<RasterPreview> {
     const renderer = new WebGPURenderer({ device: gpu.device, canvas: document.createElement('canvas'), antialias: false });
     await renderer.init();
     // Three would fall back to WebGL without a word. Genesis never does.
     if (!(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend) throw new Error('the preview needs WebGPU');
     renderer.autoClear = true;
     renderer.setClearColor(0x000000, 1);
-    return new RasterPreview(gpu, renderer);
+    return new RasterPreview(gpu, renderer, maps);
   }
 
   private geometryOf(shape: Shape): BufferGeometry | null {
@@ -209,6 +240,7 @@ export class RasterPreview {
       g = new BufferGeometry();
       g.setAttribute('position', new BufferAttribute(shape.positions, 3));
       g.setAttribute('normal', new BufferAttribute(shape.normals, 3));
+      if (shape.uvs) g.setAttribute('uv', new BufferAttribute(shape.uvs, 2));
       g.setIndex(new BufferAttribute(shape.indices, 1));
     } else if (shape.kind === 'implicit') {
       const { min, max } = shape;
@@ -221,19 +253,41 @@ export class RasterPreview {
   /** Names of instance sets that this backend cannot draw. */
   skipped(scene: SceneValue): readonly string[] { return this.stages.find((s) => fits(s, scene))?.skipped ?? []; }
 
+  private get native(): Native { return this.renderer.backend as unknown as Native; }
+
+  private drop(old: Stage): void {
+    this.stages = this.stages.filter((s) => s !== old);
+    for (const m of old.scene.children) ((m as Mesh).material as NodeMaterial).dispose();
+    // Three frees a storage buffer with its attribute, not with the material that reads it.
+    for (const a of [old.lights, ...old.sets.map((s) => s.attribute)]) a.dispose();
+    old.giveBack();
+  }
+  /** Prepared scenes may keep images only as long as all of them fit, together with those of the next scene. */
+  private roomFor(scene: SceneValue): void {
+    const next = this.maps.plan(scene);
+    if (!next) return;
+    for (;;) {
+      const held = new Map(this.stages.flatMap((s) => (s.atlas && s.atlas.key !== next.key ? [[s.atlas.key, s.atlas.buffer.size] as const] : [])));
+      if (held.size === 0 || [...held.values()].reduce((n, b) => n + b, next.bytes) <= this.maps.room) return;
+      this.drop(this.stages.find((s) => s.atlas !== null && s.atlas.key !== next.key)!);
+    }
+  }
+
   /** Builds draw calls for a scene, or finds the ones it built before. */
-  prepare(scene: SceneValue): Stage {
+  async prepare(scene: SceneValue): Promise<Stage> {
     const known = this.stages.find((s) => s.value === scene) ?? this.stages.find((s) => fits(s, scene));
     if (known) {
       this.stages = [...this.stages.filter((s) => s !== known), known];
       if (known.value !== scene) { (known.lights.array as Float32Array).set(packLights(scene.lights)); known.lights.needsUpdate = true; known.count.value = scene.lights.length; known.value = scene; }
       return known;
     }
+    this.roomFor(scene);
+    const atlas = await this.maps.take(scene), lent = atlas && lend(this.native, atlas.buffer), images = lent && storage(lent.attribute, 'uint').toReadOnly();
     // Room for lamps that are dark now, so that lighting them does not build the stage again.
     const room = new Float32Array(16 * 2 ** Math.ceil(Math.log2(Math.max(16, scene.lights.length))));
     room.set(packLights(scene.lights));
     const lights = new StorageBufferAttribute(room, 4), count = uniform(scene.lights.length, 'int');
-    const stage: Stage = { value: scene, scene: new Scene(), sets: [], shapes: new Set(), skipped: [], lights, count };
+    const stage: Stage = { value: scene, scene: new Scene(), sets: [], shapes: new Set(), skipped: [], lights, count, atlas, giveBack: () => { lent?.takeBack(); atlas?.release(); } };
     const lightNode = storage(lights, 'vec4').toReadOnly();
     const common = wgsl(`${COMMON}\n${environmentOf(scene)}`);
     const programs = new Map<string, unknown>(), once = (key: string, make: () => unknown): ((...a: unknown[]) => Node) => { if (!programs.has(key)) programs.set(key, make()); return programs.get(key) as (...a: unknown[]) => Node; };
@@ -245,8 +299,8 @@ export class RasterPreview {
       const data = new Float32Array(set.count * 12);
       set.sample(0, data, 0);
       const attribute = new StorageBufferAttribute(data, 4), rows = storage(attribute, 'vec4').toReadOnly();
-      const m = set.material, f = m.finish, id = f?.program.id ?? '', unlit = unlitOf(m), key = unlit ? `${id} unlit` : id;
-      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit), [common, ...(f ? [wgsl(f.program.wgsl)] : [])]));
+      const m = set.material, f = m.finish, id = f?.program.id ?? '', unlit = unlitOf(m), flags = mapped(set) ? mapFlags(m, atlas) : 0, key = `${id}${unlit ? ' unlit' : ''}${flags ? ' maps' : ''}`;
+      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
       const at = instanceIndex.mul(3), h = vec4(positionGeometry, 1);
       const material = new NodeMaterial();
       material.side = m.transmission ? FrontSide : DoubleSide;
@@ -264,10 +318,11 @@ export class RasterPreview {
         material.depthNode = once('depth', () => wgslFn(MARCHED_DEPTH))(rows, row, hit, cameraViewMatrix, cameraProjectionMatrix) as never;
         place = hit.xyz; normal = once(`normal ${of}`, () => wgslFn(marchedNormal(of), [body as never]))(hit, lo, hi, a, b, this.pixel); front = bool(true);
       }
+      const seen = flags ? atlas!.read(m) : null, onImages = seen ? [images, c(seen.maps), c([seen.normal, seen.cutoff, 0, 0]), varying(meshData('uv', 'vec2') as never)] : [];
       material.fragmentNode = fn(
         lightNode, count, rows, row, place, normal, cameraPosition,
         c(m.baseColor, m.metallic), c([m.roughness, m.anisotropy ?? 0, m.coat ?? 0, m.ior ?? 1.5]), c([m.filmThickness ?? 0, m.filmIor ?? 1.5, 0, 0]),
-        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(m.absorption ?? [0, 0, 0], m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, front, this.look, this.part,
+        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(m.absorption ?? [0, 0, 0], m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, front, this.look, this.part, ...onImages,
       ) as never;
       const mesh = new Mesh(geometry, material);
       mesh.count = set.count; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
@@ -275,19 +330,14 @@ export class RasterPreview {
       if (solid) { stage.scene.add(mesh); continue; } // marching twice would cost more than it saves
       // Depth first, so that the long shader above runs once for a pixel and not once for every part behind it.
       const depth = new NodeMaterial();
-      depth.side = material.side; depth.positionNode = material.positionNode; depth.fragmentNode = vec4(0, 0, 0, 1) as never; depth.colorWrite = false;
+      depth.side = material.side; depth.positionNode = material.positionNode; depth.fragmentNode = (flags & 64 ? once('holes', () => wgslFn(HOLES, [once('images', () => wgsl(PICTURED)) as never]))(...onImages) : vec4(0, 0, 0, 1)) as never; depth.colorWrite = false;
       material.contextNode = depth.contextNode = SAME_POSITION;
       const first = new Mesh(geometry, depth);
       first.count = set.count; first.frustumCulled = false; first.matrixAutoUpdate = false; first.renderOrder = -1;
       stage.scene.add(mesh, first);
     }
     this.stages.push(stage);
-    while (this.stages.length > KEPT_STAGES) {
-      const old = this.stages.shift()!;
-      for (const m of old.scene.children) ((m as Mesh).material as NodeMaterial).dispose();
-      // Three frees a storage buffer with its attribute, not with the material that reads it.
-      for (const a of [old.lights, ...old.sets.map((s) => s.attribute)]) a.dispose();
-    }
+    while (this.stages.length > KEPT_STAGES) this.drop(this.stages[0]);
     for (const [shape, g] of this.geometries) if (!this.stages.some((s) => s.shapes.has(shape))) { g.dispose(); this.geometries.delete(shape); }
     return stage;
   }
@@ -301,8 +351,8 @@ export class RasterPreview {
   }
 
   /** Draws into `out`, an rgba16float texture of the view's size. */
-  render(view: FrameView, out: GPUTexture, transparent = false): void {
-    const stage = this.prepare(view.scene);
+  async render(view: FrameView, out: GPUTexture, transparent = false): Promise<void> {
+    const stage = await this.prepare(view.scene);
     const { width: w, height: h, time } = view;
     const target = this.targetFor(w, h);
     for (const { attribute, set } of stage.sets) if (set.dynamic) { set.sample(time, attribute.array as Float32Array, 0); attribute.needsUpdate = true; }
@@ -316,14 +366,13 @@ export class RasterPreview {
     this.renderer.setClearColor(0x000000, transparent ? 0 : 1);
     this.renderer.setRenderTarget(target);
     this.renderer.render(stage.scene, c);
-    // The one use of Three's internals. The version is pinned for this line.
-    const native = (this.renderer.backend as unknown as { get(t: unknown): NativeTexture }).get(target.texture).texture;
+    const native = this.native.get(target.texture).texture;
     const e = this.gpu.device.createCommandEncoder({ label: 'preview copy' });
     e.copyTextureToTexture({ texture: native }, { texture: out }, [w, h]);
     this.gpu.device.queue.submit([e.finish()]);
   }
 
-  dispose(): void { for (const g of this.geometries.values()) g.dispose(); for (const t of this.targets.values()) t.dispose(); this.renderer.dispose(); }
+  dispose(): void { while (this.stages.length) this.drop(this.stages[0]); for (const g of this.geometries.values()) g.dispose(); for (const t of this.targets.values()) t.dispose(); this.renderer.dispose(); }
 }
 
 function packLights(lights: readonly AreaLight[]): Float32Array {

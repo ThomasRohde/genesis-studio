@@ -11,6 +11,18 @@ export const MODEL_LIMITS = {
   parts: 128,
   /** Objects in a glTF tree. */
   nodes: 100_000,
+  /** Images of one model, and the longest side that one may have in the file. */
+  images: 128, imageSide: 8192,
+  /** Longest side at which an image is shown. */
+  imageShown: 2048,
+  /** How many times smaller than the picture in the file it may be shown, on each side. More would be one long step for the graphics card. */
+  imageShrink: 64,
+  /** Time for making large PNG images smaller, in milliseconds. */
+  shrinkMs: 60_000,
+  /** All images of a model as they lie in its file. A repository on GitHub takes no file of 100 MB. */
+  imageBytes: 48 << 20,
+  /** All images of a model on the graphics card, which other programs use too. */
+  texels: 256 << 20,
 } as const;
 
 export const modelError = (code: string, message: string, hint?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(hint ? { hint } : {}) });

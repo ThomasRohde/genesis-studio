@@ -38,7 +38,7 @@ The first command starts a render host that stops by itself after 30 idle minute
 
 ## Rules that are easy to break
 - No imported assets of any kind, trained weights included, with one exception: a person may bring 3D models into the project. The owner decided this on 25 December 2026.
-  - Only shape and plain material values come in. Textures, HDRIs, trained weights and generated pictures stay out.
+  - Shape, material values and the images inside the model come in. An image never comes in by itself. HDRIs, trained weights and generated pictures stay out. The owner decided this on 25 December 2026.
   - An agent uses the models that `model.list` shows, through the generator `model.imported`. It never brings one in unless the person asked for that model.
   - The seven flagship scenes stay made by code alone.
 - No WebGL fallback and no placeholder features.

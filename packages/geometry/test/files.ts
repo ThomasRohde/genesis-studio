@@ -1,3 +1,6 @@
+import { deflateSync, inflateSync } from 'node:zlib';
+import { writePng, type Zip } from '../src/model/index.ts';
+
 /** Small model files, made here byte by byte. Nothing in the tests comes from anywhere else. */
 export const CUBE = { points: [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], quads: [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [0, 4, 7, 3]] } as const;
 export const cubeTriangles = CUBE.quads.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]);
@@ -30,3 +33,25 @@ export function stl(triangles: readonly (readonly (readonly number[])[])[]): Uin
   return out;
 }
 export const text = (s: string): Uint8Array => new TextEncoder().encode(s);
+
+export const zip: Zip = { inflate: (b, most) => inflateSync(b, { maxOutputLength: most }), deflate: (b) => deflateSync(b, { level: 6 }) };
+/** An image from a function that gives red, green, blue and perhaps alpha for each pixel, from 0 to 255. */
+export function png(width: number, height: number, at: (x: number, y: number) => readonly number[]): Uint8Array<ArrayBuffer> {
+  const channels = at(0, 0).length as 3 | 4, out = new Uint8Array(width * height * channels);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) out.set(at(x, y), (y * width + x) * channels);
+  return writePng(out, width, height, channels, zip);
+}
+/** A cube whose six sides each show the whole image. `images` lie in the file, and `material` names them as textures by their number. */
+export function pictured(material: Gltf, images: readonly Uint8Array[], more: Gltf = {}): Uint8Array {
+  const corners = CUBE.quads.flatMap((q) => q.map((i) => CUBE.points[i])), places = CUBE.quads.flatMap(() => [[0, 1], [1, 1], [1, 0], [0, 0]]), ix = CUBE.quads.flatMap((_, i) => [0, 1, 2, 0, 2, 3].map((k) => i * 4 + k));
+  const parts: Uint8Array[] = [new Uint8Array(new Float32Array(corners.flat()).buffer), new Uint8Array(new Float32Array(places.flat()).buffer), new Uint8Array(new Uint32Array(ix).buffer), ...images];
+  const starts: number[] = []; let n = 0;
+  for (const p of parts) { starts.push(n); n += (p.length + 3) & ~3; }
+  const bin = new Uint8Array(n); parts.forEach((p, i) => bin.set(p, starts[i]));
+  return glb({
+    asset: { version: '2.0' }, nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, indices: 2, material: 0 }] }], materials: [material],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 24, type: 'VEC3' }, { bufferView: 1, componentType: 5126, count: 24, type: 'VEC2' }, { bufferView: 2, componentType: 5125, count: 36, type: 'SCALAR' }],
+    bufferViews: parts.map((p, i) => ({ buffer: 0, byteOffset: starts[i], byteLength: p.length })), buffers: [{ byteLength: n }],
+    textures: images.map((_, i) => ({ source: i })), images: images.map((_, i) => ({ bufferView: 3 + i, mimeType: 'image/png' })), ...more,
+  }, bin);
+}

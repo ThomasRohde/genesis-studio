@@ -57,7 +57,7 @@ export class ModelDesk {
     this.set({ error: '' });
     for (const g of groups) {
       const [{ name }] = g;
-      if (g.reduce((n, f) => n + f.size, 0) > MODEL_LIMITS.bytes) { no(`${name} is too large. The studio takes up to ${MODEL_LIMITS.bytes >> 20} MB. Export it without textures, or with fewer triangles.`); continue; }
+      if (g.reduce((n, f) => n + f.size, 0) > MODEL_LIMITS.bytes) { no(`${name} is too large. The studio takes up to ${MODEL_LIMITS.bytes >> 20} MB. Export it with smaller images, or with fewer triangles.`); continue; }
       this.set({ reading: name }); this.say({ text: `Reading ${name}` });
       try {
         const m = await this.send(await Promise.all(g.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })))), added = add && putIn(s, m), said = m.notes.length ? ` ${m.notes.join(' ')}` : '';

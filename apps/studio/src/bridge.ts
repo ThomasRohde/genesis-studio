@@ -105,7 +105,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
     'scene.validate': async ({ scene }: CommandInput<'scene.validate'>) => { const doc = pick(scene); return engine.exclusive(async () => {
       const cooked = await engine.cook(0, doc);
       await engine.check(cooked); // compiles every shader of the scene
-      const diagnostics = [...cooked.diagnostics, ...checkLoop(cooked), ...engine.gpu.errors];
+      const diagnostics = [...cooked.diagnostics, ...checkLoop(cooked), ...engine.maps.notes(cooked.scene), ...engine.gpu.errors];
       return { ok: !diagnostics.some((d) => d.severity === 'error'), diagnostics };
     }); },
     'scene.inspect': async ({ scene }: CommandInput<'scene.inspect'>) => { const doc = pick(scene); return engine.exclusive(async () => {

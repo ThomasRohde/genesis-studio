@@ -9,7 +9,7 @@ export const importedModel = defineGenerator({
   id: 'model.imported', version: '1.0.0', category: 'shape', temporal: 'closed-form',
   title: 'Model',
   summary: 'A 3D model that a person brought into the project, with its place, size, angles and material.',
-  notes: 'model.list names the models of the project, and only a person can add one. The model keeps its proportions, and `size` is its longest side. Its own materials have plain colours and values, because textures are left out. With another material the whole model takes that one. Place and angles take keys, so it can move without being built again. The handles in the picture move it.',
+  notes: 'model.list names the models of the project, and only a person can add one. The model keeps its proportions, and `size` is its longest side. Its own materials show the images that came with the file. With another material the whole model takes that one, without images. Place and angles take keys, so it can move without being built again. The handles in the picture move it.',
   tags: ['import', 'mesh', 'glb', 'gltf', 'obj', 'stl', 'object'], cost: { cookMs: 30, triangles: 500_000, instances: 1 },
   params: {
     model: p.text('', { group: 'Model', description: 'Id from model.list, such as teapot-3fa9c1d2e4b5. The studio fills it in when you add the model to a scene.' }),

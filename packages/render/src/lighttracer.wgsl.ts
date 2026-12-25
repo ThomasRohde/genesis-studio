@@ -58,11 +58,11 @@ ${region ? '  else if (i < job.cells_at + job.dims.x * job.dims.y * job.dims.z) 
  * Follows light forwards from the beams. Every point where it scatters, in haze or on a surface, is joined to a random
  * point of the lens. That draws shafts and focused caustics, which a path from the camera would never find.
  */
-export const lightTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[], traced: readonly TracedShape[], medium: Medium | undefined, region: boolean, unlit = false): string => /* wgsl */ `
+export const lightTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[], traced: readonly TracedShape[], medium: Medium | undefined, region: boolean, unlit = false, maps = false, holes = false): string => /* wgsl */ `
 // All photons share one sequence, so they fill the beam evenly instead of clumping.
 var<private> photon: u32;
 var<private> soft: bool;
-${sceneWgsl(programs, environment, implicits, traced, medium, { sampleIndex: 'photon', optics: true })}
+${sceneWgsl(programs, environment, implicits, traced, medium, { sampleIndex: 'photon', optics: true, maps, holes })}
 ${JOB_WGSL}
 @group(2) @binding(0) var<uniform> job: Job;
 @group(2) @binding(1) var<storage, read> beams: array<Beam>;
@@ -185,7 +185,7 @@ ${medium ? `    if (!solid) {
     if (solid) { beta *= exp(-absorb * hit.t); }
     way += hit.t * ior;
 
-    let it = insts[hit.inst]; let m = mats[it.material]; let p = o + d * hit.t;
+    let it = insts[hit.inst]; ${maps ? 'var' : 'let'} m = mats[it.material]; let p = o + d * hit.t;
 ${unlit ? '    if ((it.flags & 16u) != 0u) { break; }   // an unlit surface takes light in and sends none on\n' : ''}    let away = length(p - frame.cam_pos) * frame.pixel_angle; let p_obj = to_object_p(it, o) + to_object_d(it, d) * hit.t;
     var ng: vec3f; var ns: vec3f; var data = vec4f(0.0);
     if ((it.flags & 1u) != 0u) { ng = normalize(p_obj); ns = ng; }
@@ -193,7 +193,7 @@ ${unlit ? '    if ((it.flags & 16u) != 0u) { break; }   // an unlit surface take
 ${traced.length ? '    else if ((it.flags & 8u) != 0u) { let h = traced_point(it.root, hit.tri, p_obj); ng = h.n; ns = ng; data = h.data; }' : ''}
     else {
       let tr = tris[hit.tri]; ng = normalize(cross(tr.e1, tr.e2));
-      ns = normalize(oct(tr.n0) * (1.0 - hit.u - hit.v) + oct(tr.n1) * hit.u + oct(tr.n2) * hit.v);
+      ns = normalize(oct(tr.n0) * (1.0 - hit.u - hit.v) + oct(tr.n1) * hit.u + oct(tr.n2) * hit.v);${maps ? '\n      if ((it.flags & 32u) != 0u) { ns = dress(&m, hit, ns, away * length(it.r0.xyz)); }' : ''}
     }
     var sf = Surface(p_obj, ns, ns, vec3f(1.0, 0.0, 0.0), m.base, m.roughness, m.anisotropy, m.film, m.coat, away * length(it.r0.xyz), it.seed, data, m.emission);
     if (m.finish > 0u) { apply_finish(m.finish, &sf, m.a, m.b); }

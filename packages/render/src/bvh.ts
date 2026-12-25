@@ -201,7 +201,7 @@ export function packNormal(x: number, y: number, z: number): number {
   return ((q(v) << 16) | q(u)) >>> 0;
 }
 
-export interface Blas { readonly nodes: Float32Array; readonly nodeCount: number; readonly triangles: Float32Array; readonly triangleCount: number; readonly box: Float32Array; readonly depth: number }
+export interface Blas { readonly nodes: Float32Array; readonly nodeCount: number; readonly triangles: Float32Array; readonly triangleCount: number; /** Number that each triangle has in the mesh, only for meshes that can show images. */ readonly order?: Uint32Array; readonly box: Float32Array; readonly depth: number }
 
 /** Bottom level for one mesh. Triangles are stored in leaf order as v0|n0, e1|n1, e2|n2. */
 export function buildBlas(mesh: MeshData): Blas {
@@ -223,5 +223,5 @@ export function buildBlas(mesh: MeshData): Blas {
     for (let k = 0; k < 3; k++) { triangles[o + k] = P[a + k]; triangles[o + 4 + k] = P[b + k] - P[a + k]; triangles[o + 8 + k] = P[c + k] - P[a + k]; }
     bits[o + 3] = packNormal(N[a], N[a + 1], N[a + 2]); bits[o + 7] = packNormal(N[b], N[b + 1], N[b + 2]); bits[o + 11] = packNormal(N[c], N[c + 1], N[c + 2]);
   }
-  return { nodes: bvh.nodes.slice(0, bvh.nodeCount * NODE_FLOATS), nodeCount: bvh.nodeCount, triangles, triangleCount: n, box, depth: bvh.depth };
+  return { nodes: bvh.nodes.slice(0, bvh.nodeCount * NODE_FLOATS), nodeCount: bvh.nodeCount, triangles, triangleCount: n, ...(mesh.uvs ? { order: bvh.order.slice(0, n) } : {}), box, depth: bvh.depth };
 }

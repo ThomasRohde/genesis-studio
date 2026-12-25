@@ -1,9 +1,10 @@
 import type { Vec3 } from '@genesis/sdk';
 import { ModelBuilder, PLAIN, type Look } from './build.ts';
-import { count, damaged, MODEL_LIMITS, modelError, plainName } from './limits.ts';
+import type { RawMap, RawMaps } from './format.ts';
+import { damaged, MODEL_LIMITS, modelError, plainName } from './limits.ts';
 
 /**
- * glTF 2.0, as one GLB or as a .gltf with the files beside it. Only shape and plain material values are read. Every number
+ * glTF 2.0, as one GLB or as a .gltf with the files beside it. Shapes, material values and images are read. Every number
  * in the file is checked before it is used, and an address in the file is never opened: a buffer has to be in the file or
  * among the files that the person picked.
  */
@@ -58,6 +59,11 @@ function inline(uri: string): Uint8Array {
   } catch { throw damaged('data inside the file cannot be read'); }
 }
 
+/** Only the last part of an address, to look for among the files that were picked. */
+function nameIn(uri: string): string { let name = uri; try { name = decodeURIComponent(uri); } catch { /* the name as it stands */ } return name.split(/[\\/]/).at(-1)!; }
+
+/** Where the images of a material lie: which list of places, moved, turned and scaled. */
+interface Lay { readonly set: number; readonly m: readonly [number, number, number, number, number, number] }
 /** Column by column, as glTF has it. */
 type Matrix = readonly number[];
 const ONE: Matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -102,9 +108,7 @@ export function readGltf(b: ModelBuilder, main: Uint8Array, beside: ReadonlyMap<
     if (uri === undefined) data = i === 0 ? binary : null;
     else if (typeof uri === 'string' && /^data:/i.test(uri)) data = inline(uri);
     else if (typeof uri === 'string') {
-      let name = uri;
-      try { name = decodeURIComponent(uri); } catch { /* the name as it stands */ }
-      name = name.split(/[\\/]/).at(-1)!;
+      const name = nameIn(uri);
       data = beside.get(name.toLowerCase()) ?? null;
       if (!data) throw modelError('model.files', `the file needs "${plainName(name, 'another file')}", which was not picked with it`, 'pick both files together, or export the model as one .glb file, which holds everything');
     }
@@ -146,20 +150,47 @@ export function readGltf(b: ModelBuilder, main: Uint8Array, beside: ReadonlyMap<
     return out;
   };
 
-  const seen = { textures: new Set<number>(), looks: new Set<string>(), lines: 0, morphs: false, skins: false, sheets: false, lights: false, colours: false };
-  const texture = (x: unknown): boolean => { if (!isBag(x) || typeof x['index'] !== 'number') return false; seen.textures.add(x['index']); return true; };
+  const seen = { lines: 0, morphs: false, skins: false, sheets: false, soft: false, lights: false, colours: false };
+  /** Every image of a texture is read once. What cannot be used is left out with a word, because the shape is still worth having. */
+  const mapOf = (x: Bag, colour: boolean): RawMap | null => {
+    const t = at('textures', x['index'], 'an image'), more = isBag(t['extensions']) ? t['extensions'] : {}, webp = isBag(more['EXT_texture_webp']) ? more['EXT_texture_webp']['source'] : undefined, source = webp ?? t['source'];
+    const image = b.shelf.take(`${String(source ?? `texture ${String(x['index'])}`)}`, colour, () => {
+      if (source === undefined) return new Uint8Array(0);
+      const i = at('images', source, 'an image'), uri = i['uri'];
+      if (i['bufferView'] !== undefined) return view(i['bufferView']).data;
+      if (typeof uri !== 'string') return new Uint8Array(0);
+      if (/^data:/i.test(uri)) return inline(uri);
+      const name = nameIn(uri);
+      return beside.get(name.toLowerCase()) ?? plainName(name, 'an image without a name');
+    });
+    if (image === null) return null;
+    const s = t['sampler'] === undefined ? {} : at('samplers', t['sampler'], 'an image'), way = (k: string): 'repeat' | 'mirror' | 'clamp' => (s[k] === 33071 ? 'clamp' : s[k] === 33648 ? 'mirror' : 'repeat'), wrap = [way('wrapS'), way('wrapT')] as const;
+    return { image, ...(wrap.some((w) => w !== 'repeat') ? { wrap } : {}), ...(s['magFilter'] === 9728 ? { nearest: true } : {}) };
+  };
+  const layOf = (x: Bag): Lay => {
+    const t = isBag(x['extensions']) && isBag(x['extensions']['KHR_texture_transform']) ? x['extensions']['KHR_texture_transform'] : {}, two = (k: string, or: number): [number, number] => { const q = t[k]; return Array.isArray(q) ? [finite(q[0], or), finite(q[1], or)] : [or, or]; };
+    const [ox, oy] = two('offset', 0), [sx, sy] = two('scale', 1), a = finite(t['rotation'], 0), c = Math.cos(a), s = Math.sin(a);
+    return { set: whole(t['texCoord'] ?? x['texCoord'] ?? 0, 'the number of a list of places', 64), m: [c * sx, s * sy, ox, -s * sx, c * sy, oy] };
+  };
+  const named = (x: unknown): Bag | null => (isBag(x) && typeof x['index'] === 'number' ? x : null);
   const three = (x: unknown, or: Vec3): Vec3 => (Array.isArray(x) && x.length >= 3 ? [Math.max(0, finite(x[0], or[0])), Math.max(0, finite(x[1], or[1])), Math.max(0, finite(x[2], or[2]))] : or);
-  const materials = new Map<string, { name: string; look: Look }>();
-  const lookOf = (i: unknown, tint: Vec3 | null): { name: string; look: Look } => {
-    const key = `${String(i)}|${tint?.map((x) => x.toFixed(3)).join() ?? ''}`, old = materials.get(key);
-    if (old) return old;
+  const materials = new Map<string, { name: string; look: Look; lay: Lay | null }>();
+  /** Clear glass shows no colour of its own, so an image with colours would only take room. */
+  const isClear = (m: Bag): boolean => { const e = isBag(m['extensions']) ? m['extensions'] : {}, t = e['KHR_materials_transmission'], pbr = m['pbrMetallicRoughness'], f = isBag(pbr) ? pbr['baseColorFactor'] : null; return (isBag(t) && unit(t['transmissionFactor'], 0) >= 0.5) || (m['alphaMode'] === 'BLEND' && Array.isArray(f) && unit(f[3], 1) < 0.6); };
+  const colourMap = (m: Bag): Bag | null => (isBag(m['pbrMetallicRoughness']) && !isClear(m) ? named(m['pbrMetallicRoughness']['baseColorTexture']) : null);
+  const lookOf = (i: unknown, tint: Vec3 | null, placed: (set: number) => boolean): { name: string; look: Look; lay: Lay | null } => {
     const m: Bag = i === undefined ? {} : at('materials', i, 'a material'), pbr = isBag(m['pbrMetallicRoughness']) ? m['pbrMetallicRoughness'] : {}, extra = isBag(m['extensions']) ? m['extensions'] : {};
+    const found = { base: colourMap(m), surface: named(pbr['metallicRoughnessTexture']), normal: named(m['normalTexture']), emission: three(m['emissiveFactor'], [0, 0, 0]).some((x) => x > 0) ? named(m['emissiveTexture']) : null }, all = [found.base, found.normal, found.surface, found.emission].filter((x) => x !== null);
+    // The mesh has one place for each point, so all images of a material have to lie in the same way.
+    const first = all.map(layOf).find((l) => placed(l.set)) ?? null, key = `${String(i)}|${first?.set}|${tint?.map((x) => x.toFixed(3)).join() ?? ''}`, old = materials.get(key);
+    if (old) return old;
     const part = (name: string): Bag | null => (isBag(extra[name]) ? extra[name] : null);
-    const coloured = texture(pbr['baseColorTexture']), worn = texture(pbr['metallicRoughnessTexture']), glowing = texture(m['emissiveTexture']);
-    texture(m['normalTexture']); texture(m['occlusionTexture']);
-    for (const e of Object.values(extra)) if (isBag(e)) for (const [k, x] of Object.entries(e)) if (k.endsWith('Texture')) texture(x);
+    const same = JSON.stringify(first), take = (x: Bag | null, colour: boolean): RawMap | null => { if (!x) return null; const lay = layOf(x); if (!placed(lay.set)) { b.shelf.leave('flat', String(x['index'])); return null; } if (JSON.stringify(lay) !== same) { b.shelf.leave('place', String(x['index'])); return null; } return mapOf(x, colour); };
+    const base_ = take(found.base, true), normal = take(found.normal, false), surface = take(found.surface, false), glow_ = take(found.emission, true), coloured = found.base && !base_, worn = found.surface && !surface, glowing = found.emission && !glow_;
+    if (named(m['occlusionTexture'])) b.shelf.leave('shadow', '');
+    for (const e of Object.values(extra)) if (isBag(e)) for (const [k, x] of Object.entries(e)) if (k.endsWith('Texture') && named(x)) b.shelf.leave('special', String((x as Bag)['index']));
     const factor = Array.isArray(pbr['baseColorFactor']) ? pbr['baseColorFactor'] : [1, 1, 1, 1], t = tint ?? [1, 1, 1];
-    // A picture with the colours is left out, and its factor is nearly always plain white, which would glare.
+    // Where the picture with the colours is left out, its factor is nearly always plain white, which would glare.
     const base = three(factor, [1, 1, 1]).map((x, k) => Math.min(1, x * t[k] * (coloured ? 0.6 : 1))) as unknown as Vec3;
     let look: Look = i === undefined && !tint ? PLAIN : { baseColor: base, metallic: worn ? 0 : unit(pbr['metallicFactor'], 1), roughness: worn ? 0.6 : unit(pbr['roughnessFactor'], 1) };
     const strength = Math.max(0, finite(part('KHR_materials_emissive_strength')?.['emissiveStrength'], 1)), glow = three(m['emissiveFactor'], [0, 0, 0]).map((x) => Math.min(1e5, x * strength)) as unknown as Vec3;
@@ -180,7 +211,12 @@ export function readGltf(b: ModelBuilder, main: Uint8Array, beside: ReadonlyMap<
         if (spread > 0) look = { ...look, dispersion: Math.min(120, Math.max(5, 20 / spread)) };
       }
     } else if (alpha < 0.6) { look = { ...look, metallic: 0, transmission: 1, ior: look.ior ?? 1.5, thin: true }; seen.sheets = true; }
-    const made = { name: plainName(m['name'], i === undefined ? 'plain' : `material ${Number(i) + 1}`), look };
+    const soft = m['alphaMode'] === 'BLEND', holes = base_ && b.shelf.images[base_.image].alpha && !look.transmission && (soft || m['alphaMode'] === 'MASK');
+    if (holes && soft) seen.soft = true;
+    const strong = finite(m['normalTexture'] && isBag(m['normalTexture']) ? m['normalTexture']['scale'] : 1, 1);
+    const maps: RawMaps = { ...(base_ ? { base: base_ } : {}), ...(surface ? { surface } : {}), ...(normal ? { normal: { ...normal, ...(strong === 1 ? {} : { scale: Math.min(100, Math.max(-100, strong)) }) } } : {}), ...(glow_ ? { emission: glow_ } : {}), ...(holes ? { cutoff: Math.min(1, (soft ? 0.5 : unit(m['alphaCutoff'], 0.5)) / Math.max(1e-3, unit(factor[3], 1))) } : {}) };
+    if (Object.keys(maps).length) look = { ...look, maps };
+    const made = { name: plainName(m['name'], i === undefined ? 'plain' : `material ${Number(i) + 1}`), look, lay: look.maps ? first : null };
     materials.set(key, made);
     return made;
   };
@@ -204,6 +240,12 @@ export function readGltf(b: ModelBuilder, main: Uint8Array, beside: ReadonlyMap<
     for (const c of children(n).reverse()) open.push([c, m]);
   }
 
+  // Images with colours come first, so that they are the last to go when there are too many.
+  const shapes = new Set(order.map((i) => at('nodes', i, 'an object')['mesh']).filter((x) => x !== undefined));
+  for (const s of shapes) for (const x of list(at('meshes', s, 'a shape')['primitives'])) {
+    const map = isBag(x) && x['material'] !== undefined ? colourMap(at('materials', x['material'], 'a material')) : null, places = isBag(x) && isBag(x['attributes']) ? x['attributes'] : {};
+    if (map && places[`TEXCOORD_${layOf(map).set}`] !== undefined) mapOf(map, true);
+  }
   for (const i of order) {
     const n = at('nodes', i, 'an object');
     if (n['mesh'] === undefined) continue;
@@ -271,13 +313,20 @@ export function readGltf(b: ModelBuilder, main: Uint8Array, beside: ReadonlyMap<
         if (normals) { const l = (Math.hypot(d[0], d[1], d[2]) || 1) * (sign < 0 ? -1 : 1); normals[u * 3] = d[0] / l; normals[u * 3 + 1] = d[1] / l; normals[u * 3 + 2] = d[2] / l; }
       }
       if (sign < 0) for (let t = 0; t < indices.length; t += 3) { const q = indices[t + 1]; indices[t + 1] = indices[t + 2]; indices[t + 2] = q; }
-      const { name, look } = lookOf(x['material'], tint);
-      b.add(name, look, moved, normals, indices);
+      const { name, look, lay } = lookOf(x['material'], tint, (set) => attributes[`TEXCOORD_${set}`] !== undefined);
+      let uvs: Float32Array | null = null;
+      if (lay) {
+        const given = accessor(attributes[`TEXCOORD_${lay.set}`], 2, points), [a, c, e, d, f, g] = lay.m;
+        if (given.length !== points * 2) throw damaged('a shape has a different number of points and places');
+        uvs = new Float32Array(used.length * 2);
+        for (let u = 0; u < used.length; u++) { const p = given[used[u] * 2], q = given[used[u] * 2 + 1]; uvs[u * 2] = a * p + c * q + e; uvs[u * 2 + 1] = d * p + f * q + g; }
+      }
+      b.add(name, look, moved, normals, indices, uvs);
     }
   }
-  if (seen.textures.size) b.notes.push(`${count(seen.textures.size, 'texture')} ${seen.textures.size === 1 ? 'was' : 'were'} left out. The studio uses only the plain colours and values of the materials.`);
   if (seen.colours) b.notes.push('Colours painted on single points became one average colour for each part.');
   if (seen.sheets) b.notes.push('See-through materials without a thickness became thin glass.');
+  if (seen.soft) b.notes.push('Images that fade out are cut off at half their strength, because a surface is there or it is not.');
   if (seen.skins) b.notes.push('A figure with a skeleton stands in its resting pose.');
   if (seen.morphs) b.notes.push('Shapes that can change their form keep their basic form.');
   if (list(g['animations']).length) b.notes.push('Movement in the file was left out.');

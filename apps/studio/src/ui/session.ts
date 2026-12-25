@@ -528,6 +528,8 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     }
   }
   private slow = 0;
+  /** Images that the browser could not unpack, as many as the notes know of. */
+  private unreadable = 0;
   /** Steps the resolution down when frames keep missing the scene's rate, and up again when there is ample room. */
   private pace(ms: number): void {
     const budget = 1000 / this.document.fps, steps = [0.5, 0.625, 0.75, 1], at = steps.indexOf(this.speed);
@@ -549,9 +551,9 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     const time = this.playing ? this.time : this.snapped, began = performance.now();
     this.profiler.begin();
     const { comparing } = this, plain = await this.engine.cook(time, comparing ?? undefined), cooked = this.dress(plain);
-    if (plain !== this.cooked) {
-      this.cooked = plain;
-      const notes = [...plain.diagnostics];
+    if (plain !== this.cooked || this.unreadable !== this.engine.maps.failures) {
+      this.cooked = plain; this.unreadable = this.engine.maps.failures;
+      const notes = [...plain.diagnostics, ...this.engine.maps.notes(plain.scene)];
       if (!this.looks.includes(this.look)) this.look = 'picture';
       if (JSON.stringify(notes) !== JSON.stringify(this.problems)) { this.problems = notes; this.changed(); }
     }

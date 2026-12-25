@@ -1,6 +1,7 @@
 import earcut from 'earcut';
 import type { Vec3 } from '@genesis/sdk';
 import { ModelBuilder, PLAIN, type Look } from './build.ts';
+import type { RawMap } from './format.ts';
 import { count, damaged, MODEL_LIMITS, plainName } from './limits.ts';
 import { CREASE } from './stl.ts';
 
@@ -20,41 +21,69 @@ function* lines(bytes: Uint8Array): Generator<string[]> {
   }
 }
 
-interface Library { readonly looks: Map<string, Look>; textures: number; sheets: boolean }
-function readMtl(bytes: Uint8Array, out: Library): void {
-  let name = '', v: Record<string, number[]> = {};
+interface Library { readonly looks: Map<string, Look>; readonly lay: Map<string, readonly number[]>; sheets: boolean }
+/** Words before the name of the file say how the image lies. How many follow each of them is in the format. */
+const OPTIONS: Record<string, number> = { '-blendu': 1, '-blendv': 1, '-boost': 1, '-cc': 1, '-clamp': 1, '-texres': 1, '-imfchan': 1, '-type': 1, '-bm': 1, '-mm': 2 };
+function mapIn(words: readonly string[]): { file: string; scale: [number, number]; from: [number, number]; clamp: boolean } {
+  const scale: [number, number] = [1, 1], from: [number, number] = [0, 0];
+  let i = 0, clamp = false;
+  while (i < words.length - 1) {
+    const w = words[i].toLowerCase(), three = w === '-s' || w === '-o' || w === '-t';
+    if (!three && OPTIONS[w] === undefined) break;
+    i++;
+    if (w === '-clamp') clamp = words[i] === 'on';
+    if (!three) { i += OPTIONS[w]; continue; }
+    for (let k = 0; k < 3 && i < words.length - 1 && Number.isFinite(Number(words[i])); k++, i++) if (k < 2 && w !== '-t') (w === '-s' ? scale : from)[k] = Number(words[i]);
+  }
+  return { file: words.slice(i).join(' ').split(/[\\/]/).at(-1) ?? '', scale, from, clamp };
+}
+function readMtl(b: ModelBuilder, bytes: Uint8Array, out: Library, beside: ReadonlyMap<string, Uint8Array>, used: ReadonlySet<string>): void {
+  let name = '', v: Record<string, number[]> = {}, maps: Record<string, readonly string[]> = {};
   const done = (): void => {
-    if (!name) return;
+    if (!name || !used.has(name)) return;
     const one = (key: string): number | undefined => (Number.isFinite(v[key]?.[0]) ? v[key][0] : undefined), rgb = (key: string): Vec3 | null => { const x = v[key]; return x && Number.isFinite(x[0]) ? [x[0], Number.isFinite(x[1]) ? x[1] : x[0], Number.isFinite(x[2]) ? x[2] : x[0]] : null; };
-    const kd = rgb('Kd'), ns = one('Ns'), clear = one('d') ?? (one('Tr') === undefined ? 1 : 1 - one('Tr')!), ke = rgb('Ke'), ni = one('Ni');
+    const kd = rgb('Kd'), ns = one('Ns'), ke = rgb('Ke'), ni = one('Ni');
+    const colours = maps['map_kd'] && mapIn(maps['map_kd']), lay = colours ? [...colours.scale, ...colours.from] : [1, 1, 0, 0];
+    const take = (key: string, colour: boolean): RawMap | null => {
+      const m = maps[key] && mapIn(maps[key]);
+      if (!m) return null;
+      if (colours && [...m.scale, ...m.from].some((x, k) => x !== lay[k])) { b.shelf.leave('place', m.file); return null; }
+      const image = b.shelf.take(m.file.toLowerCase(), colour, () => beside.get(m.file.toLowerCase()) ?? plainName(m.file, 'an image without a name'));
+      return image === null ? null : { image, ...(m.clamp ? { wrap: ['clamp', 'clamp'] as const } : {}) };
+    };
+    for (const key of Object.keys(maps)) if (!['map_kd', 'map_ke', 'norm'].includes(key) && !(key === 'map_d' && colours && mapIn(maps[key]).file === colours.file)) b.shelf.leave('special', mapIn(maps[key]).file);
+    const clear = one('d') ?? (one('Tr') === undefined ? 1 : 1 - one('Tr')!), glass = clear < 0.6, base = glass ? null : take('map_kd', true), glow = take('map_ke', true), normal = take('norm', false);
     const clamp = (x: number): number => Math.min(1, Math.max(0, x));
     let look: Look = {
-      baseColor: kd ? (kd.map((c) => linear(c) * (v['map_Kd'] ? 0.6 : 1)) as unknown as Vec3) : PLAIN.baseColor,
+      // Many programs write black beside an image, and mean the image.
+      baseColor: base && (!kd || kd.every((c) => c === 0)) ? [1, 1, 1] : kd ? (kd.map((c) => linear(c) * (colours && !base ? 0.6 : 1)) as unknown as Vec3) : PLAIN.baseColor,
       metallic: clamp(one('Pm') ?? 0),
       // The old shininess, as Blender and most others turn it into a roughness.
       roughness: clamp(one('Pr') ?? (ns === undefined ? 0.5 : 1 - Math.sqrt(Math.min(1000, Math.max(0, ns)) / 1000))),
     };
-    if (ke && ke.some((x) => x > 0) && !v['map_Ke']) look = { ...look, emission: ke.map((x) => Math.min(1e5, Math.max(0, x))) as unknown as Vec3 };
+    if (glow && !ke?.some((x) => x > 0)) look = { ...look, emission: [1, 1, 1] };
+    else if (ke && ke.some((x) => x > 0) && (glow || !maps['map_ke'])) look = { ...look, emission: ke.map((x) => Math.min(1e5, Math.max(0, x))) as unknown as Vec3 };
     if (ni !== undefined && ni > 1 && ni <= 3) look = { ...look, ior: ni };
-    if (clear < 0.6) { look = { ...look, metallic: 0, transmission: 1, thin: true, ior: look.ior ?? 1.5 }; out.sheets = true; }
-    if (out.looks.size < 10_000) out.looks.set(name, look);
+    if (glass) { look = { ...look, metallic: 0, transmission: 1, thin: true, ior: look.ior ?? 1.5 }; out.sheets = true; }
+    if (base || glow || normal) look = { ...look, maps: { ...(base ? { base } : {}), ...(normal ? { normal } : {}), ...(glow ? { emission: glow } : {}), ...(base && maps['map_d'] && mapIn(maps['map_d']).file === colours!.file && b.shelf.images[base.image].alpha ? { cutoff: 0.5 } : {}) } };
+    out.looks.set(name, look); if (look.maps) out.lay.set(name, lay);
   };
   for (const [key, ...rest] of lines(bytes)) {
-    if (key === 'newmtl') { done(); name = rest.join(' '); v = {}; continue; }
-    if (/^(map_|bump$|disp$|norm$|refl$|decal$)/i.test(key)) out.textures++;
+    if (key === 'newmtl') { done(); name = rest.join(' '); v = {}; maps = {}; continue; }
+    if (/^(map_|bump$|disp$|norm$|refl$|decal$)/i.test(key)) maps[key.toLowerCase()] = rest;
     if (/^[A-Za-z_]{1,8}$/.test(key)) v[key] = rest.map(Number);
   }
   done();
 }
 
 export function readObj(b: ModelBuilder, main: Uint8Array, beside: ReadonlyMap<string, Uint8Array>): void {
-  const library: Library = { looks: new Map(), textures: 0, sheets: false };
-  for (const [name, bytes] of beside) if (name.endsWith('.mtl')) readMtl(bytes, library);
-  const v: number[] = [], vn: number[] = [];
-  interface Group { readonly smooth: number[]; readonly directions: number[]; readonly flat: number[] }
+  const library: Library = { looks: new Map(), lay: new Map(), sheets: false };
+  const v: number[] = [], vn: number[] = [], vt: number[] = [];
+  interface Group { readonly smooth: number[]; readonly directions: number[]; readonly flat: number[]; /** Places on the images, and whether all corners have one. */ readonly smoothAt: number[]; readonly flatAt: number[]; placed: boolean }
   const groups = new Map<string, Group>();
-  const group = (name: string): Group => { let g = groups.get(name); if (!g) groups.set(name, (g = { smooth: [], directions: [], flat: [] })); return g; };
-  let now = '', missing = false, other = false, broken = 0;
+  const group = (name: string): Group => { let g = groups.get(name); if (!g) groups.set(name, (g = { smooth: [], directions: [], flat: [], smoothAt: [], flatAt: [], placed: true })); return g; };
+  const used = new Set<string>();
+  let now = '', other = false, broken = 0;
   const index = (word: string | undefined, length: number): number => {
     if (!word) return -1;
     const n = Number(word), i = n < 0 ? length + n : n - 1;
@@ -64,26 +93,34 @@ export function readObj(b: ModelBuilder, main: Uint8Array, beside: ReadonlyMap<s
   for (const [key, ...rest] of lines(main)) {
     if (key === 'v') { for (let k = 0; k < 3; k++) { const x = Number(rest[k]); if (rest[k] === undefined || !Number.isFinite(x)) throw damaged('a point has no place'); v.push(x); } if (v.length > MODEL_LIMITS.vertices * 6) throw damaged('it has more points than any model that fits'); }
     else if (key === 'vn') for (let k = 0; k < 3; k++) vn.push(Number(rest[k]));
-    else if (key === 'usemtl') { now = rest.join(' '); if (!library.looks.has(now)) missing = true; }
+    else if (key === 'vt') { const x = Number(rest[0]), y = Number(rest[1] ?? 0); vt.push(Number.isFinite(x) ? x : 0, Number.isFinite(y) ? y : 0); if (vt.length > MODEL_LIMITS.vertices * 4) throw damaged('it has more places on images than any model that fits'); }
+    else if (key === 'usemtl') { now = rest.join(' '); used.add(now); }
     else if (key === 'l' || key === 'p' || key === 'curv' || key === 'surf') other = true;
     else if (key === 'f') {
       if (rest.length < 3) { broken++; continue; }
       b.reserve(rest.length - 2);
-      const at = rest.map((w) => index(w.split('/')[0], v.length / 3)), nn = rest.map((w) => index(w.split('/')[2], vn.length / 3)), directed = nn.every((i) => i >= 0), g = group(now);
+      const at = rest.map((w) => index(w.split('/')[0], v.length / 3)), nn = rest.map((w) => index(w.split('/')[2], vn.length / 3)), tt = rest.map((w) => { const n = Number(w.split('/')[1] || NaN), i = n < 0 ? vt.length / 2 + n : n - 1; return Number.isInteger(i) && i >= 0 && i < vt.length / 2 ? i : -1; }), directed = nn.every((i) => i >= 0), g = group(now);
+      if (tt.some((i) => i < 0)) g.placed = false;
       for (const c of cut(v, at)) {
         const to = directed ? g.smooth : g.flat;
+        (directed ? g.smoothAt : g.flatAt).push(tt[c] < 0 ? 0 : vt[tt[c] * 2], tt[c] < 0 ? 0 : vt[tt[c] * 2 + 1]);
         to.push(v[at[c] * 3], v[at[c] * 3 + 1], v[at[c] * 3 + 2]);
         if (directed) g.directions.push(vn[nn[c] * 3], vn[nn[c] * 3 + 1], vn[nn[c] * 3 + 2]);
       }
     }
   }
+  for (const [name, bytes] of beside) if (name.endsWith('.mtl')) readMtl(b, bytes, library, beside, used);
+  const missing = [...used].some((name) => !library.looks.has(name));
   for (const [name, g] of groups) {
-    const look = library.looks.get(name) ?? PLAIN, title = plainName(name, 'plain');
-    if (g.smooth.length) b.add(title, look, new Float64Array(g.smooth), new Float32Array(g.directions), Uint32Array.from({ length: g.smooth.length / 3 }, (_, i) => i));
-    if (g.flat.length) b.addSoup(title, look, new Float64Array(g.flat), CREASE);
+    let look = library.looks.get(name) ?? PLAIN;
+    const title = plainName(name, 'plain'), [sx, sy, ox, oy] = library.lay.get(name) ?? [1, 1, 0, 0];
+    if (look.maps && !g.placed) { b.shelf.leave('flat', name); const { maps: _, ...plain } = look; look = plain; }
+    // Here v counts upwards.
+    const places = (list: readonly number[]): Float32Array | null => (look.maps ? Float32Array.from(list, (x, i) => (i % 2 ? 1 - (x * sy + oy) : x * sx + ox)) : null);
+    if (g.smooth.length) b.add(title, look, new Float64Array(g.smooth), new Float32Array(g.directions), Uint32Array.from({ length: g.smooth.length / 3 }, (_, i) => i), places(g.smoothAt));
+    if (g.flat.length) b.addSoup(title, look, new Float64Array(g.flat), CREASE, places(g.flatAt));
   }
   if (missing) b.notes.push(library.looks.size ? 'Some materials are not in the .mtl file, so those parts are plain grey.' : 'The materials of this model are in a .mtl file, which was not picked with it, so it is plain grey. Pick both files together to get its colours.');
-  if (library.textures) b.notes.push(`${count(library.textures, 'texture')} ${library.textures === 1 ? 'was' : 'were'} left out. The studio uses only the plain colours and values of the materials.`);
   if (library.sheets) b.notes.push('See-through materials became thin glass.');
   if (other) b.notes.push('Lines, single points and curved patches were left out, because only triangles and flat surfaces can be shown.');
   if (broken) b.notes.push(`${count(broken, 'surface')} with fewer than three corners ${broken === 1 ? 'was' : 'were'} left out.`);

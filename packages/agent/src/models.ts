@@ -16,12 +16,12 @@ export interface ModelList { readonly models: readonly ModelEntry[]; /** Files i
 const fail = (code: string, message: string, hint?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(hint ? { hint } : {}) });
 const hashOf = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex').slice(0, 12);
 const HOW = 'Use one with scene.edit: {"op":"add-node","value":{"id":"model","generator":"model.imported","params":{"model":"<id>","size":100}}}, then add {"node":"model","output":"scene"} to the output with set-output. Only the person can bring in another model, in the Library view of the studio window.';
-const LIMIT_MS = 60_000, END = '.model';
+const LIMIT_MS = 120_000, END = '.model';
 
 export class Models {
   /** The list of names comes on top of the files. */
   static readonly LIMIT = MODEL_LIMITS.bytes + (64 << 10);
-  static roomFor(bytes: number): void { if (bytes > Models.LIMIT) throw fail('model.size', `the files have ${Math.ceil(bytes / 2 ** 20)} MB, and the studio takes up to ${MODEL_LIMITS.bytes >> 20} MB`, 'export the model without textures, or with fewer triangles'); }
+  static roomFor(bytes: number): void { if (bytes > Models.LIMIT) throw fail('model.size', `the files have ${Math.ceil(bytes / 2 ** 20)} MB, and the studio takes up to ${MODEL_LIMITS.bytes >> 20} MB`, 'export the model with smaller images, or with fewer triangles'); }
   private readonly root: string;
   private readonly scenes: string;
   private readonly known = new Map<string, { at: number; info: ModelInfo }>();
