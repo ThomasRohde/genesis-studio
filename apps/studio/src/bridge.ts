@@ -1,6 +1,6 @@
 import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument, type SceneEdit } from '@genesis/sdk';
 import { applyEdit, checkLoop, validateDocument, type Engine, type History } from '@genesis/runtime';
-import { inspectCamera } from '@genesis/library';
+import { inspectCamera, inspectSight, objectsOf } from '@genesis/library';
 import type { CommandInput, PageRender, PageRenderResult, RpcResult } from '@genesis/agent';
 import type { Start } from '@genesis/agent/work';
 import { plainEdits } from '@genesis/agent/work-changes';
@@ -38,9 +38,9 @@ export interface StudioView {
   saved(document: SceneDocument, name: string, hash: string): void;
 }
 let libraries = 0;
-let inspect = inspectCamera;
+let inspect = inspectCamera, look = inspectSight;
 // Without this line, a change of the library reloads the whole studio window, and the person loses the undo history.
-if (import.meta.hot) import.meta.hot.accept('@genesis/library', (next) => { if (next) inspect = (next as unknown as typeof import('@genesis/library')).inspectCamera; });
+if (import.meta.hot) import.meta.hot.accept('@genesis/library', (next) => { if (next) ({ inspectCamera: inspect, inspectSight: look } = next as unknown as typeof import('@genesis/library')); });
 /** The library in this page was replaced. */
 export const libraryChanged = (): void => { libraries++; };
 const libraryStamp = (): number => performance.timeOrigin + libraries;
@@ -116,7 +116,12 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView)
     'camera.inspect': async ({ scene, shot, edits }: CommandInput<'camera.inspect'>) => { const doc = pick(scene, edits); return engine.exclusive(async () => {
       const cooked = await engine.cook(0, doc), d = cooked.document, shots = d.shots.filter((s) => !shot || s.id === shot);
       if (!shots.length) throw new GenesisError({ severity: 'error', code: 'shot.unknown', message: `there is no shot "${shot}"`, hint: `shots: ${d.shots.map((s) => s.id).join(', ')}` });
-      return Object.fromEntries(shots.map((s) => [s.id, inspect((t) => cooked.pose(s, t), s.start, s.end, d.fps, d.metresPerUnit, d.loop && d.shots.length === 1)]));
+      const sight = look(objectsOf(d, cooked.outputOf, (g) => engine.registry.resolve(g)), d.shots.map((s) => ({ id: s.id, start: s.start, end: s.end, pose: (t) => cooked.pose(s, t) })), d.fps, d.aspect ? d.aspect[0] / d.aspect[1] : 16 / 9, shots.map((s) => s.id));
+      return Object.fromEntries(shots.map((s) => {
+        const r = inspect((t) => cooked.pose(s, t), s.start, s.end, d.fps, d.metresPerUnit, d.loop && d.shots.length === 1), { shows, outside } = sight[s.id];
+        // What another shot shows, or what only comes and goes, may be meant. What nobody ever sees is worth a word.
+        return [s.id, { ...r, shows, outside, notes: [...outside.filter((o) => o.seenIn.length === 0 && !o.part).map((o) => o.says), ...r.notes] }];
+      }));
     }); },
     'generators.list': ({ category }: CommandInput<'generators.list'>) => engine.registry.list().filter((g) => !category || g.category === category).map((g) => ({ id: g.id, version: g.version, category: g.category, title: g.title, summary: g.summary, temporal: g.temporal })),
     'generators.describe': ({ id }: CommandInput<'generators.describe'>) => engine.registry.describe(engine.registry.resolve(id)),

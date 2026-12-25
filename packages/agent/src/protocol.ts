@@ -71,7 +71,7 @@ export const commands = {
   'scene.history': { on: 'page', about: 'Who changed what, newest last.', input: z.object({}) },
   'scene.validate': { on: 'page', about: 'Checks structure, parameters, loop closure and GPU errors.', input: z.object({ scene: z.string().optional() }) },
   'scene.inspect': { on: 'page', about: 'Instance sets, triangle counts, lights, cook times and memory of a scene.', input: z.object({ scene: z.string().optional() }) },
-  'camera.inspect': { on: 'page', about: 'How the cameras of a scene feel, without a render: speed across the picture, jolts, the range that is sharp, focal lengths. One report per shot.', input: z.object({ scene: z.string().optional(), shot: z.string().optional(), edits: picture.edits }) },
+  'camera.inspect': { on: 'page', about: 'What the cameras of a scene show and how they feel, without a render. It names the objects in the picture and those outside or almost outside, with the side, the distance, the times and a place where they would be seen, so ask it after you have placed something. Also speed across the picture, jolts, the range that is sharp, focal lengths. One report per shot.', input: z.object({ scene: z.string().optional(), shot: z.string().optional(), edits: picture.edits }) },
   'scene.save': { on: 'host', about: 'Saves the open scene as JSON under scenes/saved. An earlier file of that name is kept as a version.', input: z.object({ name: z.string().regex(/^[a-z0-9-]+$/) }) },
   'project.list': { on: 'host', about: 'Saved scenes, newest first, with the number of earlier versions.', input: z.object({}) },
   'project.save': {

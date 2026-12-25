@@ -74,6 +74,7 @@ A camera is a node like any other: a pure function of time that returns a pose. 
 
 - `camera.move` travels in shares of the focus distance, so a move works at every scale. A move in a loop needs `after: return`.
 - `camera.inspect --scene <name>` tells how a camera feels without a render: speed in frame widths per second, jolts, the seam of the loop, and the range that is sharp.
+- It also says what a shot shows. `shows` lists the objects that are in the picture all the time, and `outside` those that leave it or never enter: side, distance in frame widths and scene units, times to the frame, the place of the object (`at`) and a place at the same distance that is seen (`middle`). An object that no shot shows is also a note. A single part that no shot shows is listed as `part`, without a note, because it may stand there on purpose. `--edits` tries a place before the scene changes. Lighting rigs, and whatever surrounds the camera, are left out. The check measures outlines, so it does not know when one object hides another. The height of the picture follows from `aspect`, or 16:9.
 - The preview has no depth of field and does not draw implicit surfaces. Check a rack focus with a few path-traced samples.
 
 ## Agents
