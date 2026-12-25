@@ -16,7 +16,7 @@ State on 2026-12-25. "Score" is the average without performance from an independ
 
 | Scene | State | Last score | Next |
 |---|---|---|---|
-| Perpetual Machine | Second version ready, its film is rendering | 7.2, for the draft | Thomas |
+| Perpetual Machine | Film of the second version finished | 7.2, for the draft | Thomas |
 | Infinite Cathedral | Film finished | 7.1, for the fourth version | Thomas |
 | Emergence | Film finished, chosen by Thomas | 6.5, for the first film | Version with sound |
 | The Light Laboratory | Fifth version ready | 5.9, for the fourth | Final film |
