@@ -26,6 +26,22 @@ export interface CookedScene {
 interface Entry { steps: number; signals: string; history: string; drawn: string; upstream: readonly string[]; key: string; result: CookResult<never>; scope: Scope; live: { params: Record<string, ParamValue>; doc: SceneDocument }; notes: Diagnostic[] }
 
 /**
+ * Leaves out what is switched off. A node that changes the scene of another passes that scene on as it is, and anything else shows nothing,
+ * also through the nodes that change it.
+ */
+function switchedOff(doc: SceneDocument, registry: GeneratorRegistry): SceneDocument {
+  if (!doc.nodes.some((n) => n.enabled === false)) return doc;
+  const node = (id: string): SceneNode => doc.nodes.find((n) => n.id === id)!;
+  const from = (n: SceneNode): string | undefined => { const g = registry.resolve(n.generator); return Object.keys(g.inputs).find((k) => g.inputs[k].type === 'scene' && !g.inputs[k].many && n.inputs?.[k]); };
+  const past = (r: NodeRef): NodeRef => { const n = node(r.node), k = n.enabled === false ? from(n) : undefined; return k ? past(n.inputs![k] as NodeRef) : r; };
+  const shows = (r: NodeRef): boolean => { const n = node(r.node), k = from(n); return n.enabled !== false && (!k || shows(past(n.inputs![k] as NodeRef))); };
+  return {
+    ...doc, output: doc.output.map(past).filter(shows),
+    nodes: doc.nodes.map((n) => { const k = from(n); return k ? { ...n, inputs: { ...n.inputs, [k]: past(n.inputs![k] as NodeRef) } } : n; }),
+  };
+}
+
+/**
  * Pull-based evaluation with content-addressed caching. A node cooks again only when its generator version, cooked
  * parameters, seed or upstream content changes. Live parameters flow through signals and never cause a cook.
  */
@@ -37,9 +53,10 @@ export class Cooker {
 
   constructor(registry: GeneratorRegistry, device: GPUDevice | null = null) { this.registry = registry; this.device = device; }
 
-  async cook(doc: SceneDocument, time = 0): Promise<CookedScene> {
-    const issues = validateDocument(doc, this.registry);
+  async cook(document: SceneDocument, time = 0): Promise<CookedScene> {
+    const issues = validateDocument(document, this.registry);
     if (issues.some((d) => d.severity === 'error')) throw new GenesisError(issues);
+    const doc = switchedOff(document, this.registry);
     const reports: NodeReport[] = [], diagnostics: Diagnostic[] = [...issues];
     const needed = reachable(doc);
     const next = new Map<string, Entry>();
@@ -77,15 +94,14 @@ export class Cooker {
     for (const [id, entry] of this.cache) if (next.get(id) !== entry) entry.scope.dispose();
     this.cache = next;
 
-    const outputs = doc.output.filter((r) => doc.nodes.find((n) => n.id === r.node)?.enabled !== false);
-    const mergedKey = outputs.map((r) => `${keys.get(r.node)}.${r.output}`).join('|');
+    const outputs = doc.output, mergedKey = outputs.map((r) => `${keys.get(r.node)}.${r.output}`).join('|');
     // Keeps object identity for unchanged content, so that renderers skip the upload.
     if (this.merged?.key !== mergedKey) this.merged = { key: mergedKey, scene: mergeScenes(...outputs.map((r) => this.value(next, r) as SceneValue)) };
     const scene = this.merged.scene;
     const value = (r: NodeRef): unknown => this.value(next, r);
-    const { name: _n, title: _t, description: _d, ...visible } = doc;
+    const { name: _n, title: _t, description: _d, ...visible } = document;
     return {
-      document: doc, scene, nodes: reports, diagnostics, revision: contentHash([mergedKey, visible]),
+      document, scene, nodes: reports, diagnostics, revision: contentHash([mergedKey, visible]),
       shotAt: (t) => doc.shots.find((s) => t >= s.start && t < s.end) ?? doc.shots[doc.shots.length - 1],
       pose: (shot, t) => (value(shot.camera) as CameraValue).sample(t),
       outputOf: value,
