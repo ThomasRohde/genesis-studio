@@ -125,4 +125,4 @@ export interface PageRender { scene?: string | undefined; /** Used instead of a 
 export interface PageRenderResult { ms: number; samples: number; note?: string; variedParams?: Record<string, Record<string, unknown>> }
 
 export type { WebPage } from './web-commands.ts';
-export type RpcResult = { readonly ok: true; readonly result: unknown } | { readonly ok: false; readonly diagnostics: readonly { severity: string; code: string; message: string; path?: string; hint?: string }[] };
+export type RpcResult = { readonly ok: true; readonly result: unknown } | { readonly ok: false; readonly diagnostics: readonly { severity: string; code: string; message: string; path?: string; hint?: string; details?: string }[] };

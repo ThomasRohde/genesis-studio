@@ -1,4 +1,4 @@
-import { toDiagnostics } from '@genesis/sdk';
+import { toDiagnostics, type Diagnostic } from '@genesis/sdk';
 
 /** What a person reads when the studio cannot draw: what is the matter, and what they can do about it. */
 export interface Cannot { readonly title: string; readonly why: string; readonly help: readonly string[] }
@@ -18,6 +18,12 @@ export function whyNot(error: unknown, { desktop, secure }: Around): Cannot {
     case 'gpu.no-device': return { title: 'The graphics card did not start', why: `It was found, but it refused to work: ${d.message}`, help: ['Close other programs that use the graphics card, such as games, and start the studio again.', DRIVER] };
     default: return { title: 'The studio did not start', why: d.message, help: ['Load the window again. If it still does not start, the console of this window says more.'] };
   }
+}
+
+/** What a problem over the picture says first. Nobody planned the errors with the code "internal", so their own words need some around them. */
+export function problemSays(p: Pick<Diagnostic, 'code' | 'message'>): string {
+  if (p.code !== 'internal') return p.message;
+  return /Instance (reference no longer exists|dropped)|device (is|was) (lost|destroyed)/i.test(p.message) ? 'The graphics card stopped. The studio starts again by itself.' : `Something in the studio did not work: ${p.message}`;
 }
 
 /** Words for a card that stopped again and again. Loading the page once more would only repeat it. */

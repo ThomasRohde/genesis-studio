@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { GenesisError } from '@genesis/sdk';
-import { cardSays, stops, whyNot } from '../src/cannot.ts';
+import { GenesisError, toDiagnostics } from '@genesis/sdk';
+import { cardSays, problemSays, stops, whyNot } from '../src/cannot.ts';
 
 const error = (code: string): GenesisError => new GenesisError({ severity: 'error', code, message: 'x' }), all = (c: ReturnType<typeof whyNot>): string => [c.title, c.why, ...c.help].join(' ');
 
@@ -21,4 +21,17 @@ describe('what the studio says when it cannot draw', () => {
     for (const odd of ['{', '{"a":1}', '["x",null,9e99]']) expect(stops(odd, 1000)).toEqual({ kept: '[1000]', enough: false });
   });
   it('tells missing memory from other refusals', () => { expect(cardSays('Out of memory')).toContain('no memory left'); expect(cardSays('Binding 3 is wrong\nmore')).toContain('It says: Binding 3 is wrong'); });
+});
+
+describe('an error that nobody planned', () => {
+  it('is one line for a person and everything for an agent', () => {
+    const e = new TypeError('x is not a function\nand more'), [d] = toDiagnostics(e);
+    expect(d).toMatchObject({ code: 'internal', message: 'x is not a function' }); expect(d.details).toContain('and more'); expect(d.details).toMatch(/at .*cannot\.test\.ts/);
+    expect(problemSays(d)).toBe('Something in the studio did not work: x is not a function');
+    expect(toDiagnostics('short')).toEqual([{ severity: 'error', code: 'internal', message: 'short' }]); expect(toDiagnostics(new Error(''))[0].message).toBe('Error');
+  });
+  it('says in words that the card stopped, and leaves planned errors as they are', () => {
+    expect(problemSays({ code: 'internal', message: 'A valid external Instance reference no longer exists.' })).toMatch(/^The graphics card stopped/);
+    expect(problemSays({ code: 'cook.failed', message: 'no teeth' })).toBe('no teeth');
+  });
 });

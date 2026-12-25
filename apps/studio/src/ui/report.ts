@@ -19,7 +19,7 @@ export class WindowLog {
     return { said: this.lines.filter((l) => l.n > at.n).slice(-TELLS).map((l) => l.text), problems: now === at.problems ? [] : problems.map(brief) };
   }
 }
-const brief = (d: Diagnostic): WindowReport['problems'][number] => ({ severity: d.severity, code: d.code, message: d.message, ...(d.path ? { path: d.path } : {}), ...(d.hint ? { hint: d.hint } : {}) });
+const brief = (d: Diagnostic): WindowReport['problems'][number] => ({ severity: d.severity, code: d.code, message: d.message, ...(d.path ? { path: d.path } : {}), ...(d.hint ? { hint: d.hint } : {}), ...(d.details ? { details: d.details } : {}) });
 
 /** Notices when a change makes a playing scene slower. The rate needs a moment to settle after each change. */
 const SETTLE_MS = 2500, STEADY_MS = 1000;

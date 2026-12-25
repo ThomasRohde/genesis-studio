@@ -28,7 +28,7 @@ nameAgent(`mcp-${randomBytes(3).toString('hex')}`);
 
 async function run(command: CommandName, input: unknown): Promise<CallToolResult> {
   const reply = await call(await connect(!started), command, input);
-  if (!reply.ok) return { isError: true, content: [{ type: 'text', text: reply.diagnostics.map((d) => `${d.severity} [${d.code}]${d.path ? ` ${d.path}:` : ''} ${d.message}${d.hint ? `\nhint: ${d.hint}` : ''}`).join('\n') }] };
+  if (!reply.ok) return { isError: true, content: [{ type: 'text', text: reply.diagnostics.map((d) => `${d.severity} [${d.code}]${d.path ? ` ${d.path}:` : ''} ${d.message}${d.hint ? `\nhint: ${d.hint}` : ''}${d.details ? `\n${d.details}` : ''}`).join('\n') }] };
   const result = reply.result, look = (result as { look?: string } | null)?.look;
   const text = { type: 'text' as const, text: JSON.stringify(result, null, 2) };
   const structured = result !== null && typeof result === 'object' && !Array.isArray(result) ? { structuredContent: result as Record<string, unknown> } : {};

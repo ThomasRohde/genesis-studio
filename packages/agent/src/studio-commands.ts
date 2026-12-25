@@ -31,7 +31,7 @@ export interface WindowReport {
   /** Null while the picture is closed or behind another tab. */
   readonly picture: { readonly look: string; readonly kind: 'preview' | 'traced' | 'value'; readonly samples: number; readonly width: number; readonly height: number; /** Part of the full resolution, which falls while a heavy scene plays. */ readonly share: number; readonly leavesOut?: string; readonly draft?: true; readonly before?: true } | null;
   readonly speed: { /** Pictures per second, while the scene plays. */ readonly rate: number | null; readonly wanted: number; readonly msPerPicture: number };
-  readonly problems: readonly { readonly severity: string; readonly code: string; readonly message: string; readonly path?: string; readonly hint?: string }[];
+  readonly problems: readonly { readonly severity: string; readonly code: string; readonly message: string; readonly path?: string; readonly hint?: string; readonly details?: string }[];
   readonly message: string | null;
   /** Files in the editor with changes that are not saved. Never their text. */
   readonly unsavedFiles: number;

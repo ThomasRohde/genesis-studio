@@ -44,5 +44,5 @@ try {
     if (job.state !== 'done') process.exitCode = 1; // a script must not take half a film for a whole one
   }
   if (r.ok) show(r.result);
-  else { for (const d of r.diagnostics) console.error(`${d.severity} [${d.code}]${d.path ? ` ${d.path}:` : ''} ${d.message}${d.hint ? `\n  hint: ${d.hint}` : ''}`); process.exitCode = 1; }
+  else { for (const d of r.diagnostics) console.error(`${d.severity} [${d.code}]${d.path ? ` ${d.path}:` : ''} ${d.message}${d.hint ? `\n  hint: ${d.hint}` : ''}${d.details ? `\n${d.details}` : ''}`); process.exitCode = 1; }
 } catch (e) { console.error(e instanceof Error ? e.message : e); process.exitCode = 1; }

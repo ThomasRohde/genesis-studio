@@ -7,6 +7,7 @@ import { notInPreview } from '@genesis/render';
 import type { Session } from './session.ts';
 import { tidy } from '../code/graph.ts';
 import { FirstStep } from './ask.tsx';
+import { problemSays } from '../cannot.ts';
 import { onPictureBack } from './living.tsx';
 import { besides, carry, grainOf, handlesOf, labelFor, markOf, moveTo, spotOf, startOf, type Handle, type Way } from './handles.ts';
 import { dolly, fly, look, orbit, poseOf } from './view.ts';
@@ -169,6 +170,6 @@ export function Stage({ session }: { session: Session }): JSX.Element {
     <p class="readout"><span ref={read} /><span>{handles && !s.playing ? 'Drag a handle along the ground, Shift to raise it' : s.free ? 'Drag to orbit, right button to turn, Shift to slide, W A S D to fly' : s.orbit ? 'Drag to orbit, Shift to raise, wheel to move closer' : 'Drag to look around'}</span></p>
     {s.waiting && s.problems.length === 0 && <p class="waiting" role="status">Preparing the picture. A large scene takes a few seconds the first time.</p>}
     {s.presenting && <Notice session={s} />}
-    {s.problems.length > 0 && <div class="problems" role="alert">{s.problems.map((p, i) => <p key={i} class={p.severity}><b>{p.message}</b>{p.path && <code>{p.path}</code>}{p.hint && <span>{p.hint}</span>}</p>)}</div>}
+    {s.problems.length > 0 && <div class="problems" role="alert">{s.problems.map((p, i) => <div key={i} class={p.severity}><b>{problemSays(p)}</b>{p.path && <code>{p.path}</code>}{p.hint && <span>{p.hint}</span>}{p.details && <details><summary>Details</summary><pre>{p.details}</pre></details>}</div>)}</div>}
   </main>;
 }
