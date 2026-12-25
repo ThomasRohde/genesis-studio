@@ -12,8 +12,10 @@ import cathedralTrack from '../../../scenes/sound/infinite-cathedral/index.ts';
 import { audible } from '../../agent/src/sound-worker.ts';
 import world from '../../../scenes/world-engine.scene.ts';
 import worldTrack from '../../../scenes/sound/world-engine/index.ts';
+import emergence from '../../../scenes/emergence.scene.ts';
+import emergenceTrack from '../../../scenes/sound/emergence/index.ts';
 
-describe.each([['Perpetual Machine', scene, track], ['Perfect Order', order, orderTrack], ['Infinite Cathedral', cathedral, cathedralTrack], ['World Engine', world, worldTrack]] as const)('the sound of %s', (_, scene, track) => {
+describe.each([['Perpetual Machine', scene, track], ['Perfect Order', order, orderTrack], ['Infinite Cathedral', cathedral, cathedralTrack], ['World Engine', world, worldTrack], ['Emergence', emergence, emergenceTrack]] as const)('the sound of %s', (_, scene, track) => {
   it('comes from events of the scene, and stays below full scale', async () => {
     const stage = stageOf(await new Cooker(createLibrary()).cook(audible(scene, createLibrary())), scene), t0 = performance.now(), plan = planOf(track, stage), t1 = performance.now();
     const voices = new Map(plan.voices.map((v) => [v.id, renderVoice(v, plan)])), t2 = performance.now(), all = mixDown(plan, voices), t3 = performance.now();

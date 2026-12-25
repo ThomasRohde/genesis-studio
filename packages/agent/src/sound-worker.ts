@@ -1,5 +1,5 @@
 import { mixDown, measure, networkOf, partsOf, planOf, renderVoice, encodeWav, stageOf, type Measured, type Network, type Plan, type Soundtrack } from '@genesis/sound';
-import { createLibrary } from '@genesis/library';
+import { createLibrary, VOICES } from '@genesis/library';
 import { Cooker } from '@genesis/runtime';
 import { GenesisError, refsOf, toDiagnostics, type EventStream, type GeneratorRegistry, type NodeRef, type SceneDocument } from '@genesis/sdk';
 
@@ -19,8 +19,12 @@ export interface SoundJob {
 }
 export interface SoundReport { readonly network?: Network; readonly plan: Plan; readonly mix: Measured; readonly sounds: Readonly<Record<string, Measured>> }
 
-/** Only the mechanisms that report events, the cameras, and what they need. Nothing else of the picture is made. */
-export function audible(doc: SceneDocument, registry: GeneratorRegistry): SceneDocument {
+/**
+ * Only the mechanisms that report events, the cameras, and what they need. Nothing else of the picture is made.
+ * A simulation needs the graphics card, so a generator that knows its events without one takes its place.
+ */
+export function audible(scene: SceneDocument, registry: GeneratorRegistry): SceneDocument {
+  const doc: SceneDocument = { ...scene, nodes: scene.nodes.map((n) => { const [id, major] = n.generator.split('@'), voice = VOICES[id]; return voice ? { ...n, generator: major ? `${voice}@${major}` : voice } : n; }) };
   const speaks = doc.nodes.filter((n) => n.enabled !== false && Object.values(registry.resolve(n.generator).outputs).some((o) => o.type === 'events')), keep = new Set<string>();
   const add = (id: string): void => { if (keep.has(id)) return; keep.add(id); const n = doc.nodes.find((x) => x.id === id); if (n) for (const r of refsOf(n)) add(r.node); };
   for (const n of speaks) add(n.id);

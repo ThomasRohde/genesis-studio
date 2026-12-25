@@ -102,6 +102,8 @@ function room(dry: Stereo, decay: number, amount: number, loop: boolean): Stereo
   return wet;
 }
 
+/** Seconds in which a film that does not loop becomes silent. */
+const END = 0.3;
 /** All sounds with their levels, the room and the level of the mix. `only` leaves one of them. */
 export function mixDown(plan: Plan, voices: ReadonlyMap<string, Stereo>, only: string | null = null): Stereo {
   const out = stereo(lengthOf(plan));
@@ -112,6 +114,8 @@ export function mixDown(plan: Plan, voices: ReadonlyMap<string, Stereo>, only: s
   }
   const wet = room(out, plan.room.decay, plan.room.amount, plan.loop);
   for (let i = 0; i < out.left.length; i++) { out.left[i] = (out.left[i] + wet.left[i]) * plan.level; out.right[i] = (out.right[i] + wet.right[i]) * plan.level; }
+  // A film that does not loop stops while something still rings. The last moment goes to silence, so that it does not end in a click.
+  if (!plan.loop) for (let i = 0, n = Math.min(out.left.length, Math.round(END * RATE)); i < n; i++) { const k = out.left.length - 1 - i, g = 0.5 - 0.5 * Math.cos((Math.PI * i) / n); out.left[k] *= g; out.right[k] *= g; }
   return out;
 }
 export const renderPlan = (plan: Plan, only: string | null = null): Stereo => mixDown(plan, new Map(plan.voices.filter((v) => only === null || v.id === only).map((v) => [v.id, renderVoice(v, plan)])), only);

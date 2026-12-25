@@ -15,7 +15,7 @@ import { spectrumEngine } from './optics/engine.ts';
 import { opticsLight } from './optics/light.ts';
 import { perfectOrder } from './order/ensemble.ts';
 import { daylightStudio } from './order/daylight.ts';
-import { simulationGenerators } from '@genesis/simulation';
+import { simulationGenerators, VOICES } from '@genesis/simulation';
 import { worldGenerators } from './world/index.ts';
 
 export * from './surface/finishes.ts';
@@ -25,7 +25,7 @@ export * from './camera/index.ts';
 export * from './mechanics/wave-cam.ts';
 export { waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, rayToStone, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera, spectrumEngine, opticsLight };
 
-export { perfectOrder, daylightStudio };
+export { perfectOrder, daylightStudio, VOICES };
 
 export const generators: readonly AnyGenerator[] = [waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, rayToStone, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera, framing, move, rackFocus, handheld, blendCameras, pathCamera, spectrumEngine, opticsLight];
 const orderGenerators: readonly AnyGenerator[] = [perfectOrder, daylightStudio];
