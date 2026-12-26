@@ -30,6 +30,12 @@ describe('one visible editing clock', () => {
     expect(editing({ ...wide, active: 'sequence' })).toBe('film');
     expect(editing({ ...room('cut', 'picture', 'sequence'), active: 'monitor' })).toBe('picture');
   });
+  it('follows a scene editor in front of a visible monitor', () => {
+    for (const active of ['settings', 'film', 'scene', 'curves', 'history'] as const) {
+      expect(editing({ ...room('cut', 'monitor', active), active })).toBe('picture');
+    }
+    expect(editing({ ...room('sound', 'network', 'renders'), active: 'network' })).toBe('score');
+  });
   it('leaves a player, a maximised panel and an unrelated layout alone', () => {
     expect(editing(room('cut', 'renders', 'sequence', 'mixer'))).toBe('renders');
     expect(onFilm(room('cut', 'renders', 'sequence'))).toBe(false);

@@ -14,7 +14,7 @@ export const LAYOUTS = { picture: 'Picture', cut: 'Film', code: 'Code', sketch: 
 export type LayoutName = keyof typeof LAYOUTS;
 
 /** What the workspace does for the rest of the studio. */
-export interface Dock { /** For an agent: opens a view and takes neither the keyboard nor a view that the person made large. */ bring?(v: ViewName): boolean; show(v: ViewName): void; close(v: ViewName): void; use(l: LayoutName): void; reset(): void; count(v: ViewName, n: number): void }
+export interface Dock { /** For an agent: opens a view and takes neither the keyboard nor a view that the person made large. */ bring?(v: ViewName): boolean; cover?(v: ViewName): void; show(v: ViewName): void; close(v: ViewName): void; use(l: LayoutName): void; reset(): void; count(v: ViewName, n: number): void }
 
 /** Which panels are there. The session reads it, and the workspace keeps it up to date. */
 export class Views {
@@ -26,12 +26,14 @@ export class Views {
   layout: LayoutName = 'picture';
   private dock: Dock | null = null;
   private pending: LayoutName | null = null;
-  private waiting: ViewName[] = [];
+  private waiting: ((dock: Dock) => void)[] = [];
   private readonly changed: () => void;
 
   constructor(changed: () => void) { this.changed = changed; }
   /** Brings a view to the front, and opens it when it is closed. Before the workspace is there, it waits. */
-  show(v: ViewName): void { if (this.dock) this.dock.show(v); else this.waiting.push(v); }
+  show(v: ViewName): void { if (this.dock) this.dock.show(v); else this.waiting.push((d) => d.show(v)); }
+  /** Let a sibling take its place, including when restoring a saved layout. */
+  cover(v: ViewName): void { if (this.dock) this.dock.cover?.(v); else this.waiting.push((d) => d.cover?.(v)); }
   /** Opens a view without disturbing the person. `large` means that they made one view fill the window. */
   bring(v: ViewName): 'shown' | 'large' | 'closed' { return !this.dock?.bring ? 'closed' : this.dock.bring(v) ? 'shown' : 'large'; }
   close(v: ViewName): void { this.dock?.close(v); }
@@ -44,7 +46,7 @@ export class Views {
     this.dock = dock;
     if (this.pending) dock.use(this.pending);
     this.pending = null;
-    for (const view of this.waiting) dock.show(view);
+    for (const act of this.waiting) act(dock);
     this.waiting = [];
     return () => { this.dock = null; };
   }

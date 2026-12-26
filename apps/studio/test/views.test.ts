@@ -25,3 +25,9 @@ test('opening a film on the start page remembers the layout as well as the tab',
   const leave = v.attach(dock(seen)); leave(); v.attach(dock(seen));
   expect(seen).toEqual(['use cut', 'show production']);
 });
+test('a saved mixer yields to the cut after the layout has been restored', () => {
+  const v = new Views(() => undefined), seen: string[] = [];
+  v.use('cut'); v.cover('mixer'); v.show('monitor'); v.show('sequence');
+  const leave = v.attach({ ...dock(seen), cover: (p) => seen.push(`cover ${p}`) }); leave(); v.attach(dock(seen));
+  expect(seen).toEqual(['use cut', 'cover mixer', 'show monitor', 'show sequence']);
+});

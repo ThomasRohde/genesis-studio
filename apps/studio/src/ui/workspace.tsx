@@ -155,6 +155,14 @@ export function Workspace({ session: s, onWindow }: { session: Session; onWindow
       if (api.hasMaximizedGroup() && !p.api.isMaximized()) api.exitMaximizedGroup();
       p.api.setActive(); p.api.getWindow().focus();
     };
+    const cover = (v: ViewName): void => {
+      const current = api.getPanel(v);
+      if (!current?.api.isVisible) return;
+      const group = api.groups.find((g) => g.panels.some((p) => p.id === v));
+      const other = group?.panels.find((p) => p.id !== v);
+      if (other) other.api.setActive();
+      else current.api.close();
+    };
     const gone = api.onDidRemovePanel(() => changed());
     // The company of a panel is where it comes back to.
     const company = api.onWillMutateLayout(() => { for (const g of api.groups) { const names = g.panels.map((p) => p.id as ViewName); for (const n of names) if (names.length > 1) memory.friends[n] = names.filter((x) => x !== n); } });
@@ -163,7 +171,7 @@ export function Workspace({ session: s, onWindow }: { session: Session; onWindow
     const failed = api.onDidOpenPopoutWindowFail(() => s.tell({ stays: true, text: 'The browser did not open a second window. Allow pop-ups for this page to move a view out.' }));
     const layout = api.onDidLayoutChange(changed), active = api.onDidActivePanelChange(changed);
     open(memory.now in LAYOUTS ? memory.now : 'picture');
-    const detach = s.views.attach({ show, bring, close: (v) => { api.getPanel(v)?.api.close(); }, use: (l) => { save(); open(l); }, reset, count: (v, n) => { counts.set(v, n); name(v); } });
+    const detach = s.views.attach({ show, bring, cover, close: (v) => { api.getPanel(v)?.api.close(); }, use: (l) => { save(); open(l); }, reset, count: (v, n) => { counts.set(v, n); name(v); } });
     const leave = (): void => { if (timer) save(); };
     addEventListener('pagehide', leave);
     return () => { removeEventListener('pagehide', leave); leave(); detach(); for (const d of [gone, company, out, back, failed, layout, active]) d.dispose(); for (const f of windows.values()) f(); api.dispose(); };

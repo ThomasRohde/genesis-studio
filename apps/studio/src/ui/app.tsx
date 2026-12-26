@@ -1,6 +1,6 @@
 import { ownerOf } from '@genesis/agent/film-keys';
 import { cutting } from './cut.ts';
-import { editing, filmKeys, onFilm, showFilm } from './editing.ts';
+import { editing, filmKeys, noHistory, onFilm, showFilm } from './editing.ts';
 import { direction } from './direction.ts';
 import { AgentLamp } from './agent-lamp.tsx';
 import { Bringing } from './bring.tsx';
@@ -42,8 +42,8 @@ export function App({ session }: Props): JSX.Element {
       }
       if ((e.target as HTMLElement).closest('.cut-editor, .cut-screen, [role=menu], [role=menubar]')) return;
       if (film) { filmKeys(cutting(s), e); return; }
-      if (!s.presenting && (editing(s.views) === 'renders' || onFilm(s.views))) return;
-      if (e.key === ' ' && (e.target as HTMLElement).closest('button,summary,a,input')) return;
+      if (!s.presenting && noHistory(s.views, !!d.film)) return;
+      if (e.key === ' ' && (e.target as HTMLElement).closest('button,summary,a,input:not([type=range])')) return;
       const field = (e.target as HTMLElement).matches('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable], [contenteditable] *, .monaco-editor *');
       if (field || (e.target as HTMLElement).closest('dialog')) return;
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
@@ -106,6 +106,7 @@ function Bar({ session: s, onExport, onStart, ask, leave }: Props & { onExport: 
     s.set({ playing: false });
     if (to === 'renders') { v.show('renders'); return; }
     if (to !== v.layout) v.use(to);
+    if (to === 'sound' && v.shown.has('renders')) v.show('picture');
     v.show(to === 'picture' ? 'picture' : 'network');
   };
   return <header class="bar">

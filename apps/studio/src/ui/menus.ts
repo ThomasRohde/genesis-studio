@@ -1,5 +1,5 @@
 import type { Direction } from './direction.ts';
-import { history } from './editing.ts';
+import { history, noHistory } from './editing.ts';
 import { bringing } from './bring-desk.ts';
 import type { Ask } from './projects.tsx';
 import type { Session } from './session.ts';
@@ -76,6 +76,7 @@ export function menusOf(s: Session, { app, text, ask, save, start, leave, pickFi
     ] },
     { id: 'edit', name: 'Edit', letter: 'e', groups: [{ items: text
       ? [{ name: 'Undo', keys: 'Ctrl+Z', note: 'typing', run: () => text.undo() }, { name: 'Redo', keys: 'Ctrl+Y', note: 'typing', run: () => text.redo() }]
+      : noHistory(views, !!film) ? ['Undo', 'Redo'].map((name) => ({ name, off: true, run: () => undefined }))
       : production && film ? (['undo', 'redo'] as const).map((op) => ({
           name: op === 'undo' ? 'Undo' : 'Redo', keys: op === 'undo' ? 'Ctrl+Z' : 'Ctrl+Y', note: film[op] ?? 'Film',
           off: !film[op] || production.pending || !!production.busy, run: () => history(production, op),

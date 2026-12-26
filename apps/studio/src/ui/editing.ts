@@ -8,7 +8,8 @@ type Desk = Pick<Views, 'layout' | 'shown'> & Partial<Pick<Views, 'active'>>;
 export function editing({ layout, shown, active }: Desk) {
   if (active && shown.has(active)) {
     if (active === 'renders') return 'renders';
-    if (active === 'picture' && layout === 'cut') return 'picture';
+    if (layout === 'cut' && ['picture', 'scene', 'settings', 'history', 'film', 'curves', 'library', 'variations'].includes(active)) return 'picture';
+    if (layout === 'sound' && (active === 'network' || active === 'score')) return 'score';
     if (active === 'mixer') return 'mix';
     if (active === 'monitor' || active === 'sequence') return shown.has('mixer') ? 'mix' : 'film';
   }
@@ -27,6 +28,10 @@ export function onFilm(views: Desk): boolean {
   return role === 'mix' || role === 'film';
 }
 
+export function noHistory(v: Desk, hasFilm: boolean): boolean {
+  return editing(v) === 'renders' || (!hasFilm && onFilm(v));
+}
+
 /** The layout survives the trip through a camera or a score. Bringing back the cut never opens another scene. */
 export function showFilm(d: Direction, mix = false): void {
   const { s, film } = d, v = s.views;
@@ -34,6 +39,7 @@ export function showFilm(d: Direction, mix = false): void {
   if (v.layout !== 'cut') v.use('cut');
   // A saved layout can have one or three columns regardless of today's window size.
   // Show the background tabs first. The last choice in each group stays visible.
+  if (!mix || !film) v.cover('mixer');
   if (!film) { v.show('monitor'); v.show('production'); return; }
   if (mix) {
     v.show('sequence');
@@ -41,7 +47,6 @@ export function showFilm(d: Direction, mix = false): void {
     v.show('mixer');
     return;
   }
-  if (v.shown.has('mixer') && v.open.has('agent')) v.show('agent');
   v.show('production');
   v.show('monitor');
   v.show('sequence');

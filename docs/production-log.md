@@ -212,6 +212,8 @@ Exercised the editor at 760, 1152 and 1440 pixels wide. In the monitor Right wen
 
 In a clean unpacked Windows build created 96 frames of Calibration. Added a moment, undid it in Edit, restored with Ctrl+Y, undid and restored from the keyboard, opened the file selection and cancelled. Edited the camera at film frame 37. The scene clock showed 00:01:13. Desktop types and the unsigned directory build passed. `pnpm check` passed with 1,560 tests and one opt-in skip. `pnpm quality window` passed in 172 seconds including unsaved edits after a graphics fault, project exchange and both editing clocks. Updated the recovery check to select Open it by name alongside the separate agent task notice.
 
+One review of #15 at `851e7df`. Reproduced scene history ambiguity under a film monitor, a mixer staying in front without an Agent tab, Renders staying selected in Sound, a misleading Undo menu and Space ignored on a slider. Three tests failed, then passed with the correction. Rebuilt Windows. A scene light edit now shows its own Undo in Edit and Ctrl+Z clears its unsaved mark. Renders and an empty film disable history. Space plays with a slider focused. Checked returning to Sound and restoring trim controls after a restart with the mixer in front and Agent closed.
+
 Next, reuse verified previews after reopening. A five-second edit had a matching 480 × 270 preview marked verified by Renders, yet the editor offered to draw 120 frames.
 
 ## Remaining checks
