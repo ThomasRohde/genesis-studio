@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FrameView } from '@genesis/render';
-import { goesOn, Pace, sightOf } from '../src/live.ts';
+import type { Engine } from '../src/engine.ts';
+import { goesOn, LivePicture, Pace, sightOf } from '../src/live.ts';
 
 const see = (time: number, x = 0, turn = 0, document = 'a'): ReturnType<typeof sightOf> => sightOf(document, { camera: () => ({ position: [x, 0, 0], target: [x + Math.sin(turn) * 10, 0, -Math.cos(turn) * 10], focalLength: 35, fStop: 8 }), time, shutter: 0 } as unknown as FrameView);
 
@@ -38,4 +39,18 @@ describe('the size of a moving picture', () => {
   });
   it('keeps to a smallest size', () => { const p = new Pace(5); for (let i = 0; i < 100; i++) p.tick(200, 24, 8, 0, 3); expect(p.at).toBe(3); expect(p.late).toBeGreaterThan(12); });
   it('counts how long the smallest size is too slow', () => { const p = new Pace(0); run(p, 70, 13); expect(p.late).toBe(13); run(p, 20, 1); expect(p.late).toBe(0); });
+});
+
+describe('a picture with a simple sky', () => {
+  it('gets its clouds as soon as they are there, although the traced picture still waits for its shaders', async () => {
+    let clouds = (): void => undefined, drawn = 0;
+    const better = new Promise<void>((y) => { clouds = y; }), texture = {} as GPUTexture;
+    const engine = { firstPreview: async () => ({ texture, better: drawn++ === 0 ? better : null }), gpu: { device: { queue: { onSubmittedWorkDone: async () => undefined } } } } as unknown as Engine;
+    const live = Object.assign(Object.create(LivePicture.prototype) as object, { engine, tooSlow: new Set(), shown: { scene: '', pose: '', revision: '' }, waits: null, kind: 'preview', key: '', samples: 0, touched: 0, prepared: async () => false }) as unknown as LivePicture;
+    const cooked = { revision: '1', document: { name: 'a' }, scene: { instances: [], lights: [] } } as unknown as Parameters<LivePicture['draw']>[0], view = { camera: () => ({}), time: 0, width: 64, height: 64 } as unknown as FrameView;
+    const look = async (): Promise<boolean> => (await live.draw(cooked, view, { playing: false, moved: false } as Parameters<LivePicture['draw']>[2])).texture !== null;
+    expect([await look(), await look(), await look()]).toEqual([true, false, false]);
+    clouds(); await better; await Promise.resolve();
+    expect([await look(), await look()]).toEqual([true, false]);
+  });
 });

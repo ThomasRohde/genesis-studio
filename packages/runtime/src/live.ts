@@ -160,7 +160,7 @@ export class LivePicture {
   async draw(cooked: CookedScene, view: FrameView, o: LiveOptions): Promise<LivePictureResult> {
     const quality = LIVE_QUALITIES[o.quality ?? 'balanced'], { engine } = this, entered = performance.now(), began = o.began ?? entered, fixed = Math.max(entered - began, o.playing && o.moved ? engine.stepsMs : 0), { document, scene } = cooked, W = view.width, H = view.height;
     // The full sky is there. A traced picture has it already.
-    if (this.waits?.ready) { this.waits = null; if (this.kind === 'preview') this.key = ''; }
+    if (this.waits?.ready) { this.waits = null; if (this.kind === 'preview') { this.key = ''; this.shown = { scene: '', pose: '', revision: '' }; } }
     const key = `${cooked.revision}|${view.time}|${JSON.stringify(view.camera(view.time))}|${W}x${H}|${o.quality}|${o.knob ?? ''}|${o.playing}`, fresh = o.playing || o.moved || key !== this.key;
     if (fresh) { this.touched = began; this.done = false; this.samples = 0; }
     this.key = key;
