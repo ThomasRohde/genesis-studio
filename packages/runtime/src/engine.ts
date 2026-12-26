@@ -31,7 +31,7 @@ export interface RenderOptions {
   readonly cancelled?: () => boolean;
 }
 /** RGBA in rows. With a depth of 16, every channel takes two bytes, low byte first. */
-export interface RenderedFrame { readonly width: number; readonly height: number; readonly depth: 8 | 16; readonly pixels: Uint8Array<ArrayBuffer>; readonly ms: number; readonly samples: number; /** Said when the picture was made in another way than asked. */ readonly note?: string }
+export interface RenderedFrame { readonly width: number; readonly height: number; readonly depth: 8 | 16; readonly pixels: Uint8Array<ArrayBuffer>; readonly ms: number; readonly samples: number; /** Time that the tracer drew, without the first sample, during which shaders may still be compiled. */ readonly drawing?: { readonly ms: number; readonly paths: number }; /** Said when the picture was made in another way than asked. */ readonly note?: string }
 
 interface Small { readonly time: number; readonly width: number; readonly height: number; readonly shot?: string; readonly traced?: boolean }
 /** For a look at a scene that only the tracer can show. */
@@ -188,12 +188,15 @@ export class Engine {
       await this.check(cooked, transparent);
       this.tracer.reset(width, height);
       const hold = Math.min(8, Math.max(1, Math.floor(rays / 16))); // at least 16 moments of the shutter
+      let from = 0;
       for (let i = 0; i < rays && !options.cancelled?.(); i++) {
+        if (i === 1) from = performance.now();
         await this.tracer.sample(view, { seed, hold, ...(options.maxBounces !== undefined ? { maxBounces: options.maxBounces } : {}) });
         options.onProgress?.(i + 1, rays);
       }
+      const drawing = { ms: performance.now() - from, paths: width * height * (this.tracer.samples - 1) };
       await this.post.resolve(width, height, this.tracer.accum!, this.tracer.guide!, this.tracer.samples, denoise, transparent, this.tracer.lens);
-      return { width, height, depth, pixels: await developed(), ms: performance.now() - began, samples: this.tracer.samples, ...(traced ? { note: `the quick preview cannot show this scene, so the picture was traced with ${QUICK_SAMPLES} samples, with shadows and reflections` } : {}) };
+      return { width, height, depth, pixels: await developed(), ms: performance.now() - began, samples: this.tracer.samples, ...(from ? { drawing } : {}), ...(traced ? { note: `the quick preview cannot show this scene, so the picture was traced with ${QUICK_SAMPLES} samples, with shadows and reflections` } : {}) };
     });
   }
 

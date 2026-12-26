@@ -7,6 +7,7 @@ import { plainEdits } from '@genesis/agent/work-changes';
 import { knownPart } from './known.ts';
 import { measure, type HowToMeasure } from './measure.ts';
 import { findScene, listScenes } from './scenes.ts';
+import { Slower } from './slower.ts';
 import { runTrial, type Problem, type TrialBundle } from './ui/sandbox.ts';
 import { checkKernel } from './ui/shader.ts';
 
@@ -82,6 +83,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
   const mine = (e: { author: string } | undefined, what: string): void => {
     if (e && e.author !== me) throw new GenesisError({ severity: 'error', code: 'step.not-yours', message: `the ${what} step was made by ${e.author === 'you' ? 'the person' : 'somebody else'}, so you cannot take it over`, hint: 'scene.history shows who did what. Change values with scene.edit instead' });
   };
+  const slower = new Slower();
   const pick = (scene?: string, edits?: readonly unknown[], given?: SceneDocument): SceneDocument => {
     const from = given ?? (scene ? findScene(scene) : engine.document), doc = plainEdits((edits ?? []) as SceneEdit[]).reduce(applyEdit, from);
     // A value under an animation would change nothing. In a trial nobody would know why, so it is refused there too.
@@ -178,7 +180,9 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
       let told = performance.now();
       const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, mode: i.mode, depth: i.depth ?? 8, transparent: i.transparent ?? false, ...(i.shot ? { shot: i.shot } : {}), ...(i.close ? { close: i.close } : {}), onProgress: (n, of) => { if (performance.now() - told >= DRAWN_MS) { told = performance.now(); drawn(i.upload, n / of); } } }, doc);
       await deliver(i.upload, f.pixels);
-      return { ms: f.ms, samples: f.samples, ...(f.note ? { note: f.note } : {}), ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };
+      // A close look at one thing is slower or faster by itself, so it says nothing about the scene.
+      const slow = f.drawing && !i.close && !i.variation && !i.edits?.length ? slower.see({ doc, codeOf: (g) => engine.registry.resolve(g), ...f.drawing }) : null, note = [f.note, slow].filter(Boolean).join('. ');
+      return { ms: f.ms, samples: f.samples, ...(note ? { note } : {}), ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };
     },
   };
   const run = (method: string, params: never, saw?: string): unknown => {
