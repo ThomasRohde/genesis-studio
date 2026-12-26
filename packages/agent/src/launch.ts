@@ -24,7 +24,7 @@ export interface ProgramInfo {
   /** The line that installs it, and the page of its maker that says so. */ readonly install: string; readonly page: string;
   /** The line that signs in, once it is installed. */ readonly signin?: string;
 }
-export interface Run { readonly program: ProgramId; readonly name: string; /** Signs its steps with this name. */ readonly agent: string; readonly since: number; /** When it was over. */ readonly until?: number; readonly state: 'running' | 'ended' | 'stopped' | 'failed'; /** What the person can do about a failure. */ readonly cause?: 'signin'; /** In words, when it failed. */ readonly reason?: string }
+export interface Run { readonly program: ProgramId; readonly name: string; /** Signs its steps with this name. */ readonly agent: string; readonly since: number; /** When it was over. */ readonly until?: number; readonly state: 'running' | 'stopping' | 'ended' | 'stopped' | 'failed'; /** What the person can do about a failure. */ readonly cause?: 'signin'; /** In words, when it failed. */ readonly reason?: string }
 export interface LaunchState { readonly programs: readonly ProgramInfo[]; /** Where a person types the lines above. */ readonly terminal: string; readonly run: Run | null; /** What it does now, while it runs. */ readonly live: Live | null }
 export interface Model { readonly id: string; readonly name: string }
 /** What a person may choose. Without a choice the program takes its own. */
@@ -39,7 +39,8 @@ const WITH_UNDO = new Set(['source.write', 'sound.write']);
 export const forStarted = (name: string, spec: object): boolean => !('by' in spec) && (!('destroys' in spec) || WITH_UNDO.has(name)) && !NOT_ALONE.has(name);
 
 export const PROMPT = `You work in Genesis Studio through the tools of the MCP server genesis-studio. A person watches you in the studio window. They cannot answer you here, only through those tools.
-1. Call work_wait and take the waiting task with work_begin, the newest one if there are several. Leave older ones alone, the person starts them with a button. If no task comes after two calls, end.
+1. Call work_wait with seconds 0 first. If it returns a round, resume that round instead of taking any waiting task. Read work_state for its original words, scene, steps with their current states, held values and notes. Do not call work_begin or repeat finished steps. Respect a pause. Answer outstanding notes and continue from the last completed step. If already in review, wait for feedback or a decision as in step 6.
+If no round is open, take the waiting task with work_begin, the newest one if there are several. Leave older ones alone, the person starts them with a button. If no task comes after two calls, end.
 2. Say with work_say what you do now. Give "why" with each scene_edit, in one short sentence for a person who does not know the names of nodes.
 3. For a new scene, read scene_guide first. The person looks at an empty stage and waits. So put a rough version of the whole picture into it with one scene_edit, as the guide shows, only from the shapes, lights and cameras that are there. Read no code, look through no lists and write no generator before that. It must stand within a minute.
 4. Then make it better piece by piece, the most important piece first. If no generator makes what the person asked for, write one. Read source_guide first, then use source_write. That is what this studio is for, so do not settle for something that only looks a little like it. Write several small generators instead of one large one, and put each into the scene at once, so that the picture grows every minute or two. After each new generator, look closely at what it made, with "close" of render_frame, and repair what looks like plastic, metal, smoke or a black mass before you go on. If a picture says that the scene has become much slower, repair that before you add anything new.
@@ -144,14 +145,31 @@ export function reasonOf(p: Pick<Program, 'name' | 'shell'>, said: string): stri
   return plain(said) || `${p.name} ended without a reason.`;
 }
 
+/** Takes the folder of a run away. One that is still in use stays, because that must not end the host. */
+function discard(folder: string): void { try { removeFolder(folder); } catch { /* the system clears it one day */ } }
 /** Ends a program with everything that it started. */
 function endTree(child: ChildProcess): void {
   if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
-  if (win) spawn(join(process.env['SystemRoot'] ?? 'C:/Windows', 'System32/taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, detached: true }).on('error', () => child.kill()).unref();
-  else try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill(); }
+  const pid = child.pid;
+  if (win) {
+    const killer = spawn(join(process.env['SystemRoot'] ?? 'C:/Windows', 'System32/taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, detached: true });
+    const fallback = (): void => { if (child.exitCode === null && child.signalCode === null) child.kill(); };
+    killer.once('error', fallback).once('exit', (code) => { if (code !== 0) fallback(); }).unref();
+  } else {
+    try { process.kill(-pid, 'SIGTERM'); } catch { child.kill(); }
+    const force = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) {
+        try { process.kill(-pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+      }
+    }, 5000);
+    force.unref();
+    child.once('close', () => clearTimeout(force));
+  }
 }
 /** Nobody wants to find an agent the next morning that has worked all night. */
 const LONGEST_MS = 2 * 60 * 60_000;
+/** How long a program may take to close before the place is free without it. */
+const CLOSE_MS = 15_000;
 
 /** The folders of PATH as Windows has them now. A program that was installed after the host began is in there, and not in the host's own PATH. */
 const pathNow = async (): Promise<string> => {
@@ -161,12 +179,14 @@ const pathNow = async (): Promise<string> => {
   return all.join(delimiter).replace(/%([^%;]+)%/g, (whole, name: string) => process.env[name] ?? whole);
 };
 
-export interface LauncherOptions { /** Hears what the agent does, several times a second. */ readonly live?: (l: Live) => void; readonly programs?: readonly Program[]; readonly path?: string; readonly prompt?: string }
+export interface LauncherOptions { /** Hears what the agent does, several times a second. */ readonly live?: (l: Live) => void; readonly programs?: readonly Program[]; readonly path?: string; readonly prompt?: string; readonly closeMs?: number }
 export class Launcher {
   private run: Run | null = null;
   private child: ChildProcess | null = null;
   private watch: Watch | null = null;
-  private readonly known = new Map<ProgramId, Promise<Models>>();
+  private requestStop: (() => void) | null = null;
+  /** Names of started agents whose run is over. A call of theirs can still be on its way. */
+  private readonly over = new Set<string>();
   private readonly folder: string;
   private readonly changed: (s: LaunchState) => void;
   private readonly options: LauncherOptions;
@@ -185,7 +205,7 @@ export class Launcher {
     if (!p || !file) throw missing(p?.name ?? id);
     return new Promise((yes, no) => { execFile(file, p.signed, { cwd: tmpdir(), env: cleanEnv(process.env), windowsHide: true, timeout: 20_000 }, (e) => (!e ? yes(true) : typeof e.code === 'number' ? yes(false) : no(fail('agent.signed', `${p.name} did not say whether you are signed in`)))); });
   }
-  get running(): boolean { return this.run?.state === 'running'; }
+  get running(): boolean { return this.child !== null; }
   /** Looks for files only. It runs nothing. */
   state(): LaunchState {
     const path = this.options.path ?? [process.env['PATH'] ?? '', this.later].join(delimiter);
@@ -199,19 +219,16 @@ export class Launcher {
     return { run: this.run, live: this.watch?.view() ?? null, programs: all, terminal: win ? 'PowerShell' : 'Terminal' };
   }
 
-  /** Asks the program which models the account has. It asks once, and again only after a failure. */
+  /** Asks the program which models the account has. Look up the current account each time the picker opens. */
   models(id: ProgramId): Promise<Models> {
-    const p = this.all.find((x) => x.id === id), file = p && this.where(p), had = this.known.get(id);
+    const p = this.all.find((x) => x.id === id), file = p && this.where(p);
     if (!p || !file) throw missing(p?.name ?? id);
-    if (had) return had;
     const ask = (...args: string[]): Promise<string> => new Promise((yes, no) => { execFile(file, args, { cwd: tmpdir(), env: cleanEnv(process.env), windowsHide: true, timeout: 20_000, maxBuffer: 8 << 20 }, (e, out, err) => (e ? no(fail('agent.models', `${p.name} did not say which models it has: ${reasonOf(p, String(err) || e.message)}`)) : yes(String(out)))); });
-    const asked = p.models(ask);
-    this.known.set(id, asked); asked.catch(() => this.known.delete(id));
-    return asked;
+    return p.models(ask);
   }
 
   start(id: ProgramId, pick: Choice = {}): LaunchState {
-    if (this.run?.state === 'running') throw fail('agent.running', `${this.run.name} works already`, 'stop it first. The studio starts one agent at a time');
+    if (this.running && this.run) throw fail('agent.running', `${this.run.name} works already`, 'stop it first. The studio starts one agent at a time');
     const p = this.all.find((x) => x.id === id), file = p && this.where(p);
     if (!p || !file) throw missing(p?.name ?? id);
     const agent = `${id}-${randomBytes(3).toString('hex')}`;
@@ -220,7 +237,9 @@ export class Launcher {
     const server: Server = { command: process.execPath, args: [join(ROOT, 'packages/agent/src/mcp.ts')], env };
     // An empty folder outside the project, so that no rules for developers and no project settings apply.
     const cwd = mkdtempSync(join(tmpdir(), 'genesis-agent-'));
-    const child = spawn(file, p.args(server, pick), { cwd, env: cleanEnv(process.env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: false, detached: !win });
+    let child: ChildProcess;
+    // A file that is no program throws here, and one that is gone says so in 'error' below.
+    try { child = spawn(file, p.args(server, pick), { cwd, env: cleanEnv(process.env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: false, detached: !win }); } catch (e) { discard(cwd); throw fail('agent.broken', `${p.name} could not start: ${plain((e as Error).message)}`, `install ${p.name} again`); }
     const run: Run = { program: id, name: p.name, agent, since: Date.now(), state: 'running' };
     const watch = new Watch(p.name, (l) => { if (this.child === child) this.options.live?.(l); }), read = p.reader();
     this.run = run; this.child = child; this.watch = watch;
@@ -230,19 +249,41 @@ export class Launcher {
     let written = 0, errors = '', said = '';
     writeFileSync(log, `${new Date().toISOString()} ${p.name} ${file}\n`);
     const note = (x: string): void => { if (written < 4 << 20) { written += x.length; appendFileSync(log, x.endsWith('\n') ? x : `${x}\n`); } };
-    const finish = (state: 'ended' | 'failed', reason?: string, cause?: 'signin'): void => {
+    // A kill request is asynchronous. Keep the slot until the process and its pipes close.
+    let outcome: Run | null = null, late: NodeJS.Timeout | undefined;
+    /** Frees the place. It comes with 'close', or without it when a program does not end or something keeps its pipes open. */
+    const settle = (): void => {
       if (this.child !== child) return;
-      this.child = null; clearTimeout(limit); this.quiet();
-      this.run = { ...run, state, until: Date.now(), ...(reason ? { reason } : {}), ...(cause ? { cause } : {}) };
-      note(`${state} ${reason ?? ''}`); endTree(child); this.changed(this.state());
+      clearTimeout(late); this.child = null; this.requestStop = null; this.quiet();
+      const ended = child.pid === undefined || child.exitCode !== null || child.signalCode !== null;
+      this.run = { ...outcome!, until: Date.now(), ...(ended ? {} : { state: 'failed' as const, reason: `${p.name} did not close. The studio takes no more changes from it, and you can start an agent again. If ${p.name} still uses your account, end it in the ${win ? 'Task Manager' : 'system monitor'}.` }) };
+      note(`${this.run.state} ${this.run.reason ?? ''}`);
+      this.changed(this.state());
+      setTimeout(() => discard(cwd), 1000).unref();
     };
+    const settleSoon = (first = (): void => undefined): void => { clearTimeout(late); late = setTimeout(() => { first(); settle(); }, this.options.closeMs ?? CLOSE_MS); };
+    const finish = (state: 'ended' | 'failed' | 'stopped', reason?: string, cause?: 'signin'): void => {
+      if (this.child !== child || outcome) return;
+      outcome = { ...run, state, ...(reason ? { reason } : {}), ...(cause ? { cause } : {}) };
+      clearTimeout(limit); this.over.add(agent);
+      if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
+        this.run = { ...run, state: 'stopping' };
+        this.quiet();
+        this.changed(this.state());
+        endTree(child); settleSoon();
+      }
+    };
+    this.requestStop = () => finish('stopped');
     const fell = (words: string): void => finish('failed', reasonOf(p, words), SIGN_IN.test(words) ? 'signin' : undefined);
     const limit = setTimeout(() => finish('failed', `${p.name} was stopped after two hours.`), LONGEST_MS);
     limit.unref();
     child.stderr!.on('data', (b: Buffer) => { errors = (errors + String(b)).slice(-4000); note(String(b)); });
     child.stdin!.on('error', () => { /* It ended before it read everything. The exit says why. */ });
     child.on('error', (e) => finish('failed', `${p.name} could not start: ${plain(e.message)}`));
-    child.on('close', (code) => { if (code === 0 && !said) finish('ended'); else fell(said || errors); setTimeout(() => removeFolder(cwd), 1000).unref(); });
+    const gone = (code: number | null): void => { if (!outcome) { if (code === 0 && !said) finish('ended'); else fell(said || errors); } };
+    // A program that it left behind can keep the pipes open for ever.
+    child.once('exit', (code) => { if (this.child === child) settleSoon(() => gone(code)); });
+    child.once('close', (code) => { gone(code); settle(); });
     const prompt = this.options.prompt ?? PROMPT;
     if (p.acp) void converse(child, cwd, server, prompt, note, follow, (x) => (x === null ? watch.ready() : watch.starting(x)), pick.model).then((stop) => (stop === 'end_turn' ? finish('ended') : finish('failed', `${p.name} stopped early (${plain(stop)}).`)), (e: Error) => fell(e.message));
     else {
@@ -254,10 +295,11 @@ export class Launcher {
 
   /** The studio tells how far a tool of the started agent is. Other agents have no place to show it. */
   step(agent: string, command: CommandName, given: Readonly<Record<string, unknown>>, note: string): void { if (this.run?.agent === agent) this.watch?.step(command, given, note); }
+  /** Refuses an agent that the studio started, once its run is over. Agents that a person started are never refused. */
+  still(agent: string): void { if (this.over.has(agent)) throw fail('agent.over', 'your run in the studio is over, so nothing was changed', 'end now'); }
   private quiet(): void { this.watch?.close(); this.watch = null; }
   stop(): LaunchState {
-    const child = this.child;
-    if (child && this.run) { this.child = null; this.quiet(); this.run = { ...this.run, state: 'stopped', until: Date.now() }; endTree(child); this.changed(this.state()); }
+    this.requestStop?.();
     return this.state();
   }
 }

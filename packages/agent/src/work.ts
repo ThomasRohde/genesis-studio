@@ -32,7 +32,7 @@ export interface Start { readonly document: SceneDocument; readonly project: Pro
 export interface ProjectRef { readonly name: string; readonly hash: string }
 export interface WorkState {
   tasks: Task[]; status: 'idle' | 'working' | 'review'; paused: number | null; says: string | null; /** Ideas of the agent for what the person could ask next. */ next: readonly string[]; focus: Focus | null; /** Since the last step. */ draft: Draft | null;
-  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; scene: string; /** Id of the window it happens in. */ window: string } | null;
+  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; readonly about?: About; scene: string; /** Id of the window it happens in. */ window: string } | null;
   steps: Step[]; notes: Note[]; held: Record<string, Held>; past: Past[];
   /** Counts tasks and notes, so that a number never means two things. */
   count: number;
@@ -53,6 +53,8 @@ export interface Desk {
   /** Writes edits into the history of the window. */
   edit(window: string, edits: readonly SceneEdit[], label: string, author: string): Promise<void>;
   open(window: string, start: Start): Promise<void>;
+  /** Throws when the agent that asks has no more say, because the person stopped it. */
+  still?(): void;
   /** Removes a file of the agent that still has this text, and fails when the studio must not. Without it new files always stay. */
   remove?(path: string, hash: string): void;
   /** Tells every window that something about the work changed. */
@@ -109,7 +111,7 @@ export class WorkDesk {
   private start(): Start { return JSON.parse(readFileSync(join(this.dir, 'before.json'), 'utf8')) as Start; }
   before(): SceneDocument { if (!this.s.round) throw fail('work.before', 'no round of work is open, so there is no "before"'); return this.start().document; }
   /** Refuses while the person has paused the work. */
-  mayChange(): void { if (this.s.paused !== null) { this.alive(); throw fail('work.paused', `the person paused you at ${clock(this.s.paused)}`, 'wait with work.wait. You may still read, render and answer notes'); } }
+  mayChange(): void { this.desk.still?.(); if (this.s.paused !== null) { this.alive(); throw fail('work.paused', `the person paused you at ${clock(this.s.paused)}`, 'wait with work.wait. You may still read, render and answer notes'); } }
 
   // ---------------------------------------------------------------- what an agent does with other commands
   /**
@@ -225,13 +227,13 @@ export class WorkDesk {
   private textOf(hash: string): string { return readFileSync(join(this.dir, 'texts', `${hash}.ts.txt`), 'utf8'); }
 
   // ---------------------------------------------------------------- the agent
-  private openRound(words: string | null, task: number | null, window: string, start: Start): void {
+  private openRound(words: string | null, task: number | null, window: string, start: Start, about?: About | null): void {
     const { s } = this;
     mkdirSync(this.dir, { recursive: true });
     // The pictures of the round before are no longer shown anywhere.
     removeFolder(join(this.dir, 'looks'));
     writeFileSync(join(this.dir, 'before.json'), JSON.stringify(start));
-    Object.assign(s, { round: { at: Date.now(), words, task, scene: start.document.name, window }, status: 'working', says: null, next: [], focus: null, draft: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), held: {} });
+    Object.assign(s, { round: { at: Date.now(), words, task, ...(about ? { about } : {}), scene: start.document.name, window }, status: 'working', says: null, next: [], focus: null, draft: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), held: {} });
     this.alive();
   }
   /** The window of the round and its scene, or nothing when no round is open. */
@@ -248,10 +250,10 @@ export class WorkDesk {
       if (s.round) {
         const words = task?.text ?? i.words!;
         // Steps came first and the reason afterwards. The round gets its words now.
-        if (s.round.words === null) { s.round = { ...s.round, words, task: task?.n ?? null }; if (task) s.tasks = s.tasks.filter((t) => t !== task); this.alive(); this.save(); return this.brief(); }
+        if (s.round.words === null) { s.round = { ...s.round, words, task: task?.n ?? null, ...(task?.about ? { about: task.about } : {}) }; if (task) s.tasks = s.tasks.filter((t) => t !== task); this.alive(); this.save(); return this.brief(); }
         throw fail('work.open', `a round is open already: "${s.round.words}"`, s.status === 'review' ? 'the person has not decided about it yet. Wait with work.wait' : 'go on with it, and ask for the decision with work.show');
       }
-      this.openRound(task?.text ?? i.words!, task?.n ?? null, window, await this.desk.scene(window));
+      this.openRound(task?.text ?? i.words!, task?.n ?? null, window, await this.desk.scene(window), task?.about);
       if (task) s.tasks = s.tasks.filter((t) => t !== task);
       this.save();
       return { ...this.brief(), ...(task?.about ? { about: task.about } : {}) };
@@ -276,17 +278,33 @@ export class WorkDesk {
     note.answer = text; note.read = true; this.alive(); this.save();
     return note;
   }
-  async wait(since: number, seconds: number): Promise<object> {
+  async wait(since: number, seconds: number, signal?: AbortSignal): Promise<object> {
     const { s } = this;
     this.alive();
     if (s.news <= since && seconds > 0) {
-      await new Promise<void>((done) => { const end = (): void => { clearTimeout(timer); this.waiting.delete(end); done(); }, timer = setTimeout(end, seconds * 1000); this.waiting.add(end); this.desk.changed(); });
+      await new Promise<void>((done, reject) => {
+        const end = (): void => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', end);
+          this.waiting.delete(end);
+          if (signal?.aborted) {
+            this.desk.changed();
+            reject(fail('work.disconnected', 'the waiting agent disconnected'));
+          } else done();
+        };
+        const timer = setTimeout(end, seconds * 1000);
+        if (signal?.aborted) { end(); return; }
+        signal?.addEventListener('abort', end, { once: true });
+        this.waiting.add(end);
+        this.desk.changed();
+      });
       this.alive();
     }
     const fresh = s.notes.filter((n) => !n.read);
     for (const n of fresh) n.read = true;
     if (fresh.length) this.save(); else this.desk.changed();
     return {
+      ...(s.round ? { round: s.round } : {}),
       news: s.news, happened: s.last.filter((x) => x.n > since).map((x) => x.what), status: s.status, paused: s.paused !== null,
       tasks: s.tasks.map(({ n, text, about }) => ({ task: n, text, ...(about ? { about } : {}) })),
       held: Object.entries(s.held).map(([place, h]) => ({ place, name: h.name, now: h.now })), openNotes: s.notes.filter((n) => n.answer === undefined).map(({ n, text, about }) => ({ note: n, text, ...(about ? { about } : {}) })),

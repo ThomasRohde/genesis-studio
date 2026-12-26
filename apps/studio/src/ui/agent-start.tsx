@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Choice, LaunchState, Models } from '@genesis/agent/launch';
+import type { WorkView } from '@genesis/agent/work';
 import type { Live } from '@genesis/agent/work-live';
 import type { Session } from './session.ts';
 import { workOf } from './work.ts';
@@ -10,15 +11,22 @@ type ProgramId = LaunchState['programs'][number]['id'];
 const KEPT = 'genesis.agent', HOW = 'genesis.agent.how', MYSELF = 'myself';
 const NAMES: Readonly<Record<ProgramId, string>> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 
-interface Desk { state: LaunchState | null; problem: string | null; /** What a program offers, or why it did not say. */ readonly models: Map<ProgramId, Models | string>; readonly tell: Set<() => void>; /** Asks again and again whether the person has signed in. */ signing: { readonly id: ProgramId; readonly timer: number } | null }
+interface Desk { state: LaunchState | null; problem: string | null; readonly tell: Set<() => void>; /** Asks again and again whether the person has signed in. */ signing: { readonly id: ProgramId; readonly timer: number } | null; /** The task that went to a run already at work, which can end without seeing it. */ given: { readonly agent: string; readonly text: string } | null }
 const desks = new WeakMap<Session, Desk>();
 /** One for each window. The view can close and open again while an agent works. */
 function deskOf(s: Session): Desk {
   const had = desks.get(s);
   if (had) return had;
-  const d: Desk = { state: null, problem: null, models: new Map(), tell: new Set(), signing: null };
+  const d: Desk = { state: null, problem: null, tell: new Set(), signing: null, given: null };
   desks.set(s, d);
-  const take = (state: LaunchState): void => { d.state = state; for (const f of d.tell) f(); s.changed(); };
+  const take = (state: LaunchState): void => {
+    d.state = state; for (const f of d.tell) f(); s.changed();
+    const { given } = d, { run } = state;
+    if (!given || run?.state === 'running') return;
+    // Only once, and only after a good end. After a failure or a stop the task waits for the person.
+    d.given = null;
+    if (run?.agent === given.agent && run.state === 'ended') void s.call<WorkView>('work.state', {}).then((v) => (!v.round && !v.listening && v.tasks.some((t) => t.text === given.text) ? startChosen(s) : null), () => null);
+  };
   const ask = (): void => { void s.call<LaunchState>('agent.list', {}).then(take, () => { /* 'ready' asks again */ }); };
   s.onHost((event, data) => { if (event === 'agents') take(data as LaunchState); else if (event === 'live') { if (d.state) { d.state = { ...d.state, live: data as Live }; for (const f of d.tell) f(); } } else if (event === 'ready') ask(); });
   ask();
@@ -34,7 +42,7 @@ export async function lookAgain(s: Session): Promise<boolean> {
   s.changed();
   const found = d.state.programs.some((p) => p.installed), v = workOf(s).view;
   // A task that somebody gave before there was an agent goes to it now.
-  if (found && v?.tasks.length && !v.round && !v.listening && d.state.run?.state !== 'running') void startChosen(s);
+  if (found && v?.tasks.length && !v.round && !takesTasks(s)) void startChosen(s);
   return found;
 }
 /** The program that did not work because nobody is signed in there. */
@@ -54,7 +62,7 @@ export async function untilSignedIn(s: Session, id: ProgramId): Promise<boolean>
     if (signsIn(s)?.id !== id) return true;
     stop();
     d.state = { ...d.state!, run: null };
-    if (workOf(s).view?.tasks.length) await startChosen(s); else { for (const f of d.tell) f(); s.changed(); }
+    if (workOf(s).view?.tasks.length || workOf(s).view?.round) await startChosen(s); else { for (const f of d.tell) f(); s.changed(); }
     return true;
   };
   const later = (): void => { stop(); d.signing = { id, timer: window.setTimeout(() => { void ask().then((yes) => { if (!yes && Date.now() < end) later(); }, () => { if (Date.now() < end) later(); }); }, ASK_MS) }; };
@@ -79,6 +87,7 @@ export function chosenProgram(s: Session): { readonly id: ProgramId; readonly na
 /** Starts the chosen program, unless one works already, and says why when it cannot. Call it from the press of a button. */
 export async function startChosen(s: Session): Promise<string | null> {
   const d = deskOf(s), p = chosenProgram(s);
+  if (d.state?.run?.state === 'stopping') return 'The previous agent is still stopping.';
   if (!p || d.state?.run?.state === 'running') return null;
   d.problem = null;
   try { d.state = await s.call<LaunchState>('agent.start', { program: p.id, ...howAll()[p.id] }); } catch (e) { d.problem = e instanceof Error ? e.message : String(e); }
@@ -97,16 +106,22 @@ export async function giveTask(s: Session, words: string, scene: 'new' | 'open')
   // On a cold start a person can be faster than the list of agents. Without the list nobody would start, and the task would wait for ever.
   if (!d.state) { const got = await s.call<LaunchState>('agent.list', {}); d.state ??= got; for (const f of d.tell) f(); }
   const run = d.state.run, p = chosenProgram(s);
+  if (run?.state === 'stopping') return 'Wait for the previous agent to stop.';
   // An agent that has no work waits for more, so it takes the words without another start.
   const waits = (w.view?.listening ?? 0) > 0 || run?.state === 'running';
   if (w.round) return 'The last work of an agent waits for you. Keep it or undo it in the Agent view first.';
   if (scene === 'new') s.blank();
   s.views.show('agent');
   if (!await w.act('work.ask', { text, about: { scene: s.document.name } })) return w.message ?? 'The studio did not take the task.';
+  if (run?.state === 'running' && p) {
+    // It can also have ended while the task was on its way.
+    if (d.state.run?.state === 'ended') return startChosen(s);
+    d.given = { agent: run.agent, text };
+  }
   return waits || !p ? null : startChosen(s);
 }
 /** Whether somebody is there already who takes the tasks that wait. */
-export function takesTasks(s: Session): boolean { return (workOf(s).view?.listening ?? 0) > 0 || deskOf(s).state?.run?.state === 'running'; }
+export function takesTasks(s: Session): boolean { const state = deskOf(s).state?.run?.state; return (workOf(s).view?.listening ?? 0) > 0 || state === 'running' || state === 'stopping'; }
 /** Starts the chosen agent with one of the tasks that wait. An agent takes the newest, so an older one is given once more. */
 export async function startTask(s: Session, n: number): Promise<void> {
   const w = workOf(s), tasks = w.view?.tasks ?? [], t = tasks.find((x) => x.n === n);
@@ -123,7 +138,7 @@ export function nameOfAgent(_s: Session, agent: string | null): string | null {
 }
 
 /** Whether the studio started this agent and it is no longer there. */
-export function hasEnded(s: Session, agent: string | null): boolean { const run = deskOf(s).state?.run; return !!run && run.agent === agent && run.state !== 'running'; }
+export function hasEnded(s: Session, agent: string | null): boolean { const run = deskOf(s).state?.run; return !!run && run.agent === agent && run.state !== 'running' && run.state !== 'stopping'; }
 
 /** Draws again with each sign of the agent. */
 export function useDesk(s: Session): Desk {
@@ -134,21 +149,34 @@ export function useDesk(s: Session): Desk {
 /** The choice of the agent that gets the next task, with its model and its effort. It is remembered. */
 export function AgentChoice({ session: s }: { session: Session }) {
   const d = useDesk(s), [open, setOpen] = useState(false);
-  if (!d.state) return null;
-  const { programs, run } = d.state, works = run?.state === 'running', id = chosenProgram(s)?.id, how = id ? howAll()[id] ?? {} : {}, offer = id ? d.models.get(id) : undefined;
+  const id = chosenProgram(s)?.id, programs = d.state?.programs, run = d.state?.run;
+  const works = run?.state === 'running' || run?.state === 'stopping';
+  const [offer, show] = useState<Models | string>();
+  // Refresh on reopening, switching provider, rescanning or signing in. Ignore late replies.
+  useEffect(() => {
+    show(undefined);
+    if (!open || !id || works) return;
+    let active = true;
+    void s.call<Models>('agent.models', { program: id }).then(
+      (m) => { if (active) show(m); },
+      (e: unknown) => { if (active) show(e instanceof Error ? e.message : String(e)); },
+    );
+    return () => { active = false; };
+  }, [s, open, id, works, programs, run?.cause]);
+  if (!programs) return null;
+  const how = id ? howAll()[id] ?? {} : {};
   const again = (): void => { for (const f of d.tell) f(); s.changed(); };
-  const ask = (p: ProgramId): void => { if (typeof d.models.get(p) !== 'object') { d.models.delete(p); s.call<Models>('agent.models', { program: p }).then((m) => { d.models.set(p, m); again(); }, (e: unknown) => { d.models.set(p, e instanceof Error ? e.message : String(e)); again(); }); } };
   const set = (next: Choice): void => { const all = { ...howAll(), [id!]: JSON.parse(JSON.stringify({ ...how, ...next })) as Choice }; localStorage.setItem(HOW, JSON.stringify(all)); again(); };
   const kept = typeof offer === 'object' ? offer.models.find((m) => m.id === how.model)?.name : undefined, said = [kept ?? how.model, how.effort && EFFORT[how.effort]].filter(Boolean).join(', ');
   return <div class="agent-choice">
-    <select aria-label="Agent that gets the task" value={works ? run.program : id ?? MYSELF} disabled={works} onChange={(e) => { localStorage.setItem(KEPT, e.currentTarget.value); const p = chosenProgram(s)?.id; if (open && p) ask(p); again(); }}>
+    <select aria-label="Agent that gets the task" value={works ? run.program : id ?? MYSELF} disabled={works} onChange={(e) => { localStorage.setItem(KEPT, e.currentTarget.value); again(); }}>
       {programs.map((p) => <option key={p.id} value={p.id} disabled={!p.installed} title={p.why}>{p.installed ? p.name : `${p.name} (not installed)`}</option>)}
       <option value={MYSELF}>I start it myself</option>
     </select>
-    {id && !works && <button type="button" aria-expanded={open} title="Choose the model and how long it thinks" onClick={() => { if (!open) ask(id); setOpen(!open); }}>{said || 'Model'}</button>}
+    {id && !works && <button type="button" aria-expanded={open} title="Choose the model and how long it thinks" onClick={() => { setOpen(!open); }}>{said || 'Model'}</button>}
     {id && !works && open && <div class="how">
       {offer === undefined ? <p class="hint" role="status">Asking {NAMES[id]} which models it has</p> : typeof offer === 'string' ? <p class="hint" role="alert">{offer}</p> : <>
-        <label>Model<select aria-label="Model" value={how.model ?? ''} onChange={(e) => set({ model: e.currentTarget.value || undefined })}><option value="">Its usual one</option>{how.model && !kept && <option value={how.model}>{how.model}</option>}{offer.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+        <label>Model<select aria-label="Model" value={how.model ?? ''} onChange={(e) => set({ model: e.currentTarget.value || undefined })}><option value="">Its usual one</option>{how.model && !kept && <option disabled value={how.model}>{how.model} (unavailable)</option>}{offer.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
         {offer.efforts.length > 0 && <label>Effort<select aria-label="Effort" title="More effort takes longer and uses more of your allowance" value={how.effort ?? ''} onChange={(e) => set({ effort: (e.currentTarget.value || undefined) as Choice['effort'] })}><option value="">Its usual one</option>{offer.efforts.map((x) => <option key={x} value={x}>{EFFORT[x]}</option>)}</select></label>}
       </>}
     </div>}
@@ -160,19 +188,21 @@ export function statusHere(s: Session): Status {
   const out = signsIn(s);
   if (out && !workOf(s).round) return { text: `${out.name} needs you to sign in`, short: 'Sign in', tone: 'wait' };
   const v = workOf(s).view, run = deskOf(s).state?.run;
+  if (run?.state === 'stopping') return { text: run.name + ' is stopping', short: 'Stopping', tone: 'wait' };
   return statusOf(v && { ...v, seen: Math.max(v.seen ?? 0, signOf(s)) || null }, run?.state === 'running' ? run.name : nameOfAgent(s, v?.agent ?? null), undefined, hasEnded(s, v?.agent ?? null));
 }
 
 export function AgentStart({ session: s }: { session: Session }) {
   const d = useDesk(s);
   if (!d.state) return null;
-  const { run } = d.state, works = run?.state === 'running', chosen = chosenProgram(s), failed = signsIn(s) ? null : d.problem ?? (run?.state === 'failed' ? run.reason ?? 'It ended without a reason.' : null);
+  const { run } = d.state, works = run?.state === 'running' || run?.state === 'stopping', chosen = chosenProgram(s), failed = signsIn(s) ? null : d.problem ?? (run?.state === 'failed' ? run.reason ?? 'It ended without a reason.' : null);
   return <div class="agent-start">
     <div class="row"><span>Agent</span>
       <AgentChoice session={s} />
-      {works && <button title={`Ends ${run.name}. What it has changed stays, and you can still keep or undo it.`} onClick={() => { void s.call('agent.stop', {}).catch((e: unknown) => { d.problem = e instanceof Error ? e.message : String(e); for (const f of d.tell) f(); }); }}>Stop</button>}
+      {run?.state === 'stopping' && <span role="status">Stopping {run.name}…</span>}
+      {run?.state === 'running' && <button title={`Ends ${run.name}. What it has changed stays, and you can still keep or undo it.`} onClick={() => { void s.call('agent.stop', {}).catch((e: unknown) => { d.problem = e instanceof Error ? e.message : String(e); for (const f of d.tell) f(); }); }}>Stop</button>}
     </div>
-    {works && <p class="hint">{run.name} works for you and uses your {run.name} account.</p>}
+    {run?.state === 'running' && <p class="hint">{run.name} works for you and uses your {run.name} account.</p>}
     {!works && failed && <p class="hint" role="alert">{failed} {chosen && <button class="link" onClick={() => void startChosen(s)}>Start {chosen.name}{run?.program === chosen.id ? ' again' : ''}</button>}</p>}
     {!works && !failed && !signsIn(s) && run && <p class="hint">{run.state === 'stopped' ? `You stopped ${run.name}.` : `${run.name} has finished${run.until ? ` after ${spent(run.until - run.since)}` : ''}.`}</p>}
   </div>;
