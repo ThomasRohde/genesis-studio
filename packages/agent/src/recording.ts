@@ -1,4 +1,5 @@
-import { mkdirSync, realpathSync, writeFileSync, existsSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { lstatSync, readFileSync, rmSync, mkdirSync, realpathSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import * as z from 'zod';
 
@@ -12,12 +13,12 @@ export const recording = z.object({ links: z.array(link).min(1).max(2) });
 type Resource = z.output<typeof link>;
 
 /** Only original Sound attachments, never a user-provided destination or a redirect. */
-async function bytes(item: Resource): Promise<Buffer> {
+async function bytes(item: Resource, signal: AbortSignal): Promise<Buffer> {
   const wav = item.name.endsWith('.wav');
   if (item.mimeType !== (wav ? 'audio/wav' : 'application/octet-stream') || item.size > (wav ? 116000000 : 10485760)) throw new Error('Unexpected Sound attachment.');
   const url = new URL(item._meta['openai/downloadUrl']);
   if (url.protocol !== 'https:' || !/^sdmnt[a-z0-9]+\.oaiusercontent\.com$/.test(url.host) || url.username || url.password) throw new Error('Unexpected Sound host.');
-  const reply = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(60000) });
+  const reply = await fetch(url, { redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]) });
   if (reply.status !== 200 || !reply.body) throw new Error('Missing Sound attachment.');
   const out = Buffer.alloc(item.size);
   let count = 0;
@@ -29,21 +30,77 @@ async function bytes(item: Resource): Promise<Buffer> {
   return out;
 }
 
-export async function collect(root: string, links: Resource[]) {
-  const base = links[0].name.split('.').slice(0, -1).join('.');
-  if (links.some((item) => !item.name.startsWith(base + '.'))) throw new Error('Unmatched recording.');
-  const saved: string[] = [];
-  for (const item of links) {
-    const name = item.name.replace(/\.latents$/, '.dat');
-    let dir = realpathSync(root);
-    for (const part of ['out', 'sound', name.endsWith('.wav') ? 'takes' : 'continuations']) {
-      dir = join(dir, part);
-      if (!existsSync(dir)) mkdirSync(dir);
-      if (realpathSync(dir) !== dir) throw new Error('Use regular Sound folders.');
-    }
-    const file = join(dir, name);
-    writeFileSync(file, await bytes(item), { flag: 'wx', mode: 0o600 });
-    saved.push(name);
+export function folder(root: string, name: string): string {
+  let dir = realpathSync(root);
+  for (const part of ['out', 'sound', name]) {
+    dir = join(dir, part);
+    if (!existsSync(dir)) mkdirSync(dir);
+    if (realpathSync(dir) !== dir) throw new Error('Use regular Sound folders.');
   }
-  return saved;
+  return dir;
+}
+
+export const digest = (data: Buffer | string): string => createHash('sha256').update(data).digest('hex');
+export function approved(root: string, name: string) {
+  if (!/^[a-z0-9][a-z0-9._-]{0,100}\.wav$/i.test(name)) throw new Error('Choose an approved WAV.');
+  const file = join(folder(root, 'takes'), name);
+  const receipt = file + '.json';
+  if (![file, receipt].every((p) => lstatSync(p).isFile()) || lstatSync(file).size > 116000000) throw new Error('Invalid recording.');
+  const data = readFileSync(file), { kind, hash } = JSON.parse(readFileSync(receipt, 'utf8'));
+  if ((kind !== 'Imported' && kind !== 'Generated') || digest(data) !== hash) throw new Error('Recording changed. Approve a new copy.');
+  return { data, kind: String(kind), hash: String(hash) };
+}
+
+export function saveTake(root: string, data: Buffer, name = 'import-' + randomUUID() + '.wav', continuation?: Buffer) {
+  if (data.length > 116000000 || data.toString('ascii', 0, 4) !== 'RIFF' || data.toString('ascii', 8, 12) !== 'WAVE' ||
+      !/^[a-z0-9][a-z0-9._-]{0,100}\.wav$/i.test(name)) throw new Error('Choose a WAV up to 116 MB.');
+  const file = join(folder(root, 'takes'), name), made: string[] = [];
+  const save = (path: string, body: Buffer | string): void => {
+    writeFileSync(path, body, { flag: 'wx', mode: 0o600 });
+    made.push(path);
+  };
+  try {
+    if (continuation) save(join(folder(root, 'continuations'), name.slice(0, -4) + '.dat'), continuation);
+    save(file, data);
+    save(file + '.json', JSON.stringify({ kind: name.startsWith('import-') ? 'Imported' : 'Generated', hash: digest(data) }));
+    return { take: name, continuation: !!continuation };
+  } catch {
+    for (const path of made) rmSync(path, { force: true });
+    throw new Error('Could not save this recording. Check sound_takes.');
+  }
+}
+
+export async function collect(root: string, links: Resource[], signal: AbortSignal, check: () => void) {
+  const wav = links.find((item) => item.name.endsWith('.wav')), extra = links.find((item) => item !== wav);
+  if (!wav || (extra && extra.name.replace(/\.(dat|latents)$/, '.wav') !== wav.name) || extra?.name.endsWith('.wav')) throw new Error('Unmatched recording.');
+  const data = await bytes(wav, signal), continuation = extra && await bytes(extra, signal);
+  check();
+  return saveTake(root, data, wav.name, continuation);
+}
+
+type Brief = { description: string; seconds: number };
+export class Approvals {
+  private pending?: { window: string; request: Brief & { id: string }; finish: (allow: boolean) => void } | undefined;
+  view(window: string) { return this.pending?.window === window ? this.pending.request : null; }
+  decide(window: string, id: string, allow: boolean) {
+    if (this.view(window)?.id !== id) throw new Error('No matching request in this window.');
+    this.pending!.finish(allow);
+    return { allow };
+  }
+  ask(window: string, brief: Brief, signal: AbortSignal, changed: () => void): Promise<void> {
+    signal.throwIfAborted();
+    if (this.pending) throw new Error('Another recording is awaiting approval.');
+    return new Promise((resolve, reject) => {
+      const cancel = (): void => finish(false);
+      const finish = (allow: boolean): void => {
+        signal.removeEventListener('abort', cancel);
+        this.pending = undefined;
+        changed();
+        if (allow) resolve(); else reject(new Error('Recording not approved. Do not retry.'));
+      };
+      this.pending = { window, request: { ...brief, id: randomUUID() }, finish };
+      signal.addEventListener('abort', cancel, { once: true });
+      changed();
+    });
+  }
 }

@@ -75,7 +75,8 @@ export class Work {
     this.busy = true; this.message = null; this.s.changed();
     try {
       const r = await this.s.call<{ left?: string[] }>(method, params);
-      if (r?.left?.length) this.message = `These files stay, because they changed again or the scene needs them: ${r.left.join(', ')}.`;
+      if (r?.left?.some((path) => path.startsWith('out/sound/versions/'))) this.message = 'Undo could not safely remove everything. The mix stays. ' + r.left.join(', ');
+      else if (r?.left?.length) this.message = `These files stay, because they changed again or the scene needs them: ${r.left.join(', ')}.`;
       await this.read(); return true;
     } catch (e) { this.message = said(e); return false; } finally { this.busy = false; this.s.changed(); }
   }

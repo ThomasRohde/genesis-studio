@@ -11,7 +11,7 @@ import type { Session } from './session.ts';
 import './renders.css';
 
 type Job = RenderJob & { thumb?: string };
-type Item = RenderItem & { thumb: string };
+type Item = RenderItem & { thumb: string; recording?: string };
 interface List { running: Job[]; stopped: Job[]; items: Item[]; total: number }
 interface Opened extends MediaInfo { path: string; address: string; playable: boolean; cuts: { label: string; at: number }[]; scene?: string; made: { scene?: string; time?: number; shot?: string; samples?: number; tiles?: string[] } | null }
 const KINDS = { all: 'All', film: 'Films', still: 'Pictures', sheet: 'Contact sheets' } as const;
@@ -89,7 +89,7 @@ export function Renders({ session }: { session: Session }): JSX.Element {
     {l && l.stopped.length > 0 && <Stopped session={s} desk={d} jobs={l.stopped} />}
     {l && (l.items.length > 0 ? <section aria-label="Finished">{(l.running.length > 0 || l.stopped.length > 0) && <h3>Finished</h3>}
       <ul class="shots">{l.items.map((x) => <li key={x.id}><button onClick={() => d.set({ path: x.files[0].path })} title={x.files.map((f) => f.path).join('\n')}>
-        <Thumb src={x.thumb} film={x.kind === 'film' || x.kind === 'reel'} /><b>{x.name}</b><small>{KIND[x.kind]}, {ago(x.at)}{x.by ? `, by ${x.by === 'person' ? 'you' : 'an agent'}` : ''}</small></button></li>)}</ul>
+        <Thumb src={x.thumb} film={x.kind === 'film' || x.kind === 'reel'} /><b>{x.name}</b><small>{x.recording && <strong>{x.recording} · </strong>}{KIND[x.kind]}, {ago(x.at)}{x.by ? `, by ${x.by === 'person' ? 'you' : 'an agent'}` : ''}</small></button></li>)}</ul>
       {l.items.length < l.total && <p class="more"><button onClick={() => d.set({ limit: Math.min(600, d.limit + PAGE) })} disabled={d.limit >= 600}>{d.limit >= 600 ? 'Search to find older renders' : 'Show more'}</button></p>}
     </section> : <p class="hint empty">{d.text || d.kind !== 'all' ? 'Nothing fits this search.' : 'Nothing is rendered yet. The Render button at the top makes a picture or a film of this scene.'}</p>)}
     {!l && !d.wrong && <p class="hint empty">Looking through the renders</p>}
@@ -196,6 +196,7 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
         <p class="actions">{known && start !== undefined && <button onClick={visit}>{film ? 'Go to this moment in the scene' : 'Go to this moment'}</button>}<button onClick={() => void s.call('renders.reveal', { path }).catch((e: unknown) => setNote({ text: said(e) }))}>Show in folder</button><button onClick={copy}>Copy path</button>{film && <button title="Prepare an editable task for an agent with audio input" onClick={review}>Improve soundtrack</button>}</p>
         {note && <p class="render-note" role="status">{note.text}{note.go && <button onClick={() => { setNote(null); note.go!(); }}>Drop the changes and go there</button>}</p>}
         {open && <dl>
+          {open.recording && <><dt>Recording</dt><dd>{open.recording}</dd></>}
           {scene && <><dt>Scene</dt><dd>{known?.title ?? item?.title ?? scene}</dd></>}
           {!film && start !== undefined && !open.made?.tiles && <><dt>Moment</dt><dd>{timeOf(start)}</dd></>}
           {open.made?.shot && <><dt>Shot</dt><dd>{open.made.shot}</dd></>}

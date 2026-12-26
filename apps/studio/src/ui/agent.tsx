@@ -22,6 +22,7 @@ export function Agent({ session }: Props): JSX.Element {
   useEffect(() => choose(null), [s.views.layout]);
   return <div class="agent-view">
     {both && <div class="agent-kind" role="group" aria-label="Work on"><button aria-pressed={shown === 'picture'} onClick={() => choose('picture')}>Picture</button><button aria-pressed={shown === 'sound'} onClick={() => choose('sound')}>Sound<i class={`lamp ${soundStatus(r.view).tone}`} /></button></div>}
+    <Recording session={s} />
     {shown === 'sound' ? <SoundAgent session={s} /> : <Picture s={s} w={w} />}
   </div>;
 }
@@ -48,7 +49,7 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
     return () => { sizes.disconnect(); e.removeEventListener('load', down, true); };
   }, [there]);
   if (!v) return <p class="hint agent-empty">{w.offline ?? 'Asking the host'}</p>;
-  const status = statusHere(s), { round } = v, changed = v.steps.some((x) => x.kind !== 'look');
+  const status = statusHere(s), { round } = v, changed = !!round?.mixes?.length || v.steps.some((x) => x.kind !== 'look');
   return <>
     <header class="agent-head"><p role="status"><i class={`lamp ${status.tone}`} />{status.text}</p><AgentClock session={s} />
       {(round || v.paused !== null || v.listening > 0) && <button disabled={w.busy} onClick={() => void w.act('work.pause', { on: v.paused === null })}>{v.paused === null ? 'Pause' : 'Let it continue'}</button>}</header>
@@ -57,8 +58,9 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
       {round && <section class="agent-task"><h3>{round.words ?? 'The agent changes the scene. It has not said why.'}</h3>{v.says && v.status !== 'review' && <p>{v.says}</p>}</section>}
       {!round && <Idle s={s} w={w} v={v} />}
       {round && <ol>{lines(v).map((x) => ('kind' in x ? <StepRow key={`s${x.n}`} s={s} w={w} x={x} /> : <NoteRow key={`n${x.n}`} w={w} n={x} />))}</ol>}
-      {round && v.steps.length === 0 && !v.draft && !works(s) && <p class="hint">Nothing has changed yet.</p>}
+      {round && !changed && v.steps.length === 0 && !v.draft && !works(s) && <p class="hint">Nothing has changed yet.</p>}
       {round && v.draft && <p class="hint" title={v.draft.problem}>{v.draft.tries === 1 ? 'The new code did not work yet, so the studio did not take it. The agent sees what is wrong.' : `The new code did not work yet, after ${v.draft.tries} tries. The scene stays as it is.`}</p>}
+      {round?.mixes?.map((mix, i) => <p key={mix.path}><button onClick={() => showRender(s, mix.path)}>Play mix {i + 1}</button> {mix.recording}</p>)}
       <Yours w={w} v={v} />
     </div>
     <AgentNow session={s} review={v.status === 'review'} />
@@ -98,7 +100,7 @@ function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
       : noAgent(s) ? <section><h3>Get an agent</h3><p class="hint">You say what you want, and an agent on this computer builds it in front of you. The studio works with these three, through the account that you have there, and found none yet.</p><GetAgents session={s} /></section>
       : <section><h3>Start your own agent</h3><OwnAgent session={s} /></section>)}
     {v.listening > 0 && v.tasks.length === 0 && <p class="hint">Write what you want below. The agent works in the open scene, {s.document.title}. You can watch, stop it and change things yourself at any time.</p>}
-    {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small>{p.says && <Says text={p.says} title={p.words ?? 'What the agent said'} closed />}{p.left && <small>These files stay, because they changed again or the scene needs them: {p.left.map((f) => f.split('/').at(-1)).join(', ')}</small>}</li>)}</ul></section>}
+    {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.recordings?.map((label) => <strong key={label}>{label} · </strong>)}{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small>{p.says && <Says text={p.says} title={p.words ?? 'What the agent said'} closed />}{p.left && <small>Files or mixes that could not safely be undone stay here: {p.left.map((f) => f.split('/').at(-1)).join(', ')}</small>}</li>)}</ul></section>}
   </>;
 }
 
@@ -164,7 +166,8 @@ function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; change
   const [sure, setSure] = useState(false), review = v.status === 'review', before = s.comparing !== null, code = v.steps.some((x) => x.kind === 'source' && x.state === 'done');
   return <section class={`agent-decide${review ? ' review' : ''}`}>
     {review && v.says && <Says text={v.says} title={v.round?.words ?? 'What the agent says'} />}
-    {review && v.round?.comparison && <p class="actions">
+    {v.round?.comparison && <p class="actions">
+      {v.round.comparison.recording && <strong>{v.round.comparison.recording}</strong>}
       <button onClick={() => showRender(s, v.round!.comparison!.original)}>Play original</button>
       <button onClick={() => showRender(s, v.round!.comparison!.path)}>Play new mix</button>
     </p>}
@@ -198,4 +201,53 @@ function Composer({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Elemen
       <button class="main" type="submit" disabled={text.trim().length < (working ? 1 : 3) || w.busy}>{working ? 'Send' : program ? `Give to ${program.name}` : 'Give task'}</button></p>
     <label class="inline follow"><input type="checkbox" class="switch" checked={w.follow} onChange={(e) => w.setFollow(e.currentTarget.checked)} />Follow the agent</label>
   </form>;
+}
+
+type Pending = { id: string; description: string; seconds: number };
+function Recording({ session: s }: { session: Session }) {
+  const [request, set] = useState<Pending | null>(null), [file, choose] = useState<File | null>(null);
+  const [message, say] = useState(''), [busy, wait] = useState(false), [url, preview] = useState('');
+  useEffect(() => {
+    let n = 0;
+    const read = () => {
+      const ticket = ++n;
+      void s.call<Pending | null>('sound.pending', {}).then((p) => { if (ticket === n) set(p); }, () => { if (ticket === n) set(null); });
+    };
+    read();
+    const off = s.onHost((event) => { if (event === 'ready' || event === 'recording') read(); });
+    return () => { n++; off(); };
+  }, [s]);
+  useEffect(() => {
+    if (!file) return;
+    const src = URL.createObjectURL(file);
+    preview(src);
+    return () => URL.revokeObjectURL(src);
+  }, [file]);
+  const decide = async (allow: boolean) => {
+    if (!request) return;
+    wait(true);
+    try { await s.call('sound.approve', { id: request.id, allow }); say(allow ? 'Approved one generation.' : 'Recording refused.'); }
+    catch { say('This request has expired.'); } finally { wait(false); }
+  };
+  const upload = async () => {
+    if (!file) return;
+    wait(true);
+    try {
+      const r = await (await s.bytes('/genesis/recording', file)).json();
+      if (!r.ok) throw new Error();
+      say('Imported ' + r.result.take);
+      choose(null);
+    } catch { say('Import failed. Choose a WAV up to 116 MB.'); } finally { wait(false); }
+  };
+  return <section class="recording-approval">
+    {request && <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><b>Requested recording ({request.seconds} s)</b><br />{request.description}</p>}
+    <label class="inline native-sound"><input type="checkbox" checked={false} disabled={!request || busy} onChange={() => void decide(true)} />
+      Send this text to OpenAI to generate one recording. This can use up your account’s allowance.</label>
+    {request && <button disabled={busy} onClick={() => void decide(false)}>Refuse recording</button>}
+    <details><summary>Import a WAV</summary>
+      <input type="file" accept=".wav" disabled={busy} onChange={(e) => { choose(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = ''; }} />
+      {file && <><p>{file.name}</p><audio src={url} controls /><button disabled={busy || file.size > 116000000} onClick={() => void upload()}>Approve and import this recording</button></>}
+    </details>
+    {message && <small role="status">{message}</small>}
+  </section>;
 }

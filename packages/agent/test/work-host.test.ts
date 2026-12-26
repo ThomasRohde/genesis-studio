@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -72,6 +72,46 @@ describe('an agent works while a person watches', () => {
     // A program with the name of Codex that starts and then does nothing, so that a test can stop it.
     mkdirSync(bin); try { linkSync(process.execPath, codex); } catch { copyFileSync(process.execPath, codex); }
     writeFileSync(still, "if (/[\\\\/]exec$/.test(process.argv[1] ?? '')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);");
+    // Intercept only the disposable host. Neither Sound nor any download can reach the network.
+    writeFileSync(still, String.raw`
+if (process.argv[1]?.endsWith('host.ts')) {
+  const cp = require('node:child_process'), spawn = cp.spawn;
+  const fixture = require('node:path').join(__dirname, 'fixture.cjs');
+  cp.spawn = (file, args, opts) => {
+    if (args[0] === 'app-server' || file === 'ffmpeg' || file === 'ffprobe')
+      return spawn(process.execPath, [fixture, args[0] === 'app-server' ? 'sound' : file, ...args], opts);
+    return spawn(file, args, opts);
+  };
+  require('node:module').syncBuiltinESMExports();
+  global.fetch = async (url) => {
+    if (String(url) !== 'https://sdmnt1.oaiusercontent.com/test') throw Error('unexpected download');
+    return new Response('RIFF0000WAVE');
+  };
+}`, { flag: 'a' });
+    writeFileSync(join(bin, 'fixture.cjs'), String.raw`
+const fs = require('node:fs'), path = require('node:path');
+const log = (name) => path.join(__dirname, name);
+if (process.argv[2] === 'sound') {
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id, method, params } = JSON.parse(line);
+    if (!id) return;
+    let result = { thread: { id: 'fake' } };
+    if (method === 'mcpServer/tool/call') {
+      fs.appendFileSync(log('calls'), params.tool);
+      result = { content: [{ type: 'resource_link', name: 'music-2s-123456789abc.wav', uri: 'sediment://mock',
+        mimeType: 'audio/wav', size: 12, _meta: { 'openai/downloadUrl': 'https://sdmnt1.oaiusercontent.com/test' } }] };
+    }
+    console.log(JSON.stringify({ id, result }));
+  });
+} else if (process.argv[2] === 'ffprobe') {
+  console.log(JSON.stringify({ streams: [{codec_type:'video',width:320,height:200},{codec_type:'audio'}], format:{duration:'2'} }));
+} else {
+  fs.writeFileSync(process.argv.at(-1), 'mix');
+  if (fs.existsSync(log('hold'))) {
+    fs.writeFileSync(log('pid'), String(process.pid));
+    setInterval(() => {}, 1000);
+  }
+}`);
     const own = process.env['GENESIS_LIVE_CODEX'] === '1' ? {} : { GENESIS_AGENT_PATH: bin, NODE_OPTIONS: `--require "${still.replaceAll('\\', '/')}"` };
     host = spawn(process.execPath, ['packages/agent/src/host.ts'], { cwd: box.dir, windowsHide: true, env: { ...process.env, GENESIS_HOST: 'work-test', GENESIS_CHROME: process.execPath, GENESIS_FROZEN: '', GENESIS_PORT: '', ...own } });
     for (const s of [host.stdout!, host.stderr!]) s.on('data', (d: Buffer) => { log += String(d); });
@@ -82,6 +122,97 @@ describe('an agent works while a person watches', () => {
   });
   afterEach(async () => { await call(w, 'work.pause', { on: false }); if ((await state()).round) await good(w, 'work.decide', { keep: false }); await w.view.open('calibration'); });
   afterAll(async () => { w?.ws.close(); render?.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); });
+
+  it.runIf(process.env['GENESIS_LIVE_CODEX'] !== '1')('only imports from a Studio window, keeps a mix and reports unsafe Undo', async () => {
+    const upload = (headers: Record<string, string>) => fetch('http://127.0.0.1:' + at.port + '/genesis/recording', {
+      method: 'POST', headers: { authorization: 'Bearer ' + at.token, ...headers }, body: 'RIFF0000WAVE',
+    });
+    expect((await upload({ 'x-genesis-agent': 'a' })).ok).toBe(false);
+    const { result: { take } } = await (await upload({ 'x-genesis-window': w.ticket })).json();
+    const path = 'out/untouched.mp4', film = join(box.dir, path);
+    writeFileSync(film, 'original');
+    await good('a', 'work.begin', { words: 'Keep this mix' });
+    const first = await good<{ path: string }>('a', 'sound.remix', { path, take });
+    await good(w, 'work.decide', { keep: true });
+    const kept = join(box.dir, first.path);
+    expect(readFileSync(kept, 'utf8')).toBe('mix');
+    await good('a', 'work.begin', { words: 'Try a change' });
+    const second = await good<{ path: string }>('a', 'sound.remix', { path: first.path, bassDb: 2 });
+    const changed = join(box.dir, second.path);
+    writeFileSync(changed, 'edited later');
+    expect((await good<{ left: string[] }>(w, 'work.decide', { keep: false })).left).toContain(second.path);
+    expect(readFileSync(changed, 'utf8')).toBe('edited later');
+    expect(readFileSync(film, 'utf8')).toBe('original');
+    writeFileSync(join(box.dir, 'out/sound/takes', take), 'changed');
+    expect((await call('a', 'sound.remix', { path, take })).ok).toBe(false);
+    for (const file of [changed, kept]) { rmSync(file); rmSync(file + '.mix.json'); }
+  });
+
+  it.runIf(process.env['GENESIS_LIVE_CODEX'] !== '1')('requires a new Studio decision per recording and stops an unfinished mix', async () => {
+    type Status = { run: import('../src/launch.ts').Run };
+    const { agent } = (await good<Status>(w, 'agent.start', { program: 'codex' })).run;
+    const brief = { description: 'A quiet pulse', seconds: 2 };
+    const bin = (name: string) => join(box.dir, 'bin', name);
+    const pending = () => good<{ id: string } | null>(w, 'sound.pending');
+    const decide = async (allow: boolean) => {
+      await expect.poll(pending).toBeTruthy();
+      const request = await pending(), input = { id: request!.id, allow };
+      expect(request).toMatchObject(brief);
+      expect(await code(agent, 'sound.approve', input)).toBe('command.person');
+      await good(w, 'sound.approve', input);
+      expect((await call(w, 'sound.approve', input)).ok).toBe(false);
+    };
+    try {
+      await good(agent, 'work.begin', { words: 'Compare audio' });
+      await good(w, 'settings.set', { agents: { change: false } });
+      expect((await call(agent, 'sound.store', brief)).ok).toBe(false);
+      await good(w, 'settings.set', { agents: { change: true } });
+      const refused = call(agent, 'sound.store', brief);
+      await decide(false);
+      expect((await refused).ok).toBe(false);
+      expect(existsSync(bin('calls'))).toBe(false);
+      const accepted = good<{ take: string }>(agent, 'sound.store', brief);
+      await decide(true);
+      const { take } = await accepted;
+      expect(take).toBe('music-2s-123456789abc.wav');
+      const path = 'out/mock.mp4', film = join(box.dir, path);
+      writeFileSync(film, 'original');
+      const mix = await good<{ path: string; recording: string }>(agent, 'sound.remix', { path, take });
+      expect(mix.recording).toBe('Generated audio');
+      type List = { items: { recording?: string; files: { path: string }[] }[] };
+      const list = await good<List>(w, 'renders.list');
+      expect(list.items.find((x) => x.files.some((f) => f.path === mix.path))?.recording).toBe(mix.recording);
+      await good(w, 'settings.set', { agents: { review: false, picture: true } });
+      expect((await call(agent, 'sound.review', { path })).ok).toBe(false);
+      await good(w, 'settings.set', { agents: { review: true } });
+      expect((await state()).round?.comparison?.recording).toBe(mix.recording);
+      await good(w, 'work.decide', { keep: false });
+      expect(existsSync(join(box.dir, mix.path))).toBe(false);
+      expect(readFileSync(film, 'utf8')).toBe('original');
+      await good(agent, 'work.begin', { words: 'Another task' });
+      const again = call(agent, 'sound.store', brief);
+      await expect.poll(pending).toBeTruthy();
+      await good(w, 'work.pause', { on: true });
+      expect((await again).ok).toBe(false);
+      expect(await pending()).toBeNull();
+      expect((await call(agent, 'sound.remix', { path })).ok).toBe(false);
+      expect(readFileSync(bin('calls'), 'utf8')).toBe('sound.generate_audio');
+      await good(w, 'work.pause', { on: false });
+      writeFileSync(bin('hold'), '');
+      const mixing = call(agent, 'sound.remix', { path });
+      await expect.poll(() => existsSync(bin('pid'))).toBe(true);
+      await good(w, 'agent.stop');
+      expect((await mixing).ok).toBe(false);
+      expect(() => process.kill(Number(readFileSync(bin('pid'), 'utf8')), 0)).toThrow();
+      for (const dir of ['scratch', 'versions']) expect(readdirSync(join(box.dir, 'out/sound', dir))).toEqual([]);
+      expect(await code(agent, 'sound.store', brief)).toBe('agent.over');
+    } finally {
+      rmSync(bin('hold'), { force: true });
+      await good(w, 'agent.stop');
+      await expect.poll(async () => (await good<Status>(w, 'agent.list')).run.state, { timeout: 15000 }).toBe('stopped');
+      await good(w, 'settings.set', { agents: { change: true } });
+    }
+  });
 
   it('drops just the disconnected listener without waiting for a timeout', async () => {
     const controller = new AbortController();

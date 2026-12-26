@@ -196,11 +196,21 @@ export function reasons(before: FilmMachine | undefined, now: FilmMachine, simul
   return simulated ? 'code, browser and driver are the same, so the simulation does not replay exactly' : 'code, browser and driver are the same, so the scene or the renderer depends on something that is not in the document';
 }
 
-export const run = (exe: string, args: readonly string[]): Promise<Buffer> => new Promise((ok, no) => {
+export const run = (exe: string, args: readonly string[], signal?: AbortSignal): Promise<Buffer> => new Promise((ok, no) => {
   const p = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }), parts: Buffer[] = [];
-  let errors = '';
-  p.stdout.on('data', (d: Buffer) => parts.push(d)); p.stderr.on('data', (d: Buffer) => { errors += String(d); });
-  p.on('error', no); p.on('close', (code) => (code === 0 ? ok(Buffer.concat(parts)) : no(fail('ffmpeg.failed', errors.trim() || `${exe} ended with ${code}`))));
+  // Wait for close before the caller removes a partially written movie on Windows.
+  const cancel = (): void => { p.kill('SIGKILL'); };
+  signal?.addEventListener('abort', cancel, { once: true });
+  if (signal?.aborted) cancel();
+  p.stdout.on('data', (d: Buffer) => parts.push(d));
+  p.stderr.resume();
+  p.on('error', () => no(fail('ffmpeg.failed', 'Cannot run the media program.')));
+  p.on('close', (code) => {
+    signal?.removeEventListener('abort', cancel);
+    if (signal?.aborted) no(signal.reason);
+    else if (code === 0) ok(Buffer.concat(parts));
+    else no(fail('ffmpeg.failed', 'Media processing failed (exit ' + code + ').'));
+  });
 });
 
 export type Codec = 'h264' | 'h265' | 'prores' | 'ffv1' | 'vp9';

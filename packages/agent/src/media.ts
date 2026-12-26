@@ -21,14 +21,14 @@ const fail = (code: string, message: string, hint?: string): GenesisError => new
 function quietly(exe: string, args: readonly string[], heard?: (text: string) => void): Promise<Buffer> {
   return new Promise((ok, no) => {
     const p = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }), parts: Buffer[] = [];
-    let errors = '';
+    p.stderr.resume();
     try { if (p.pid) setPriority(p.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* it ended already */ }
-    p.stdout.on('data', (d: Buffer) => { if (heard) heard(String(d)); else parts.push(d); }); p.stderr.on('data', (d: Buffer) => { errors += String(d); });
-    p.on('error', no); p.on('close', (code) => (code === 0 ? ok(Buffer.concat(parts)) : no(fail('ffmpeg.failed', errors.trim().slice(0, 600) || `${exe} ended with ${code}`))));
+    p.stdout.on('data', (d: Buffer) => { if (heard) heard(String(d)); else parts.push(d); });
+    p.on('error', no); p.on('close', (code) => (code === 0 ? ok(Buffer.concat(parts)) : no(fail('ffmpeg.failed', `${exe} ended with ${code}`))));
   });
 }
 
-export interface MediaInfo { readonly width: number; readonly height: number; readonly seconds: number | null; readonly fps: number | null; readonly codec: string; readonly pixels: string; readonly sound: boolean }
+export interface MediaInfo { readonly width: number; readonly height: number; readonly seconds: number | null; readonly fps: number | null; readonly codec: string; readonly pixels: string; readonly sound: boolean; readonly recording?: string }
 
 export class Media {
   private readonly root: string;
@@ -58,11 +58,12 @@ export class Media {
   }
 
   async info(path: string): Promise<MediaInfo> {
-    const d = JSON.parse(String(await quietly('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,avg_frame_rate,pix_fmt:format=duration', '-of', 'json', this.locate(path)]))) as { streams?: { codec_type: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; pix_fmt?: string }[]; format?: { duration?: string } };
+    const d = JSON.parse(String(await quietly('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,avg_frame_rate,pix_fmt:format=duration:format_tags=comment', '-of', 'json', this.locate(path)]))) as { streams?: { codec_type: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; pix_fmt?: string }[]; format?: { duration?: string; tags?: { comment?: string } } };
     const v = d.streams?.find((s) => s.codec_type === 'video'), [a, b] = (v?.avg_frame_rate ?? '0/0').split('/').map(Number), seconds = Number(d.format?.duration);
     if (!v?.width || !v.height) throw fail('render.empty', `${path} holds no picture`);
     const film = extname(path).toLowerCase() !== '.png';
-    return { width: v.width, height: v.height, seconds: film && seconds > 0 ? seconds : null, fps: film && a && b ? a / b : null, codec: v.codec_name ?? '', pixels: v.pix_fmt ?? '', sound: d.streams!.some((s) => s.codec_type === 'audio') };
+    const recording = d.format?.tags?.comment;
+    return { ...(recording && /^(Imported|Generated|Imported and generated) audio$/.test(recording) ? { recording } : {}), width: v.width, height: v.height, seconds: film && seconds > 0 ? seconds : null, fps: film && a && b ? a / b : null, codec: v.codec_name ?? '', pixels: v.pix_fmt ?? '', sound: d.streams!.some((s) => s.codec_type === 'audio') };
   }
 
   private async turn<T>(work: () => Promise<T>): Promise<T> {

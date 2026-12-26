@@ -5,7 +5,6 @@ import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { randomBytes } from 'node:crypto';
 import { call, connect, nameAgent, ROOT } from './client.ts';
-import { collect, recording } from './recording.ts';
 import { forStarted } from './launch.ts';
 import { commands, type CommandName } from './protocol.ts';
 
@@ -46,19 +45,6 @@ async function run(command: CommandName, input: unknown): Promise<CallToolResult
 
 serveStdio(() => {
   const server = new McpServer({ name: 'genesis-studio', version: '1.0.0' }, { capabilities: { tools: {} }, instructions });
-  if (started && process.env['GENESIS_SOUND'] === '1') {
-    server.registerTool('sound_store', {
-      description: 'Save the two original Sound resource links from code mode. Never print or reconstruct the links. Returns only the WAV filename and continuation status.',
-      inputSchema: recording, annotations: { destructiveHint: false, openWorldHint: true },
-    }, async ({ links }) => {
-      try {
-        const saved = await collect(ROOT, links);
-        return { content: [{ type: 'text' as const, text: JSON.stringify({ take: saved.find((x) => x.endsWith('.wav')), continuation: saved.some((x) => x.endsWith('.dat')) }) }] };
-      } catch {
-        return { isError: true, content: [{ type: 'text' as const, text: 'Could not save all original Sound files. Check sound_takes. Do not regenerate.' }] };
-      }
-    });
-  }
   for (const [name, c] of Object.entries(commands) as [CommandName, (typeof commands)[CommandName]][]) {
     if (started ? !forStarted(name, c) : 'by' in c) continue;
     server.registerTool(name.replace('.', '_'), {
