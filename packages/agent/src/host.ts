@@ -657,10 +657,10 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'production.list': async () => productions.list(),
   'production.read': async ({ id }, who) => productions.read(id, await installedGenerators(who)),
-  'production.create': async ({ title, scenes, brief, fps }, who) => {
+  'production.create': async ({ title, scenes, brief, fps, firstCut }, who) => {
     const docs: SceneDocument[] = [];
     for (const scene of scenes ?? [undefined]) { if (!who.person) work.mayChange(); docs.push(await filmScene(scene, who)); }
-    return filmResult(who, () => productions.create(title, docs, fps, brief, who.person), 'new');
+    return filmResult(who, () => productions.create(title, docs, fps, brief, who.person, firstCut), 'new');
   },
   'production.add': async ({ id, base, scene }, who) => {
     const d = await filmScene(scene, who);

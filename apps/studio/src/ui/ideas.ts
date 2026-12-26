@@ -1,7 +1,8 @@
-/** Things to ask an agent for. `short` stands on the button, and `words` is the whole task, which the button shows before it is pressed. */
+/** Things to ask an agent for. `short` stands on the button, and `words` is the whole task, which the person can edit before sending. */
 export interface Idea { readonly short: string; readonly words: string }
 
 export const IDEAS: readonly Idea[] = [
+  { short: 'A film in three notes', words: 'Make an editable six-second film in three shots. Let a glint of red in Perpetual Machine turn into a gleaming brass wheel. Land a different musical note on each cut, then preview and review the film.' },
   { short: 'A copper flower that opens and closes', words: 'Make a mechanical flower of brushed copper and glass that opens and closes, standing in soft evening light.' },
   { short: 'A lighthouse of glass in a storm', words: 'Make a lighthouse of glass on a black rock in a storm. Heavy waves break around it, its warm lamp turns slowly, and its light runs through the glass and over the water. The camera circles it slowly, and the scene loops.' },
   { short: 'A marble run that never stops', words: 'Make a marble run of polished brass and dark wood on which steel balls and one ruby ball roll for ever: a spiral, a loop and a lift that carries them back up. Every ball stays on its track. The scene loops without a visible seam.' },

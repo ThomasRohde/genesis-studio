@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.5.2 · Music on the film clock** on `codex/film-music-152` following [#12](https://github.com/ThomasRohde/genesis-studio/pull/12). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**1.6 · From home to a first cut** on `codex/studio-start-160` after [#13](https://github.com/ThomasRohde/genesis-studio/pull/13). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -17,8 +17,9 @@
 | [#10](https://github.com/ThomasRohde/genesis-studio/pull/10) | `30f3516` | Delivery |
 | [#11](https://github.com/ThomasRohde/genesis-studio/pull/11) | `a8d9b88` | Verification and storage |
 | [#12](https://github.com/ThomasRohde/genesis-studio/pull/12) | `089ff21` | Review of #11 · 1,541 passed, one opt-in skip |
+| [#13](https://github.com/ThomasRohde/genesis-studio/pull/13) | `abf0fb5` | Film music · 1,552 passed, one opt-in skip |
 
-Give the film its own musical line, using the existing mixer and instruments. The last gate is a complete first run and release candidate with the finished production.
+A first visit should get a person to an editable film with or without an agent. Make the starting scene, what the first cut contains and the way back to other films obvious. The last gate is a complete first run and release candidate with the finished production.
 
 ## Flagship sketch
 
@@ -184,6 +185,15 @@ The complete first assembly used 1,440 source pictures for 1,476 frames. Listene
 The independent review found a hidden dialog on a second Escape and a draft that could be lost after a change from another window. Reproduced both. The draft stays outside the selected channel and can be saved through fader changes. When the source changes or disappears, it can become a separate muted track. Verified those cases, next-page insertion, Delete during drag, native close and Escape. A change to a single pitch can be compared, adopted and undone.
 
 The first flagship score places 159 notes across four tracks. Kept the mechanical score and the first setting as alternate takes. Heard the whole mix, softened the strikes as the clock recedes and lifted the sustained instruments. Heard that whole pass at −22.1 LUFS, −7.4 dBFS peak. The light study used a different mix.
+
+## 1.6 · First visit
+
+At 1152 × 720 the first page devoted most of the picture to an agent. Suggestions launched account work immediately. Opening a scene took away the visible route to a production. Even in Films, starting with a fully cut scene required assembling each shot by hand. New film starts with a copy. Both entry points offer the same optional first cut. The host builds it in memory with the ordinary sequence editor before installing one production. The old command still defaults to an empty cut. Direct an agent offers editable examples and shows the account and review capabilities before starting.
+
+- Windows build, fresh disposable profile. 7.6 seconds to the first cards, 4.1 on return. Checked all 14 scene thumbnails, a suggestion that left the agent idle, manual creation, restart, the recent film, a library card, an empty cut and a second cut from inside the editor. Perpetual Machine opened with clips of 216, 156 and 204 frames, its score and a personal direction. Calibration opened either empty or as 96 editable frames. Inspected layouts from 1040 × 696 to 1440 × 940 and the agent page at 720 × 680. Full check passed with 1,555 tests and one opt-in skip.
+- In the development app a live Codex task from this page made a six-second, three-shot film from two scenes with three notes. Inspected and heard the actual preview. The agent moved to a separate scene and the visible round missed the edit receipts. Next, preserve the window's picture while returning every film change and its decision to the originating task. This remains a release blocker.
+
+Received all 1,440 frames from the cache when exporting the revised working score. The verified 61.5 second film has a new audio stream and identical decoded pictures.
 
 ## Remaining checks
 

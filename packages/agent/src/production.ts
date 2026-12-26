@@ -100,7 +100,7 @@ export interface SceneCard extends SceneLink {
   readonly picture: string; readonly sound: string; readonly score: readonly string[];
   readonly models: readonly string[]; readonly generators: readonly string[]; readonly code: readonly string[];
 }
-export interface ProductionInfo { id: string; title: string; at: number; count: number; takes: number; problem?: string }
+export interface ProductionInfo { id: string; title: string; at: number; count: number; takes: number; shots?: number; frames?: number; fps?: number; problem?: string }
 export interface ProductionView extends Omit<FilmCut, 'scenes'> {
   content: string; /** Stays the same while an edit changes only the sound or the named moments. */ picture: string; review: Review; comments: (Review['threads'][number] & { now: number | null; changed?: boolean })[];
   timing: Timeline; lanes: Lane[];

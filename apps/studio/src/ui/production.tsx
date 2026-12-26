@@ -10,6 +10,7 @@ import { direction, type Direction } from './direction.ts';
 import { workOf } from './work.ts';
 import type { Session } from './session.ts';
 import { cutting } from './cut.ts';
+import { FirstCut, filmTime } from './first-cut.tsx';
 import { ReviewRoom } from './review.tsx';
 import './production.css';
 
@@ -33,7 +34,7 @@ export function Production({ session }: { session: Session }): JSX.Element {
       <section><h2>Make a film</h2><p>Begin with a copy of the picture and its sound. Add more scenes and keep the versions you like.</p>
         <button class="main" disabled={!!busy} onClick={() => setAsk({ kind: 'start' })}>Start from {s.document.title}</button><BringButton session={s} /></section>
       {d.films.length > 0 && <section><h3>Continue a film</h3>{d.films.map((f) => <button key={f.id} class="source-row" onClick={() => void d.choose(f.id)}>
-        <b>{f.title}</b><small>{f.problem ?? `${f.count} scenes · ${f.takes} takes · ${new Date(f.at).toLocaleDateString()}`}</small></button>)}</section>}
+        <b>{f.title}</b><small>{f.problem ?? `${filmTime(f)} · ${new Date(f.at).toLocaleDateString()}`}</small></button>)}</section>}
     </>}
     {film && d.reviewing && <ReviewRoom d={d} f={film} start={d.reviewing} key={film.id} close={() => { d.reviewing = null; s.changed(); }} />}
     {ask && <Question d={d} choice={ask} close={() => setAsk(null)} />}
@@ -135,13 +136,14 @@ function Selection({ d, f, close }: { d: Direction; f: ProductionView; close: ()
 function Question({ d, choice: { kind, take }, close }: { d: Direction; choice: Ask; close: () => void }): JSX.Element {
   const { s, film, busy } = d, [title, setTitle] = useState(kind === 'title' ? film!.title : kind === 'copy' ? `${take?.title ?? film!.title} · copy` : '');
   const [note, setNote] = useState(kind === 'brief' ? film!.brief : ''), [source, setSource] = useState('');
+  const [firstCut, setFirstCut] = useState(true);
   const [base] = useState(film?.base), stale = kind !== 'start' && base !== film?.base;
   const named = kind !== 'brief' && kind !== 'add';
   const go = async (e: Event): Promise<void> => {
     e.preventDefault();
     if (stale) return;
     let ok: boolean;
-    if (kind === 'start') ok = await d.modify('production.create', { title, brief: note, ...(source ? { scenes: [source] } : {}) }, 'first');
+    if (kind === 'start') ok = await d.modify('production.create', { title, brief: note, firstCut, ...(source ? { scenes: [source] } : {}) }, 'first');
     else if (kind === 'add') ok = await d.modify('production.add', source ? { scene: source } : {}, 'last');
     else if (kind === 'copy') ok = await d.modify('production.copy', { title, take: take?.id }, 'first');
     else if (kind === 'take') ok = await d.modify('production.checkpoint', { title, note });
@@ -154,6 +156,7 @@ function Question({ d, choice: { kind, take }, close }: { d: Direction; choice: 
     {(kind === 'start' || kind === 'add') && <label>Copy a scene<select aria-label="Copy a scene" value={source} onChange={(e) => setSource(e.currentTarget.value)}>
       <option value="">Open picture · {s.document.title}</option>{listScenes().filter((x) => !ownerOf(x.name)).map((c) => <option key={c.name} value={c.name}>{c.title}</option>)}
     </select><small>The copy has its own picture and procedural sound.</small></label>}
+    {kind === 'start' && <FirstCut checked={firstCut} set={setFirstCut} />}
     {kind === 'brief' && film?.directionBy !== 'person' && <p>Save only the direction you want the agent to follow on future tasks.</p>}
     {(kind === 'brief' || kind === 'start' || kind === 'take') && <label>{kind === 'take' ? 'What to preserve' : 'Direction'}<textarea rows={5} value={note} autofocus={kind === 'brief'} maxLength={8000} onInput={(e) => setNote(e.currentTarget.value)} /></label>}
     {stale && !busy && <p role="alert" class="error">This film changed while the question was open. Close it and check the new version first.</p>}

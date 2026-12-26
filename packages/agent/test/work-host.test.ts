@@ -642,6 +642,19 @@ if (process.argv[2] === 'sound') {
     await good(w, 'work.decide', { keep: false });
     expect((await good<import('../src/production.ts').ProductionView>(w, 'production.read', { id: a.id })).scenes[0].score).toEqual([]);
   });
+  it('offers the same optional first cut to a person and to a working agent', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    const input = { title: 'First pass', scenes: ['calibration'], firstCut: true };
+    const made = await good<Film>(w, 'production.create', input);
+    expect(made.timing.total).toBeGreaterThan(0);
+    expect(made.sequence.clips[0].scene).toBe(made.scenes[0].id);
+    await good('a', 'work.begin', { words: 'Start a film from the shots' });
+    const copy = await good<Film>('a', 'production.create', input);
+    expect(copy.directionBy).toBe('agent');
+    expect(copy.timing.total).toEqual(made.timing.total);
+    expect(copy.id).not.toBe(made.id);
+    expect(copy.sequence.clips[0].id).not.toBe(made.sequence.clips[0].id);
+  });
   it('reserves film review decisions to a person, checks permissions and keeps an agent experiment separate', async () => {
     type Film = import('../src/production.ts').ProductionView;
     const a = await good<Film>(w, 'production.create', { title: 'Alternatives', scenes: ['calibration'] });

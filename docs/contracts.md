@@ -147,6 +147,8 @@ A generator may offer an output `events` of type `events`: what its mechanism do
 
 An editable film is an application document. The scene SDK stays at its current version. A film has a permanent id, a mutable title, a creative brief, integer frame rate and ordered scene references. `production.read` reports the current revision, dependencies, shot ids and working scene names. Use those names with the same picture and procedural sound commands as for any saved project. Film operations require the current `base`. The next revision is in the result. A film or a take never borrows the working name of its source.
 
+`production.create` with `firstCut: true` assembles the camera shots in scene order with the same timing and validation as `sequence.edit`, before it installs the film. Omit it or use `false` for an empty sequence. `production.list` may include the shot count, frame count and rate of a readable cut.
+
 A production in a `.genesis` file starts with `genesis-production-1.json`. A single scene still starts with `genesis-project-1.json`. Each entry is bounded and validated. Opening a production allocates a fresh film id and remaps its working names. Foreign generators and scores require the person's decision in the window. Agent settings still gate model and recording imports. A missing model, unreadable scene, stale revision, or newer file format must be reported. Do not guess its intended content. See [ADR 0009](adr/0009-editable-productions.md).
 ### The sequence
 
