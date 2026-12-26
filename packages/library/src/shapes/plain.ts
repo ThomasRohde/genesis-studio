@@ -1,5 +1,6 @@
 import { defineGenerator, GenesisError, p, type AnyGenerator, type Material, type MeshData, type Shape, type Xform } from '@genesis/sdk';
 import { moving, UNIT_SPHERE } from '../instances.ts';
+import { beforeGrowth } from '../surface/natural.ts';
 import { dressing, materialOf, place, placing } from './common.ts';
 import { capsule, pipe, prism, ring, roundBox, roundCone } from './solids.ts';
 
@@ -22,7 +23,7 @@ const sphere = defineGenerator({
   tags: ['ball', 'globe', 'orb', 'primitive', 'basic shape'], cost: { cookMs: 1, instances: 1 },
   params: { diameter: size(100), ...placing, ...dressing },
   examples: { 'glass ball': { material: 'glass', color: [0.7, 0.95, 0.9] }, lamp: { diameter: 40, material: 'glow', color: [1, 0.6, 0.25] } },
-  cook({ params: q, signals: s, inputs }) { const at = place(s, q.diameter), r = q.diameter / 2; return body('sphere', UNIT_SPHERE, inputs.material ?? materialOf(q, q.diameter), (t) => at(t).translate(0, r, 0).scale(r)); },
+  cook({ params: q, signals: s, inputs }) { const at = place(s, q.diameter), r = q.diameter / 2; return body('sphere', UNIT_SPHERE, beforeGrowth(inputs.material ?? materialOf(q, q.diameter), r), (t) => at(t).translate(0, r, 0).scale(r)); },
 });
 const cylinder = defineGenerator({
   ...base, ...ports, id: 'shape.cylinder', title: 'Cylinder', summary: 'A round column or disc with round or sharp edges, for pillars, coins, wheels, rods and pedestals.', notes: `${NOTES} Tilt it by 90° for a rod or a wheel.`,

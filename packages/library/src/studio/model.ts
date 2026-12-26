@@ -1,5 +1,6 @@
 import { defineGenerator, emptyScene, p, type Material, type Vec3 } from '@genesis/sdk';
 import { moving } from '../instances.ts';
+import { beforeGrowth } from '../surface/natural.ts';
 import { dressing, materialOf, place, placing } from '../shapes/common.ts';
 
 const FROM_FILE = 'from the file';
@@ -22,7 +23,7 @@ export const importedModel = defineGenerator({
   async cook({ params: q, signals: s, inputs, context }) {
     if (!q.model.trim()) { context.report('info', 'model.none', 'no model is chosen yet, so nothing shows'); return { outputs: { scene: emptyScene() } }; }
     const m = await context.model(q.model.trim()), at = place(s, m.max[1] * q.size), kind = q.material;
-    const one = inputs.material ?? (kind === FROM_FILE ? null : materialOf({ ...q, material: kind }, Math.min(...m.max.map((x, k) => x - m.min[k])) * q.size));
+    const given = inputs.material ?? (kind === FROM_FILE ? null : materialOf({ ...q, material: kind }, Math.min(...m.max.map((x, k) => x - m.min[k])) * q.size)), one = given && beforeGrowth(given, q.size);
     // The file counts light that is swallowed per length of the model.
     const own = (x: Material): Material => (x.absorption ? { ...x, absorption: x.absorption.map((a) => a / q.size) as unknown as Vec3 } : x);
     return { outputs: { scene: { kind: 'scene', lights: [], instances: m.parts.map((part) => moving(part.name, part.mesh, one ?? own(part.material), 1, (t) => at(t).scale(q.size))) } } };

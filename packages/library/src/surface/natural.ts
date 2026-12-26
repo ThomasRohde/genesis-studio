@@ -1,4 +1,4 @@
-import type { SurfaceProgram } from '@genesis/sdk';
+import type { FourNumbers, Material, SurfaceProgram } from '@genesis/sdk';
 
 /**
  * Finishes for the things of a home and of nature. They live in the room of the object, so a body looks cut from one piece
@@ -210,3 +210,14 @@ fn fin_wax(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   fin_wax_tilt(s, big.xyz * 0.10 + mid.xyz * vec3f(0.3, 0.12, 0.3) * 0.16 + fine.xyz * 0.02 * see);
   if (a.w > 0.0) { (*s).emission += b.xyz * a.w * exp(-max(a.y - (*s).p.y, 0.0) / a.z) * (0.85 + 0.3 * big.w); }
 }` };
+
+/** Which numbers of `a` are lengths in units of the object. */
+const LENGTHS = new Map<SurfaceProgram, readonly number[]>([...[WOOD, PAPER, WEAVE, MARBLE, GRANITE, ROUGH, GLAZE].map((x) => [x, [0]] as const), [LEAF, [0, 1]], [WAX, [0, 1, 2]]]);
+/**
+ * A material for a body that is built small and then made larger, such as a ball of radius 1. Finishes live in the room of the object, so without this the threads
+ * of a cloth would grow with it. `grows` is how many times larger the body gets. Other finishes stay as they are.
+ */
+export function beforeGrowth(m: Material, grows: number): Material {
+  const at = m.finish && LENGTHS.get(m.finish.program), a = m.finish?.a;
+  return at && a ? { ...m, finish: { ...m.finish!, a: a.map((x, i) => (at.includes(i) ? x / grows : x)) as unknown as FourNumbers } } : m;
+}
