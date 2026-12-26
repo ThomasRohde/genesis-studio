@@ -135,6 +135,17 @@ describe('a run', () => {
     expect(reasonOf(programs[1], 'You have hit your usage limit')).toBe('The usage limit of your Codex account is reached.');
     expect(reasonOf(programs[1], 'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 26th, 2026 10:58 PM.')).toBe('The usage limit of your Codex account is reached. You can try again at Dec 26th, 2026 10:58 PM.');
   });
+  it('queries the current account whenever the model picker opens', async () => {
+    let id = 'first';
+    const program = { ...byId('codex'), files: () => [process.execPath], models: async () => ({ models: [{ id, name: id }], efforts: [] }) };
+    const launcher = new Launcher(dir, () => undefined, { programs: [program], path: dir });
+    expect((await launcher.models('codex')).models[0].id).toBe('first');
+    id = 'second';
+    await launcher.look();
+    expect((await launcher.models('codex')).models[0].id).toBe('second');
+    id = 'third';
+    expect((await launcher.models('codex')).models[0].id).toBe('third');
+  });
   it('stops with everything that it started, and a late exit changes nothing', async () => {
     const out = join(dir, 'pids.json');
     const { launcher, said } = fake(`import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs';
@@ -144,11 +155,14 @@ describe('a run', () => {
     await until(() => existsSync(out) && readFileSync(out, 'utf8').endsWith(']'));
     const pids = JSON.parse(readFileSync(out, 'utf8')) as number[];
     expect(pids.every(alive)).toBe(true);
-    expect(launcher.stop().run!.state).toBe('stopped');
+    expect(launcher.stop().run!.state).toBe('stopping');
+    expect(launcher.running).toBe(true);
+    expect(() => launcher.start('claude')).toThrow(/works already/);
+    expect(launcher.stop().run!.state).toBe('stopping');
     await until(() => !pids.some(alive));
-    await new Promise((r) => setTimeout(r, 200));
+    await until(() => !launcher.running);
     expect(launcher.state().run!.state).toBe('stopped');
-    expect(said.map((s) => s.run!.state)).toEqual(['running', 'stopped']);
+    expect(said.map((s) => s.run!.state)).toEqual(['running', 'stopping', 'stopped']);
   });
   it('holds a conversation over the Agent Client Protocol', async () => {
     const out = join(dir, 'acp.json');

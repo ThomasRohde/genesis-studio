@@ -90,7 +90,7 @@ async function snapshot(): Promise<(q: IncomingMessage, r: ServerResponse) => vo
 let page: WebSocket | null = null;
 /** Agents edit what the person sees in a studio window, while renders stay in the headless page. */
 const windows = new Windows<WebSocket>();
-type Caller = CallerOf<WebSocket>;
+type Caller = CallerOf<WebSocket> & { readonly signal?: AbortSignal };
 /** Copies of unsaved scenes, also of windows that are gone. */
 const kept = new Kept(join(STATE_DIR, 'kept'));
 /** The scene that each agent has open in the render page. A page that starts again gets it back, without its steps. */
@@ -438,7 +438,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     // The type checker takes a while to begin, so it is ready before the agent sends its first code.
     void checkSource(WARM, readSource(WARM).text).catch(() => undefined);
     // It works in the window where the person pressed the button, whichever is in front when it makes its first call.
-    if (who.person && s.run) windows.use(s.run.agent, windows.idOf(who.window));
+    if (who.person && s.run) windows.use(s.run.agent, work.place?.window ?? windows.idOf(who.window));
     return s;
   },
   'agent.stop': async () => launcher.stop(),
@@ -511,7 +511,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (!at) return view;
     try { const { scene, title, time, shot, playing, selected, camera, views } = await soon<WindowReport>(at, 'page.look', {}, who, GLANCE_MS); return { ...view, sees: { scene, title, time, shot, playing, selected, camera, views: views.inFront } }; } catch { return view; }
   },
-  'work.wait': async ({ since, seconds }, who) => { agentOf(who); return work.wait(since, seconds); },
+  'work.wait': async ({ since, seconds }, who) => { agentOf(who); return work.wait(since, seconds, who.signal); },
   'work.begin': async (i, who) => { agentOf(who); const r = await work.begin(i, await windowId(who)); saw.set(agentOf(who), r.scene); return r; },
   'work.say': async (i, who) => { agentOf(who); return work.say(clean(i) as typeof i); },
   'work.answer': async ({ note, text }, who) => { agentOf(who); return work.answer(note, text); },
@@ -795,7 +795,15 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
     }
     if (q.method === 'POST' && url.pathname === '/genesis/rpc' && q.headers['content-type'] === 'application/json') {
       const { method, params } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown };
-      send(200, await run(method, params, callerOf(q))); touch(); return;
+      const caller = callerOf(q);
+      if (method === 'work.wait') {
+        const controller = new AbortController();
+        r.once('close', () => controller.abort());
+        if (r.destroyed) return;
+        const reply = await run(method, params, { ...caller, signal: controller.signal });
+        if (!r.destroyed) send(200, reply);
+      } else send(200, await run(method, params, caller));
+      touch(); return;
     }
     send(404, { error: 'not found' });
   } catch (e) { if (!r.headersSent) send(500, { ok: false, diagnostics: toDiagnostics(e) }); }

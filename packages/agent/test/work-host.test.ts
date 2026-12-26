@@ -79,6 +79,58 @@ describe('an agent works while a person watches', () => {
   afterEach(async () => { await call(w, 'work.pause', { on: false }); if ((await state()).round) await good(w, 'work.decide', { keep: false }); await w.view.open('calibration'); });
   afterAll(async () => { w?.ws.close(); render?.ws.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); });
 
+  it('drops just the disconnected listener without waiting for a timeout', async () => {
+    const controller = new AbortController();
+    const pending = fetch('http://127.0.0.1:' + at.port + '/genesis/rpc', {
+      method: 'POST', signal: controller.signal,
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + at.token, 'x-genesis-agent': 'codex-gone' },
+      body: JSON.stringify({ method: 'work.wait', params: { since: (await state()).news, seconds: 50 } }),
+    }).catch((e: Error) => e.name);
+    await expect.poll(async () => (await state()).listening, { timeout: 5000 }).toBe(1);
+    controller.abort();
+    expect(await pending).toBe('AbortError');
+    await expect.poll(async () => (await state()).listening, { timeout: 5000 }).toBe(0);
+  });
+
+  // Explicit opt-in only. Uses the signed-in Codex account with the production launcher and MCP server.
+  it.runIf(process.env['GENESIS_LIVE_CODEX'] === '1')('live Codex resumes an interrupted round and answers a new note', async () => {
+    type Status = { run: import('../src/launch.ts').Run | null };
+    const current = async () => (await good<Status>(w, 'agent.list')).run;
+    const start = async () => (await good<Status>(w, 'agent.start', { program: 'codex' })).run!;
+    const stop = async () => {
+      if ((await current())?.state === 'running') await good(w, 'agent.stop');
+      await expect.poll(async () => (await current())?.state ?? 'idle', { timeout: 15000 }).not.toMatch(/^(running|stopping)$/);
+    };
+    const observe = async (check: (v: WorkView) => boolean) => {
+      const end = Date.now() + 100000;
+      while (Date.now() < end) {
+        const run = await current(), v = await state();
+        if (check(v)) return v;
+        if (run?.state !== 'running') throw new Error(run?.reason ?? 'Codex exited before the checkpoint');
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      throw new Error('Timed out waiting for Codex');
+    };
+    try {
+      expect(await good(w, 'agent.signed', { program: 'codex' })).toMatchObject({ signed: true });
+      const models = await good<{ models: unknown[] }>(w, 'agent.models', { program: 'codex' });
+      expect(models.models.length).toBeGreaterThan(0);
+      await good(w, 'work.ask', { about: { scene: 'calibration' }, text: 'Read-only handoff check. The reference word is ORCHID. Begin this task, call work_say with ORCHID ready, then wait using work_wait with current news and 40 seconds. On restart answer the outstanding note with work_answer, then wait again. No scene changes, rendering or work_show are needed.' });
+      const first = await start();
+      const before = await observe((v) => v.agent === first.agent && !!v.round && !!v.says?.includes('ORCHID') && v.listening > 0);
+      await stop();
+      expect((await current())?.state).toBe('stopped');
+      await expect.poll(async () => (await state()).listening, { timeout: 5000 }).toBe(0);
+      await good(w, 'work.note', { about: { scene: 'calibration' }, text: 'What was the reference word in the original task? Include it and the number 731 in your answer.' });
+      const second = await start();
+      expect(second.agent).not.toBe(first.agent);
+      const after = await observe((v) => v.agent === second.agent && v.notes.some((n) => !!n.answer?.includes('731') && n.answer.includes('ORCHID')));
+      expect(after.round).toEqual(before.round);
+      expect(after.tasks).toHaveLength(0);
+      expect(after.steps).toEqual(before.steps);
+    } finally { await stop(); }
+  }, 250000);
+
   it('hears a client that was busy for a while', async () => {
     const r = await fetch(`http://127.0.0.1:${at.port}/genesis/ping`, { headers: { authorization: `Bearer ${at.token}` } });
     expect(r.ok).toBe(true); expect(r.headers.get('keep-alive')).toBeNull(); await r.text();
@@ -92,6 +144,12 @@ describe('an agent works while a person watches', () => {
     await good('codex-1', 'scene.edit', { edits: exposure(0.5), why: 'One step brighter' });
     expect(await state()).toMatchObject({ agent: 'codex-1', status: 'working', round: { words: 'Brighter, please', window: w.id }, steps: [{ why: 'One step brighter', agent: 'codex-1', changes: [{ place: '~grade.exposure' }] }] });
     expect(w.events).toContain('work');
+    const original = (await state()).round;
+    expect(original?.about).toEqual({ scene: 'calibration' });
+    await good(w, 'work.note', { about: { scene: 'calibration' }, text: 'Please check the light' });
+    const resume = await good('codex-replacement', 'work.wait', { seconds: 0 });
+    expect(resume).toMatchObject({ round: original, tasks: [], openNotes: [{ text: 'Please check the light' }] });
+    expect(await good('codex-replacement', 'work.state')).toMatchObject({ round: original, steps: [{ why: 'One step brighter' }] });
     expect((await good<SceneDocument>(w, 'work.before')).grade.exposure).toBe(before);
     await good('codex-1', 'work.show', { says: 'Please look' });
     await good(w, 'work.decide', { keep: false });
