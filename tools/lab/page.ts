@@ -1,7 +1,7 @@
 import * as library from '@genesis/library';
 import { circle, extrude, lathe } from '@genesis/geometry';
 import * as render from '@genesis/render';
-import { cameraBasis, pathTracerWgsl, programsOf, implicitsOf, surfaceDispatch, DEFAULT_ENVIRONMENT, type FrameView } from '@genesis/render';
+import { cameraBasis, pathTracerWgsl, programsOf, implicitsOf, surfaceDispatch, DEFAULT_ENVIRONMENT, FROSTED, type FrameView } from '@genesis/render';
 import { applyEdit, Engine } from '@genesis/runtime';
 import {
   DEFAULT_GRADE, defineScene, normalize, ref, resolveParams, SURFACE_WGSL, TAU, toDiagnostics, xform,
@@ -358,6 +358,13 @@ const lab = {
     {
       const { mean } = await measure({ kind: 'scene', instances: [still(round.sphere, material({ roughness: 0, ior: 1.5, transmission: 1 }))], lights: [], environment: uniform(1) }, FRONT, 64, 128, 0.25, 24);
       out.push({ name: 'furnace, clear glass', got: mean[1], want: 1, tolerance: 0.02 });
+    }
+    {
+      const { mean } = await measure({ kind: 'scene', instances: [still(round.sphere, material({ roughness: 0.42, ior: 1.5, transmission: 1 }))], lights: [], environment: uniform(1) }, FRONT, 64, 128, 0.25, 24);
+      out.push({ name: 'furnace, frosted glass', got: mean[1], want: 1, tolerance: 0.02 });
+      // From FROSTED on, lamps are looked for through the rough surface. That must not change the light, so both sides of the limit show the same.
+      const lit = async (roughness: number): Promise<number> => (await measure({ kind: 'scene', instances: [still(round.sphere, material({ roughness, ior: 1.5, transmission: 1 }))], lights: [{ name: 'l', shape: 'rect', position: [0, 4, -3], target: [0, 0, 0], size: [6, 6], radiance: [1, 1, 1] }], environment: uniform(0) }, FRONT, 64, 1024, 0.25, 12)).mean[1];
+      out.push({ name: 'a lamp through frosted glass, with and without looking for it (relative)', got: (await lit(FROSTED)) / (await lit(FROSTED - 1e-4)), want: 1, tolerance: 0.02 });
     }
     // Irradiance of a coaxial disc on a matt floor: E = πL·R²/(R²+h²), and the floor reflects ρE/π.
     const floor = extrude({ outer: circle(50, 64) }, { y0: -1, y1: 0 }), L = 5, R = 2, h = 3, rho = 0.5;

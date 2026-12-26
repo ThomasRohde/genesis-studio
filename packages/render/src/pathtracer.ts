@@ -5,7 +5,7 @@ import { cameraBasis, lightFrame, surroundingsAt, type CameraBasis, type FrameVi
 import { mapFlags, mapped, MapStore, trianglePlaces, type Atlas } from './maps.ts';
 import { LightTracer } from './lighttracer.ts';
 export { lightFrame };
-import { DEFAULT_ENVIRONMENT, INST_ROWS, matRows, edgesWgsl, pathTracerWgsl, tracedBuffers } from './pathtracer.wgsl.ts';
+import { DEFAULT_ENVIRONMENT, FROSTED, INST_ROWS, matRows, edgesWgsl, pathTracerWgsl, tracedBuffers } from './pathtracer.wgsl.ts';
 import { unlitOf } from './unlit.ts';
 
 export interface PathTracerStats {
@@ -190,10 +190,11 @@ export class PathTracer {
       layout = this.gpu.device.createPipelineLayout({ bindGroupLayouts: [own, tracedLayout ?? this.gpu.device.createBindGroupLayout({ label: 'no traced shapes', entries: [] }), glowLayout] });
     }
     const sheets = scene.instances.some((s) => sheetOf(s.material) !== 0);
-    const kernel = (live: boolean): Promise<GPUComputePipeline> => this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), glow, beams: lit, transparent, unlit: scene.instances.some((s) => unlitOf(s.material)), sheets, mirrors: scene.instances.some((s) => s.material.mirrors), maps: atlas !== null, holes, live, volumes: live && traced.some((s) => s.volume) }), layout);
+    const optics = scene.instances.some((s) => opticOf(s.material) !== 0), frosted = !optics && scene.instances.some((s) => (s.material.transmission ?? 0) > 0.5 && s.material.roughness >= FROSTED);
+    const kernel = (live: boolean): Promise<GPUComputePipeline> => this.gpu.compute('pathtracer', pathTracerWgsl(programs, environment, implicits, traced, scene.medium, { optics, frosted, glow, beams: lit, transparent, unlit: scene.instances.some((s) => unlitOf(s.material)), sheets, mirrors: scene.instances.some((s) => s.material.mirrors), maps: atlas !== null, holes, live, volumes: live && traced.some((s) => s.volume) }), layout);
     // It binds nothing of the beams.
     const edges = this.gpu.device.createPipelineLayout({ bindGroupLayouts: tracedLayout ? [own, tracedLayout] : [own] });
-    const outlines = (): Promise<GPUComputePipeline> => this.gpu.compute('outlines', edgesWgsl(programs, environment, implicits, traced, scene.medium, { optics: scene.instances.some((s) => opticOf(s.material) !== 0), unlit: scene.instances.some((s) => unlitOf(s.material)), sheets, mirrors: scene.instances.some((s) => s.material.mirrors), maps: atlas !== null, holes, volumes: traced.some((s) => s.volume) }), edges);
+    const outlines = (): Promise<GPUComputePipeline> => this.gpu.compute('outlines', edgesWgsl(programs, environment, implicits, traced, scene.medium, { optics, unlit: scene.instances.some((s) => unlitOf(s.material)), sheets, mirrors: scene.instances.some((s) => s.material.mirrors), maps: atlas !== null, holes, volumes: traced.some((s) => s.volume) }), edges);
     return { programs, implicits, traced, flagsOf, own, tracedLayout, glowLayout, lit, kernel, outlines, parts: { programs, environment, implicits, traced, maps: atlas !== null, holes } };
   }
   private async build(scene: SceneValue, transparent: boolean, atlas: Atlas | null, live: boolean): Promise<void> {

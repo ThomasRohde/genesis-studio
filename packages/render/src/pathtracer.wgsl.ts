@@ -228,6 +228,8 @@ export interface KernelOptions {
   readonly holes?: boolean;
   /** Some material is a thin sheet that light shines through, see `sheetOf`. */
   readonly sheets?: boolean;
+  /** Some clear material is rough, see `FROSTED`. */
+  readonly frosted?: boolean;
   /** Also writes what a moving picture needs to follow its surfaces, see LIVE_WGSL. `frame.live.z` switches it on. */
   readonly live?: boolean;
   /** Some traced shape is a volume. A live kernel keeps what it shows apart from the surfaces behind it. */
@@ -258,6 +260,8 @@ const LIVE_WGSL = (volumes: boolean, first: number): string => /* wgsl */ `
  * comes straight from there. Moved: how far the place went since the picture before. Shine: lamps that a smooth surface would mirror if
  * nothing stood in the way.
  */
+/** Clear things rougher than this are lit by lamps like dull ones. Through smoother glass a ray finds the lamp by itself. */
+export const FROSTED = 0.25;
 /** Metal and lacquer smoother than this count as mirrors in motion. */
 const SHARP = 0.16;
 export const EDGE_WGSL = /* wgsl */ `struct Edge { look: u32, turn: u32, depth: f32, glow: u32, moved: vec3f, shine: u32 }`;
@@ -307,7 +311,7 @@ fn beam_glow(o: vec3f, d: vec3f, tmax: f32) -> vec3f {
  * Everything that a kernel needs to follow light through a scene: bindings, sampling, traversal, shading, lights and fog.
  * The path tracer and other kernels put their own entry point behind it. `TANGENT_WGSL` completes it.
  */
-export const sceneWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { sampleIndex = 'frame.sample_index', optics = false, maps = false, holes = false, sheets = false, live = false, volumes = false, outlines = false }: KernelOptions = {}): string => /* wgsl */ `
+export const sceneWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { sampleIndex = 'frame.sample_index', optics = false, maps = false, holes = false, sheets = false, live = false, volumes = false, outlines = false, frosted = false }: KernelOptions = {}): string => /* wgsl */ `
 const PI = 3.14159265359;
 const INF = 1e30;
 const LEAF = 0x80000000u;
@@ -671,7 +675,15 @@ fn dielectric(c: f32, eta: f32) -> f32 {   // eta = n_incident / n_transmitted
   return 0.5 * (a * a + b * b);
 }
 
-fn clamp_lum(c: vec3f, m: f32) -> vec3f { let l = lum(c); return select(c, c * (m / l), l > m); }
+${frosted ? /* wgsl */ `// How likely a ray that comes in along -wo leaves a rough clear surface along wi, for both sides. The same number is its share of the light. eta = n_incident / n_transmitted
+fn frosted_pdf(wo: vec3f, wi: vec3f, a: f32, eta: f32) -> f32 {
+  if (wo.z <= 0.0) { return 0.0; }
+  let back = wi.z > 0.0; var h = select(-(eta * wo + wi), wo + wi, back); let k = dot(h, h); if (k < 1e-10) { return 0.0; } h /= sqrt(k); if (h.z < 0.0) { h = -h; }
+  let c = dot(wo, h); let e = dot(wi, h); if (c <= 0.0 || (e > 0.0) != back) { return 0.0; }
+  let seen = ggx_d(h, a, a) * c / ((1.0 + lambda(wo, a, a)) * wo.z); let f = dielectric(c, eta);
+  if (back) { return f * seen / (4.0 * c); } let j = eta * c + e; return (1.0 - f) * seen * abs(e) / max(j * j, 1e-9);
+}
+` : ''}fn clamp_lum(c: vec3f, m: f32) -> vec3f { let l = lum(c); return select(c, c * (m / l), l > m); }
 ${optics ? opticsWgsl(live) : ''}`;
 
 /** How far a point of an instance went since the picture before. Behind the instances stand their places in that picture, from object to world. */
@@ -693,7 +705,7 @@ export const TANGENT_WGSL = /* wgsl */ `
 fn to_world_t(i: Inst, t: vec3f) -> vec3f { return i.r0.xyz * t.x + i.r1.xyz * t.y + i.r2.xyz * t.z; }
 `;
 
-export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false, unlit = false, maps = false, holes = false, sheets = false, live = false, volumes = false, mirrors = false, fades = programs.some(dissolves) }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes, sheets, live, volumes })}${medium && glow ? glowWgsl(medium, live) : ''}${live ? `const LOOSE = 8.0; const SHARP = ${SHARP};\n${movedWgsl(traced)}` : ''}
+export const pathTracerWgsl = (programs: readonly SurfaceProgram[], environment: Environment, implicits: readonly SurfaceProgram[] = [], traced: readonly TracedShape[] = [], medium?: Medium, { optics = false, glow = false, beams = false, transparent = false, unlit = false, maps = false, holes = false, sheets = false, live = false, volumes = false, mirrors = false, frosted = false, fades = programs.some(dissolves) }: KernelOptions = {}): string => /* wgsl */ `${sceneWgsl(programs, environment, implicits, traced, medium, { optics, maps, holes, sheets, live, volumes, frosted })}${medium && glow ? glowWgsl(medium, live) : ''}${live ? `const LOOSE = 8.0; const SHARP = ${SHARP};\n${movedWgsl(traced)}` : ''}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let px = vec2u(gid.x, gid.y + frame.tile.x);
@@ -789,7 +801,7 @@ ${fades ? '    s.sky = clamp(s.sky, 0.0, 1.0); s.emission *= 1.0 - s.sky;\n' : '
     if (!guided && (bounce == 0u || specular)) {
       g_albedo = mix(s.base, vec3f(1.0), m.transmission);
 ${live && mirrors ? '      if (l_sharp && bounce == 0u && (it.flags & 2048u) != 0u) { g_albedo = vec3f(1.0); }   // the reflection has not its colour\n' : ''}${unlit ? '      if ((it.flags & 16u) != 0u) { g_albedo = vec3f(1.0); }   // its light is no reflection, so there is no colour to divide by\n' : ''}${medium ? '      g_albedo = mix(medium_row().base, g_albedo, haze);   // the fog in front is not textured by the surface behind' : ''}
-${fades ? '      g_albedo = mix(g_albedo, vec3f(1.0), s.sky);\n' : ''}      g_normal = n; g_depth = log2(1.0 + travelled); guided = m.transmission < 0.5${live ? ' || frame.live.z > 0.5' : ''};${live ? '   // in motion, clear glass is a surface of its own' : ''}
+${fades ? '      g_albedo = mix(g_albedo, vec3f(1.0), s.sky);\n' : ''}      g_normal = n; g_depth = log2(1.0 + travelled); guided = m.transmission < 0.5${frosted ? ` || s.roughness >= ${FROSTED}` : ''}${live ? ' || frame.live.z > 0.5' : ''};${live ? '   // in motion, clear glass is a surface of its own' : ''}
     }
     if (any(s.emission > vec3f(0.0)) && ${unlit ? '(entering || (it.flags & 16u) != 0u)' : 'entering'}) {
       let c = beta * s.emission;
@@ -816,7 +828,22 @@ ${live ? '      forks = bounce == 0u && l_paths == 4u;\n' : ''}${optics ? `     
       let u = rand2();
       var h = n;
       let a = s.roughness * s.roughness;
-      if (a > 0.0005) { let b = basis(n, vec3f(0.0)); let wo = transpose(b) * -d; if (wo.z > 0.0) { h = b * vndf(wo, a, a, rand2()); } }
+${frosted ? /* wgsl */ `      let dim = s.roughness >= ${FROSTED}; let outer = select(-gn, gn, entering); let room = basis(n, vec3f(0.0)); let come = transpose(room) * -d;
+      if (dim) {   // lamps on the outer side: mirrored on the way in, seen through on the way out
+        var chosen_wi = vec3f(0.0); var chosen_t = 0.0; var chosen_c = vec3f(0.0); var total = 0.0; let start = p + outer * eps;
+        for (var i = 0u; i < frame.light_count; i++) {
+          let lt = light_at(i); let u = rand2(); let pick = rand1(); var q = u * 2.0 - 1.0;
+          if (lt.disc > 0.5) { let r = sqrt(u.x); q = vec2f(r * cos(2.0 * PI * u.y), r * sin(2.0 * PI * u.y)); }
+          let to = lt.pos + lt.u * q.x * lt.half_u + lt.v * q.y * lt.half_v - start; let d2 = dot(to, to); let dist = sqrt(d2); let wi = to / dist; let cl = -dot(wi, lt.n);
+          if (cl <= 1e-5 || dot(wi, outer) <= 0.0) { continue; }
+          let local = transpose(room) * wi; if ((local.z > 0.0) != entering) { continue; }
+          let pb = frosted_pdf(come, local, a, eta); let pl = d2 / (cl * light_area(lt));
+          let c = pb * light_radiance(lt, q.x, q.y) * light_grid(lt, cl) * (pl / (pl * pl + pb * pb)); let w = lum(c); if (w <= 0.0) { continue; }
+          total += w; if (pick * total < w) { chosen_wi = wi; chosen_t = dist; chosen_c = c / w; }
+        }
+        if (total > 0.0) { let v = beta * chosen_c * total * visibility(start, chosen_wi, chosen_t * 0.9999)${medium ? ' * exp(-medium_depth(start, chosen_wi, chosen_t))' : ''}; radiance += select(clamp_lum(v, frame.clamp_indirect), v, bounce == 0u); }
+      }
+` : ''}      if (a > 0.0005) { let b = basis(n, vec3f(0.0)); let wo = transpose(b) * -d; if (wo.z > 0.0) { h = b * vndf(wo, a, a, rand2()); } }
       let c = clamp(dot(-d, h), 0.0, 1.0);
       let f = dielectric(c, eta);${live ? ' let q = fork(f); beta *= select((1.0 - f) / max(1.0 - q, 1e-6), f / max(q, 1e-6), u.x < q);' : ''}
       if (u.x < ${live ? 'q' : 'f'}) { d = reflect(d, h); o = p + gn * eps; }
@@ -826,7 +853,7 @@ ${live ? '      forks = bounce == 0u && l_paths == 4u;\n' : ''}${optics ? `     
         else { d = normalize(r); o = p - gn * eps; medium = select(vec3f(0.0), m.absorption, entering); }
       }
 `}      specular = true;
-      cone += a * hit.t;
+${frosted && !optics ? '      if (dim && dot(d, outer) > 0.0) { let local = transpose(room) * d; pdf_prev = select(0.0, frosted_pdf(come, local, a, eta), (local.z > 0.0) == entering); specular = pdf_prev <= 0.0; }\n' : ''}      cone += a * hit.t;
     } else {
       // Bends the shading normal back where it would face away from the viewer.
       let facing = dot(n, -d);
