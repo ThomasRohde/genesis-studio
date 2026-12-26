@@ -492,7 +492,7 @@ function studioId(who: Caller) {
   return id;
 }
 
-async function audioJob<T>(method: 'sound.store' | 'sound.remix' | 'mix.render', who: Caller,
+async function audioJob<T>(method: 'sound.store' | 'sound.remix' | 'sound.review' | 'mix.render', who: Caller,
   perform: (signal: AbortSignal, check: () => void) => Promise<T>): Promise<T> {
   const job = new AbortController(), round = work.view().round;
   const signal = AbortSignal.any([job.signal, ...(who.signal ? [who.signal] : []), AbortSignal.timeout(15 * 60_000)]);
@@ -537,6 +537,12 @@ function directionFor(name: string) {
       declined: review.declined, scenes: scenes.map(({ id, name, title }) => ({ id, name, title })), takes: takes.slice(0, 5) } };
   } catch { return {}; } // Recovery of a picture remains available even if a film is missing.
 }
+// Model discovery can outlive a cancel, a decision, or the task that requested it.
+let launchRequest = 0;
+const taskNow = (): string => {
+  const { round, status, tasks, paused } = work.view();
+  return JSON.stringify([round?.at, round?.scene, status, tasks.at(-1)?.n, paused]);
+};
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
   'host.status': async () => ({ name: process.env['GENESIS_HOST'] ?? 'dev', origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: windows.size > 0, windows: windows.list(), jobs: [...jobs.values()].map(report) }),
   'studio.open': async () => { spawn(browser(), [`--app=${origin}/#${token}`, '--start-maximized'], { detached: true, stdio: 'ignore' }).unref(); return { opened: `${origin}/` }; },
@@ -604,14 +610,17 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'agent.signed': async ({ program }) => ({ signed: await launcher.signed(program) }),
   'agent.models': async ({ program }) => launcher.models(program),
   'agent.start': async ({ program, model, effort }, who) => {
-    const s = launcher.start(program, { model, effort });
+    const n = ++launchRequest, task = taskNow();
+    const inputs = await launcher.inputs(program, model);
+    if (launchRequest !== n || taskNow() !== task) throw fail('agent.cancelled', 'Start cancelled. Check the current task before starting again.');
+    const s = launcher.start(program, { model, effort }, inputs);
     // The type checker takes a while to begin, so it is ready before the agent sends its first code.
     void checkSource(WARM, readSource(WARM).text).catch(() => undefined);
     // It works in the window where the person pressed the button, whichever is in front when it makes its first call.
     if (who.person && s.run) windows.use(s.run.agent, work.place?.window ?? windows.idOf(who.window));
     return s;
   },
-  'agent.stop': async () => launcher.stop(),
+  'agent.stop': async () => { launchRequest++; return launcher.stop(); },
   'scene.save': async ({ name }, who) => {
     const d = (await ask('page.saving', {}, who)) as SceneDocument;
     productions.writable(name);
@@ -723,7 +732,19 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (!person) throw fail('source.sound', `${at} is sound code, and a person may have paused the work or hold a value in it`, 'an agent uses sound.write. In the studio, wait until the window is connected again and save once more. The text in the editor is still there');
     return sound.saved(at, text, base);
   },
-  'sound.review': async (i) => audition.review(i),
+  'sound.review': async (i, who) => audioJob('sound.review', who, async (signal, check) => {
+    const run = launcher.state().run, active = !who.person && run?.agent === who.agent ? run : undefined;
+    const at = work.view().round?.at;
+    const r = await audition.review(i, active?.inputs, signal);
+    check();
+    const seat = !who.person && windows.seatOf(who.agent);
+    if (seat && at && work.place?.window === windows.idOf(seat)) {
+      const source = (i.path ?? i.scene ?? i.take ?? 'Sound').split(/[\\/]/).at(-1)!;
+      work.shared(at, { at: Date.now(), source, start: r.start, seconds: r.levels?.seconds ?? r.seconds,
+        frames: !!r.jpeg, audio: !!r.wav, levels: !!r.levels, program: active?.name ?? 'External agent' });
+    }
+    return r;
+  }),
   'sound.takes': async () => ({ takes: audition.takes() }),
   'sound.pending': async (_, who) => approvals.view(studioId(who)),
   'sound.approve': async ({ id, allow }, who) => approvals.decide(studioId(who), id, allow),

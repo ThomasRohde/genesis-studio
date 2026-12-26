@@ -78,7 +78,7 @@ export const WORDS: Partial<Record<CommandName, (i: Input) => readonly [string, 
   'renders.list': same('Looking through the renders', 'Looked through the renders'),
   'sound.store': same('Generating a recording', 'Generated a recording'),
   'sound.import': same('Importing a recording', 'Imported a recording'),
-  'sound.review': same('Reviewing picture and sound', 'Reviewed the clip'),
+  'sound.review': same('Preparing a review clip', 'Requested a review clip'),
   'sound.takes': same('Looking for alternate recordings', 'Checked available recordings'),
   'sound.remix': same('Mixing an alternate soundtrack', 'Made a comparison film'),
   'sound.list': same('Looking through the sounds', 'Looked through the sounds'),
@@ -158,7 +158,7 @@ export function problemIn(text: string, failed = false): string | undefined {
 const STUCK = 5;
 /** The words of the host when a person has switched something off or said no. */
 const REFUSED = /^(?:Permission not granted|the person has switched off)/;
-const ROUTINE = /^(scene|source|generators|project|renders|model|settings|sound)\.(list|get|read|describe|versions|kept|history|inspect|state|takes)$/;
+const ROUTINE = /^(scene|source|generators|project|renders|model|settings|sound|production|sequence)\.(list|get|read|describe|versions|kept|history|inspect|state|takes|plan)$/;
 const KEPT = 60, LINES = 60, WORDS_KEPT = 600, REST_MS = 120;
 interface Open { readonly n: number; readonly kind: Act['kind']; readonly at: number; readonly tool?: string; json: string; input: Input; /** The input is complete, so the tool runs. */ runs: boolean; text?: string; note?: string }
 

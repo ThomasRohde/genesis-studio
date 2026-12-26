@@ -78,6 +78,14 @@ describe('an agent works while a person watches', () => {
 if (process.argv[1]?.endsWith('host.ts')) {
   const cp = require('node:child_process'), spawn = cp.spawn;
   const fixture = require('node:path').join(__dirname, 'fixture.cjs');
+  const exec = cp.execFile;
+  cp.execFile = (file, args, opts, callback) => {
+    if (args[0] !== 'debug' || args[1] !== 'models' || !require('node:fs').existsSync('.genesis/discover')) return exec(file, args, opts, callback);
+    require('node:fs').writeFileSync('.genesis/started', 'yes');
+    const ready = () => require('node:fs').existsSync('.genesis/discover') ? setTimeout(ready, 10)
+      : callback(null, JSON.stringify({ models: [{ slug: 'fixture', display_name: 'fixture', visibility: 'list', input_modalities: ['audio'] }] }));
+    ready();
+  };
   cp.spawn = (file, args, opts) => {
     if (args[0] === 'app-server' || file === 'ffmpeg' || file === 'ffprobe')
       return spawn(process.execPath, [fixture, args[0] === 'app-server' ? 'sound' : file, ...args], opts);
@@ -337,6 +345,26 @@ if (process.argv[2] === 'sound') {
     const next = (await good<Status>(w, 'agent.start', { program: 'codex' })).run!.agent;
     expect(next).not.toBe(agent); expect(await code(next, 'scene.edit', { edits: exposure(0.5) })).toBe('accepted');
     await good(w, 'agent.stop'); await stopped();
+  });
+
+  it('does not start a provider after the person cancels or drops the task during model discovery', async () => {
+    if (process.env['GENESIS_LIVE_CODEX'] === '1') return;
+    const pending = join(box.dir, '.genesis/discover'), ready = join(box.dir, '.genesis/started');
+    for (const drop of [true, false]) {
+      const { n } = await good<{ n: number }>(w, 'work.ask', { text: 'Read this picture', about: { scene: 'calibration' } });
+      writeFileSync(pending, 'hold');
+      try {
+        const run = code(w, 'agent.start', { program: 'codex', model: 'fixture' });
+        await expect.poll(() => existsSync(ready), { timeout: 5000 }).toBe(true);
+        if (drop) await good(w, 'work.drop', { task: n }); else await good(w, 'agent.stop');
+        rmSync(pending);
+        expect(await run).toBe('agent.cancelled');
+      } finally {
+        rmSync(pending, { force: true }); rmSync(ready, { force: true });
+        if (!drop) await good(w, 'work.drop', { task: n });
+        await good(w, 'agent.stop');
+      }
+    }
   });
 
   // Explicit opt-in only. Uses the signed-in Codex account with the production launcher and MCP server.

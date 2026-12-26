@@ -102,3 +102,25 @@ it('carries the recording through a second export and saves the recipe', async (
   expect((await new Media(dir).info(next.path)).recording).toBe('Imported audio');
   expect(JSON.parse(readFileSync(join(dir, next.path + '.mix.json'), 'utf8')).recording).toBe('Imported audio');
 });
+it('sends levels without real samples when audio input is unconfirmed and omits unsupported images', async () => {
+  const request = c['sound.review'].input.parse({ path, seconds: 1 });
+  const result = await a.review(request, { audio: false, images: true });
+  expect(result.wav).toBeUndefined();
+  expect(result.jpeg?.length).toBeGreaterThan(100);
+  expect(result.audioSeconds).toBe(0);
+  expect(result.levels?.seconds).toBeCloseTo(1, 2);
+  expect(result.levels?.peakDb).toBeCloseTo(-18, 0);
+  expect(result.shared).toMatch(/levels only/i);
+  const none = await a.review(request, { audio: false, images: false });
+  expect(none.jpeg).toBeUndefined();
+  expect(none.wav).toBeUndefined();
+  expect(none.frames).toBeUndefined();
+  const audible = await a.review(request, { audio: true, images: true });
+  expect(audible.wav).toBeDefined();
+  expect(audible.shared).toMatch(/samples/i);
+});
+it('cancels the media review before returning samples', async () => {
+  const stop = new AbortController();
+  stop.abort(new Error('Stopped review'));
+  await expect(a.review(c['sound.review'].input.parse({ path }), undefined, stop.signal)).rejects.toThrow('Stopped review');
+});

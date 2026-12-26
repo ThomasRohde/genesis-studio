@@ -6,6 +6,7 @@ import { holdAudio } from './mix-cache.ts';
 import { isMaster, masterPath } from './mix-render.ts';
 import { approved, digest, folder } from './recording.ts';
 import { run } from './film.ts';
+import type { Inputs } from './launch.ts';
 import type { Media } from './media.ts';
 import type { soundCommands } from './sound-commands.ts';
 
@@ -13,6 +14,16 @@ type Request<K extends keyof typeof soundCommands> = z.output<(typeof soundComma
 type Render = (scene: string, sound?: string, film?: string) => Promise<Buffer>;
 const format = ['-v', 'error', '-nostdin'];
 const safe = ['-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,wav'];
+
+function measured(pcm: Buffer) {
+  let peak = 0, power = 0;
+  for (let i = 0; i + 1 < pcm.length; i += 2) {
+    const value = pcm.readInt16LE(i) / 32768;
+    peak = Math.max(peak, Math.abs(value)); power += value * value;
+  }
+  const db = (n: number) => n ? Math.round(200 * Math.log10(n)) / 10 : null;
+  return { seconds: pcm.length / 48000, peakDb: db(peak), rmsDb: db(Math.sqrt(power * 2 / pcm.length)), unit: 'dBFS on 24 kHz mono review copy, null for silence' };
+}
 
 /** Give a model actual samples and a chronologically ordered strip from the same interval.
  * Keep base64 out of text and structuredContent. The MCP bridge unwraps the two payloads. */
@@ -39,7 +50,8 @@ export class Audition {
     try { return await use(file, take?.kind); } finally { rmSync(file, { force: true }); }
   }
 
-  async review(i: Request<'sound.review'>) {
+  async review(i: Request<'sound.review'>, inputs: Inputs = { audio: true, images: true }, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     const audio = i.path && isMaster.test(i.path) ? masterPath(this.root, i.path) : null;
     const video = i.path && !audio ? this.media.locate(i.path) : null;
     const info = video ? await this.media.info(i.path!) : null;
@@ -47,20 +59,26 @@ export class Audition {
     const seconds = Math.min(i.seconds, (info?.seconds ?? Infinity) - i.start);
     if (seconds < 0.05) throw new Error('Start before the end of the film.');
     const seek = [...format, ...safe, '-ss', String(i.start), '-t', String(seconds)];
-    const frames = video ? await run('ffmpeg', [...seek, '-i', video, '-vf',
+    const frames = video && inputs.images ? await run('ffmpeg', [...seek, '-i', video, '-vf',
       'fps=' + 12 / seconds + ':round=up,scale=320:200:force_original_aspect_ratio=decrease,pad=320:200:(ow-iw)/2:(oh-ih)/2,tile=4x3',
-      '-frames:v', '1', '-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2pipe', '-']) : null;
-    if (video && !frames?.length) throw new Error('No frames in this interval.');
+      '-frames:v', '1', '-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2pipe', '-'], signal) : null;
+    if (video && inputs.images && !frames?.length) throw new Error('No frames in this interval.');
     const release = audio ? holdAudio(audio) : undefined;
     return this.source(i, async (source) => {
       const file = source ?? audio ?? (info?.sound ? video : null);
-      const pcm = file && i.audio ? await run('ffmpeg', [...seek, '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '24000', '-f', 's16le', '-']) : null;
+      const pcm = file && i.audio ? await run('ffmpeg', [...seek, '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '24000', '-f', 's16le', '-'], signal) : null;
+      signal?.throwIfAborted();
       if (pcm && !pcm.length) throw new Error('No samples in this interval.');
+      const samples = inputs.audio ? pcm : null;
+      const shared = [frames ? 'Timed pictures' : video ? 'No pictures sent' : 'No video',
+        samples ? 'audio samples' : pcm ? 'sound levels only. No audio samples sent. Do not claim to have listened' :
+        !i.audio ? 'no audio requested' : 'no audio track'].join(' · ');
       return {
+        shared, levels: pcm ? measured(pcm) : undefined,
         start: i.start, seconds, duration: info?.seconds, filmHasAudio: info?.sound,
         frames: frames ? '4 columns by 3 rows, left to right then down. Sample interval in seconds: ' + seconds / 12 : undefined,
-        audioSource: pcm ? i.take ?? i.scene ?? i.path : null, audioSeconds: pcm ? pcm.length / 48000 : 0,
-        jpeg: frames?.toString('base64'), wav: pcm ? wave(pcm).toString('base64') : undefined,
+        audioSource: samples ? i.take ?? i.scene ?? i.path : null, audioSeconds: samples ? samples.length / 48000 : 0,
+        jpeg: frames?.toString('base64'), wav: samples ? wave(samples).toString('base64') : undefined,
       };
     }).finally(() => release?.());
   }

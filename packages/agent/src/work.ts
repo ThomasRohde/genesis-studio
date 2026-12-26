@@ -34,13 +34,17 @@ export type Step = EditStep | SourceStep | SceneStep | LookStep | FileStep;
 export interface Focus { readonly at: number; readonly node?: string; readonly time?: number; readonly shot?: string; readonly file?: string }
 /** Code that did not pass its trial, so nothing was written. */
 export interface Draft { readonly at: number; readonly path: string; readonly tries: number; /** What was wrong, for a person who wants to know. */ readonly problem: string }
-export interface Past { /** Older records have no scene. */ readonly scene?: string; readonly comments?: readonly { text: string; answer?: string }[]; aside?: Aside; readonly recordings?: string[]; readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
+export interface SharedReview {
+  readonly at: number; readonly start: number; readonly seconds: number; readonly source: string;
+  readonly frames: boolean; readonly audio: boolean; readonly levels: boolean; readonly program: string;
+}
+export interface Past { readonly reviews?: readonly SharedReview[]; /** Older records have no scene. */ readonly scene?: string; readonly comments?: readonly { text: string; answer?: string }[]; aside?: Aside; readonly recordings?: string[]; readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
 /** The scene in a window, such as when a round began. */
 export interface Start { readonly document: SceneDocument; readonly project: ProjectRef | null; /** The scene as it was opened or last saved, when that is another one. */ readonly clean: SceneDocument | null; readonly unsaved: boolean }
 export interface ProjectRef { readonly name: string; readonly hash: string }
 export interface WorkState {
   tasks: Task[]; status: 'idle' | 'working' | 'review'; paused: number | null; says: string | null; /** Ideas of the agent for what the person could ask next. */ next: readonly string[]; focus: Focus | null; /** Since the last step. */ draft: Draft | null;
-  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; readonly about?: About; readonly pictures?: readonly Picture[]; readonly comparison?: Mix; readonly mixes?: Mix[]; scene: string; /** Id of the window it happens in. */ window: string; /** The person brought the scene from before the round back into the window. */ back?: boolean; /** That paused the agent, and not a press on Pause. It ends with the reason for it. */ halted?: boolean } | null;
+  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; readonly about?: About; readonly pictures?: readonly Picture[]; readonly comparison?: Mix; readonly mixes?: Mix[]; readonly reviews?: readonly SharedReview[]; scene: string; /** Id of the window it happens in. */ window: string; /** The person brought the scene from before the round back into the window. */ back?: boolean; /** That paused the agent, and not a press on Pause. It ends with the reason for it. */ halted?: boolean } | null;
   steps: Step[]; notes: Note[]; held: Record<string, Held>; /** What the person holds in scenes that are not in the window now, by the name of the scene. */ away?: Record<string, Record<string, Held>>; past: Past[];
   /** Counts tasks and notes, so that a number never means two things. */
   count: number;
@@ -128,6 +132,12 @@ export class WorkDesk {
   view(scene?: string): WorkView {
     const { past } = this.s;
     return { ...this.s, past: scene === undefined ? past : past.filter((p) => p.scene === scene), listening: this.waiting.size };
+  }
+  /** Save a receipt for what the host returned. Never store media or infer perception. */
+  shared(at: number, entry: SharedReview): void {
+    if (this.s.round?.at !== at) return;
+    this.s.round = { ...this.s.round, reviews: [...(this.s.round.reviews ?? []), entry].slice(-50) };
+    this.save();
   }
   /** Offer both films to the person who requested the mix, even after a reload. */
   comparison(at: number, mix: Mix): void {
@@ -517,7 +527,7 @@ export class WorkDesk {
       }
       this.goOn();
       const { round } = s;
-      s.past = [...s.past, { scene: round!.scene, ...(s.notes.length ? { comments: s.notes.map(({ text, answer }) => ({ text, answer })) } : {}), ...(aside ? { aside } : {}), at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
+      s.past = [...s.past, { scene: round!.scene, ...(round!.reviews ? { reviews: round!.reviews } : {}), ...(s.notes.length ? { comments: s.notes.map(({ text, answer }) => ({ text, answer })) } : {}), ...(aside ? { aside } : {}), at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
       Object.assign(s, { round: null, status: 'idle', says: null, next: [], focus: null, draft: null, held: {}, away: {}, steps: [], notes: [], last: [] });
       this.tell(keep ? 'The person kept the round. It is finished.' : 'The person took the whole round back. It is finished.');
       return { verdict: keep ? 'kept' : 'undone', left: [...new Set(left)] };

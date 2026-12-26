@@ -71,6 +71,24 @@ describe('what may be started', () => {
     expect(has('claude', pick)).toContain('--model m-1 --effort high'); expect(has('claude')).not.toMatch(/--model|--effort/);
     expect(has('codex', pick)).toContain('--model m-1'); expect(has('codex', pick)).toContain('model_reasoning_effort="high"'); expect(has('codex')).not.toMatch(/--model|effort/);
   });
+  it('takes input types from the model catalogue, never from a model name', async () => {
+    const models = [
+      { slug: 'f', display_name: 'Frames', visibility: 'list', input_modalities: ['text', 'image'] },
+      { slug: 'a', display_name: 'Voice', visibility: 'list', input_modalities: ['text', 'audio', 'image'] },
+      { slug: 't', display_name: 'Audio input', visibility: 'list', input_modalities: ['text'] },
+    ];
+    const result = await byId('codex').models(async () => JSON.stringify({ models }));
+    expect(result.models.map((m) => [m.id, m.images, m.audio])).toEqual([['f', true, false], ['a', true, true], ['t', false, false]]);
+  });
+  it('tells the person which review inputs a new provider run supports', async () => {
+    const program = { ...byId('codex'), files: () => [process.execPath], models: async () => ({ models: [{ id: 'listening', name: 'Sound', audio: true, images: true }], efforts: [] }) };
+    const studio = new Launcher(dir, () => undefined, { programs: [program], path: dir });
+    expect(await studio.inputs('codex')).toEqual({ audio: false, images: true });
+    expect(await studio.inputs('codex', 'listening')).toEqual({ audio: true, images: true });
+    expect(await studio.inputs('claude', 'listening')).toEqual({ audio: false, images: true });
+    expect(await studio.inputs('antigravity')).toEqual({ audio: false, images: true });
+    await expect(studio.inputs('codex', 'missing')).rejects.toThrow(/available model|no longer/);
+  });
   it('reads which models a program has', async () => {
     const models = (id: string, out: string) => byId(id).models(async () => out);
     expect((await models('codex', JSON.stringify({ models: [{ slug: 'a', display_name: 'A', visibility: 'list' }, { slug: 'b', display_name: 'B', visibility: 'hide' }] }))).models).toEqual([{ id: 'a', name: 'A' }]);
