@@ -6,6 +6,7 @@ import { constants, setPriority } from 'node:os';
 import { extname, join, relative, isAbsolute } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { GenesisError } from '@genesis/sdk';
+import { holdAudio } from './mix-cache.ts';
 import { masterPath } from './mix-render.ts';
 import { withoutPaths } from './film.ts';
 import { sameSecret } from './windows.ts';
@@ -136,6 +137,7 @@ export class Media {
     try {
       if (form === 'thumb') { const body = await this.thumb(path); r.writeHead(200, { 'content-type': 'image/webp', 'content-length': body.length, ...keep }); r.end(body); return; }
       const from = form === 'audio' ? masterPath(this.root, path) : form === 'copy' ? await this.once('.copies', path, '.mp4', async () => { throw fail('render.copy', 'the copy is gone', 'open the film again'); }) : this.locate(path);
+      if (form === 'audio') r.once('close', holdAudio(from));
       const { size } = statSync(from), type = form === 'audio' ? 'audio/wav' : TYPES[extname(from).toLowerCase()], range = rangeOf(q.headers.range, size);
       if (range === 'bad') { r.writeHead(416, { 'content-range': `bytes */${size}` }); r.end(); return; }
       const [a, b] = range ?? [0, size - 1];

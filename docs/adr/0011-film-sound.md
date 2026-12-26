@@ -15,3 +15,6 @@ Auditions, solo and A/B are local to the editor. Save WAV and Export film always
 ## Consequences
 
 The film remains editable after all auditions and cached performances are discarded. Scene playback, film preview and audio mastering reuse the same procedural engine. The GPU does no audio work. Preparing a first listen can take several seconds. The source worker still holds one scene performance in memory. Long projects benefit from short scenes. A deliberate final mix has a reproducible cue sheet, while a generic comparison of an older movie remains available through `sound.remix`.
+At a continuous cut between cameras, interpolate the previous and next performances over four milliseconds. A split with the same performance and level stays sample-contiguous. For Space and clicks, stop an audition before anything else. The explicit film controls choose film playback separately.
+
+Studio keeps up to 1 GiB of cached score performances and 512 MiB of auditions. When the respective folders are used again, remove older pairs after seven days or as required to fit the budget. Active readers and the last two choices of each open window can temporarily exceed the limit. Saved mixes and recordings live elsewhere.

@@ -85,6 +85,10 @@ export class Cutting {
     this.tick();
   }
   toggle(): void {
+    if (this.ears.active) { this.ears.pause(); return; }
+    this.toggleFilm();
+  }
+  toggleFilm(): void {
     this.ears.pause();
     if (!this.current) return;
     if (this.playing) { this.pause(); this.tick(); return; }
@@ -120,7 +124,7 @@ export class Cutting {
       const media = await s.call<{ address: string }>('renders.open', { path: job.out });
       if (!this.live || film.base !== this.film.base) return;
       this.file = { base: film.base, url: media.address, path: job.out };
-      this.now = 0; this.toggle();
+      this.now = 0; this.toggleFilm();
     } catch (e) { this.error = trouble(e); }
     finally { this.waiting = false; this.job = undefined; void this.inspect(); this.tick(); }
   }

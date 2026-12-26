@@ -8,6 +8,7 @@ import { digest, folder } from './recording.ts';
 import { fetchAudio, keyFor } from './mix-assets.ts';
 import { arrange, type Lane } from './mix.ts';
 import { runSound } from './sound.ts';
+import { holdAudio, offerAudition, trimAudio } from './mix-cache.ts';
 import { writeMaster, type Input, type MixReport } from './mix-output.ts';
 import { removeFolder } from './remove.ts';
 import { run } from './film.ts';
@@ -66,6 +67,7 @@ export async function makeMix(root: string, material: Material, engine: string, 
   if (solo && !wanted.length) throw filmError('solo', 'Choose a track of this film.');
   const cache = folder(root, 'scratch'), sources = new Map(material.saved.sources.map((v) => [v.id, v])), sound = identity(root);
   room(cache, frameSample(total, fps));
+  const release: (() => void)[] = [];
   const scratch = mkdtempSync(join(cache, 'mix-')), files = new Map<string, string>(), active: Input[] = [], placed: Placed[] = [];
   try {
     for (const lane of wanted) {
@@ -78,7 +80,8 @@ export async function makeMix(root: string, material: Material, engine: string, 
           if (!s?.score.length) throw filmError('score', `Restore the score for ${lane.title}.`);
           const source = { ...s, document: inShot(s.document, shot) };
           const fingerprint = fold([sound, engine, source, material.program(s.document)]);
-          files.set(key, await score(root, source, fingerprint, signal));
+          const file = await score(root, source, fingerprint, signal);
+          release.push(holdAudio(file)); files.set(key, file);
         } else {
           const data = fetchAudio(root, ref), file = join(scratch, key + '.f32');
           await run('ffmpeg', ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'pipe', '-f', 'wav', '-i', 'pipe:0',
@@ -95,7 +98,11 @@ export async function makeMix(root: string, material: Material, engine: string, 
     const made = await writeMaster(out, total, fps, mix.master, active, signal);
     for (const t of mix.tracks) if (t.at >= total && !t.mute) made.warnings.push(`${t.title} is past the end of the film.`);
     return made;
-  } finally { removeFolder(scratch); }
+  } finally {
+    for (const done of release) done();
+    trimAudio(join(root, '.genesis/.scores'), 'scores');
+    removeFolder(scratch);
+  }
 }
 export const isMaster = /^out\/sound\/(mixes|auditions)\/mix-[0-9a-f]{24}\.wav$/;
 /** Validate a local audition without extending general media access to other WAV files. */
@@ -107,7 +114,7 @@ export function masterPath(root: string, path: string): string {
   return file;
 }
 export async function auditionMix(root: string, material: Material, engine: string, request: { id: string; base: string; solo?: string; save: boolean },
-  signal: AbortSignal, check: () => void) {
+  signal: AbortSignal, check: () => void, window?: string | null) {
   const group = request.save ? 'mixes' : 'auditions', name = 'mix-' + randomBytes(12).toString('hex') + '.wav';
   const file = join(folder(root, group), name), path = `out/sound/${group}/${name}`;
   const scratch = join(folder(root, 'scratch'), name), side = file + '.mix.json';
@@ -120,6 +127,11 @@ export async function auditionMix(root: string, material: Material, engine: stri
       sources: material.saved.sources.map((s) => ({ id: s.id, hash: fold(s) })), tracks: tracks.map(({ id, peak }) => ({ id, peak })) };
     writeFileSync(side, JSON.stringify(recipe, null, 2), { flag: 'wx', flush: true });
     try { renameSync(scratch, file); } catch (e) { rmSync(side, { force: true }); throw e; }
+    if (!request.save) {
+      if (window) offerAudition(window, request.base + '/' + (request.solo ?? ''), file);
+      const release = holdAudio(file);
+      try { trimAudio(folder(root, 'auditions'), 'auditions'); } finally { release(); }
+    }
     return { path, report };
   } finally { rmSync(scratch, { force: true }); }
 }

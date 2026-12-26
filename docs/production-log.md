@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.3 · Sound and music** on `codex/sound-130`, based on [#6](https://github.com/ThomasRohde/genesis-studio/pull/6) at `fdf3be3`. Reviewed and checked the three earlier gates in [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`, [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff` and #6. All remain open for the owner. The sequence now plays with its own sound. The Windows and full checks passed. Next, review the sound changes once, then start alternatives and anchored comments.
+**1.3 · Sound and music** on `codex/sound-130`, based on [#6](https://github.com/ThomasRohde/genesis-studio/pull/6) at `fdf3be3`. Reviewed and checked the three earlier gates in [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`, [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff` and #6. All remain open for the owner. The sequence now plays with its own sound. The Windows, live agent and full checks passed. Reviewed in [#7](https://github.com/ThomasRohde/genesis-studio/pull/7). Next, alternatives and anchored comments.
 
 ## Flagship sketch
 
@@ -85,6 +85,12 @@ Claude reviewed the initial diff at 5324497 once. Addressed all four findings.
 
 - In a clean unpacked Windows profile opened the same transfer. A first run took 6.9 s to the cards. With camera listening the four tracks measured −25.3 LUFS and peaked at −11.6 dBFS. Started a bowed theme on the silent scene. On relaunch all five tracks were present and the new theme rendered to identical bytes. Found the still monitor kept cancelling its pending draws during music playback. Corrected it, verified motion in a development window and watched the rendered preview track the audition at 2.13 s. The video was muted during this comparison. Normal playback resumed with its own sound.
 - `pnpm check` passed 1,483 tests in 137 files with one opt-in test skipped. The private development package omitted start posters. Did not generate paid recordings, test a real external narrator or evaluate every delivery codec here.
+
+### Independent review · #7
+
+One review of c2a0d46 raised four points. In the development window Space actually attempted a render during an audition. Now Space and a click on video stop the audition. The explicit film button can switch to normal playback. The approval button inside Add track had submit semantics. The first simulated click did not change the cut on this machine. Made the button independent and verified a second simulated request. One approval, two tracks before and after, form still open, no render or provider call.
+
+A test of two angles through a held tone showed a zero sample. Same-scene hard cuts with continuous source time now blend camera responses over 192 samples. Tested the edge, midpoint and end. Same-camera splits retain exact sample continuity. Added age and space budgets with tests for active readers, A/B in two windows, closing one, and leaving unknown files alone. The picture source hash excludes the private worker directory. Observed the temporary directory during a concurrent 109-frame render. Both jobs completed, a four-second review succeeded and the directory was gone afterwards. Final `pnpm check` passed 1,485 tests in 138 files with one optional live test skipped.
 
 ## Remaining checks
 

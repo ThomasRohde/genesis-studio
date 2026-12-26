@@ -151,7 +151,7 @@ export function Sequence({ session }: Props): JSX.Element {
     <div class="cut-tools">
       <button onClick={showShots}>+ Shots</button>{history}
       <button onClick={() => c.ears.open()} aria-pressed={s.views.shown.has('mixer')} title="Edit the soundtrack at the film playhead">Soundtrack</button>
-      <button class="main" onClick={() => c.toggle()} disabled={!c.preview && (blocked || c.busy)}>{c.playing ? 'Pause film' : c.preview ? 'Play film' : 'Make preview'}</button>
+      <button class="main" onClick={() => c.toggleFilm()} disabled={!c.preview && (blocked || c.busy)}>{c.playing ? 'Pause film' : c.preview ? 'Play film' : 'Make preview'}</button>
       <button title="Previous frame" aria-label="Previous film frame" onClick={() => c.seek(frame - 1)}>−1</button>
       <button title="Next frame" aria-label="Next film frame" onClick={() => c.seek(frame + 1)}>+1</button>
       <time>{timecode(frame, fps)} <small>/ {timecode(total, fps)}</small></time>

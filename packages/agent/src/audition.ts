@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, linkSync, lstatSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import type * as z from 'zod';
+import { holdAudio } from './mix-cache.ts';
 import { isMaster, masterPath } from './mix-render.ts';
 import { approved, digest, folder } from './recording.ts';
 import { run } from './film.ts';
@@ -50,6 +51,7 @@ export class Audition {
       'fps=' + 12 / seconds + ':round=up,scale=320:200:force_original_aspect_ratio=decrease,pad=320:200:(ow-iw)/2:(oh-ih)/2,tile=4x3',
       '-frames:v', '1', '-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2pipe', '-']) : null;
     if (video && !frames?.length) throw new Error('No frames in this interval.');
+    const release = audio ? holdAudio(audio) : undefined;
     return this.source(i, async (source) => {
       const file = source ?? audio ?? (info?.sound ? video : null);
       const pcm = file && i.audio ? await run('ffmpeg', [...seek, '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '24000', '-f', 's16le', '-']) : null;
@@ -60,7 +62,7 @@ export class Audition {
         audioSource: pcm ? i.take ?? i.scene ?? i.path : null, audioSeconds: pcm ? pcm.length / 48000 : 0,
         jpeg: frames?.toString('base64'), wav: pcm ? wave(pcm).toString('base64') : undefined,
       };
-    });
+    }).finally(() => release?.());
   }
 
   /** A mix is called after its film, such as `emergence-mix-2.mp4`. A mix of a mix gets the next number. */

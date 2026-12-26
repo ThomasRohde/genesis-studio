@@ -42,7 +42,7 @@ export function Recording({ session: s, onAdded }: { session: Session; onAdded?:
     {request && <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><b>{request.asks ? 'Requested recording' : 'Generating a recording'} ({request.seconds} s)</b><br />{request.description}</p>}
     {request && !request.asks && <p>This text went to OpenAI. It uses the allowance of your account.</p>}
     {request?.asks && <><p>If you approve, the studio sends this text to OpenAI once and gets one recording. This can use up the allowance of your account.</p>
-      <p class="actions"><button class="main" disabled={busy} onClick={() => void decide(true)}>Approve this recording</button><button type="button" disabled={busy} onClick={() => void decide(false)}>Refuse</button></p></>}
+      <p class="actions"><button type="button" class="main" disabled={busy} onClick={() => void decide(true)}>Approve this recording</button><button type="button" disabled={busy} onClick={() => void decide(false)}>Refuse</button></p></>}
     <details><summary>Import a WAV</summary>
       <input type="file" accept=".wav" disabled={busy} onChange={(e) => { choose(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = ''; }} />
       {file && <><p>{file.name}</p><audio src={url} controls /><button type="button" disabled={busy || file.size > 116000000} onClick={() => void upload()}>Import this recording</button></>}

@@ -10,6 +10,7 @@ export interface MixReport {
   recording?: string; tracks: { id: string; peak: number; wave: number[] }[]; warnings: string[];
 }
 export interface Input { lane: Lane; file: string }
+interface Join { file: string; from: number; length: number; ratio: number }
 const db = (x: number) => x > 1e-6 ? Math.round(200 * Math.log10(x)) / 10 : -120;
 const stereo = (length: number): Stereo => ({ left: new Float32Array(length), right: new Float32Array(length) });
 const block = 24_000, safe = 10 ** (-1 / 20);
@@ -46,13 +47,24 @@ function sources(input: Input[], fps: number, frames: number, warnings: string[]
     const length = Math.min(size - from, index(Math.min(frames, lane.at + lane.frames)) - first);
     if (length <= 0) throw filmError('mix', `${lane.title} starts outside its sound or the cut. Move, trim or mute this track.`);
     if (lane.role !== 'scene' && first + length + 1 < index(lane.at + lane.frames)) warnings.push(`${lane.title} ends at the edge of its source or the film.`);
-    return { file, lane, first, from, length, size, head: true, tail: true, peak: 0, wave: new Array<number>(Math.min(512, lane.frames * 4)).fill(0) };
+    return { file, lane, first, from, length, size, blend: undefined as Join | undefined, head: true, tail: true, peak: 0, wave: new Array<number>(Math.min(512, lane.frames * 4)).fill(0) };
   });
-  // Two angles in a continuous scene and a simple split share one waveform.
+  // Hard cuts between views of the same instant share the source clock. Cross over
+  // from the previous ear over 4 ms. A simple split needs no filtering at all.
   for (const a of lanes) if (a.lane.role === 'scene' && !a.lane.fadeOut) {
-    const b = lanes.find((b) => b.lane.role === 'scene' && b.file === a.file && !b.lane.fadeIn && a.lane.gain === b.lane.gain
-      && a.first + a.length === b.first && a.lane.from + a.lane.frames === b.lane.from);
-    if (b) { a.tail = b.head = false; b.from = a.from + a.length; b.length = Math.min(b.size - b.from, index(Math.min(frames, b.lane.at + b.lane.frames)) - b.first); }
+    const source = a.lane.source;
+    if (!('scene' in source)) continue;
+    const b = lanes.find((b) => b.lane.role === 'scene' && 'scene' in b.lane.source && source.scene === b.lane.source.scene
+      && !b.lane.fadeIn && a.first + a.length === b.first && a.lane.from + a.lane.frames === b.lane.from);
+    if (!b) continue;
+    const from = a.from + a.length;
+    const length = Math.min(b.size - from, index(Math.min(frames, b.lane.at + b.lane.frames)) - b.first);
+    if (a.file !== b.file || a.lane.gain !== b.lane.gain) {
+      const samples = Math.min(192, a.size - from, Math.floor(length / 2));
+      if (samples < 2) continue;
+      b.blend = { file: a.file, from, length: samples, ratio: 10 ** ((a.lane.gain - b.lane.gain) / 20) };
+    }
+    a.tail = b.head = false; b.from = from; b.length = length;
   }
   return lanes;
 }
@@ -77,6 +89,16 @@ export async function writeMaster(out: string, frames: number, fps: number, mast
         const a = Math.max(at, t.first), b = Math.min(last, t.first + t.length);
         if (a >= b) continue;
         const pos = a - t.first, s = floats(files.get(t.file)!, t.from + pos, b - a);
+        const edge = t.blend;
+        if (edge && pos < edge.length) {
+          const n = Math.min(edge.length - pos, b - a);
+          const old = floats(files.get(edge.file)!, edge.from + pos, n, edge.ratio);
+          for (let k = 0; k < n; k++) {
+            const u = (pos + k) / (edge.length - 1);
+            s.left[k] = (1 - u) * old.left[k] + u * s.left[k];
+            s.right[k] = (1 - u) * old.right[k] + u * s.right[k];
+          }
+        }
         for (let i = 0; i < b - a; i++) {
           const value = Math.max(Math.abs(s.left[i]), Math.abs(s.right[i]));
           const bin = Math.floor(t.wave.length * (pos + i) / t.length);

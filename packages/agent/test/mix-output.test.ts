@@ -68,3 +68,16 @@ it('ends a split at the last available sample when 29 fps rounds the second sour
     { file, lane: { ...lane, id: 'c-000000000002', at: 3, from: 5, frames: 24 } }], signal());
   expect(readFileSync(a).equals(readFileSync(b))).toBe(true);
 });
+it('blends two views of one event at a cut through a sustained tone', async () => {
+  const file = raw(new Float32Array(RATE * 4).fill(0.35)), second = join(root, 'side.raw');
+  writeFileSync(second, Buffer.from(new Float32Array(RATE * 4).fill(0.45).buffer));
+  const lane = { ...base, role: 'scene' as const, at: 0, from: 6, frames: 11 };
+  const path = join(root, 'two.wav');
+  await writeMaster(path, 22, 24, 0, [{ file, lane },
+    { file: second, lane: { ...lane, id: 'c-000000000002', at: 11, from: 17 } }], signal());
+  const wav = readFileSync(path), sample = (n: number) => wav.readIntLE(44 + (frameSample(11, 24) + n) * 6, 3) / 8388607;
+  expect(sample(-1)).toBeCloseTo(.35, 5);
+  expect(sample(0)).toBeCloseTo(.35, 5);
+  expect(sample(96)).toBeCloseTo(.40, 2);
+  expect(sample(193)).toBeCloseTo(.45, 5);
+});

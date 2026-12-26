@@ -1,3 +1,4 @@
+import { forgetAuditions } from './mix-cache.ts';
 import { auditionMix, makeMix, soundtrack } from './mix-render.ts';
 import { assemble, prepare, restoreCut, saveCut, validateCut, usedFrames, type Prepared } from './sequence-render.ts';
 import { deliver, type Delivery } from './production-commands.ts';
@@ -166,7 +167,8 @@ http.prependListener('upgrade', (q, socket, head) => {
       }
     });
     ws.on('close', () => {
-      if (windows.idOf(ws)) { windows.close(ws); touch(); say('studio closed'); }
+      const closed = windows.idOf(ws);
+      if (closed) { forgetAuditions(closed); windows.close(ws); touch(); say('studio closed'); }
       for (const [id, p] of pending) if (p.ws === ws) { pending.delete(id); p.reject(ws === page ? fail('page.closed', 'the render page went away during the call', 'source changed or the GPU was lost. Try again') : fail('window.closed', 'the studio window went away during the call', 'it may have reloaded. Look at the scene with scene.get before you try again')); }
       if (broken?.ws === ws) broken = null;
       if (page === ws) page = null;
@@ -626,7 +628,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'mix.edit': async ({ id, base, changes }, who) => filmResult(who, () => productions.mix(id, base, changes), 'edit'),
   'mix.render': async (i, who) => audioJob('mix.render', who, async (signal, check) => {
     const material = productions.material(i.id, i.base);
-    const { path, report } = await auditionMix(ROOT, material, FROZEN ? frozenSource : sourceHash(ROOT, true), i, signal, check);
+    const { path, report } = await auditionMix(ROOT, material, FROZEN ? frozenSource : sourceHash(ROOT, true), i, signal, check, who.person ? windows.idOf(who.window) : null);
     const tracks = report.tracks.map(({ id, peak }) => ({ id, peak }));
     return who.person ? { path, address: media.address('audio', path), ...report } : { path, ...report, tracks };
   }),
