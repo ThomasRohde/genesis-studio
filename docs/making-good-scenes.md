@@ -40,6 +40,7 @@ Take these before you write your own. They are tested and good with their standa
 | Still life, food, everyday things, a desk | `surroundings.room@1` | A table by a sunny window. The table top is at y = 0. It brings its own light, so take the studio light out. The camera stands in front, azimuth −40 to −130. Evening: `warmth` 2500, `sunHeight` 17, `sky` 0.4, `bounce` 0.6. |
 | A quiet interior, an old house, sun through a window | `surroundings.quiet-room@1` | Look at it straight on: camera at x 0, y 1000, z 5300, level, 50 mm, picture 6 to 5. It brings its own light, so take the studio light out. Switch the furniture off and put your own things into the light: the sun meets the floor 500 to 1500 in front of the window. |
 | Parts for a room of your own | `interior.panelled-wall@1`, `interior.curtain@1` | An old wall with a door and a window, and a thin curtain that glows when a light stands behind it. Neither brings a light. |
+| A quiet person in a scene | `interior.standing-woman@1` | Seen from behind, up to about 40° from the side: she has no face. `x`, `y`, `z` are the point on the floor where she stands. With `turn` 0 she looks away from a camera at +z, with 90 towards −x. She is 1.66 m tall, and `metre` says how many scene units one metre has. Put her between the camera and a window. `bow` and `look` move her head, `rest` puts her weight on one leg. The scene `quiet-figure` shows how. |
 | A product, a machine, jewellery | `lighting.product-studio@1` | The light of the empty stage. Black surroundings, soft boxes. |
 | Wood, stone, paper, cloth, ceramic, leaf, wax, water | `material` of every plain shape: oak, walnut, pine, paper, card, linen, cotton, denim, marble, granite, sandstone, slate, concrete, plaster, terracotta, ceramic, leaf, wax, frosted glass, water | Another colour or grain: the node `material.stock@1`, connected to the input `material`. In a generator: `import { stock } from '../surface/stock.ts'`, then `stock.oak({ grain: 'y' })`. |
 
@@ -81,6 +82,9 @@ For silence, old rooms, winter, portraits of light. They were measured in the fi
 - Greys have about 10 % saturation, never 0. About 3 % of the picture has a strong colour, and it is one colour.
 - **Do not fill the room evenly, that makes it flat.** Take a weak cool light for the whole room, and one warm, soft, low light in front of the window, which stands for the sunny floor.
 - A sun 1.7° wide and 50° high, exposure 0.3, contrast 1.18, vignette 0.12, 50 mm, a level camera.
+
+### Like an oil painting
+Only for a still picture or a camera that holds still: `paint: 1` in the grade. It is off by default. `brush` from 0.3 to 3 is the size of the strokes, and 1 suits a room. If the strokes are too strong, take a lower `paint`. Light, tones and composition come first, because the brush does not repair them.
 
 ## 5. Things
 - **Nothing in the world is one colour and one roughness.** The ready materials vary both. For your own, a finish in WGSL that varies them by a few per cent does more than more triangles. Edges are round: give each a small radius.
