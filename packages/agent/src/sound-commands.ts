@@ -13,7 +13,19 @@ export const goalSchema = z.object({
   min: z.number().optional(), max: z.number().optional(),
 }).refine((g) => g.min !== undefined || g.max !== undefined, 'give min, max or both').describe('What should be measured in the end: brightness and pitch in hertz, loudness in LUFS, peak in dB.');
 
+const sources = {
+  path: z.string().regex(/^out\/.+\.(mp4|mov|mkv|webm)$/i).describe('A film path from renders_list.'),
+  scene: scene.optional().describe('Render the current procedural mix instead of the film soundtrack.'),
+  film: scene.optional().describe('Optional camera variant of the sound scene.'),
+  sound: z.string().max(80).optional().describe('Isolate one procedural sound.'),
+  take: z.string().max(105).optional().describe('A WAV basename from sound_takes instead of a scene.'),
+};
+const validSource = (i: { scene?: string | undefined; take?: string | undefined; film?: string | undefined; sound?: string | undefined }): boolean => i.scene ? !i.take : !i.film && !i.sound;
+const db = z.number().min(-24).max(12).default(0);
 export const soundCommands = {
+  'sound.review': { on: 'host', about: 'Watch a timed film strip and hear its matching WAV. With scene or take, replace the listening source. Repeat across the duration. Never infer hearing from metadata.', input: z.object({ ...sources, path: sources.path.optional(), start: z.number().min(0).max(86400).default(0), seconds: z.number().min(0.1).max(10).default(6), audio: z.boolean().default(true) }).strict().refine((i) => validSource(i) && !!(i.path || i.scene || i.take), 'Choose a film, a scene or a take. Only a scene can have film or sound.') },
+  'sound.takes': { on: 'host', about: 'List available alternate WAVs in out/sound/takes. A client with a native sound generator can save its original WAV there.', input: z.object({}) },
+  'sound.remix': { on: 'host', about: 'Make a new comparison MP4, preserving picture. Without scene or take, adjust the existing audio. With either, replace it or set originalDb to layer the original underneath. at delays the new layer in seconds. Audition the returned film with sound_review.', input: z.object({ ...sources, gainDb: db, bassDb: db, trebleDb: db, originalDb: z.number().min(-60).max(0).optional(), at: z.number().min(0).default(0), until: z.number().positive().optional().describe('End the new sound at this absolute film time in seconds with a short fade. Use originalDb: 0 to keep the original underneath.') }).strict().refine((i) => validSource(i) && (i.until === undefined || i.until >= i.at + 0.05) && (!!(i.scene || i.take) || (i.originalDb === undefined && !i.at && i.until === undefined)), 'Choose a scene or take to layer or delay.') },
   'sound.list': { on: 'host', about: 'Scenes that have sound code.', input: z.object({}) },
   'sound.state': { on: 'host', about: 'Values with their place in the code, the steps so far, what the person holds or paused and since when, notes, and the last measurement.', input: z.object({ scene }) },
   'sound.begin': { on: 'host', about: 'Starts a round of work on the sound of a scene. The state now becomes "before". Give the task in the words of the person.', input: z.object({ scene, task: z.string().min(3).max(600), goal: goalSchema.optional() }) },
@@ -26,7 +38,7 @@ export const soundCommands = {
   'sound.undo': { on: 'host', about: 'Takes one step back. It stays in the list as rejected, with your reason.', input: z.object({ scene, step: z.number().int().min(1), why }) },
   'sound.measure': { on: 'host', about: 'Peak, loudness, brightness, pitch and octaves of the mix and of each sound. Numbers do not say whether it sounds good.', input: z.object({ scene }) },
   'sound.render': { on: 'host', about: 'Writes the sound of the whole scene as a 24-bit WAV file.', input: z.object({ scene, sound: z.string().optional().describe('Only this sound.'), before: z.boolean().default(false).describe('The state before this round of work.'), film: z.string().regex(/^[a-z0-9-]+$/).optional().describe('Scene with the same mechanisms and other cameras, such as perpetual-machine-vertical. The camera is the ear, so each film needs its own sound.'), out: z.string().regex(/\.wav$/).optional().describe('WAV path inside the project.') }) },
-  'sound.listen': { on: 'host', about: 'Asks the person to listen and to keep or undo the round. You cannot judge the sound yourself, so say what changed and what to listen for.', input: z.object({ scene, says: z.string().min(3).max(600) }) },
+  'sound.listen': { on: 'host', about: 'Asks the person to listen and to keep or undo the round. Say what changed and what to listen for.', input: z.object({ scene, says: z.string().min(3).max(600) }) },
   'sound.wait': { on: 'host', about: 'Waits until the person does something, such as a note, a pause or a decision. Returns at once if that happened after `since`.', input: z.object({ scene, since: z.number().int().min(0).describe('`news` number of the last answer you read.'), seconds: z.number().min(0).max(50).default(30) }) },
   'sound.answer': { on: 'host', about: 'Answers a note of the person. Say what you did about it, or why not.', input: z.object({ scene, note: z.number().int().min(1), text: z.string().min(2).max(600) }) },
 

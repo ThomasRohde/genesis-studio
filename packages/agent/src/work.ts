@@ -32,7 +32,7 @@ export interface Start { readonly document: SceneDocument; readonly project: Pro
 export interface ProjectRef { readonly name: string; readonly hash: string }
 export interface WorkState {
   tasks: Task[]; status: 'idle' | 'working' | 'review'; paused: number | null; says: string | null; /** Ideas of the agent for what the person could ask next. */ next: readonly string[]; focus: Focus | null; /** Since the last step. */ draft: Draft | null;
-  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; readonly about?: About; scene: string; /** Id of the window it happens in. */ window: string } | null;
+  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; readonly about?: About; readonly comparison?: { original: string; path: string }; scene: string; /** Id of the window it happens in. */ window: string } | null;
   steps: Step[]; notes: Note[]; held: Record<string, Held>; past: Past[];
   /** Counts tasks and notes, so that a number never means two things. */
   count: number;
@@ -107,6 +107,12 @@ export class WorkDesk {
   /** An agent called. Its name stands in the view. */
   heard(agent: string): void { this.s.agent = agent; this.alive(); }
   view(): WorkView { return { ...this.s, listening: this.waiting.size }; }
+  /** Offer both films to the person who requested the mix, even after a reload. */
+  comparison(at: number, original: string, path: string): void {
+    if (this.s.round?.at !== at) return;
+    this.s.round = { ...this.s.round, comparison: { original, path } };
+    this.save();
+  }
   get open(): boolean { return this.s.round !== null; }
   private start(): Start { return JSON.parse(readFileSync(join(this.dir, 'before.json'), 'utf8')) as Start; }
   before(): SceneDocument { if (!this.s.round) throw fail('work.before', 'no round of work is open, so there is no "before"'); return this.start().document; }

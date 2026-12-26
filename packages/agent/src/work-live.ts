@@ -58,6 +58,9 @@ export const WORDS: Partial<Record<CommandName, (i: Input) => readonly [string, 
   'film.reel': same('Putting films together', 'Put films together'),
   'job.status': same('Asking how far the film is', 'Asked how far the film is'),
   'renders.list': same('Looking through the renders', 'Looked through the renders'),
+  'sound.review': same('Reviewing picture and sound', 'Reviewed the clip'),
+  'sound.takes': same('Looking for alternate recordings', 'Checked available recordings'),
+  'sound.remix': same('Mixing an alternate soundtrack', 'Made a comparison film'),
   'sound.list': same('Looking through the sounds', 'Looked through the sounds'),
   'sound.state': same('Reading how the sound stands', 'Read how the sound stands'),
   'sound.begin': same('Beginning with the sound', 'Began with the sound'),
@@ -90,6 +93,9 @@ const CODE = new Set(['source.write', 'source.check', 'source.trial', 'sound.wri
 const commandOf = (tool: string): string => tool.replace(/^mcp__.+?__/, '').replace('_', '.');
 /** The words for a tool. */
 function wordsFor(tool: string, input: Input): readonly [string, string] {
+  if (tool === 'sound.generate_audio') return ['Generating a new soundtrack', 'Generated a new soundtrack'];
+  if (tool === 'sound.get_audio_result') return ['Checking the recording', 'Checked the recording'];
+  if (tool === 'sound_store') return ['Saving the recording', 'Saved the recording'];
   if (tool === READS_TOOL) return ['Learning how the tools of the studio work', 'Learned how the tools of the studio work'];
   return WORDS[commandOf(tool) as CommandName]?.(input) ?? ['Using a tool of its own', 'Used a tool of its own'];
 }

@@ -8,7 +8,7 @@ const every = (on: boolean): Permissions => Object.fromEntries(NAMES.map((n) => 
 
 /** The switch that a command of an agent needs. `FREE` names the commands that need none, so that nobody forgets a new one. */
 const NEEDS: Readonly<Record<string, Permission>> = {
-  'studio.look': 'look', 'studio.show': 'show', 'studio.measure': 'measure',
+  'sound.review': 'picture', 'sound.takes': 'look', 'sound.remix': 'film', 'studio.look': 'look', 'studio.show': 'show', 'studio.measure': 'measure',
   'scene.open': 'change', 'scene.create': 'change', 'scene.edit': 'change', 'scene.undo': 'change', 'scene.redo': 'change', 'scene.save': 'change', 'project.save': 'change', 'project.remove': 'change', 'sound.set': 'change',
   'source.write': 'code', 'sound.write': 'code', 'render.video': 'film', 'film.reel': 'film',
 };
@@ -23,7 +23,7 @@ export const FREE: readonly string[] = [
 /** What a call needs. A few depend on what is asked for. */
 export function needsOf(method: string, input: unknown): readonly Permission[] {
   const i = (input ?? {}) as { picture?: unknown; bring?: unknown };
-  return [...(NEEDS[method] ? [NEEDS[method]] : []), ...(method === 'studio.look' && i.picture === true ? ['picture' as const] : []), ...(method === 'scene.use' && i.bring === true ? ['change' as const] : [])];
+  return [...(NEEDS[method] ? [NEEDS[method]] : []), ...(method === 'sound.review' || method === 'sound.remix' ? ['look' as const] : []), ...(method === 'studio.look' && i.picture === true ? ['picture' as const] : []), ...(method === 'scene.use' && i.bring === true ? ['change' as const] : [])];
 }
 
 type Kept = Pick<SettingsView, 'agents' | 'updates'>;

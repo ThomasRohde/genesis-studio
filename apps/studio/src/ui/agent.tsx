@@ -164,6 +164,10 @@ function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; change
   const [sure, setSure] = useState(false), review = v.status === 'review', before = s.comparing !== null, code = v.steps.some((x) => x.kind === 'source' && x.state === 'done');
   return <section class={`agent-decide${review ? ' review' : ''}`}>
     {review && v.says && <Says text={v.says} title={v.round?.words ?? 'What the agent says'} />}
+    {review && v.round?.comparison && <p class="actions">
+      <button onClick={() => showRender(s, v.round!.comparison!.original)}>Play original</button>
+      <button onClick={() => showRender(s, v.round!.comparison!.path)}>Play new mix</button>
+    </p>}
     {review && !sure && <Ideas s={s} w={w} v={v} ideas={v.next} />}
     {sure ? <><p>This takes back every change of the agent in this round. What you changed yourself stays.</p><p class="actions"><button disabled={w.busy} onClick={() => void w.act('work.decide', { keep: false })}>Take everything back</button><button onClick={() => setSure(false)}>Cancel</button></p></>
       : <p class="actions"><button class={review ? 'main' : ''} disabled={w.busy} onClick={() => void w.act('work.decide', { keep: true })}>{changed ? 'Keep' : 'Done'}</button>{changed && <button disabled={w.busy} onClick={() => setSure(true)}>Undo all</button>}
@@ -175,6 +179,11 @@ function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; change
 const DRAFT = 'genesis.agent.words';
 function Composer({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
   const [text, write] = useState(() => sessionStorage.getItem(DRAFT) ?? ''), [point, setPoint] = useState(false), field = useRef<HTMLTextAreaElement>(null), working = v.round !== null, program = programFor(s, v), node = s.document.nodes.find((n) => n.id === s.selected);
+  useEffect(() => {
+    const fill = (): void => { write(sessionStorage.getItem(DRAFT) ?? ''); field.current?.focus(); };
+    window.addEventListener('genesis-audition', fill);
+    return () => window.removeEventListener('genesis-audition', fill);
+  }, []);
   // The page can load again while somebody writes, for example when an agent changes code.
   const setText = (x: string): void => { write(x); sessionStorage.setItem(DRAFT, x); };
   const send = async (): Promise<void> => {

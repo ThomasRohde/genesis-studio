@@ -17,6 +17,6 @@ export const launchCommands = {
   'agent.look': { on: 'host', by: 'person', about: 'Looks again which of them are on this computer, for a person who has just installed one.', input: z.object({}) },
   'agent.signed': { on: 'host', by: 'person', about: 'Whether somebody is signed in to one of them. The program answers that itself. Nothing about the account comes back.', input: z.object({ program: z.enum(PROGRAMS) }).strict() },
   'agent.models': { on: 'host', by: 'person', about: 'Which models and how much effort one of them offers. It asks the program itself.', input: z.object({ program: z.enum(PROGRAMS) }).strict() },
-  'agent.start': { on: 'host', by: 'person', about: 'Starts one of them. It uses the account that is signed in there. It takes the waiting task. Without a model or an effort the program takes its own.', input: z.object({ program: z.enum(PROGRAMS), model: model.optional(), effort: z.enum(EFFORTS).optional() }).strict() },
+  'agent.start': { on: 'host', by: 'person', about: 'Starts one of them. It uses the account that is signed in there. It takes the waiting task. Without a model or an effort the program takes its own.', input: z.object({ program: z.enum(PROGRAMS), model: model.optional(), effort: z.enum(EFFORTS).optional(), nativeSound: z.boolean().optional() }).strict() },
   'agent.stop': { on: 'host', by: 'person', about: 'Stops the agent that the studio started, and nothing else.', input: z.object({}) },
 } as const;
