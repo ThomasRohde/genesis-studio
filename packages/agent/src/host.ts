@@ -1,6 +1,7 @@
 import type { Trial } from './alternatives.ts';
 import { forgetAuditions } from './mix-cache.ts';
 import { auditionMix, makeMix, soundtrack } from './mix-render.ts';
+import { DeliveryQueue } from './queue.ts';
 import { assemble, prepare, restoreCut, saveCut, validateCut, usedFrames, type Prepared } from './sequence-render.ts';
 import { deliver, type Delivery } from './production-commands.ts';
 import { Productions } from './productions.ts';
@@ -17,7 +18,7 @@ import { build, createServer as createVite, type Plugin } from 'vite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument } from '@genesis/sdk';
 import { call, FROZEN, readState, ROOT, STATE_DIR, STATE_FILE, withSecond, type HostState } from './client.ts';
-import { assertCodec, type Codec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
+import { withoutPaths, assertCodec, type Codec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
 import { readCode } from './code-apart.ts';
 import { guide, sceneGuide, writeTried, type Pages } from './drafts.ts';
 import { Approvals, approved, collect, digest, folder, saveTake } from './recording.ts';
@@ -257,16 +258,20 @@ function ensureChrome(): void {
 
 // ---------------------------------------------------------------- commands
 interface Job {
-  id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; done: number; total: number; out: string; startedAt: number; msPerFrame: number; error?: unknown; stop: boolean;
+  id: string; state: 'running' | 'done' | 'failed' | 'cancelled' | 'paused'; done: number; total: number; out: string; startedAt: number; msPerFrame: number; error?: unknown; stop: boolean;
   /** Folder of the finished frames, and what the job has to say about them. */
   frames: string; reused: number; lostPages: number; notes: string[];
   /** What the Renders view of every window sees of it. */
-  controller?: AbortController; owner?: string;
+  controller?: AbortController; owner?: string; pause?: boolean;
   entry: RenderEntry;
 }
 const jobs = new Map<string, Job>();
-function stopJob(job: Job): void {
-  if (job.state !== 'running') return;
+function stopJob(job: Job, pause = false): void {
+  if (job.state !== 'running' || job.stop) return;
+  if (job.controller) {
+    job.pause = pause;
+    job.entry.stage(pause ? 'pausing' : 'stopping');
+  }
   job.stop = true;
   job.controller?.abort(fail('sequence.cancel', 'Stopped the sequence. Its finished frames are safe.'));
 }
@@ -365,15 +370,15 @@ const approvals = new Approvals();
 /** Fingerprints of the sound that the code of a scene made, for every host of the project. A film with it needs no mark. */
 const OWN_SOUND = join(dirname(STATE_DIR), 'own-sound');
 const audioJobs = new Map<AbortController, string>();
-function cancelAudio(agent?: string): void {
-  for (const j of jobs.values()) if (j.owner && (!agent || j.owner === agent)) stopJob(j);
+function stopOutputs(agent?: string, pause = false): void {
+  for (const j of jobs.values()) if (j.owner && (!agent || j.owner === agent)) stopJob(j, pause);
   for (const [job, owner] of audioJobs) if (!agent || owner === agent) job.abort(fail('sound.stopped', 'this was stopped before it was ready, so no file was saved'));
 }
 
 const questions = new Questions();
 const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); }, {
   permissions: () => guidance(settings.view()),
-  ended: (agent) => { questions.cancel(agent); cancelAudio(agent); },
+  ended: (agent) => { questions.cancel(agent); stopOutputs(agent); },
   live: (l) => windows.tell('live', l),
   // Tests name the only folders to look in, so that they never find the agents of the person.
   ...(process.env['GENESIS_AGENT_PATH'] === undefined ? {} : { path: process.env['GENESIS_AGENT_PATH'] }),
@@ -422,7 +427,7 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
   remove: removeMade,
 }, ROOT);
 /** One pause for everything, whichever panel it was pressed in. Only commands of a person come here. */
-const pauseAll = (on: boolean): void => { if (on) { questions.cancel(); cancelAudio(); } work.pause(on); sound.pauseAll(on); };
+const pauseAll = (on: boolean): void => { if (on) { questions.cancel(); stopOutputs(undefined, true); } work.pause(on); sound.pauseAll(on); };
 /** Pictures of the person, and what each agent was given of them. One that starts again has another name, so it gets them again. */
 const pictures = new Shown(join(STATE_DIR, 'work', 'shown')), given = new Map<string, Set<string>>();
 const named = (): ReadonlySet<string> => new Set(work.pictures.map((p) => p.id));
@@ -473,7 +478,7 @@ async function recorded<T extends { path: string }>(entry: RenderEntry, work: ()
 const jobFor = async (id: string): Promise<RenderJob> => { const j = await renders.job(id); if (!j) throw fail('job.unknown', `there is no render ${id}`); return j; };
 /** Addresses only for a person's window. An agent opens the file by its path. */
 const withPictures = (list: { running: RenderJob[]; stopped: RenderJob[]; items: RenderItem[]; total: number }): object => ({
-  ...list, running: list.running.map((j) => ({ ...j, ...(j.newest ? { thumb: media.address('thumb', j.newest) } : {}) })), items: list.items.map((x) => ({ ...x, thumb: media.address('thumb', x.files[0].path) })),
+  ...list, running: list.running.map((j) => ({ ...j, local: !j.copy && jobs.has(j.id), ...(j.newest ? { thumb: media.address('thumb', j.newest) } : {}) })), items: list.items.map((x) => ({ ...x, thumb: media.address('thumb', x.files[0].path) })),
 });
 /** The pages that the code of an agent runs in: the render page, and the window where the agent works. */
 const pagesOf = (who: Caller): Pages => ({
@@ -593,7 +598,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'host.stop': async ({ force }, who) => {
     if (windows.size > 0 && !force && !who.person) throw fail('host.in-use', `${windows.size === 1 ? 'a studio window is' : `${windows.size} studio windows are`} open, and a person may be working there`, 'close the window first, or add --force. Unsaved edits are kept and offered in the next window');
-    setTimeout(shutdown, 100); return { stopping: true };
+    shutting = true; setTimeout(shutdown, 100); return { stopping: true };
   },
   'scene.use': async ({ window, bring }, who) => {
     if (who.person) throw fail('command.agent', 'a window always works on its own scene');
@@ -847,7 +852,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'work.mine': async ({ places, settled, scene }, who) => { await goOn(who, false); return work.mine(places, settled, (await windowId(who)) ?? '', scene); },
   'work.release': async ({ place }) => work.release(place),
   'work.revert': async ({ step }, who) => { await goOn(who); return work.takeBack(step, 'you'); },
-  'work.decide': async ({ keep }, who) => { questions.cancel(); cancelAudio(); if (!keep) await goOn(who); return letGo(() => work.decide(keep)); },
+  'work.decide': async ({ keep }, who) => { questions.cancel(); stopOutputs(); if (!keep) await goOn(who); return letGo(() => work.decide(keep)); },
   'work.swap': async ({ id }, who) => work.swap(id, (await windowId(who)) ?? '', async () => {
     const to = kept.start(id), at = who.person ? who.window : null, now = (await askWindow(at!, 'page.standing', {})) as Start, { id: copy, title } = beside(now);
     try { await askWindow(at!, 'page.restore', to); } catch (e) { kept.drop(copy); throw e; }
@@ -903,11 +908,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (j.kind !== 'film' || j.first === undefined || !j.codec) throw fail('job.continue', 'only a film can continue');
     if (j.state === 'running') throw fail('film.busy', 'this film is running');
     if (j.copy) throw fail('job.copy', `this film belongs to the copy of the project in ${j.copy}, whose code may differ`, 'continue it from there');
-    if (j.sequence) {
-      const job = startSequence(restoreCut(ROOT, j.id, deliver.parse(j.sequence), productions, FROZEN ? frozenSource : sourceHash(ROOT, true)), who);
-      renders.dismiss(j);
-      return job;
-    }
+    if (j.sequence) return continueSequence(j, who);
     const out = inside(j.out), file = join(Film.folder(out), 'film.json');
     if (!existsSync(file)) throw fail('film.gone', 'the frames of this film and its plan are gone, so it cannot continue', 'take it off the list and render it again');
     const { plan } = JSON.parse(readFileSync(file, 'utf8')) as { plan: FilmPlan };
@@ -985,6 +986,18 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'model.import': async () => { throw fail('command.terminal', 'a model file comes in through the window or the command line, which read it with the rights of the person', 'genesis model.import --file <path>'); },
   'job.status': async ({ id }) => report(jobOf(id)),
+  'job.pause': async ({ id }, who) => {
+    const job = ownDelivery(id, who);
+    if (job.state !== 'running' || job.stop) throw fail('job.ended', 'This job is no longer running.');
+    stopJob(job, true);
+    return report(job);
+  },
+  'job.resume': async ({ id }, who) => {
+    const job = ownDelivery(id, who);
+    if (job.state !== 'paused') throw fail('job.paused', 'Wait until the film has paused.');
+    if (!who.person) work.mayChange();
+    return continueSequence(await jobFor(id), who);
+  },
   'job.cancel': async ({ id }) => { stopJob(jobOf(id)); return report(jobOf(id)); },
 };
 const sizeAndLook = (i: Size & { samples: number; mode: 'final' | 'preview' }): Size & { samples: number; mode: 'final' | 'preview' } => ({ width: i.width, height: i.height, samples: i.samples, mode: i.mode });
@@ -1009,7 +1022,8 @@ function startFilm(plan: FilmPlan, codec: Codec, first: number, last: number, ou
   } catch (e) { film.close(); throw e; }
 }
 const jobOf = (id: string): Job => { const j = jobs.get(id); if (!j) throw fail('job.unknown', `there is no job ${id}`); return j; };
-const report = (j: Job): object => ({ id: j.id, state: j.state, done: j.done, total: j.total, out: j.out, secondsPerFrame: +(j.msPerFrame / 1000).toFixed(2), secondsLeft: Math.round((j.msPerFrame * (j.total - j.done)) / 1000), frames: j.frames, ...(j.reused ? { reused: j.reused } : {}), ...(j.lostPages ? { lostPages: j.lostPages } : {}), notes: j.notes, ...(j.error ? { error: j.error } : {}) });
+const report = (j: Job): object => ({ id: j.id, state: j.state,
+  ...(j.entry.record.phase ? { phase: j.entry.record.phase, ahead: j.entry.record.ahead } : {}), done: j.done, total: j.total, out: j.out, secondsPerFrame: +(j.msPerFrame / 1000).toFixed(2), secondsLeft: Math.round((j.msPerFrame * (j.total - j.done)) / 1000), frames: j.frames, ...(j.reused ? { reused: j.reused } : {}), ...(j.lostPages ? { lostPages: j.lostPages } : {}), notes: j.notes, ...(j.error ? { error: j.error } : {}) });
 
 const codeOf = (e: unknown): string => (e instanceof GenesisError ? e.diagnostics[0]?.code ?? '' : '');
 const machine = (): FilmMachine => {
@@ -1025,11 +1039,90 @@ function planSequence(i: Delivery): Prepared {
   const sources = productions.material(i.id, i.base, i.take);
   return prepare(ROOT, sources, i, FROZEN ? frozenSource : sourceHash(ROOT, true));
 }
-function startSequence(prepared: Prepared, who: Caller): object {
-  const { status, view, groups, options } = prepared, { width, height, total, outputFrames } = status;
+let shutting = false, draining = false;
+const finishing = new Set<Promise<void>>();
+const deliveries = new DeliveryQueue();
+const ownDelivery = (id: string, who: Caller): Job => {
+  const job = jobOf(id);
+  if (!job.controller || (!who.person && job.owner !== who.agent))
+    throw fail('job.owner', 'Only a film in your own queue can be paused or resumed.');
+  return job;
+};
+function continueSequence(j: RenderJob, who: Caller): object {
+  if (!j.sequence || j.copy || j.state === 'running' || j.state === 'done' || j.dismissed)
+    throw fail('job.continue', 'Only an unfinished local film can continue.');
+  if (!who.person) { launcher.still(who.agent); work.mayChange(); }
+  const next = renders.continueWith(j, (from) =>
+    startSequence(restoreCut(ROOT, from, deliver.parse(j.sequence), productions, engineForFilm()), who, from));
+  if (!next) throw fail('job.continued', 'This film has been resumed or removed from the list.');
+  return next;
+}
+const engineForFilm = (): string => FROZEN ? frozenSource : sourceHash(ROOT, true);
+const space = (bytes: number) => `${(bytes / 2 ** 30).toFixed(2)} GB`;
+function checkSpace({ storage: s }: Prepared['status']): void {
+  if (!s.fits) throw fail('film.disk', `Allow ${space(s.cache + s.output)} plus ${space(s.reserve)} free. This drive has ${space(s.free)}.`,
+    'Free space on the Renders drive or choose a smaller size. Finished frames stay available.');
+}
+
+function startSequence(prepared: Prepared, who: Caller, resumedFrom?: string): object {
+  if (shutting) throw fail('job.quitting', 'Studio is closing. Open it again to export this film.');
+  const { status, view, options } = prepared, { width, height, total, outputFrames } = status;
+  checkSpace(status);
   const { mode, samples, codec } = options, id = randomBytes(6).toString('hex');
   const out = inside(`out/films/${options.id}-${stamp()}-${id}.${EXTENSION[codec]}`);
-  const films = new Map<string, Film>(), controller = new AbortController();
+  saveCut(ROOT, id, prepared);
+  const controller = new AbortController();
+  const notes = [`${outputFrames} output frames from ${view.timing.clips.length} clips.`];
+  const entry = renders.begin({ id, kind: 'film', by: by(who), scene: options.id, title: view.title, sequence: options, ...(resumedFrom ? { resumedFrom } : {}),
+    width, height, samples, mode, first: 0, fps: view.fps, codec, done: status.ready, total, out: shown(out), notes });
+  const job: Job = { id, state: 'running', done: status.ready, total, out: shown(out), startedAt: Date.now(), msPerFrame: 0, stop: false,
+    frames: 'out/.sequence', reused: status.ready, lostPages: 0, notes, entry, controller, ...(!who.person ? { owner: who.agent } : {}) };
+  jobs.set(id, job);
+  enqueue(job, controller.signal, options, out, !!who.once?.includes('film'));
+  return report(job);
+}
+
+/** Keep only the ticket in memory. Load the frozen cut and count frames again when the preceding job releases them. */
+function enqueue(job: Job, signal: AbortSignal, options: Delivery, out: string, once: boolean): void {
+  const { entry, notes } = job;
+  const check = () => {
+    signal.throwIfAborted();
+    if (job.owner) {
+      launcher.still(job.owner);
+      work.mayChange();
+      if (!once) settings.check(['film']);
+    }
+  };
+  const done = deliveries.run(signal, (ahead) => entry.stage(ahead ? 'queued' : 'checking', ahead), async () => {
+    check();
+    const cut = restoreCut(ROOT, job.id, options, productions, engineForFilm());
+    checkSpace(cut.status);
+    await deliverCut(job, cut, signal, check, out);
+  }).catch((e: unknown) => {
+    if (signal.aborted) {
+      job.state = job.pause ? 'paused' : 'cancelled';
+      notes.push(job.pause ? 'Paused. Continue from Renders.' : 'Stopped. The finished frames can be used again.');
+    } else {
+      job.state = 'failed';
+      job.error = toDiagnostics(e).map((d) => ({ ...d, message: withoutPaths(d.message, []) || 'The film could not finish.', ...(d.hint ? { hint: withoutPaths(d.hint, []) } : {}) }));
+      say('sequence failed', e);
+    }
+  }).finally(() => {
+    finishing.delete(done);
+    entry.end(job.state === 'running' ? 'failed' : job.state, { done: job.done, notes, ...(job.error ? { error: why(new GenesisError(job.error as never)) } : {}) });
+    windows.tell('rendered', options.id);
+  });
+  finishing.add(done);
+}
+
+async function deliverCut(job: Job, prepared: Prepared, signal: AbortSignal, check: () => void, out: string): Promise<void> {
+  const { groups, options, status } = prepared, { notes, entry } = job;
+  const films = new Map<string, Film>();
+  const validate = (): void => {
+    check();
+    if (!FROZEN) validateCut(prepared, engineForFilm());
+  };
+  let audio: string | null = null;
   try {
     let have = 0;
     for (const g of groups.values()) {
@@ -1037,52 +1130,36 @@ function startSequence(prepared: Prepared, who: Caller): object {
       films.set(g.key, film);
       for (const { from, end } of usedFrames(g.clips)) have += film.finished(from, end).length;
     }
-    const room = films.values().next().value!.room(total - have);
-    const notes = [`${outputFrames} output frames from ${view.timing.clips.length} clips. ${have} of ${total} source frames ready.`,
-      `Frames need up to ${room.needed}. ${room.free} free.`];
-    saveCut(ROOT, id, prepared);
-    const entry = renders.begin({ id, kind: 'film', by: by(who), scene: options.id, title: view.title, sequence: options,
-      width, height, samples, mode, first: 0, fps: view.fps, codec, done: have, total, out: shown(out), notes });
-    const job: Job = { id, state: 'running', done: have, total, out: shown(out), startedAt: Date.now(), msPerFrame: 0, stop: false,
-      frames: 'out/.sequence', reused: have, lostPages: 0, notes, entry, controller, ...(!who.person ? { owner: who.agent } : {}) };
-    jobs.set(id, job);
-    // Keep ownership of the source frames until the complete movie and its cue sheet are published.
-    const build = async (): Promise<void> => {
-      const { signal } = controller;
-      const validate = (): void => {
-        signal.throwIfAborted();
-        if (!FROZEN) validateCut(prepared, sourceHash(ROOT, true));
-      };
-      const audible = options.sound && soundtrack(prepared.material).some((t) => !t.mute && t.at < outputFrames);
-      const audio = audible ? join(folder(ROOT, 'scratch'), id + '.wav') : null;
-      try {
-        const mix = audio && await makeMix(ROOT, prepared.material, prepared.engine, audio, signal);
-        if (mix) {
-          notes.push(`Sound at ${mix.loudness} LUFS, peak ${mix.peak} dBFS.${mix.recording ? ' ' + mix.recording + '.' : ''}`, ...mix.warnings);
-          if (mix.attenuation) notes.push(`Lowered the master by ${mix.attenuation} dB to protect peaks.`);
-          entry.update({ notes });
-        }
-        for (const g of groups.values()) {
-          const film = films.get(g.key)!;
-          for (const { from, end } of usedFrames(g.clips)) {
-            signal.throwIfAborted();
-            await drawFrames(job, film, from, end, validate);
-          }
-        }
-        validate();
-        await assemble(prepared, films, out, signal, mix && audio ? { file: audio, report: mix } : undefined);
-        job.state = 'done';
-      } finally { if (audio) rmSync(audio, { force: true }); }
-    };
-    void build().catch((e: unknown) => {
-      if (controller.signal.aborted) { job.state = 'cancelled'; job.notes.push('Stopped. The finished frames can be used again.'); }
-      else { job.state = 'failed'; job.error = toDiagnostics(e); say('sequence failed', e); }
-    }).finally(async () => {
-      await Promise.allSettled([...films.values()].map(async (film) => { try { await film.settled(); } finally { film.close(); } }));
-      entry.end(job.state === 'running' ? 'failed' : job.state, { done: job.done, notes: job.notes, ...(job.error ? { error: why(new GenesisError(job.error as never)) } : {}) });
-    });
-    return report(job);
-  } catch (e) { for (const film of films.values()) film.close(); throw e; }
+    const room = films.values().next().value!.room(status.total - have);
+    notes.push(`${have} of ${status.total} source frames ready.`, `Frames need up to ${room.needed}. ${room.free} free.`);
+    job.done = job.reused = have;
+    entry.update({ done: have, notes });
+    if (options.sound && soundtrack(prepared.material).some((t) => !t.mute && t.at < status.outputFrames)) {
+      audio = join(folder(ROOT, 'scratch'), job.id + '.wav');
+      entry.stage('mixing');
+    }
+    const mix = audio && await makeMix(ROOT, prepared.material, prepared.engine, audio, signal);
+    check();
+    if (mix) {
+      notes.push(`Sound at ${mix.loudness} LUFS, peak ${mix.peak} dBFS.${mix.recording ? ' ' + mix.recording + '.' : ''}`, ...mix.warnings);
+      if (mix.attenuation) notes.push(`Lowered the master by ${mix.attenuation} dB to protect peaks.`);
+      entry.update({ notes });
+    }
+    entry.stage('drawing');
+    for (const g of groups.values()) {
+      const film = films.get(g.key)!;
+      for (const { from, end } of usedFrames(g.clips)) {
+        check();
+        await drawFrames(job, film, from, end, validate);
+      }
+    }
+    validate(); entry.stage('encoding');
+    await assemble(prepared, films, out, signal, mix && audio ? { file: audio, report: mix } : undefined, validate);
+    job.state = 'done';
+  } finally {
+    await Promise.allSettled([...films.values()].map(async (film) => { try { await film.settled(); } finally { film.close(); } }));
+    if (audio) { try { rmSync(audio, { force: true }); } catch { notes.push('The temporary sound file is still in use.'); } }
+  }
 }
 
 /**
@@ -1159,6 +1236,8 @@ const run = (method: string, params: unknown, who: Caller): Promise<RpcResult> =
 async function obey(method: string, params: unknown, who: Caller): Promise<RpcResult> {
   try {
     still();
+    if (shutting && !['host.status', 'host.stop', 'job.status'].includes(method))
+      throw fail('host.closing', 'Studio is closing. Wait until it has stopped and try again.');
     if (!Object.hasOwn(commands, method)) throw fail('command.unknown', `there is no command "${method}"`, `commands: ${Object.keys(commands).join(', ')}`);
     const spec = commands[method as CommandName];
     if ('by' in spec && !who.person) throw fail('command.person', `${method} is for the person at the studio window`, method === 'settings.set' ? 'the person changes this in the view App settings' : 'ask the person to do it there. A command in a terminal counts as an agent');
@@ -1238,6 +1317,10 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
       if (!deliver) { send(404, { error: 'nobody waits for this upload' }); return; }
       deliver(body); send(200, { ok: true }); return;
     }
+    // Permit in-flight frame uploads above. All RPC work passes the same closing check in obey.
+    if (shutting && q.method === 'POST' && url.pathname !== '/genesis/rpc') {
+      send(503, { error: 'Studio is closing. Try again after it stops.' }); return;
+    }
     // The bytes of a model, never a path to one, so the host reads no file for anybody.
     if (q.method === 'POST' && url.pathname === '/genesis/recording') {
       const who = callerOf(q);
@@ -1301,8 +1384,14 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
 // ---------------------------------------------------------------- lifetime
 let lastUse = Date.now();
 function touch(): void { lastUse = Date.now(); }
-function shutdown(): void {
+async function shutdown(): Promise<void> {
+  if (draining) return;
+  draining = shutting = true;
+  // Request a pause before stopping the agent that submitted a film. Give the worker
+  // time to reap the encoder, release frame locks and persist the last progress.
+  for (const j of jobs.values()) if (j.controller) stopJob(j, true);
   launcher.stop();
+  if (finishing.size) await Promise.race([Promise.allSettled(finishing), new Promise((ok) => setTimeout(ok, 6_000))]);
   chrome?.kill();
   stopChecker();
   if (readState()?.pid === process.pid) rmSync(STATE_FILE, { force: true });

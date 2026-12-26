@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useEffect, useRef, useReducer, useState } from 'preact/hooks';
 import { timecode, type CutEdit, type Placed } from '@genesis/agent/sequence';
 import type { SceneCard } from '@genesis/agent/production';
+import { Delivery } from './delivery.tsx';
 import { SoundRows, stackLanes } from './sound-rows.tsx';
 import { cutting, thumbnail, type Cutting } from './cut.ts';
 import { Dialog, NumberField, useSession } from './parts.tsx';
@@ -134,6 +135,7 @@ export function Sequence({ session }: Props): JSX.Element {
   const c = useCut(session), s = c.s, [ask, setAsk] = useState<Question>(null), [zoom, setZoom] = useState(1);
   useEffect(() => { void c.d.sync(); }, [s.document.name, s.project?.hash, s.unsaved]);
   useEffect(() => { void c.inspect(); }, [c, c.d.film?.base]);
+  useEffect(() => s.onHost((what, id) => { if (what === 'rendered' && c.id === id) void c.inspect(); }), [s, c]);
   if (!c.live) return <Start s={s} />;
   const { film: f, frame, current, job, status, d } = c, { total, clips } = f.timing, fps = f.fps;
   const blocked = c.blocked || !!f.problems.length, err = d.error || c.error;
@@ -162,11 +164,11 @@ export function Sequence({ session }: Props): JSX.Element {
       </select>}
       <select aria-label="Timeline zoom" value={zoom} onChange={(e) => setZoom(+e.currentTarget.value)}>{[1, 2, 4, 8, 16].map((n) => <option value={n} key={n}>{n === 1 ? 'Fit' : n + '×'}</option>)}</select>
       <span class="cut-space" />
-      {c.busy ? <><span role="status">{job ? job.done === job.total ? 'Writing film…' : `${job.done} / ${job.total} frames${job.secondsLeft ? ` · ${job.secondsLeft} s left` : ''}` : 'Preparing…'}</span>
+      {c.busy ? <><span role="status">{job ? job.phase === 'queued' ? 'Preview in queue' : job.done === job.total ? 'Writing film…' : `${job.done} / ${job.total} frames${job.secondsLeft ? ` · ${job.secondsLeft} s left` : ''}` : 'Preparing…'}</span>
         {job && <button onClick={() => void c.stop()}>Stop render</button>}</> :
         <small>{status ? status.ready === status.total ? 'Preview frames ready' : `${status.total - status.ready} preview frames to draw` : ''}</small>}
       {d.pending && <button class="main" onClick={() => void d.saveScene()}>Save scene</button>}
-      <button disabled={blocked || c.busy} onClick={() => { c.pause(); setAsk('finish'); }}>Export film</button>
+      <button disabled={blocked} onClick={() => { c.pause(); setAsk('finish'); }}>Export film</button>
     </div>
     {err && <div class="cut-alert" role="alert">{err} <button onClick={() => { c.error = ''; void d.refresh(f.id); }}>Refresh</button></div>}
     {f.sequence.moments.filter((m) => m.frame >= total).map((m) => <p key={m.frame} class="cut-outside">{m.title} is past the end of the cut.
@@ -283,29 +285,18 @@ function Trim({ c, clip: x, index }: { c: Cutting; clip: Placed; index: number }
 
 function Details({ c, kind, close }: { c: Cutting; kind: 'mark' | 'finish'; close: () => void }): JSX.Element {
   const f = c.film, [{ frame, base }] = useState({ frame: c.frame, base: f.base }), now = f.sequence.moments.find((m) => m.frame === frame);
-  const [label, set] = useState(now?.title ?? ''), [width, size] = useState(1280), [mode, look] = useState('preview'), [samples, count] = useState(48), [sound, include] = useState(true);
-  const save = (e: Event) => {
-    e.preventDefault();
-    if (base !== f.base || c.blocked) return;
-    if (kind === 'mark') void c.change([{ op: 'mark', title: label, frame }]);
-    else void c.make(false, { width, mode, samples, sound });
-    close();
-  };
-  return <Dialog title={kind === 'mark' ? 'Name a moment' : 'Export film'} onClose={close}>
-    <form class="film-question" onSubmit={save}>
-      {kind === 'mark' ? <label>Film frame {frame} · {timecode(frame, f.fps)}<input type="text" autofocus required maxLength={160} value={label} onInput={(e) => set(e.currentTarget.value)} /></label> :
-        <><p>{f.title} · {f.timing.total} frames · {f.fps} fps · H.264</p>
-          <label>Picture<select value={mode} onChange={(e) => look(e.currentTarget.value)}><option value="preview">Real-time look</option><option value="final">Path traced</option></select></label>
-          <label>Width<select value={width} onChange={(e) => size(+e.currentTarget.value)}>{[640, 960, 1280, 1920, 3840].map((n) => <option key={n} value={n}>{n} pixels</option>)}</select></label>
-          {mode === 'final' && <label>Samples per pixel<NumberField label="Samples per pixel" value={samples} min={1} max={65536} int onChange={count} /></label>}
-          {f.lanes.some((x) => !x.mute && x.at < f.timing.total) ? <>
-            <label><input type="checkbox" checked={sound} onChange={(e) => include(e.currentTarget.checked)} /> Include soundtrack</label>
-            {sound && f.lanes.some((x) => !x.mute && x.at < f.timing.total && 'take' in x.source) && <p>The film will show that it uses a recording.</p>}
-          </> : <p>This cut is silent.</p>}
-          <p>The new film appears in Renders. Finished frames stay available for later cuts.</p></>}
+  const [label, set] = useState(now?.title ?? '');
+  if (kind === 'finish') return <Delivery c={c} close={close} />;
+  return <Dialog title="Name a moment" onClose={close}>
+    <form class="film-question" onSubmit={(e) => {
+      e.preventDefault();
+      if (base !== f.base || c.blocked || !label.trim()) return;
+      void c.change([{ op: 'mark', title: label, frame }]); close();
+    }}>
+      <label>Film frame {frame} · {timecode(frame, f.fps)}<input type="text" autofocus required maxLength={160} value={label} onInput={(e) => set(e.currentTarget.value)} /></label>
       {base !== f.base && <p role="alert">This cut changed. Check it before continuing.</p>}
-      <p class="actions"><button type="submit" class="main" disabled={c.blocked || base !== f.base || (kind === 'mark' && !label.trim())}>{kind === 'mark' ? 'Save moment' : 'Render film'}</button>
-        {kind === 'mark' && now && <button type="button" disabled={c.blocked || base !== f.base} onClick={() => { void c.change([{ op: 'unmark', frame }]); close(); }}>Remove moment</button>}</p>
+      <p class="actions"><button type="submit" class="main" disabled={c.blocked || base !== f.base || !label.trim()}>Save moment</button>
+        {now && <button type="button" disabled={c.blocked || base !== f.base} onClick={() => { void c.change([{ op: 'unmark', frame }]); close(); }}>Remove moment</button>}</p>
     </form>
   </Dialog>;
 }

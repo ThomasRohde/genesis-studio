@@ -8,7 +8,8 @@ import { basename, extname, join, relative } from 'node:path';
  * films of all hosts. Pictures and films from before, or from a tool that writes no such file, are found in `out/`.
  */
 export type RenderKind = 'still' | 'sheet' | 'film' | 'reel';
-export type RenderState = 'running' | 'done' | 'cancelled' | 'failed' | 'interrupted';
+export type Phase = 'queued' | 'checking' | 'mixing' | 'drawing' | 'encoding' | 'pausing' | 'stopping';
+export type RenderState = 'paused' | 'running' | 'done' | 'cancelled' | 'failed' | 'interrupted';
 export interface RenderRecord {
   readonly format: 1; readonly id: string; readonly kind: RenderKind;
   /** Null for a film that was found by its frames. */
@@ -17,6 +18,9 @@ export interface RenderRecord {
   readonly host: string;
   readonly scene: string; readonly title: string; readonly width: number; readonly height: number; readonly samples: number; readonly mode: 'final' | 'preview';
   readonly sequence?: import('./production-commands.ts').Delivery;
+  /** The successor is durable even if Windows is still holding the old record open. */
+  readonly resumedFrom?: string;
+  phase?: Phase; ahead?: number;
   readonly startedAt: number; readonly first?: number; readonly fps?: number; readonly codec?: string; readonly time?: number; readonly shot?: string;
   state: Exclude<RenderState, 'interrupted'>; done: number; total: number; msPerFrame: number; out: string; frames?: string; endedAt?: number; notes: readonly string[]; error?: string; dismissed?: true;
 }
@@ -25,6 +29,7 @@ export interface RenderFile { readonly path: string; readonly bytes: number }
 export interface RenderItem {
   /** Path without the ending, which all formats of a film share. */
   readonly id: string; readonly kind: RenderKind; readonly name: string; readonly folder: string; readonly at: number; readonly files: readonly RenderFile[];
+  readonly delivery?: Pick<RenderRecord, 'codec' | 'width' | 'height' | 'mode' | 'samples'>;
   readonly scene?: string; readonly title?: string; readonly by?: 'person' | 'agent' | null; readonly time?: number;
 }
 
@@ -46,18 +51,30 @@ export class RenderEntry {
   private again: NodeJS.Timeout | undefined;
   constructor(file: string, record: RenderRecord, changed: () => void) {
     this.file = file; this.record = record; this.changed = changed;
+    // Never acknowledge a queued production without both its cut and its recovery record.
+    this.write(0, !!record.sequence);
     this.beat = setInterval(() => { try { const now = new Date(); utimesSync(file, now, now); } catch { /* removed by hand */ } }, BEAT);
     this.beat.unref();
-    this.write(); changed();
+    changed();
+  }
+  /** Persist transitions immediately, even when no frames have been drawn yet. */
+  stage(phase: Phase, ahead = 0): void {
+    if (this.record.phase === phase && this.record.ahead === ahead) return;
+    Object.assign(this.record, { phase, ahead });
+    this.write(); this.changed();
   }
   /** Writes at most once a second, because a preview film finishes twenty frames in that time. The last frame is written at once, since the video is made after it and that takes a while. */
   update(p: Partial<Pick<RenderRecord, 'done' | 'total' | 'msPerFrame' | 'notes'>>): void { Object.assign(this.record, p); if (Date.now() - this.written >= 1000 || this.record.done >= this.record.total) this.write(); }
-  end(state: 'done' | 'cancelled' | 'failed', p: Partial<Pick<RenderRecord, 'done' | 'notes' | 'error' | 'out'>> = {}): void { clearInterval(this.beat); Object.assign(this.record, p, { state, endedAt: Date.now() }); this.write(); this.changed(); }
+  end(state: 'done' | 'cancelled' | 'failed' | 'paused', p: Partial<Pick<RenderRecord, 'done' | 'notes' | 'error' | 'out'>> = {}): void { clearInterval(this.beat); delete this.record.ahead; delete this.record.phase; Object.assign(this.record, p, { state, endedAt: Date.now() }); this.write(); this.changed(); }
   /** A list must never stop a render. Windows refuses to replace a file while another host reads it, so the write is tried again a moment later. */
-  private write(tries = 0): void {
+  private write(tries = 0, first = false): void {
     this.written = Date.now();
     clearTimeout(this.again);
-    try { writeFileSync(`${this.file}.part`, JSON.stringify(this.record)); renameSync(`${this.file}.part`, this.file); } catch (e) {
+    try { writeFileSync(`${this.file}.part`, JSON.stringify(this.record), { flush: first }); renameSync(`${this.file}.part`, this.file); } catch (e) {
+      if (first) {
+        try { rmSync(`${this.file}.part`, { force: true }); } catch { /* Leave a busy file alone. */ }
+        throw new Error('Cannot save the render queue. Check that the project drive has space and allows writing.');
+      }
       if (tries < 40) this.again = setTimeout(() => { this.write(tries + 1); this.changed(); }, 50); else console.log('the list of renders could not be written', e);
     }
   }
@@ -77,7 +94,13 @@ export class Renders {
     const dir = folderOf(this.root), id = b.id ?? randomBytes(4).toString('hex');
     mkdirSync(dir, { recursive: true });
     const old = readdirSync(dir).filter((f) => f.endsWith('.json'));
-    if (old.length > KEPT * 1.2) for (const f of old.map((n) => ({ n, at: statSync(join(dir, n), { throwIfNoEntry: false })?.mtimeMs ?? 0 })).sort((x, y) => y.at - x.at).slice(KEPT)) rmSync(join(dir, f.n), { force: true });
+    if (old.length > KEPT * 1.2) for (const f of old.map((n) => ({ n, at: statSync(join(dir, n), { throwIfNoEntry: false })?.mtimeMs ?? 0 })).sort((x, y) => y.at - x.at).slice(KEPT)) {
+      // A paused or crashed delivery may be the only reference to its saved cut.
+      try {
+        const path = join(dir, f.n), old = this.parse(path);
+        if (old.state !== 'running' && (!old.sequence || old.dismissed || old.state === 'done')) rmSync(path, { force: true });
+      } catch { /* Leave a damaged or busy record for recovery. */ }
+    }
     return new RenderEntry(join(dir, `${id}.json`), { done: 0, notes: [], ...b, format: 1, id, host: this.host, state: 'running', msPerFrame: 0, startedAt: Date.now() }, this.changed);
   }
 
@@ -132,15 +155,17 @@ export class Renders {
   }
   async list(i: { kind: 'all' | 'film' | 'still' | 'sheet'; text: string; limit: number }): Promise<{ running: RenderJob[]; stopped: RenderJob[]; items: RenderItem[]; total: number }> {
     const { files, roots, frames } = await this.look(i.limit === 0 ? 60_000 : 10_000), jobs = this.jobs(roots, frames).sort((a, b) => b.startedAt - a.startedAt);
-    const running = jobs.filter((j) => j.state === 'running');
+    const running = jobs.filter((j) => j.state === 'running').sort((a, b) => (a.ahead ?? 0) - (b.ahead ?? 0));
     // Only the last word on a film counts. One that was finished later, or is running again, did not stop.
     const latest = new Map<string, RenderJob>();
     for (const j of jobs) if (!latest.has(j.out)) latest.set(j.out, j);
     // An agent repeats a picture that failed, so only films and the pictures of a person are worth a word.
-    const stopped = [...latest.values()].filter((j) => (j.state === 'interrupted' || j.state === 'failed' || j.state === 'cancelled') && !j.dismissed && (j.kind === 'film' || j.by === 'person') && Date.now() - (j.endedAt ?? j.startedAt) < WEEK);
+    const replaced = new Set(jobs.filter((j) => j.resumedFrom).map((j) => `${j.copy}/${j.resumedFrom}`));
+    const stopped = [...latest.values()].filter((j) => !j.dismissed && !replaced.has(`${j.copy}/${j.id}`) && (j.state === 'paused' || (j.sequence && j.state === 'interrupted') ||
+      (j.state === 'interrupted' || j.state === 'failed' || j.state === 'cancelled') && (j.kind === 'film' || j.by === 'person') && Date.now() - (j.endedAt ?? j.startedAt) < WEEK));
     if (i.limit === 0) return { running, stopped, items: [], total: 0 };
     const busy = new Set(running.map((j) => j.out)), items = collect(files.filter((f) => !busy.has(f.path)), latest), words = i.text.toLowerCase().split(/\s+/).filter(Boolean);
-    const fits = items.filter((x) => (i.kind === 'all' || (x.kind === 'reel' ? 'film' : x.kind) === i.kind) && words.every((w) => `${x.id} ${x.scene ?? ''} ${x.title ?? ''}`.toLowerCase().includes(w)));
+    const fits = items.filter((x) => (i.kind === 'all' || (x.kind === 'reel' ? 'film' : x.kind) === i.kind) && words.every((w) => `${x.id} ${x.scene ?? ''} ${x.title ?? ''} ${x.delivery?.codec ?? ''}`.toLowerCase().includes(w)));
     return { running, stopped, items: fits.slice(0, i.limit), total: fits.length };
   }
   async job(id: string): Promise<RenderJob | null> { const { roots } = await this.look(); return [this.root, ...roots].flatMap((r) => this.records(r)).find((j) => j.id === id) ?? null; }
@@ -148,6 +173,38 @@ export class Renders {
   async of(path: string): Promise<RenderJob | null> { const { roots } = await this.look(); return [this.root, ...roots].flatMap((r) => this.records(r)).filter((j) => j.out === path).sort((a, b) => b.startedAt - a.startedAt)[0] ?? null; }
   /** Folder with the address of the host that runs a job. */
   static stateOf(root: string, j: RenderJob): string { return join(root, j.copy, '.genesis', basename(j.host), 'host.json'); }
+  canContinue(j: RenderJob): boolean {
+    if (j.copy || j.state === 'running' || j.state === 'done') return false;
+    try {
+      // No stale UI fallback for a decision to start more work.
+      const file = join(folderOf(this.root), `${j.id}.json`);
+      const r = JSON.parse(readFileSync(file, 'utf8')) as RenderRecord;
+      return r.id === j.id && r.out === j.out && !!r.sequence && !r.dismissed && r.state !== 'done' &&
+        (r.state !== 'running' || Date.now() - statSync(file).mtimeMs > STALE) && !existsSync(join(this.root, r.out)) &&
+        !this.records(this.root).some((item) => item.resumedFrom === j.id);
+    } catch { return false; }
+  }
+  /** Two hosts may both have the same stopped film on screen. Only one can replace it.
+   * The successor points back to its predecessor before we attempt to dismiss the old record. */
+  continueWith<T>(j: RenderJob, start: (id: string) => T): T | undefined {
+    if (!this.canContinue(j)) return;
+    const claim = join(folderOf(this.root), `${j.id}.resuming`);
+    const old = statSync(claim, { throwIfNoEntry: false });
+    if (old && Date.now() - old.mtimeMs > STALE) rmSync(claim, { force: true });
+    try { writeFileSync(claim, '', { flag: 'wx' }); }
+    catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') return; throw e; }
+    try {
+      if (!this.canContinue(j)) return;
+      const next = start(j.id);
+      // A failure here must never hide an already-issued ticket from its caller.
+      const retire = (attempt: number): void => {
+        try { this.dismiss(j); }
+        catch { if (attempt < 40) setTimeout(() => retire(attempt + 1), 50).unref(); }
+      };
+      retire(0);
+      return next;
+    } finally { try { rmSync(claim, { force: true }); } catch { /* A stale claim expires. */ } }
+  }
   dismiss(j: RenderJob): void {
     const file = join(folderOf(join(this.root, j.copy)), `${j.id}.json`), r = JSON.parse(readFileSync(file, 'utf8')) as RenderRecord, at = statSync(file).mtime;
     writeFileSync(`${file}.part`, JSON.stringify({ ...r, dismissed: true }));
@@ -190,6 +247,7 @@ export function collect(files: Found['files'], records: ReadonlyMap<string, Rend
   return [...groups].map(([id, g]): RenderItem => {
     const sorted = g.sort((a, b) => rank(a.path) - rank(b.path)), path = sorted[0].path, record = g.map((f) => records.get(f.path)).find((r) => r !== undefined), folder = path.slice(0, path.lastIndexOf('/')), film = FILMS.has(extname(path).toLowerCase());
     const kind = record?.kind ?? (film ? (/(^|\/)reels(\/|$)/.test(folder) ? 'reel' : 'film') : /(^|\/)sheets?(\/|$)/.test(folder) || /sheet/i.test(basename(path)) ? 'sheet' : 'still');
-    return { id, kind, name: basename(id, film ? '' : '.png'), folder, at: Math.max(...g.map((f) => f.at)), files: sorted.map(({ path: p, bytes }) => ({ path: p, bytes })), ...(record ? { scene: record.scene, title: record.title, by: record.by, ...(record.time !== undefined ? { time: record.time } : record.first !== undefined && record.fps ? { time: record.first / record.fps } : {}) } : {}) };
+    const delivery = record?.sequence && { width: record.width, height: record.height, codec: record.codec, mode: record.mode, samples: record.samples };
+    return { id, kind, name: basename(id, film ? '' : '.png'), folder, at: Math.max(...g.map((f) => f.at)), files: sorted.map(({ path: p, bytes }) => ({ path: p, bytes })), ...(delivery ? { delivery } : {}), ...(record ? { scene: record.scene, title: record.title, by: record.by, ...(record.time !== undefined ? { time: record.time } : record.first !== undefined && record.fps ? { time: record.first / record.fps } : {}) } : {}) };
   }).sort((a, b) => b.at - a.at);
 }

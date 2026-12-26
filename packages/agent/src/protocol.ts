@@ -109,7 +109,9 @@ export const commands = {
       draft: z.boolean().default(false).describe('Leaves out clips whose film is not there yet, instead of refusing.'),
     }),
   },
-  'job.status': { on: 'host', about: 'Progress of a job.', input: z.object({ id: z.string() }) },
+  'job.pause': { on: 'host', about: 'Pause a production export in your queue and release its frames. Wait for job.status to say paused.', input: z.strictObject({ id: z.string() }) },
+  'job.resume': { on: 'host', about: 'Resume one of your paused production exports from its saved cut. Follow the returned job id.', input: z.strictObject({ id: z.string() }) },
+  'job.status': { on: 'host', about: 'Progress of a job. While running, phase queued reports jobs ahead. A sequence can be paused or stopped before the complete output appears.', input: z.object({ id: z.string() }) },
   ...productionCommands,
   ...renderCommands,
   ...soundCommands,
@@ -119,7 +121,7 @@ export const commands = {
   ...studioCommands,
   ...settingsCommands,
   ...webCommands,
-  'job.cancel': { on: 'host', about: 'Stops a job after the frame at hand. The finished frames are kept, and the video holds the first of them.', input: z.object({ id: z.string() }) },
+  'job.cancel': { on: 'host', about: 'Stops a job. Finished frames stay. A production export publishes only a complete film. A single scene may save a partial video.', input: z.object({ id: z.string() }) },
 } as const satisfies Record<string, CommandSpec>;
 
 export type { RenderFile, RenderItem, RenderJob } from './renders.ts';

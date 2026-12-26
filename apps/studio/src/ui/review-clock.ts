@@ -1,5 +1,6 @@
 import type { ProductionView } from '@genesis/agent/production';
 import type { Session } from './session.ts';
+import { followPreview } from './renders.tsx';
 import { trouble } from './direction.ts';
 
 interface Job { id: string; state: string; out: string; done: number; total: number; error?: { message: string }[] }
@@ -90,6 +91,7 @@ export class ReviewClock {
         if (n !== this.generation) return;
         if (latest.content !== f.content) throw Error('The film changed. Refresh the comparison to preview the new cut.');
         let job = await s.call<Job>('sequence.render', { id: f.id, base: latest.base, take: take || undefined, width: 640 });
+        followPreview(s, job.id);
         if (n !== this.generation) { if (job.state === 'running') await s.call('job.cancel', { id: job.id }); return; }
         this.job = job.id;
         while (job.state === 'running' && n === this.generation) {

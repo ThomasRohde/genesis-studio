@@ -12,10 +12,10 @@ const NEEDS: Readonly<Record<string, Permission>> = {
   'sound.review': 'review', 'sound.store': 'record', 'sound.import': 'bring', 'model.bring': 'bring', 'sound.takes': 'look', 'sound.remix': 'film', 'studio.look': 'look', 'studio.show': 'show', 'studio.measure': 'measure',
   'scene.open': 'change', 'scene.create': 'change', 'scene.edit': 'change', 'scene.undo': 'change', 'scene.redo': 'change', 'scene.save': 'change', 'project.save': 'change', 'project.remove': 'change', 'sound.set': 'change',
   'production.propose': 'change', 'production.note': 'change', 'production.create': 'change', 'production.copy': 'change', 'production.checkpoint': 'change', 'production.add': 'change', 'mix.edit': 'change', 'sequence.edit': 'change', 'production.edit': 'change',
-  'sound.compose': 'code', 'source.write': 'code', 'sound.write': 'code', 'mix.render': 'film', 'sequence.render': 'film', 'render.video': 'film', 'film.reel': 'film',
+  'sound.compose': 'code', 'source.write': 'code', 'sound.write': 'code', 'mix.render': 'film', 'sequence.render': 'film', 'job.resume': 'film', 'render.video': 'film', 'film.reel': 'film',
 };
 export const FREE: readonly string[] = [
-  'host.status', 'host.stop', 'studio.open', 'settings.get', 'job.status', 'job.cancel', 'model.list', 'renders.list', 'render.frame', 'render.sheet', 'web.save',
+  'host.status', 'host.stop', 'studio.open', 'settings.get', 'job.status', 'job.cancel', 'job.pause', 'model.list', 'renders.list', 'render.frame', 'render.sheet', 'web.save',
   'scene.list', 'scene.get', 'scene.use', 'scene.kept', 'scene.history', 'scene.validate', 'scene.inspect', 'camera.inspect', 'project.list', 'project.versions', 'project.read',
   'production.compare', 'sequence.plan', 'production.list', 'production.read',
   'source.list', 'source.read', 'source.check', 'source.trial', 'source.guide', 'scene.guide', 'generators.list', 'generators.describe',

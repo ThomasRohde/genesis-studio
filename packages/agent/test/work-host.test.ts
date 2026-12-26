@@ -172,6 +172,41 @@ if (process.argv[2] === 'sound') {
     for (const file of [changed, kept]) { rmSync(file); rmSync(file + '.mix.json'); }
   });
 
+
+  it.runIf(process.env['GENESIS_LIVE_CODEX'] !== '1')('pauses agent exports with the work, preserves a person’s film and stops a waiting ticket at exit', async () => {
+    type Cut = { id: string; base: string; scenes: { id: string }[] };
+    type Ticket = { id: string; phase: string; state: string; out: string };
+    const f = await good<Cut>(w, 'production.create', { title: 'Winter sun', scenes: ['calibration'] });
+    const v = await good<Cut>(w, 'sequence.edit', { id: f.id, base: f.base, changes: [{ op: 'insert', scene: f.scenes[0].id, shot: 'main', frames: 4 }] });
+    const args = { id: v.id, base: v.base, width: 128, sound: false };
+    const status = (j: Ticket) => good<Ticket>(w, 'job.status', { id: j.id });
+    const hold = Promise.withResolvers<void>();
+    stand['page.render'] = async () => { await hold.promise; throw Error('Stopped the test camera'); };
+    const first = await good<Ticket>(w, 'sequence.render', args);
+    try {
+      const { run } = await good<{ run: { agent: string } }>(w, 'agent.start', { program: 'codex' });
+      await good(run.agent, 'work.begin', { words: 'Export a screening copy' });
+      const second = await good<Ticket>(run.agent, 'sequence.render', args);
+      expect(second.phase).toBe('queued');
+      expect(await code('other', 'job.pause', { id: second.id })).toBe('job.owner');
+      await good(w, 'work.pause', { on: true });
+      expect((await status(first)).state).toBe('running');
+      expect((await status(second)).state).toBe('paused');
+      expect(await code(run.agent, 'job.resume', { id: second.id })).toBe('work.paused');
+      await good(w, 'work.pause', { on: false });
+      const next = await good<Ticket>(run.agent, 'job.resume', { id: second.id });
+      expect(next.phase).toBe('queued');
+      expect(await code(run.agent, 'job.resume', { id: second.id })).toBe('job.continue');
+      await awaitStop();
+      expect((await status(next)).state).toBe('cancelled');
+      for (const j of [second, next]) expect(existsSync(join(box.dir, j.out))).toBe(false);
+    } finally {
+      hold.resolve(); delete stand['page.render'];
+      await awaitStop();
+      await expect.poll(async () => (await status(first)).state).toBe('failed');
+    }
+  });
+
   it.runIf(process.env['GENESIS_LIVE_CODEX'] !== '1')('generates without a question by default, asks when the person wants it, and stops an unfinished mix', async () => {
     type Status = { run: import('../src/launch.ts').Run };
     const { agent } = (await good<Status>(w, 'agent.start', { program: 'codex' })).run;

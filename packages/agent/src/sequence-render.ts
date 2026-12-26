@@ -1,7 +1,8 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { SceneDocument } from '@genesis/sdk';
+import { allowance } from './queue.ts';
 import { badge } from './audition.ts';
 import type { MixReport } from './mix-output.ts';
 import { encoder, Film, fitSize, run, type FilmPlan } from './film.ts';
@@ -81,7 +82,9 @@ export function prepare(root: string, material: Material, options: Delivery, eng
     for (let i = c.from; i < c.from + c.frames; i++) if (have.has(i)) frames++;
     return { id: c.id, key, ready: frames, frames: c.frames };
   });
-  const status = { ...size, fps: view.fps, ready, total, outputFrames: line.total, clips };
+  const progress = { ...size, fps: view.fps, ready, total, outputFrames: line.total, clips };
+  const disk = statfsSync(existsSync(join(root, 'out')) ? join(root, 'out') : root);
+  const status = { ...progress, storage: allowance(progress, options, disk.bavail * disk.bsize) };
   return { status, view, lookup, groups, options, engine, material };
 }
 export type Prepared = ReturnType<typeof prepare>;
@@ -157,7 +160,7 @@ export async function* framePackets(line: Timeline, film: (clip: Placed) => Film
 }
 
 /** A streamed reel. A long cut need not be copied on disk or fit in a command line. */
-export async function assemble(prepared: Prepared, films: Map<string, Film>, out: string, signal: AbortSignal, sound?: { file: string; report: MixReport }): Promise<void> {
+export async function assemble(prepared: Prepared, films: Map<string, Film>, out: string, signal: AbortSignal, sound?: { file: string; report: MixReport }, check?: () => void): Promise<void> {
   const { view, lookup, options, status, engine } = prepared, { filter, options: encode } = encoder(options.codec, options.depth, false);
   const line = view.timing, packets = framePackets(line, (c) => films.get(lookup.get(c.id)!.key)!, signal);
   const temp = join(dirname(out), '.making'), part = join(temp, basename(out)), info = out + '.cues.json';
@@ -174,6 +177,7 @@ export async function assemble(prepared: Prepared, films: Map<string, Film>, out
     const count = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', part], signal);
     if (Number(count.toString().trim()) !== line.total) throw filmError('count', 'The encoder returned a different number of frames. The source frames are safe.');
     signal.throwIfAborted();
+    check?.();
     if (existsSync(out) || existsSync(info)) throw filmError('destination', 'Choose another output file.');
     const levels = sound ? { ...sound.report, tracks: sound.report.tracks.map(({ id, peak }) => ({ id, peak })) } : undefined;
     const data = { format: 1, title: view.title, options, recording, levels, mix: sound ? view.mix : undefined, fps: view.fps, total: line.total, size: [status.width, status.height], fade: line.fade, engine, cues, moments: view.sequence.moments };
