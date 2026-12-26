@@ -1,4 +1,4 @@
-import { LiveFilter, needsTracing, type LiveInput, Settled, type FrameView } from '@genesis/render';
+import { LiveFilter, needsTracing, type LiveInput, Settled, standsIn, type FrameView } from '@genesis/render';
 import type { SceneValue } from '@genesis/sdk';
 import type { CookedScene } from './cook.ts';
 import type { Engine } from './engine.ts';
@@ -175,8 +175,8 @@ export class LivePicture {
     if (!ready) {
       this.key = '';   // drawn as soon as the shaders are there
       const { shown } = this;
-      // An edit at rest keeps the picture before, because a preview for some seconds would only flicker. What moves or was just opened shows at once.
-      if (only || (shown.scene === document.name && shown.pose === pose && (this.kind === 'trace' || shown.revision === cooked.revision))) return result(null, true);
+      // An edit at rest keeps the picture before, because a preview for some seconds would only flicker. What moves or was just opened shows at once, and flat water stands in for waves.
+      if ((only && (o.knob !== undefined || !standsIn(scene))) || (shown.scene === document.name && shown.pose === pose && (this.kind === 'trace' || shown.revision === cooked.revision))) return result(null, true);
     }
     if (!ready || fresh || (trace && !resting && this.kind === 'trace')) {
       this.shown = { scene: document.name, pose, revision: cooked.revision };

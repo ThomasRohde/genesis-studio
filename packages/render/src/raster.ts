@@ -2,7 +2,7 @@ import { BackSide, BoxGeometry, BufferAttribute, BufferGeometry, DepthTexture, D
 import { attribute as meshData, bool, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, context, frontFacing, instanceIndex, normalGeometry, positionGeometry, sampler, samplerComparison, screenCoordinate, storage, texture, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
 import { SURFACE_WGSL, type AreaLight, type CameraPose, type InstanceSet, type SceneValue, type Shape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
-import { LOOKS, surroundingsAt, type FrameView } from './frame.ts';
+import { liesFlat, LOOKS, surroundingsAt, type FrameView } from './frame.ts';
 import { FILM_WGSL } from './film.wgsl.ts';
 import { lightFrame, packSpread, sheetOf } from './pathtracer.ts';
 import { lend, type ThreeStore } from './lend.ts';
@@ -21,7 +21,7 @@ import { CONE_WGSL, DEFAULT_ENVIRONMENT, dissolves, environmentWgsl, hasSoft } f
  * It keeps what makes metal look like metal: the same surface programs, the same anisotropic lobes and mirror images of
  * the real area lights, found analytically. It leaves out what needs rays between objects: soft shadows of large lamps, and objects that
  * mirror each other. The strongest small lamp, such as the sun, throws shadows from a map. The surroundings are seen behind everything, as in the tracer. An implicit shape is marched inside its box, with the same function as in the tracer. Traced shapes are not drawn, and
- * `skipped` names them. `needsTracing` is true for every scene that has one, and whoever shows a picture traces it then.
+ * `skipped` names them. Only wide water has a flat surface here, which stands in until its waves can be traced (`standsIn`). `needsTracing` is true for every scene that has one, and whoever shows a picture traces it then.
  */
 const commonWgsl = (suns: boolean): string => /* wgsl */ `
 const PI = 3.14159265359;
@@ -239,6 +239,8 @@ interface Stage {
   /** What stands in the light of a small lamp, or null without one, and how far it lies from the origin at most. */
   readonly walls: Ceiling; open: { key: string; share: readonly number[] };
   readonly shadows: Scene | null; readonly reach: number;
+  /** How far flat water reaches that stands in for waves, or 0. */
+  readonly water: number;
   /** Its shaders are compiled. */
   compiled: boolean;
   readonly atlas: Atlas | null; giveBack(): void;
@@ -316,6 +318,9 @@ export class RasterPreview {
     } else if (shape.kind === 'implicit') {
       const { min, max } = shape;
       g = new BoxGeometry(max[0] - min[0], max[1] - min[1], max[2] - min[2]).translate((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+    } else if (liesFlat(shape)) {
+      const { min: [x0, , z0], max: [x1, , z1] } = shape;
+      g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array([x0, 0, z0, x0, 0, z1, x1, 0, z1, x1, 0, z0]), 3)).setAttribute('normal', new BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]), 3)).setIndex([0, 1, 2, 0, 2, 3]);
     } else return null;
     this.geometries.set(shape, g);
     return g;
@@ -366,7 +371,7 @@ export class RasterPreview {
     const behind = new Mesh(FULL, new NodeMaterial());
     behind.material.vertexNode = vec4(positionGeometry.xy as never, 1, 1) as never; behind.material.depthWrite = false; behind.material.side = DoubleSide; behind.frustumCulled = false; behind.renderOrder = 1;
     behind.material.fragmentNode = here ? (wgslFn(BEHIND_DRAWN) as unknown as (...a: unknown[]) => Node)(here, pixelAt, this.look) as never : (wgslFn(BEHIND, [common]) as unknown as (...a: unknown[]) => Node)(varying(positionGeometry.xy as never), this.right, this.up, this.ahead, around.a, around.b, this.look) as never;
-    const stage: Stage & { reach: number } = { value: scene, behind, sky, here: here as Stage['here'], shadows, walls: new Ceiling(scene), open: { key: '', share: [] }, reach: 0, compiled: false, scene: new Scene(), sets: [], shapes: new Set(), skipped: [], lights, count, around, atlas, giveBack: () => { lent?.takeBack(); atlas?.release(); } };
+    const stage: Stage & { reach: number; water: number } = { value: scene, behind, sky, here: here as Stage['here'], shadows, walls: new Ceiling(scene), open: { key: '', share: [] }, reach: 0, water: 0, compiled: false, scene: new Scene(), sets: [], shapes: new Set(), skipped: [], lights, count, around, atlas, giveBack: () => { lent?.takeBack(); atlas?.release(); } };
     const lightNode = storage(lights, 'vec4').toReadOnly();
     stage.scene.add(behind);
     const programs = new Map<string, unknown>(), once = (key: string, make: () => unknown): ((...a: unknown[]) => Node) => { if (!programs.has(key)) programs.set(key, make()); return programs.get(key) as (...a: unknown[]) => Node; };
@@ -377,7 +382,8 @@ export class RasterPreview {
       stage.shapes.add(set.shape);
       const data = new Float32Array(set.count * 12);
       set.sample(0, data, 0);
-      stage.reach = Math.max(stage.reach, reachOf(geometry, data, set.count));
+      const water = set.shape.kind === 'traced', reach = reachOf(geometry, data, set.count);
+      if (water) stage.water = Math.max(stage.water, reach); else stage.reach = Math.max(stage.reach, reach);
       const attribute = new StorageBufferAttribute(data, 4), rows = storage(attribute, 'vec4').toReadOnly();
       const m = set.material, f = m.finish, id = f?.program.id ?? '', unlit = unlitOf(m), flags = mapped(set) ? mapFlags(m, atlas) : 0, sheet = !unlit && sheetOf(m) !== 0, fades = f ? dissolves(f.program) : false, rough = dull(m), key = `${id}${unlit ? ' unlit' : ''}${flags ? ' maps' : ''}${sheet ? ' sheet' : ''}${rough ? ' rough' : ''}`;
       const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0, soft, fades, sheet, rough, suns), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
@@ -417,7 +423,7 @@ export class RasterPreview {
       const first = new Mesh(geometry, depth);
       first.count = set.count; first.frustumCulled = false; first.matrixAutoUpdate = false; first.renderOrder = -1;
       stage.scene.add(mesh, first);
-      if (shadows && !unlit && !((m.transmission ?? 0) > 0.3) && !((m.openness ?? 0) > 0.3) && set.count * (geometry.index?.count ?? 0) < MOST_IN_SHADOWS) {
+      if (shadows && !water && !unlit && !((m.transmission ?? 0) > 0.3) && !((m.openness ?? 0) > 0.3) && set.count * (geometry.index?.count ?? 0) < MOST_IN_SHADOWS) {
         const cast = new Mesh(geometry, depth);
         cast.count = set.count; cast.frustumCulled = false; cast.matrixAutoUpdate = false; shadows.add(cast);
       }
@@ -469,7 +475,7 @@ export class RasterPreview {
     for (const { attribute, set } of stage.sets) if (set.dynamic) { set.sample(time, attribute.array as Float32Array, 0); attribute.needsUpdate = true; }
     const pose = view.camera(time), c = this.camera, d = Math.hypot(...pose.position.map((x, i) => x - pose.target[i]));
     c.fov = (2 * Math.atan((18 / pose.focalLength) * (h / w)) * 180) / Math.PI;
-    c.aspect = w / h; c.near = d / 200; c.far = d * 60;
+    c.aspect = w / h; c.near = d / 200; c.far = Math.max(d * 60, stage.water && stage.water + Math.hypot(...pose.position));
     c.position.set(...pose.position); c.up.set(...(pose.up ?? [0, 1, 0])); c.lookAt(...pose.target);
     c.updateProjectionMatrix(); c.updateMatrixWorld();
     this.pixel.value = 36 / pose.focalLength / w;

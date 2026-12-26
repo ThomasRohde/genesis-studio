@@ -1,4 +1,4 @@
-import type { AreaLight, BeamLight, CameraPose, Environment, FourNumbers, Grade, SceneValue, Vec3 } from '@genesis/sdk';
+import type { AreaLight, BeamLight, CameraPose, Environment, FourNumbers, Grade, SceneValue, Shape, TracedShape, Vec3 } from '@genesis/sdk';
 
 /** Ways to draw the scene. Everything but `picture` shows data, already display-encoded, and skips the grade. */
 export const LOOKS = ['picture', 'clay', 'facets', 'normal', 'albedo', 'roughness', 'depth', 'parts'] as const;
@@ -63,6 +63,14 @@ export function surroundingsAt(scene: SceneValue, t: number): readonly [a: FourN
 export function needsTracing(scene: SceneValue): boolean {
   const all = scene.instances;
   return all.some((s) => s.shape.kind === 'traced') || (all.some((s) => s.shape.kind === 'implicit') && all.every((s) => s.shape.kind === 'implicit' || s.count < 4));
+}
+
+/** Water that is traced, and that a flat surface can stand in for: much wider than its waves are high. */
+export const liesFlat = (s: Shape): s is TracedShape => s.kind === 'traced' && s.min[1] <= 0 && s.max[1] >= 0 && (s.max[1] - s.min[1]) * 20 < Math.min(s.max[0] - s.min[0], s.max[2] - s.min[2]);
+/** Whether the quick preview can stand in for a scene that must be traced, until its shaders are there: nothing but the waves of its water is missing. */
+export function standsIn(scene: SceneValue): boolean {
+  const traced = scene.instances.filter((s) => s.shape.kind === 'traced');
+  return traced.length > 0 && traced.every((s) => liesFlat(s.shape));
 }
 
 /** What a scene has and its quick preview leaves out, in words for a person, or nothing. Shadows and reflections of things are missing in every preview. */

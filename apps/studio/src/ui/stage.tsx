@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { ModelDrop } from './models.tsx';
 import { Notice, useSession } from './parts.tsx';
 import { add, sub, type CameraPose, type Vec3 } from '@genesis/sdk';
-import { notInPreview } from '@genesis/render';
+import { notInPreview, standsIn } from '@genesis/render';
 import type { Session } from './session.ts';
 import { tidy } from '../code/graph.ts';
 import { FirstStep } from './ask.tsx';
@@ -129,7 +129,7 @@ export function Stage({ session }: { session: Session }): JSX.Element {
   useEffect(() => { const el = area.current!; if (!s.presenting) return; el.setAttribute('popover', 'manual'); el.showPopover(); return () => { el.hidePopover(); el.removeAttribute('popover'); }; }, [s.presenting]);
   useEffect(() => s.onTick(() => {
     const r = s.readout, out = s.look === 'picture' && !s.reading && r.samples === 0 && s.cooked ? notInPreview(s.cooked.scene) : '', without = out && `, without ${out}`;
-    if (read.current) read.current.textContent = r.preparing ? 'Preparing the new picture. You can go on working.' : s.playing ? `${r.fps.toFixed(0)} frames per second, ${r.ms.toFixed(1)} ms${s.behind ? ', slower than real time' : ''}${without}` : r.samples ? `Path traced, ${r.samples} ${r.samples === 1 ? 'sample' : 'samples'}, ${r.ms.toFixed(0)} ms each` : `${s.reading ? 'Values' : s.look === 'picture' ? 'Preview' : 'Data look'}, ${r.ms.toFixed(1)} ms${without}`;
+    if (read.current) read.current.textContent = r.preparing ? r.samples === 0 && s.look === 'picture' && s.cooked && standsIn(s.cooked.scene) ? 'The water is flat for a moment. Its waves follow. You can go on working.' : 'Preparing the new picture. You can go on working.' : s.playing ? `${r.fps.toFixed(0)} frames per second, ${r.ms.toFixed(1)} ms${s.behind ? ', slower than real time' : ''}${without}` : r.samples ? `Path traced, ${r.samples} ${r.samples === 1 ? 'sample' : 'samples'}, ${r.ms.toFixed(0)} ms each` : `${s.reading ? 'Values' : s.look === 'picture' ? 'Preview' : 'Data look'}, ${r.ms.toFixed(1)} ms${without}`;
   }), [s]);
   const looking = (e: PointerEvent): void => {
     const el = e.currentTarget as HTMLElement, way = e.button === 2 ? 'turn' : e.button === 1 || e.shiftKey ? 'pan' : 'orbit'; let x = e.clientX, y = e.clientY;
