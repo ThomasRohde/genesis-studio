@@ -1,3 +1,5 @@
+import { Productions } from './productions.ts';
+import type { ProductionView } from './production.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -24,7 +26,7 @@ import { makeReel, readReel } from './reel.ts';
 import { playsHere, Renders, type RenderEntry, type RenderItem, type RenderJob } from './renders.ts';
 import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './png.ts';
 import { Projects } from './project.ts';
-import { Share, type Known, type Window as ShareWindow } from './share.ts';
+import { Share, type Known, type Window as ShareWindow, type Studio as ShareStudio } from './share.ts';
 import { webPage } from './web.ts';
 import { webAsk, type WebPage } from './web-commands.ts';
 import { loadLink, Shown } from './shown.ts';
@@ -300,10 +302,11 @@ const spentIn = (all: readonly PageRenderResult[]): object => { const sum = (k: 
 const projects = new Projects(), models = new Models();
 const madeText = (path: string): string | null => { try { return readSource(path).text; } catch (e) { if (codeOf(e) === 'source.missing') return null; throw e; } };
 /** Projects as files, to give to somebody and to get from somebody. */
-const share = new Share({
+const localFiles: ShareStudio = {
   made: MADE, text: madeText, generators: () => listSource().flatMap((f) => f.generators.map((id) => ({ id, path: f.path }))), read: readCode,
   model: (id) => models.read(id), addModel: (id, bytes) => models.keep(id, bytes), scene: (name) => projects.read(name).document, save: (wanted, document) => projects.add(wanted, document),
-});
+};
+const productions = new Productions(join(ROOT, 'scenes'), projects, localFiles), share = new Share(localFiles, Date.now, productions);
 const shareWindow = (who: Caller): ShareWindow => {
   if (!who.person) throw fail('command.person', 'only the person at the studio window brings in a project');
   return { known: async (document, except) => (await askWindow(who.window, 'page.known', { document, except })) as Known, write: (path, text) => writeTried(path, text, null, pagesOf(who)), takeBack: removeMade };
@@ -377,6 +380,11 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
   open: async (w, start) => { await askWindow(await windowOf(w), 'page.restore', start); },
   keep: async (w) => beside((await askWindow(await windowOf(w), 'page.standing', {})) as Start), kept: (id) => kept.start(id),
   changed: () => windows.tell('work', null),
+  revertFilm: (id, token) => {
+    const changed = productions.revert(id, token);
+    if (changed) windows.tell('production', id);
+    return changed;
+  },
   removeMix: async (mix) => {
     const removed = await removeMix(ROOT, mix);
     if (removed) windows.tell('mixRemoved', { path: mix.path, original: mix.original });
@@ -473,6 +481,23 @@ async function audioJob<T>(method: 'sound.store' | 'sound.remix', who: Caller,
 }
 
 const audition = new Audition(ROOT, media, (scene, part, film) => sound.render(scene, part, false, film));
+const filmScene = async (scene: string | undefined, who: Caller): Promise<SceneDocument> =>
+  scene && projects.has(scene) ? projects.read(scene).document : (await ask('page.document', clean({ scene }), who)) as SceneDocument;
+function filmResult(who: Caller, make: () => ProductionView, kind: 'new' | 'edit' | 'take') {
+  if (!who.person) work.mayChange();
+  const view = make(), { id } = view;
+  windows.tell('production', id);
+  return { ...view, step: { name: kind === 'take' ? view.takes[0].title : view.title, before: kind === 'edit', ...(kind === 'edit' ? { film: productions.receipt(id) } : {}) } };
+}
+
+function directionFor(name: string) {
+  try {
+    const id = productions.owner(name);
+    if (!id) return {};
+    const { title, brief, scenes, takes } = productions.read(id);
+    return { production: { id, title, brief, scenes: scenes.map(({ id, name, title }) => ({ id, name, title })), takes: takes.slice(0, 5) } };
+  } catch { return {}; } // Recovery of a picture remains available even if a film is missing.
+}
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
   'host.status': async () => ({ name: process.env['GENESIS_HOST'] ?? 'dev', origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: windows.size > 0, windows: windows.list(), jobs: [...jobs.values()].map(report) }),
   'studio.open': async () => { spawn(browser(), [`--app=${origin}/#${token}`, '--start-maximized'], { detached: true, stdio: 'ignore' }).unref(); return { opened: `${origin}/` }; },
@@ -561,6 +586,24 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, made.page);
     return { path: shown(out), bytes: Buffer.byteLength(made.page), sound: made.sound, code: made.code, models: made.models };
   },
+  'production.list': async () => productions.list(),
+  'production.read': async ({ id }) => productions.read(id),
+  'production.create': async ({ title, scenes, brief, fps }, who) => {
+    const docs: SceneDocument[] = [];
+    for (const scene of scenes ?? [undefined]) { if (!who.person) work.mayChange(); docs.push(await filmScene(scene, who)); }
+    return filmResult(who, () => productions.create(title, docs, fps, brief), 'new');
+  },
+  'production.add': async ({ id, base, scene }, who) => {
+    const d = await filmScene(scene, who);
+    return filmResult(who, () => productions.add(id, base, d), 'edit');
+  },
+  'production.edit': async ({ id, base, change }, who) => filmResult(who, () => productions.edit(id, base, change), 'edit'),
+  'production.copy': async ({ id, base, title, take }, who) => filmResult(who, () => productions.copy(id, base, title, take), 'new'),
+  'production.checkpoint': async ({ id, base, title, note }, who) => filmResult(who, () => productions.checkpoint(id, base, title, note), 'take'),
+  'production.history': async ({ id, base, op }) => {
+    const view = productions.edit(id, base, { op });
+    windows.tell('production', id); return view;
+  },
   'project.list': async () => projects.list(),
   'project.save': async ({ name, document, base }, who) => {
     const before = projects.has(name), d = document as unknown as SceneDocument, result = projects.save(name, d, base);
@@ -575,8 +618,11 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     windows.tell('sound', name);
     return { name };
   },
-  'project.remove': async ({ name }) => projects.remove(name),
-  'project.accept': async ({ id, code }, who) => { const r = await share.accept(id, code, shareWindow(who)); windows.tell('models', null); return r; },
+  'project.remove': async ({ name }) => {
+    if (productions.protects(name)) throw fail('project.film', 'A film needs this scene.', 'Keep the scene with its film.');
+    return projects.remove(name);
+  },
+  'project.accept': async ({ id, code }, who) => { const r = await share.accept(id, code, shareWindow(who)); windows.tell('models', null); if (r.production) windows.tell('production', r.production); return r; },
   'project.refuse': async ({ id }) => { share.refuse(id); return {}; },
   'source.list': async () => listSource(),
   'source.remove': async ({ path, anyway }) => putAside(path, anyway),
@@ -661,12 +707,13 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     await goOn(who, false);
     const at = who.person || !settings.allows('look') ? null : (work.place && windows.byId(work.place.window)) || seenBy(who);
     // Windows select the matching history when they change scenes. An agent only receives its own context.
-    const view = work.view(who.person ? undefined : work.place?.scene ?? (at && windows.stateOf(at)?.scene) ?? '');
+    const name = work.place?.scene ?? (at && windows.stateOf(at)?.scene) ?? '';
+    const view = { ...work.view(who.person ? undefined : name), ...(!who.person ? directionFor(name) : {}) };
     if (!at) return view;
     try { const { scene, title, time, shot, playing, selected, camera, views } = await soon<WindowReport>(at, 'page.look', {}, who, GLANCE_MS); return { ...view, sees: { scene, title, time, shot, playing, selected, camera, views: views.inFront } }; } catch { return view; }
   },
   'work.wait': async ({ since, seconds }, who) => { agentOf(who); return showing(who, { ...await work.wait(since, seconds, who.signal), permissions: guidance(settings.view()) }); },
-  'work.begin': async (i, who) => { agentOf(who); const at = await windowId(who), r = await letGo(() => work.begin(i, at)); saw.set(agentOf(who), r.scene); return showing(who, { ...r, permissions: guidance(settings.view()) }); },
+  'work.begin': async (i, who) => { agentOf(who); const at = await windowId(who), r = await letGo(() => work.begin(i, at)); saw.set(agentOf(who), r.scene); return showing(who, { ...r, ...directionFor(r.scene), permissions: guidance(settings.view()) }); },
   'work.picture': async ({ picture }) => { const p = work.pictures.find((x) => x.id === picture); if (!p || !pictures.find(picture)) throw fail('work.picture', `there is no picture ${picture}`, 'work.state lists those that belong to the work now'); return { ...p, ...toLookAt([picture]) }; },
   'work.say': async (i, who) => { agentOf(who); return work.say(clean(i) as typeof i); },
   'work.answer': async ({ note, text }, who) => { agentOf(who); return work.answer(note, text); },
@@ -1012,6 +1059,11 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
     }
     // A project file from somebody else. It is read and shown to the person, and nothing of it is written or run before the answer.
     if (q.method === 'POST' && url.pathname === '/genesis/projects') { const by = shareWindow(callerOf(q)); Share.roomFor(Number(q.headers['content-length'])); const r = await share.offer(await read(q, Share.LIMIT), by); touch(); send(200, { ok: true, result: r }); return; }
+    if (q.method === 'GET' && url.pathname.startsWith('/genesis/productions/')) {
+      shareWindow(callerOf(q));
+      const file = share.packProduction(url.pathname.slice('/genesis/productions/'.length));
+      r.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); r.end(file); return;
+    }
     if (q.method === 'GET' && url.pathname.startsWith('/genesis/projects/')) {
       shareWindow(callerOf(q)); // An agent gives nothing away.
       const file = share.pack(url.pathname.slice(18));

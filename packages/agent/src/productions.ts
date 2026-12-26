@@ -1,0 +1,239 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { toDiagnostics, type SceneDocument } from '@genesis/sdk';
+import { hashOf } from './source.ts';
+import { removeFolder } from './remove.ts';
+import { type Projects } from './project.ts';
+import { Share, type Studio } from './share.ts';
+import {
+  archive, usedModels, filmError as fail, filmId, ledger, locator, ownerOf, still, type Archive, type FilmChange, type FilmCut, type FrozenScene, type Ledger,
+  type ProductionInfo, type ProductionView, type SceneCard, type SceneLink, type Snapshot, type TakeInfo,
+} from './production.ts';
+
+const idFor = (prefix: string): string => `${prefix}-${randomBytes(prefix === 'f' ? 8 : 6).toString('hex')}`;
+const message = (e: unknown): string => toDiagnostics(e)[0].message;
+const fold = (v: unknown): string => hashOf(JSON.stringify(v, (_k, x: unknown) =>
+  x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x));
+const MAX = 64 << 20;
+const fileText = (file: string): string => {
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (!stat?.isFile() || stat.size > MAX) throw fail('missing', 'A production file is missing, linked or too large.', 'Restore it from a checkpoint or a .genesis copy.');
+  return readFileSync(file, 'utf8');
+};
+function directory(folder: string, create = false): boolean {
+  const st = lstatSync(folder, { throwIfNoEntry: false });
+  if (st && !st.isDirectory()) throw fail('folder', 'The studio needs an ordinary folder here, without links.');
+  if (!st && create) mkdirSync(folder);
+  return !!st || create;
+}
+/** Write the manifest last. Earlier takes and active files stay intact on a short write. */
+function publish(path: string, data: unknown): void {
+  const text = JSON.stringify(data, null, 2) + '\n';
+  if (Buffer.byteLength(text) > MAX) throw fail('size', 'This production file exceeds 64 MB.', 'Start a new film from a checkpoint.');
+  const temp = path + '.' + idFor('save') + '.part';
+  try { writeFileSync(temp, text, { flag: 'wx' }); renameSync(temp, path); }
+  finally { rmSync(temp, { force: true }); }
+}
+/** One source of truth for an open scene. Only a named, immutable checkpoint freezes its state. */
+export class Productions {
+  private readonly root: string;
+  private readonly projects: Projects;
+  private readonly share: Share;
+  constructor(scenes: string, projects: Projects, studio: Studio) {
+    this.root = scenes; this.projects = projects; this.share = new Share(studio);
+  }
+  private home(create = false): string {
+    let path = this.root;
+    for (const dir of ['saved', 'productions']) { path = join(path, dir); directory(path, create); }
+    return path;
+  }
+  private path(id: string, file = 'film.json'): string {
+    if (!filmId.safeParse(id).success) throw fail('id', 'Choose a film from the list.');
+    const folder = join(this.home(), id);
+    directory(folder);
+    return join(folder, file);
+  }
+  private book(id: string): Ledger {
+    const file = this.path(id);
+    try {
+      const book = ledger.parse(JSON.parse(fileText(file)));
+      if (book.id === id) return book;
+    } catch { /* give the person a safe way forward */ }
+    throw fail('read', `The film ${id} is missing, damaged or from a newer Studio.`, 'Open the latest .genesis copy. Keep the scene files for recovery.');
+  }
+  list(): ProductionInfo[] {
+    const home = this.home();
+    if (!existsSync(home)) return [];
+    return readdirSync(home, { withFileTypes: true }).filter((e) => e.isDirectory() && filmId.safeParse(e.name).success).map(({ name: id }) => {
+      try {
+        const { current, takes } = this.book(id);
+        return { id, title: current.title, at: statSync(this.path(id)).mtimeMs, count: current.scenes.length, takes: takes.length };
+      } catch (e) { return { id, title: id, at: 0, count: 0, takes: 0, problem: message(e) }; }
+    }).sort((a, b) => b.at - a.at);
+  }
+  owner(name: string): string | null {
+    const id = ownerOf(name);
+    if (!id) return null;
+    const book = this.book(id);
+    return book.current.scenes.some((link) => locator(id, link.id) === name) ? id : null;
+  }
+  protects(name: string): boolean {
+    const id = ownerOf(name);
+    if (!id) return false;
+    const b = this.book(id);
+    return [b.current, ...b.past.map((x) => x.cut), ...b.future.map((x) => x.cut)]
+      .some((cut) => cut.scenes.some((link) => locator(id, link.id) === name));
+  }
+  private score(name: string): FrozenScene['score'] {
+    if (!/^[a-z0-9-]+$/.test(name)) throw fail('name', 'Choose the saved scene first.');
+    const sound = join(this.root, 'sound'), dir = join(sound, name);
+    if (!directory(sound) || !directory(dir)) return [];
+    return readdirSync(dir).sort().map((file) => {
+      const full = join(dir, file);
+      if (!/^[a-z0-9-]+\.ts$/.test(file) || !lstatSync(full).isFile() || statSync(full).size > 512 << 10) throw fail('score', `Check the files of the score for ${name}.`, 'Keep plain .ts files up to 512 kB in the same folder.');
+      return { file, text: fileText(full) };
+    });
+  }
+  private fresh(d: SceneDocument): { link: SceneLink; source: FrozenScene } {
+    const id = idFor('s'), score = this.score(d.name);
+    return { link: { id, origin: d.name, scored: !!score.length }, source: { id, document: d, score } };
+  }
+  private source(id: string, link: SceneLink): FrozenScene {
+    const name = locator(id, link.id), file = join(this.root, 'saved', name + '.scene.json');
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) throw fail('scene', `Restore ${name}.scene.json in Projects or open an earlier take as a copy.`);
+    const { document } = this.projects.read(name), score = this.score(name);
+    if (document.name !== name) throw fail('moved', `Restore the scene called ${name} in Projects.`);
+    if ((link.scored || score.length) && !score.some((f) => f.file === 'index.ts')) throw fail('score', `Restore the score of ${name} or open an earlier take as a copy.`);
+    return { id: link.id, document, score };
+  }
+  private scene(id: string, link: SceneLink, problems: string[]): SceneCard {
+    const name = locator(id, link.id);
+    try {
+      const { document, score } = this.source(id, link), { code, models } = this.share.partsOf(document);
+      const needed = usedModels(document), generators = [...new Set(document.nodes.map((n) => n.generator))];
+      for (const m of needed) if (!models.has(m)) problems.push(`${document.title} needs ${m}. Bring its original 3D file into the Library again.`);
+      const picture = fold([{ ...document, name: '' }, [...code].map(([path, text]) => [path, hashOf(text)])]);
+      return { ...link, name, title: document.title, duration: document.duration, fps: document.fps, shots: document.shots, picture, sound: fold(score), score: score.map((x) => x.file), models: needed, generators, code: [...code.keys()] };
+    } catch (e) {
+      problems.push(message(e));
+      return { ...link, name, title: link.origin, duration: 0, fps: 0, shots: [], picture: '', sound: '', score: [], models: [], generators: [], code: [] };
+    }
+  }
+  private view(b: Ledger): ProductionView {
+    const { id, current, takes } = b, problems: string[] = [], scenes = current.scenes.map((link) => this.scene(id, link, problems));
+    const base = fold([b, scenes.map((s) => [s.picture, s.sound])]);
+    return { id, base, ...current, scenes, takes, problems, undo: b.past.at(-1)?.why, redo: b.future.at(-1)?.why };
+  }
+  read(id: string): ProductionView { return this.view(this.book(id)); }
+  private checked(id: string, base: string): Ledger {
+    const b = this.book(id);
+    if (this.view(b).base !== base) throw fail('conflict', 'This film changed since you opened it.', 'Refresh the film and check your edit.');
+    return b;
+  }
+  private snapshot(b: Ledger): Snapshot {
+    const view = this.view(b);
+    if (view.problems.length) throw fail('incomplete', view.problems.join(' '));
+    return still.parse({ cut: b.current, sources: b.current.scenes.map((link) => this.source(b.id, link)) });
+  }
+  private readTake(b: Ledger, take: string): Snapshot {
+    const info = b.takes.find((x) => x.id === take);
+    if (!info) throw fail('take', 'Choose a take of this film.');
+    const saved = fileText(this.path(b.id, info.id + '.json'));
+    try { return still.parse(JSON.parse(saved)); }
+    catch { throw fail('take', `The copy named ${info.title} could not be read. Restore it from a package.`); }
+  }
+  /** Every source is new. Roll back only our own newly allocated files if the last publish fails. */
+  private writeScenes(id: string, sources: FrozenScene[], commit: () => void): void {
+    const undo: (() => void)[] = [];
+    try {
+      for (const { id: key, document, score } of sources) {
+        const name = locator(id, key), sound = join(this.root, 'sound'), dir = join(sound, name);
+        const saved = this.projects.save(name, document, null, null);
+        undo.push(() => {
+          if (this.projects.read(name).hash === saved.hash) rmSync(join(this.root, 'saved', name + '.scene.json'));
+        });
+        if (score.length) {
+          directory(sound, true); mkdirSync(dir);
+          undo.push(() => removeFolder(dir));
+          // Reveal the entry point last. The audio worker reads the whole folder.
+          const entry = score.find((x) => x.file === 'index.ts')!;
+          for (const f of [...score.filter((x) => x !== entry), entry]) writeFileSync(join(dir, f.file), f.text, { flag: 'wx' });
+        }
+      }
+      commit();
+    } catch (e) {
+      for (const rollback of undo.reverse()) try { rollback(); } catch { /* a newer file always wins */ }
+      throw e;
+    }
+  }
+  create(title: string, documents: SceneDocument[], fps?: number, brief = ''): ProductionView {
+    const fresh = documents.map((d) => this.fresh(d));
+    const cut = { title, fps: fps ?? documents[0]?.fps ?? 24, brief, scenes: fresh.map((s) => s.link) };
+    return this.install({ format: 1, current: { cut, sources: fresh.map((s) => s.source) }, takes: [] });
+  }
+  install(data: Archive): ProductionView {
+    const { current, takes } = archive.parse(data), id = idFor('f');
+    const book: Ledger = { format: 1, serial: 1, id, current: current.cut, takes: takes.map((t) => t.info), past: [], future: [] };
+    const dir = join(this.home(true), id);
+    mkdirSync(dir);
+    try {
+      for (const { info, state } of takes) publish(this.path(id, info.id + '.json'), state);
+      this.writeScenes(id, current.sources, () => publish(this.path(id), book));
+    } catch (e) { removeFolder(dir); throw e; }
+    return this.view(book);
+  }
+  private frozen(b: Ledger, take?: string): Archive {
+    const current = take ? this.readTake(b, take) : this.snapshot(b);
+    return { format: 1, current, takes: b.takes.map((info) => ({ info, state: this.readTake(b, info.id) })) };
+  }
+  collect(id: string): Archive { return this.frozen(this.book(id)); }
+  copy(id: string, base: string, title: string, take?: string): ProductionView {
+    const pack = this.frozen(this.checked(id, base), take);
+    pack.current.cut.title = title;
+    return this.install(pack);
+  }
+  checkpoint(id: string, base: string, title: string, note = ''): ProductionView {
+    const b = this.checked(id, base), state = this.snapshot(b), info: TakeInfo = { id: idFor('t'), at: Date.now(), title, note };
+    const next = ledger.parse({ ...b, serial: b.serial + 1, takes: [info, ...b.takes] });
+    const path = this.path(id, info.id + '.json');
+    if (existsSync(path)) throw fail('take', 'Try that take again.');
+    publish(path, state);
+    try { publish(this.path(id), next); } catch (e) { rmSync(path, { force: true }); throw e; }
+    return this.view(next);
+  }
+  private changed(b: Ledger, current: FilmCut, why: string, added: FrozenScene[] = []): ProductionView {
+    const next = ledger.parse({ ...b, serial: b.serial + 1, current, past: [...b.past, { why, token: randomBytes(12).toString('hex'), cut: b.current }].slice(-64), future: [] });
+    this.writeScenes(b.id, added, () => publish(this.path(b.id), next));
+    return this.view(next);
+  }
+  add(id: string, base: string, d: SceneDocument): ProductionView {
+    const b = this.checked(id, base), { link, source } = this.fresh(d);
+    const current = { ...b.current, scenes: [...b.current.scenes, link] };
+    still.parse({ cut: { ...current, scenes: [link] }, sources: [source] });
+    return this.changed(b, current, 'Add a scene', [source]);
+  }
+  /** Undo an agent step only while it is still the last edit. A person's newer cut wins. */
+  receipt(id: string): { id: string; token: string; why: string } {
+    const { token, why } = this.book(id).past.at(-1)!;
+    return { id, token, why };
+  }
+  revert(id: string, token: string): boolean {
+    const b = this.book(id);
+    if (b.past.at(-1)?.token !== token) return false;
+    this.edit(id, this.view(b).base, { op: 'undo' });
+    return true;
+  }
+  edit(id: string, base: string, change: FilmChange): ProductionView {
+    const b = this.checked(id, base);
+    if (change.op === 'title') return this.changed(b, { ...b.current, title: change.title }, 'Rename the film');
+    if (change.op === 'brief') return this.changed(b, { ...b.current, brief: change.brief }, 'Change the direction');
+    const undo = change.op === 'undo', from = undo ? b.past : b.future, to = undo ? b.future : b.past;
+    const turn = from.pop();
+    if (!turn) throw fail('empty', `There is nothing to ${change.op}.`);
+    to.push({ ...turn, cut: b.current });
+    b.current = turn.cut; b.serial++;
+    publish(this.path(id), b);
+    return this.view(b);
+  }
+}

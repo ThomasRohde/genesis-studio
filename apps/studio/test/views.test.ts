@@ -19,3 +19,9 @@ test('the studio hears about a change of the layout once', () => {
   v.report('picture', set('picture', 'film'), set('film')); v.report('code', set('picture', 'film'), set('film'));
   expect(n).toBe(3); expect(v.shown.has('film')).toBe(true);
 });
+test('opening a film on the start page remembers the layout as well as the tab', () => {
+  const v = new Views(() => undefined), seen: string[] = [];
+  v.use('cut'); v.show('production');
+  const leave = v.attach(dock(seen)); leave(); v.attach(dock(seen));
+  expect(seen).toEqual(['use cut', 'show production']);
+});

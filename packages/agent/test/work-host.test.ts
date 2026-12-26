@@ -505,6 +505,27 @@ if (process.argv[2] === 'sound') {
     await good(w, 'sound.pause', { scene: 'perpetual-machine', on: false }); expect((await state()).paused).toBeNull();
     expect(await code('a', 'sound.pause', { scene: 'perpetual-machine', on: true })).toBe('command.person');
   });
+  it('shares the film edit with the person, checks permissions and honours Pause and Undo', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    const a = await good<Film>(w, 'production.create', { title: 'The clock', scenes: ['calibration', 'perpetual-machine'] });
+    expect(a.scenes.length).toBe(2);
+    expect(await code('a', 'project.remove', { name: a.scenes[0].name })).toBe('project.film');
+    const next = { id: a.id, base: a.base, change: { op: 'title', title: 'One day' }, why: 'Use the length of one revolution.' };
+    await good(w, 'settings.set', { agents: { change: false } });
+    expect(await code('a', 'production.edit', next)).toBe('agent.permission');
+    expect(await code('a', 'production.history', { id: a.id, base: a.base, op: 'undo' })).toBe('command.person');
+    expect(await code('a', 'production.read', { id: a.id })).toBe('accepted');
+    await good(w, 'settings.set', { agents: { change: true } });
+    await good('a', 'work.begin', { words: 'Name this film' });
+    await good(w, 'work.pause', { on: true });
+    expect(await code('a', 'production.edit', next)).toBe('work.paused');
+    await good(w, 'work.pause', { on: false });
+    expect((await good<Film>('a', 'production.edit', next)).title).toBe('One day');
+    expect((await state()).steps.at(-1)).toMatchObject({ kind: 'file', what: 'film', why: next.why });
+    await good(w, 'work.decide', { keep: false });
+    expect((await good<Film>(w, 'production.read', { id: a.id })).title).toBe(a.title);
+  });
+
   describe('an agent looks into the window', () => {
     const allow = (agents: object): Promise<unknown> => good(w, 'settings.set', { agents }), file = (): string => join(box.dir, '.genesis/settings.json');
     afterEach(() => { rmSync(file(), { force: true }); delete stand['page.look']; delete stand['page.measure']; });

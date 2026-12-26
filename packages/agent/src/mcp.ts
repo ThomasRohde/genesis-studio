@@ -14,6 +14,7 @@ import { commands, type CommandName } from './protocol.ts';
  */
 const READS = /\.(status|list|get|history|validate|inspect|describe|read|check|trial|versions|state|measure|wait|look|review|takes|picture)$/;
 const instructions = `Genesis Studio makes pictures and films from code. Work in a loop: edit the scene, validate it, render a small frame, look at it, criticise it, refine it.
+For a film, production_list and production_read give you the direction, the scenes inside the film, their camera shots, source files and named takes. Edit the working names of its scenes, save them and read the film again for its latest base. Keep a named checkpoint before trying another direction.
 For a new scene, read scene_guide first: a rough version of the whole picture within a minute, from the plain shapes, then better piece by piece. For other work start with scene_list and generators_list. generators_describe gives the parameters of a generator. scene_open and scene_edit work on the open scene. When a studio window is open, that is the scene in it, a person may be watching, and other agents may be there too. When no generator makes what is asked for, write one: source_guide says how. model_list names the 3D models of the project, and says how to put one into a scene. model_bring imports one from a file in the project folder. scene_use with window "beside" gives you a scene of your own. Undo takes back only your own steps.
 render_frame with mode "preview" is instant. mode "final" is path traced: 16 to 32 samples for a look, 128 or more for judging. render_sheet compares times, shots, variations or parameter values in one picture.
 studio_look says what the person sees now, with their warnings and the speed, and with picture it brings their picture. studio_measure compares the speed with and without your edits, so measure before you call something faster. studio_show opens a view for them. An answer to a change may have "window": what the window said since your last one. The person decides in App settings what you may do. settings_get lists it, and a refusal with agent.permission is their decision, so do not look for a way around it.
@@ -52,7 +53,7 @@ async function run(command: CommandName, input: unknown): Promise<CallToolResult
 }
 
 serveStdio(() => {
-  const server = new McpServer({ name: 'genesis-studio', version: '1.0.2' }, { capabilities: { tools: {} }, instructions });
+  const server = new McpServer({ name: 'genesis-studio', version: '1.1.0' }, { capabilities: { tools: {} }, instructions });
   for (const [name, c] of Object.entries(commands) as [CommandName, (typeof commands)[CommandName]][]) {
     if (started ? !forStarted(name, c) : 'by' in c) continue;
     server.registerTool(name.replace('.', '_'), {

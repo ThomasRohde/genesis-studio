@@ -68,7 +68,7 @@ export class ModelDesk {
     await this.load();
   }
   private async send(files: { name: string; bytes: Uint8Array }[]): Promise<ModelEntry> {
-    const r = await fetch('/genesis/models', { method: 'POST', headers: { 'content-type': 'application/octet-stream', authorization: `Bearer ${this.s.token}` }, body: packFiles(files) });
+    const r = await this.s.bytes('/genesis/models', new Blob([packFiles(files)]));
     const answer = (await r.json()) as { ok?: boolean; result: ModelEntry; diagnostics?: Diagnostic[] };
     if (!answer.ok) throw new GenesisError(answer.diagnostics ?? { severity: 'error', code: 'model.upload', message: 'the host refused the file' });
     return answer.result;

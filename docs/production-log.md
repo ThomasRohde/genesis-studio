@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.1 · Editable productions** follows [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) on `codex/continuity-102` from `766108b`. Next, build and test the multi-scene file, named snapshots and portable copies with real picture and sound. Keep the changes in reviewable branches, run `pnpm check` and request one independent review of each. No branch is a release.
+**1.1 · Editable productions** on `codex/productions-110`, based on [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`. Implemented the production, transfers and working layout. Next, exercise a packaged transfer, review and add the film clock. Keep each milestone in a reviewable branch. No branch is a release.
 
 ## Baseline · 26 December 2026
 
@@ -28,6 +28,16 @@ Tested a fresh extraction of the shipped project pack with disposable data and p
 ### 1.0.2 review and verification
 
 Claude reviewed the initial diff at 39fbc85 once. Verified both reported object sequences already worked with the separate setting entries. Found and fixed a related case where a later edit to an agent-created object could disappear after reopening. Fixed Save As mid-task, rollback of a copied score if the scene file is locked, first save beside a scene's own score and recovery after an edit races a save. The live Studio saved a copy during a task, retained the draft, applied a second edit, undid both and saved the original exposure to the copy. A first full run caught an extra response field, now removed. The final `pnpm check` passed 1,412 tests in 130 files with one opt-in live test skipped. A fresh unpacked Windows build opened in 6.5 s, saved a scene with its own sound, showed the graph and closed normally. This build preceded the review corrections.
+
+## Editable productions · 1.1
+
+- [ADR 0009](adr/0009-editable-productions.md) explains the production file, separate scene and score copies, named takes, revision checks and the bounded .genesis package. The screen and tools share the same commands and protections.
+- In the running development application, copied Perpetual Machine, added Calibration, kept a named take, renamed, undid and redid the rename, duplicated and exported 26,407 bytes. Refusing foreign code on a second profile wrote no projects. Accepting it opened two scenes with nine score files and three camera shots on the watch. The earlier take opened independently with its network and waveforms.
+- A manual Library upload was mistaken for an agent when imports were switched off. Reproduced the refusal. Restored the window identity on upload, tested agent refusal and manual acceptance with the same settings. After adding a local four-triangle OBJ, transferred the 40,852-byte package to a second profile. The model, two scenes and both named takes arrived. A scripted host edit returned through the Agent view and Undo all reversed the title.
+- A live in-app Codex round saved another named take, changed the title, reread the result, identified the opening shot and score, and returned to review in 47 s. Kept in the UI. Before and after showed identical direction and scene records. Initial checks exposed missing activity descriptions for the new commands. Check the release build again at the following gates.
+
+- Full `pnpm check` passed 1,431 tests in 132 files, with one opt-in live test skipped. Desktop types passed. A clean unpacked Electron build on Windows took 7.1 s to open. Accepted the package, renamed it and saved a third take. Reopened in 3.5 s. Verified the three takes, the nine sound files and the model in the second scene. The start page now restores the Film layout. A test at 790 × 715 showed wrapping in the two-digit scene index. Kept that number on one line.
+- Build follow-up before distribution: staging warned about the missing licence text of the Windows Rolldown binding. Verify that the matching licence is in the delivered notices. The trial build omitted posters and signing.
 
 ## Remaining checks
 

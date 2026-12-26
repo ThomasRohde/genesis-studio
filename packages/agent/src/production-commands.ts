@@ -1,0 +1,17 @@
+import * as z from 'zod';
+import { filmId, noteOf, revision, takeId, titleOf } from './production.ts';
+
+const film = { id: filmId.describe('Stable film id from production.list.'), base: revision.describe('Latest revision from production.read. Refresh after a picture or sound edit.') };
+const source = z.string().max(200).regex(/^[a-z0-9-]+$/).describe('A scene or saved project name. A copy goes into the film.');
+const reason = z.string().trim().min(1).max(400).optional().describe('Why this helps the film.');
+const notes = z.discriminatedUnion('op', [z.strictObject({ op: z.literal('title'), title: titleOf }), z.strictObject({ op: z.literal('brief'), brief: noteOf })]);
+export const productionCommands = {
+  'production.list': { on: 'host', about: 'Editable films on this computer, including earlier productions.', input: z.object({}) },
+  'production.read': { on: 'host', about: 'Direction, scenes, camera shots, timing, dependencies, issues, named takes and current revision. Use the scene name in scene.open and sound.state.', input: z.strictObject({ id: filmId }) },
+  'production.create': { on: 'host', about: 'Start a film from independent copies of one or more scenes and their sound. Uses the open scene when scenes is omitted. Never changes the originals.', input: z.strictObject({ title: titleOf, brief: noteOf.optional(), fps: z.number().int().min(1).max(120).optional(), scenes: z.array(source).min(1).max(128).optional() }) },
+  'production.add': { on: 'host', about: 'Copy a scene into the film. Leave scene out for the open picture.', input: z.strictObject({ ...film, scene: source.optional(), why: reason }) },
+  'production.edit': { on: 'host', about: 'Rename a film or set its creative direction. Preserve decisions and constraints in the brief.', input: z.strictObject({ ...film, change: notes, why: reason }) },
+  'production.checkpoint': { on: 'host', about: 'Keep a named take of the film including its saved picture and sound sources. Save open edits first.', input: z.strictObject({ ...film, title: titleOf, note: noteOf.optional() }) },
+  'production.copy': { on: 'host', about: 'Make an independent film, optionally starting from a named take. The original, sources and earlier takes stay intact.', input: z.strictObject({ ...film, title: titleOf, take: takeId.optional() }) },
+  'production.history': { on: 'host', by: 'person', about: 'Undo or redo a film edit.', input: z.strictObject({ ...film, op: z.enum(['undo', 'redo']) }) },
+} as const;

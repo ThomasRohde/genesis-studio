@@ -69,6 +69,17 @@ describe('the person keeps', () => {
     write(inStudio(SAVED), 'scene'); utimesSync(inStudio(SAVED), saved, saved); keepUp(p); await update('2', {});
     expect([mine('Projects/mine.scene.json'), inStudio(SAVED)].map((f) => statSync(f).mtime.toISOString())).toEqual([saved.toISOString(), saved.toISOString()]);
   });
+  it('moves a production, its checkpoint, working picture and score together on update', async () => {
+    const id = 'f-0123456789abcdef', name = id + '-s-0123456789ab';
+    const files = [`scenes/saved/productions/${id}/film.json`, `scenes/saved/productions/${id}/t-000000000001.json`,
+      `scenes/saved/${name}.scene.json`, `scenes/sound/${name}/index.ts`];
+    for (const f of files) write(inStudio(f), f);
+    keepUp(p);
+    for (const f of files) expect(read(mine(outside(f)!))).toBe(f);
+    write(inStudio(files[3]), 'later score');
+    await update('2', {});
+    for (const f of files) expect(read(inStudio(f))).toBe(f === files[3] ? 'later score' : f);
+  });
   it('projects, generators and changed files through an update, and the engine is replaced as a whole', async () => {
     write(inStudio(SAVED), 'scene'); write(inStudio(JELLY), 'jelly'); write(inStudio(METALS), 'my brass'); keepUp(p);
     expect([read(mine('Projects/mine.scene.json')), read(mine('Generators/jelly.ts')), read(mine(`Changed/${METALS}`))]).toEqual(['scene', 'jelly', 'my brass']);

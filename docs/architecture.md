@@ -30,6 +30,10 @@ scenes/*.scene.ts ──► SceneDocument ──► Cooker ──► SceneValue 
 5. Work is cut into submissions of about 100 ms, because Windows resets a GPU that is busy for 2 s.
 6. The denoiser uses measured variance, normals, albedo and depth. Then come bloom, AgX tone mapping and the grade.
 
+## Editable productions
+
+[ADR 0009](adr/0009-editable-productions.md) records ownership, revision checks and the portable form. In the studio the Film layout puts Production next to Picture. Animation still edits one scene. `direction.ts` keeps the active production for the window. `production-commands.ts` describes the interface for the window, CLI and agent. `productions.ts` owns file operations and uses `project.ts` for working scenes. `share.ts` checks incoming packages and runs the existing review for foreign code. The scene engine and the sound worker read their usual inputs.
+
 ## Films
 
 `render.video` writes every finished frame as a PNG into `<out>.frames`, and makes the video from them at the end. `film.json` in that folder holds the plan: the whole scene document and every setting that changes a pixel. The file name of the video and its codec are not part of the plan.

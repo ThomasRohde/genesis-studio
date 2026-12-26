@@ -149,7 +149,8 @@ function Beside({ w, a }: { w: Work; a: Aside }): JSX.Element {
 }
 function StepRow({ s, w, x }: { s: Session; w: Work; x: Step }): JSX.Element {
   if (x.kind === 'look') return <LookRow s={s} w={w} x={x} />;
-  if (x.kind === 'file') return <li class="agent-step"><time>{timeOf(x.at)}</time><p>{x.what === 'project' ? 'Saved the project' : x.what === 'model' ? 'Imported the 3D model' : 'Imported the recording'} {x.name}</p><small>{x.what === 'project' && x.before ? 'The version before it is kept. ' : ''}It stays when you undo the round.</small></li>;
+  if (x.kind === 'file' && x.film) return <li class="agent-step"><time>{timeOf(x.at)}</time><p>{x.film.why} · {x.name}</p>{x.why && <small>{x.why}</small>}</li>;
+  if (x.kind === 'file') return <li class="agent-step"><time>{timeOf(x.at)}</time><p>{x.what === 'film' ? 'Created the film' : x.what === 'take' ? 'Kept the take' : x.what === 'project' ? 'Saved the project' : x.what === 'model' ? 'Imported the 3D model' : 'Imported the recording'} {x.name}</p><small>{x.what === 'project' && x.before ? 'The version before it is kept. ' : ''}It stays when you undo the round.</small></li>;
   if (x.kind === 'scene') return <li class="agent-step"><time>{timeOf(x.at)}</time><p>Opened {x.title}</p>{x.aside && <Beside w={w} a={x.aside} />}</li>;
   return x.kind === 'edit' ? <EditRow s={s} w={w} x={x} /> : <SourceRow s={s} w={w} x={x} />;
 }

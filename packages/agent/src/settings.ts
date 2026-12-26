@@ -11,11 +11,13 @@ const every = (on: boolean): Permissions => Object.fromEntries(NAMES.map((n) => 
 const NEEDS: Readonly<Record<string, Permission>> = {
   'sound.review': 'review', 'sound.store': 'record', 'sound.import': 'bring', 'model.bring': 'bring', 'sound.takes': 'look', 'sound.remix': 'film', 'studio.look': 'look', 'studio.show': 'show', 'studio.measure': 'measure',
   'scene.open': 'change', 'scene.create': 'change', 'scene.edit': 'change', 'scene.undo': 'change', 'scene.redo': 'change', 'scene.save': 'change', 'project.save': 'change', 'project.remove': 'change', 'sound.set': 'change',
+  'production.create': 'change', 'production.copy': 'change', 'production.checkpoint': 'change', 'production.add': 'change', 'production.edit': 'change',
   'source.write': 'code', 'sound.write': 'code', 'render.video': 'film', 'film.reel': 'film',
 };
 export const FREE: readonly string[] = [
   'host.status', 'host.stop', 'studio.open', 'settings.get', 'job.status', 'job.cancel', 'model.list', 'renders.list', 'render.frame', 'render.sheet', 'web.save',
   'scene.list', 'scene.get', 'scene.use', 'scene.kept', 'scene.history', 'scene.validate', 'scene.inspect', 'camera.inspect', 'project.list', 'project.versions', 'project.read',
+  'production.list', 'production.read',
   'source.list', 'source.read', 'source.check', 'source.trial', 'source.guide', 'scene.guide', 'generators.list', 'generators.describe',
   // Words, waiting, and taking back what the agent did itself.
   'sound.list', 'sound.state', 'sound.begin', 'sound.work', 'sound.undo', 'sound.measure', 'sound.render', 'sound.listen', 'sound.wait', 'sound.answer',

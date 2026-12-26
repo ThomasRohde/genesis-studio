@@ -1,3 +1,4 @@
+import { productionCommands } from './production-commands.ts';
 import * as z from 'zod';
 import { editSchema, value } from './edit-schema.ts';
 import { launchCommands } from './launch-commands.ts';
@@ -109,6 +110,7 @@ export const commands = {
     }),
   },
   'job.status': { on: 'host', about: 'Progress of a job.', input: z.object({ id: z.string() }) },
+  ...productionCommands,
   ...renderCommands,
   ...soundCommands,
   ...workCommands,
