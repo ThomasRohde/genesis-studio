@@ -33,6 +33,8 @@ Take these before you write your own. They are tested and good with their standa
 | For | Take | Good to know |
 |---|---|---|
 | Everything outdoors, and everything in the air or in space | `surroundings.sky@1` | Sky, sun, clouds, moon and stars, and the whole light of the scene: take the studio light out, add no lamp for the day, and leave the exposure at 0. `sunHeight` alone sets the time: 50 noon, 24 afternoon, 6 golden hour, 0 sunset, −5 dusk, −20 night. `sunDirection` 90 puts the sun behind the subject, for glowing edges and long shadows, −90 behind the camera. Its examples have storm, overcast, two suns and a red planet. |
+| Land under the sky: sand, rock, snow, a meadow, paper hills | `surroundings.ground@1` | It brings no light: put `surroundings.sky@1` beside it. Level at y = 0 in the middle, where your thing stands. Sizes are in metres, and `metre` says how many scene units one metre has. For a landscape take a small `metre` and large hills: `metre` 10, `hills` 40, `hillWidth` 160, `flat` 14, `horizon` 2500. |
+| The sea, calm to storm, and ships | `surroundings.sea@1`, `surroundings.afloat@1` | Put the sky beside the sea, or the water is grey. A low sun behind the subject draws a path of light. Connect the output `sea` and your ship to `afloat`, and it rides the waves. One unit is one centimetre. Storm: `waveHeight` 620, `waveLength` 7000, `chop` 0.8, `foam` 0.9. |
 | Air with depth: mist, thick fog, smoke, dust, sunbeams | `surroundings.mist@1` | Stands beside the sky or beside your own lamps. `distance` is how far one can see, `height` where the fog ends. `shafts` makes sunbeams, and they make the picture slower. The quick preview does not show it: look at a rendered picture. |
 | Everything under water | `surroundings.underwater@1` | The whole light: rays, the net of light on the ground, the surface above, floating particles. No sky and no mist beside it. Its examples have a lagoon, the open sea, the deep sea and a lake. |
 | Still life, food, everyday things, a desk | `surroundings.room@1` | A table by a sunny window. The table top is at y = 0. It brings its own light, so take the studio light out. The camera stands in front, azimuth −40 to −130. Evening: `warmth` 2500, `sunHeight` 17, `sky` 0.4, `bounce` 0.6. |
@@ -48,6 +50,7 @@ Say to yourself in one sentence what a person will remember. "The beam finds a s
 
 ## 3. The picture
 - **Large enough.** A thing as the subject fills 50 to 80 % of the height. Too small is a common mistake. But the subject can also be the light, the space or the silence. Then the things are small and the emptiness is large, on purpose.
+- **One thing leads.** Something large near the edge or close to the lens may frame the subject, but it stays darker or calmer than it, and it does not stand there for the whole length.
 - **Not in the dead middle,** unless it is symmetrical. Leave room in the direction in which it looks or moves.
 - **Depth or stillness, choose one.** Something near and out of focus, the subject and something far give space at once. A view straight at a wall, with a level camera and upright lines, gives calm.
 - **Order.** Find the few large lines and masses, and squeeze your eyes shut until only they are left: the picture must still be good. Leave out one thing more than feels right.
@@ -59,6 +62,7 @@ Say to yourself in one sentence what a person will remember. "The beam finds a s
 Light decides more than shape. Decide the time and the place first: a grey studio is right only for a product.
 - **One main light, from the side or from behind.** Light from the camera makes everything flat. A light behind the subject draws its edge and makes glass, leaves, water and smoke glow.
 - **Warm against cool.** A warm key and a cool sky, or the other way round. Neutral light on neutral things looks like a test.
+- **Bright places keep their drawing.** A window, a lamp or a glowing body is not a white patch: you still see folds, bars or veins in it. If not, lower that light, not the exposure of the whole picture.
 - **Dark places are good.** About a third of the picture may be nearly black, but the subject must be readable at a glance.
 - **Metal and glass show what stands around them.** Give them large bright shapes and dark gaps to reflect. Clear glass needs something bright behind it, otherwise it turns grey or black. Wings and soap films: `thin`, with `transmission: 1`.
 - **Air.** A little mist gives distance and lets light beams be seen: `surroundings.mist@1`, or a `medium` of your own. The number of a medium is the share of light lost per scene unit, so 0.0005 is a haze over 1000 units.
@@ -82,7 +86,8 @@ For silence, old rooms, winter, portraits of light. They were measured in the fi
 - **Nothing in the world is one colour and one roughness.** The ready materials vary both. For your own, a finish in WGSL that varies them by a few per cent does more than more triangles. Edges are round: give each a small radius.
 - Colours are linear light. Snow is 0.85, paper 0.7, skin about 0.45, grass 0.08, asphalt 0.04. Nothing is 0 or 1. Pick three colours that belong together, most of them quiet, and one small accent. Strong colour everywhere looks cheap.
 - **Three sizes of detail:** a clear outline, parts, and fine texture. An outline that says at once what it is comes first.
-- Many similar things differ in size, turn, colour and phase. Use `context.random` with a name.
+- **Nothing is spaced evenly.** Equal folds, ribs, dots, planks or windows are what gives a computer away, and strict judges name it first. Let the distance, the length, the thickness and the angle of each differ by 20 to 40 %, leave some out, let some touch. Only machines and buildings may be regular, and even they have small faults.
+- Many similar things are individuals: not only size, turn, colour and phase differ, but also the proportions and the state, such as young and old, open and closed, whole and torn. Three or four different builds are enough for a swarm. Use `context.random` with a name.
 - **Dust, snow, sparks:** far smaller and fewer than you think. Dust in a room is visible only where the sun meets it. A point that is brighter than the window looks like snow.
 - Things stand on something, hang on something or fly. Let them sink in a little where they touch, so that no gap shows.
 
@@ -101,6 +106,7 @@ Render, and look at the picture before you read your own code. The film strip an
 4. Is it still good at other times? `render.sheet` with five times over the whole length, and two pictures a tenth of a second apart.
 5. Look also at the closest view and at the edges of the picture: things that pass through each other, a lamp that shows, a surface that ends too early.
 6. Would somebody look at it for a minute? What can go, so that the rest gets stronger?
-7. What is the weakest thing in it? Improve that, and look again. Do this at least twice. The first version that works is never the good one.
+7. What gives it away as made by a computer? Look for equal distances, equal copies, straight edges and clean surfaces.
+8. What is the weakest thing in it? Improve that, and look again. Do this at least twice. The first version that works is never the good one.
 
 Then show it. Say honestly what is not as good as you wanted.
