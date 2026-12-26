@@ -40,7 +40,7 @@ Perpetual Machine and Emergence also have a vertical version for tall screens.
 ## Known limits
 - The GPU is a laptop RTX 4060 with 8 GB that other programs also use. Two render-heavy streams at once is a sensible ceiling.
 - Scenes whose subject is an implicit or traced shape play as one traced sample at a lower resolution, at 4 to 19 pictures per second (`../tools/README.md`).
-- The preview has no shadows and no reflections between parts. Clear stones look milky in it.
+- The preview has shadows from the sun or from the strongest small lamp, but none from large soft lamps, and no reflections between parts. Clear stones look milky in it.
 - The denoiser works on single frames, so low sample counts can shimmer in motion.
 - Glass focuses the light of a `BeamLight`. It only tints the shadows of area lights.
 - Spots and caustics of beams are not seen in mirrors or through glass. Shafts are, inside `beamRegion`.
