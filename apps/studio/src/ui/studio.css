@@ -26,9 +26,46 @@ button.main:disabled { background: var(--track); color: #999; }
 
 .studio { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .workspace { min-width: 0; min-height: 0; overflow: hidden; }
-.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 42px; padding: 5px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.bar .gap { flex: 1; }
-.scene-name { display: flex; align-items: baseline; gap: 10px; margin: 0 10px; min-width: 0; max-width: 420px; white-space: nowrap; } .scene-name b { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.bar { background:var(--panel); border-bottom:1px solid var(--line); }
+.work-row, .picture-tools { display:flex; align-items:center; gap:7px; padding:0 12px; }
+.work-row { height:51px; background:#202020; }
+.work-row .scene-name { display:grid; gap:1px; min-width:0; flex:1; margin:0 clamp(6px,1.7vw,32px); line-height:1.15; }
+.scene-name b,.scene-name small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.scene-name b { font-size:16px; font-weight:550; }
+.scene-name small { color:#bdbdbd; }
+.work-modes { display:flex; align-self:stretch; align-items:stretch; gap:2px; margin-right:12px; }
+.work-modes button, .work-modes button[aria-pressed=true] {
+  height:100%; padding:0 clamp(8px,1.2vw,22px); font-size:14px; background:transparent; color:#bdbdbd;
+  border-radius:0; border-top:2px solid transparent; border-bottom:2px solid transparent;
+}
+.work-modes button[aria-pressed=true],.work-modes button[aria-pressed=true]:hover:not(:disabled) {
+  color:var(--ink); background:var(--panel); border-bottom-color:currentColor;
+}
+.work-modes button:hover:not(:disabled) { background:#363636; color:var(--ink); }
+.work-modes button:focus-visible { outline-offset:-4px; }
+.work-row .agent-lamp > span { max-width:min(16vw,240px); }
+.work-row .agent-lamp { height:29px; white-space:nowrap; }
+.work-row .agent-lamp[aria-pressed=true] { background:#3c3c3c; color:var(--ink); }
+.work-row .agent-lamp[aria-pressed=true] .lamp.on { background:var(--ink); }
+.picture-tools { min-height:38px; padding-block:5px; flex-wrap:wrap; justify-content:flex-end; }
+.picture-tools [aria-pressed], .picture-tools .main { white-space:nowrap; }
+.picture-tools button:first-child { margin-right:auto; }
+@media (max-width:980px) {
+  .work-modes { margin-right:0; }
+  .work-row .agent-lamp > span { max-width:9vw; }
+  .picture-tools { padding-inline:6px; gap:4px; }
+  .picture-tools button,.picture-tools select { padding-inline:7px; }
+}
+@media (max-width:805px) {
+  .work-row { height:auto; flex-wrap:wrap; gap:4px 7px; padding:5px 9px 0; }
+  .work-modes { order:4; flex:1 0 100%; height:33px; }
+  .work-modes button { flex:1; }
+  .work-row .agent-lamp > span { max-width:15vw; }
+}
+@media (max-width:565px) {
+  .work-row .scene-name { flex:1 1 43%; order:2; margin:0; }
+  .work-row .agent-lamp, .work-row .scene-score { order:3; }
+}
 .inline { display: flex; align-items: center; gap: 8px; margin-right: 10px; }
 
 /* The dock. Tabs look like the rest of the interface: a white line marks the one in front. */
@@ -215,3 +252,4 @@ dialog .error { color: var(--alarm); } progress { width: 100%; height: 4px; disp
 .frame-foot { grid-row: 3; display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 3px 10px; background: var(--panel); color: var(--quiet); font-variant-numeric: tabular-nums; } .frame-foot span { margin-left: auto; }
 .files-open i.changed { background: var(--brass); } .change-was { color: #9a9a9a; text-decoration: line-through; margin-right: 6px; } .change-now { color: var(--brass) !important; } .same-line { background: #3a3a3a; } .shown-place { background: #303030; } .shown-place-edge { border-left: 2px solid #c8c8c8; } .ask.held { display: flex; align-items: center; gap: 6px; } .ask.held p { margin: 0 auto 0 0; } .ask.held button { margin: 0; } .code-tools select { max-width: 240px; } .code-tools .name { width: 200px; } .code-tools > .hint { margin: 0; }
 .explain pre { margin: 6px 0 0; padding: 8px 10px; background: #1d1d1d; border-radius: 3px; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
+.library canvas[hidden], .variations canvas[hidden] { display:none; }

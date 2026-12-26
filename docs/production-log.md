@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.6 · From home to a first cut** on `codex/studio-start-160` after [#13](https://github.com/ThomasRohde/genesis-studio/pull/13). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**1.7 · The editor** on `codex/film-workspace-170` after [#14](https://github.com/ThomasRohde/genesis-studio/pull/14). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -18,8 +18,9 @@
 | [#11](https://github.com/ThomasRohde/genesis-studio/pull/11) | `a8d9b88` | Verification and storage |
 | [#12](https://github.com/ThomasRohde/genesis-studio/pull/12) | `089ff21` | Review of #11 · 1,541 passed, one opt-in skip |
 | [#13](https://github.com/ThomasRohde/genesis-studio/pull/13) | `abf0fb5` | Film music · 1,552 passed, one opt-in skip |
+| [#14](https://github.com/ThomasRohde/genesis-studio/pull/14) | `e11c16e` | First cut and task review · 1,556 passed, one opt-in skip |
 
-A first visit should get a person to an editable film with or without an agent. Make the starting scene, what the first cut contains and the way back to other films obvious. The last gate is a complete first run and release candidate with the finished production.
+Make it clear which clock, document and history the controls will affect. The last gate is a complete first run and release candidate with the finished production.
 
 ## Flagship sketch
 
@@ -198,6 +199,20 @@ At 1152 × 720 the first page devoted most of the picture to an agent. Suggestio
 Received all 1,440 frames from the cache when exporting the revised working score. The verified 61.5 second film has a new audio stream and identical decoded pictures.
 
 Ten 1920 × 960 checks at 80 samples took 6 to 17 seconds each including command overhead. Compared 128 samples at the cathedral windows, planet and gear teeth. Checked wheel motion in the 896-wide cut by fitting the tracked features of each wheel for 32 successive frames. The wheels moved in opposite directions throughout. Median travel was 0.125 and 0.127 of a tooth per frame against a design rate of 0.133. The final job started with 128 samples, six bounces, 16-bit source pictures and a 24 fps clock. Inspect and listen to the result before acceptance.
+
+## 1.7 · The editor
+
+In a 1040 × 696 window, the top row wrapped Render scene below the menus, even while the film monitor was in front. The scene and film clocks were both on screen. After clicking the Film preview tab at film frame 191, Right advanced the unrelated scene to 1 and left the playhead at 191. The user needs a visible path back from camera work to the same cut. Acceptance requires a correct playhead, unambiguous save and history actions, and a clear way to move from picture to cut to sound on laptop and desktop sizes.
+
+One workspace bar now switches between Picture, Film, Sound and Renders. Current context determines the clock and history. The sequence and mixer share a playhead. Film changes save through production commands and the File menu offers an editable copy. A direct route to the scene score remains in the mixer. Keep the existing movable panels, including layouts saved at a different width.
+
+A hidden Library asked for 34 portraits when opening a cut. All small pictures share a queue with the monitor. In a 1152 × 720 window with shipped posters and another render running, three Perpetual Machine thumbnails all appeared after 25.8 seconds. After deferring offscreen cards, 3.3 seconds. On a cold development page drawing its own posters, 30.1 and 15.5 seconds respectively. These are individual runs, not a budget. Opened Library and scrolled to the last portrait. Only that card was needed.
+
+Exercised the editor at 760, 1152 and 1440 pixels wide. In the monitor Right went from 191 to 192. Shift and Left went back to 182. Starting at 191 again, switching through the mixer, resizing, Renders and Picture and back left the cut at 191. The scene clock advanced separately.
+
+In a clean unpacked Windows build created 96 frames of Calibration. Added a moment, undid it in Edit, restored with Ctrl+Y, undid and restored from the keyboard, opened the file selection and cancelled. Edited the camera at film frame 37. The scene clock showed 00:01:13. Desktop types and the unsigned directory build passed. `pnpm check` passed with 1,560 tests and one opt-in skip. `pnpm quality window` passed in 172 seconds including unsaved edits after a graphics fault, project exchange and both editing clocks. Updated the recovery check to select Open it by name alongside the separate agent task notice.
+
+Next, reuse verified previews after reopening. A five-second edit had a matching 480 × 270 preview marked verified by Renders, yet the editor offered to draw 120 frames.
 
 ## Remaining checks
 

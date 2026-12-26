@@ -60,6 +60,19 @@ export async function checkWindow(): Promise<Report> {
     let s = await until(page, (x) => x.name === 'calibration' && !x.waiting);
     expect('a scene opens from the start page and is drawn', s?.name === 'calibration' && !s.waiting && s.problems.length === 0 && (await page.locator('.welcome').count()) === 0, s);
 
+    // The closed Library once queued every portrait ahead of the film preview.
+    await page.locator('.dv-tab').filter({ hasText: /^Library$/ }).first().click();
+    const shelf = page.locator('.library canvas');
+    await shelf.last().scrollIntoViewIfNeeded();
+    const painted = (el: Element): boolean => {
+      const c = el as HTMLCanvasElement;
+      return c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some((x) => x !== 0);
+    };
+    for (const end = Date.now() + 45_000; Date.now() < end && !await shelf.last().evaluate(painted);) await page.waitForTimeout(250);
+    expect('the Library draws the visible card and leaves the middle of the shelf alone',
+      await shelf.last().evaluate(painted) && !await shelf.nth(Math.floor(await shelf.count() / 2)).evaluate(painted));
+    await page.locator('.dv-tab').filter({ hasText: /^Scene$/ }).first().click();
+
     // An agent works, and the person corrects it.
     expect('an agent sees the scene of the window', (await ask<SceneDocument>('scene.get')).name === 'calibration');
     const worked = await setKey(30);
@@ -172,7 +185,8 @@ export async function checkWindow(): Promise<Report> {
     const own = page.locator('.welcome').getByRole('button', { name: /^Brighter key/ });
     await own.waitFor({ timeout: 20_000 }).catch(() => undefined);
     expect('a new window lists the project on its start page', (await own.count()) === 1);
-    const offer = page.locator('.welcome .notice button');
+    // A separate notice can offer the agent round left by setKey above.
+    const offer = page.locator('.welcome .notice').getByRole('button', { name: 'Open it', exact: true });
     await offer.waitFor({ timeout: 20_000 }).catch(() => undefined);
     await pictureOf(page, '4-again');
     if (expect('  and offers the edits that were not saved', (await offer.count()) === 1, await page.locator('.welcome header').innerText())) {
@@ -185,6 +199,29 @@ export async function checkWindow(): Promise<Report> {
     s = await until(page, (x) => x.name === 'calibration' && !x.waiting);
     expect('another scene opens after a question about the edits', s?.name === 'calibration' && !s.unsaved, s);
     await checkForeign(page, box.dir, await page.evaluate(async () => (await import('/src/scenes.ts' as string) as { findScene(n: string): SceneDocument }).findScene('calibration')), expect, (name) => pictureOf(page, name));
+    // Start from home in a fresh window. Changing tools must not move either of the two clocks.
+    const film = await enter(status.studio), home = film.locator('.welcome');
+    await home.getByLabel('Opening scene').selectOption({ label: 'Calibration' });
+    await home.getByLabel('Film title').fill('Window test');
+    await home.getByRole('button', { name: 'Create film' }).click();
+    const modes = film.getByRole('navigation', { name: 'Workspace' }), playhead = film.getByLabel('Film playhead');
+    await playhead.waitFor();
+    await film.locator('.cut-screen').focus();
+    await film.keyboard.press('Shift+ArrowRight');
+    const go = async (name: string) => modes.getByRole('button', { name, exact: true }).click();
+    await go('Sound');
+    await film.locator('.mixer').waitFor();
+    await film.setViewportSize({ width: 760, height: 680 });
+    await go('Film');
+    await film.locator('.cut-edit').waitFor();
+    expect('the cut keeps its own playhead when leaving the mixer in a resized window',
+      await playhead.inputValue() === '10' && !(await film.locator('.transport').isVisible()));
+    await go('Picture');
+    expect('the scene starts at its own time', await film.locator('.transport time').first().textContent() === '00:00:00');
+    await go('Film');
+    expect('the playhead survives the trip through Picture', await playhead.inputValue() === '10');
+    await film.close();
+
     expect('no view breaks the rules of the page', breaches.size === 0, [...breaches]);
 
     // The browser keeps the layout and the pictures by address.

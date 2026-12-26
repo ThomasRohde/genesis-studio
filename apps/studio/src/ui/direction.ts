@@ -1,6 +1,7 @@
 import { ownerOf } from '@genesis/agent/film-keys';
 import type { ProductionInfo, ProductionView } from '@genesis/agent/production';
 import { toDiagnostics } from '@genesis/sdk';
+import { showFilm } from './editing.ts';
 import { bringing } from './bring-desk.ts';
 import type { Session } from './session.ts';
 import type { ScoreDraft } from './notes.ts';
@@ -21,6 +22,12 @@ export class Direction {
   readonly drafts = new Map<string, ScoreDraft>();
   omitted?: { id: string; titles: string[] };
   film: ProductionView | null = null;
+  packing: string | null = null;
+  pack(open: boolean): void {
+    this.packing = open && this.film ? this.film.id : null;
+    if (open) this.s.views.show('production');
+    this.s.changed();
+  }
   reviewing: { take?: string | undefined; note: boolean; at: number } | null = null;
   review(at: number, take?: string, note = false): void {
     this.reviewing = { take, note, at };
@@ -104,6 +111,7 @@ export class Direction {
       if (!this.films.some((f) => f.id === id)) this.again = true;
       const first = data.scenes.find((c) => c.picture);
       if (first) await this.openScene(first.name);
+      if (this.s.views.layout === 'cut') showFilm(this);
     }));
   }
   open(name: string): void {

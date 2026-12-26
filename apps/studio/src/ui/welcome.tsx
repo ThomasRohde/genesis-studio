@@ -7,6 +7,7 @@ import { toDiagnostics, type SceneDocument } from '@genesis/sdk';
 import { brokenScenes, findScene, isSaved, listScenes, sorted, type SceneListing } from '../scenes.ts';
 import { StartFilm, filmTime, type Opening } from './first-cut.tsx';
 import { direction } from './direction.ts';
+import { showFilm } from './editing.ts';
 import { workOf } from './work.ts';
 import { Ask } from './ask.tsx';
 import { BringButton } from './bring.tsx';
@@ -88,7 +89,7 @@ export function Welcome({ session, leave, onClose, first }: { session: Session; 
       }
       production.film = film;
       if (first && !await s.open(first.name)) s.tell({ text: 'The film needs attention. Check its scenes in Production.', stays: true });
-      filmsView();
+      close(); showFilm(production);
     } catch (e) { setWrong(toDiagnostics(e)[0].message); }
     finally { setBusy(false); }
   })());

@@ -129,7 +129,7 @@ export function Workspace({ session: s, onWindow }: { session: Session; onWindow
       for (const v of counts.keys()) name(v);
       const open = new Set<ViewName>(), shown = new Set<ViewName>();
       for (const p of api.panels) { open.add(p.id as ViewName); if (p.api.isVisible) shown.add(p.id as ViewName); }
-      s.views.report(memory.now, open, shown);
+      s.views.report(memory.now, open, shown, api.activePanel?.id as ViewName | undefined);
     };
     const save = (): void => { clearTimeout(timer); timer = 0; memory.saved[memory.now] = api.toJSON(); localStorage.setItem(KEPT, JSON.stringify(memory)); };
     const changed = (): void => { if (busy) return; report(); clearTimeout(timer); timer = window.setTimeout(save, 400); };

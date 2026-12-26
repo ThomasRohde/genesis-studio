@@ -22,15 +22,16 @@ export class Views {
   open: ReadonlySet<ViewName> = new Set();
   /** On the screen. */
   shown: ReadonlySet<ViewName> = new Set();
+  active: ViewName | undefined;
   layout: LayoutName = 'picture';
   private dock: Dock | null = null;
   private pending: LayoutName | null = null;
-  private waiting: ViewName | null = null;
+  private waiting: ViewName[] = [];
   private readonly changed: () => void;
 
   constructor(changed: () => void) { this.changed = changed; }
   /** Brings a view to the front, and opens it when it is closed. Before the workspace is there, it waits. */
-  show(v: ViewName): void { if (this.dock) this.dock.show(v); else this.waiting = v; }
+  show(v: ViewName): void { if (this.dock) this.dock.show(v); else this.waiting.push(v); }
   /** Opens a view without disturbing the person. `large` means that they made one view fill the window. */
   bring(v: ViewName): 'shown' | 'large' | 'closed' { return !this.dock?.bring ? 'closed' : this.dock.bring(v) ? 'shown' : 'large'; }
   close(v: ViewName): void { this.dock?.close(v); }
@@ -43,14 +44,14 @@ export class Views {
     this.dock = dock;
     if (this.pending) dock.use(this.pending);
     this.pending = null;
-    if (this.waiting) dock.show(this.waiting);
-    this.waiting = null;
+    for (const view of this.waiting) dock.show(view);
+    this.waiting = [];
     return () => { this.dock = null; };
   }
-  report(layout: LayoutName, open: ReadonlySet<ViewName>, shown: ReadonlySet<ViewName>): void {
+  report(layout: LayoutName, open: ReadonlySet<ViewName>, shown: ReadonlySet<ViewName>, active?: ViewName): void {
     const same = (a: ReadonlySet<ViewName>, b: ReadonlySet<ViewName>): boolean => a.size === b.size && [...a].every((x) => b.has(x));
-    if (layout === this.layout && same(open, this.open) && same(shown, this.shown)) return;
-    this.layout = layout; this.open = open; this.shown = shown;
+    if (active === this.active && layout === this.layout && same(open, this.open) && same(shown, this.shown)) return;
+    this.active = active; this.layout = layout; this.open = open; this.shown = shown;
     this.changed();
   }
 }
