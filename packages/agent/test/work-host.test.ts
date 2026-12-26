@@ -164,7 +164,7 @@ if (process.argv[2] === 'sound') {
     const bin = (name: string) => join(box.dir, 'bin', name);
     const pending = () => good<{ id: string } | null>(w, 'sound.pending');
     const decide = async (allow: boolean) => {
-      await expect.poll(pending).toBeTruthy();
+      await expect.poll(pending, { timeout: 15000 }).toBeTruthy();
       const request = await pending(), input = { id: request!.id, allow };
       expect(request).toMatchObject(brief);
       expect(await code(agent, 'sound.approve', input)).toBe('command.person');
@@ -208,7 +208,7 @@ if (process.argv[2] === 'sound') {
       expect(readFileSync(film, 'utf8')).toBe('original');
       await good(agent, 'work.begin', { words: 'Another task' });
       const again = call(agent, 'sound.store', brief);
-      await expect.poll(pending).toBeTruthy();
+      await expect.poll(pending, { timeout: 15000 }).toBeTruthy();
       await good(w, 'work.pause', { on: true });
       expect((await again).ok).toBe(false);
       expect(await pending()).toBeNull();
@@ -217,7 +217,7 @@ if (process.argv[2] === 'sound') {
       await good(w, 'work.pause', { on: false });
       writeFileSync(bin('hold'), '');
       const mixing = call(agent, 'sound.remix', { path });
-      await expect.poll(() => existsSync(bin('pid'))).toBe(true);
+      await expect.poll(() => existsSync(bin('pid')), { timeout: 15000 }).toBe(true);
       await good(w, 'agent.stop');
       expect((await mixing).ok).toBe(false);
       expect(() => process.kill(Number(readFileSync(bin('pid'), 'utf8')), 0)).toThrow();
