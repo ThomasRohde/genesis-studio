@@ -34,10 +34,17 @@ describe('the surface as a function', () => {
     let along = 0, against = 0; for (let i = 0; i < 900; i++) { const x = i * 211, z = (i % 30) * 700, h = s.height(x, z, 1.1, 700); along += (h - s.height(x - 0.9 * v, z, 1, 700)) ** 2; against += (h - s.height(x + 0.9 * v, z, 1, 700)) ** 2; }
     expect(along).toBeLessThan(0.5 * against);
   });
+  // Skewness of the slope along the way of the waves. It is negative where the water is steeper in front of a crest than behind it.
+  const skew = (q: Partial<SeaOptions>, seed: number): number => {
+    const s = createSea({ ...usual, direction: 0, waveLength: 8500, chop: 0.68, seed, ...q }); let a = 0, b = 0, n = 0;
+    for (let j = 0; j < 20; j++) for (let i = 0; i < 1000; i++) { const x = i * 90, z = j * 14450, d = (s.height(x + 30, z, 1, 2500) - s.height(x - 30, z, 1, 2500)) / 60; a += d ** 3; b += d * d; n++; }
+    return a / n / (b / n) ** 1.5;
+  };
+  it.each([1, 2, 3])('has crests that lean forward in a storm, and only there, with seed %i', (seed) => { expect(skew({ waveHeight: 900 }, seed)).toBeLessThan(-0.3); expect(Math.abs(skew({ waveHeight: 300 }, seed))).toBeLessThan(0.12); });
 });
 
 describe('surroundings.sea', () => {
-  it.each([['the standard values', {}], ...Object.entries(sea.examples ?? {})])('%s cooks into finite numbers and stays inside its box', async (_, params) => {
+  it.each([['the standard values', {}], ['a wild storm', { waveHeight: 900, waveLength: 8500, chop: 0.68, ripples: 0.95, foam: 0.62 }], ...Object.entries(sea.examples ?? {})])('%s cooks into finite numbers and stays inside its box', async (_, params) => {
     const s = await cook(params as Values), shape = s.instances[0].shape as TracedShape; for (const x of [...shape.a!, ...shape.b!, ...shape.min, ...shape.max]) expect(Number.isFinite(x)).toBe(true);
     expect(shape.program.wgsl).not.toMatch(/NaN|undefined|Infinity/); expect(shape.storage).toHaveLength(0);
     const q = { ...usual, ...(params as Partial<SeaOptions>) }, { top, low } = spread(q); expect(top).toBeLessThan(shape.max[1]); expect(low).toBeGreaterThan(shape.min[1]);
