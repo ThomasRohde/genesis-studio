@@ -54,7 +54,7 @@ function Turn({ room, v, part }: { room: Room; v: NetworkValue; part: string }):
 }
 
 // -------------------------------------------------------------------- network
-const MAIN: Partial<Record<string, string>> = { strike: 'hardness', roll: 'grain', melody: 'stride', bar: 'ring', room: 'amount', mix: 'level' };
+const MAIN: Partial<Record<string, string>> = { strike: 'hardness', roll: 'grain', melody: 'stride', phrase: 'tempo', bar: 'ring', room: 'amount', mix: 'level' };
 /** The value that a box shows: the selected one, then one that changed, then the usual one. */
 function mainOf(r: Room, b: NetworkBox): NetworkValue | null {
   return b.values.find((v) => v.id === r.picked) ?? b.values.find((v) => v.id === r.view?.part) ?? b.values.find((v) => r.was(v.id) !== null) ?? b.values.find((v) => v.name === MAIN[b.family]) ?? null;
@@ -100,6 +100,7 @@ export function Network({ session }: Props): JSX.Element {
   </div>;
 }
 function Empty({ s }: { s: Session }): JSX.Element {
+  const [instrument, choose] = useState('felt');
   const [scores, set] = useState<string[]>([]), [from, pick] = useState(''), [busy, wait] = useState(false), [error, say] = useState('');
   const project = s.project;
   useEffect(() => {
@@ -114,13 +115,30 @@ function Empty({ s }: { s: Session }): JSX.Element {
     catch (e) { say(e instanceof Error ? e.message : 'The score could not be copied.'); }
     finally { wait(false); }
   };
+  const compose = async (): Promise<void> => {
+    if (!project) return;
+    wait(true); say('');
+    try {
+      await s.call('sound.compose', { scene: project.name, instrument, why: 'Start a score' });
+      if (s.project?.name === project.name) s.reveal({ file: `scenes/sound/${project.name}/index.ts`, line: 3, by: 'person' });
+    }
+    catch (e) { say(e instanceof Error ? e.message : 'The score could not be started.'); }
+    finally { wait(false); }
+  };
   return <div class="sound-empty"><h3>{s.document.title} has no sound yet</h3>
+    {project ? <>
+      <p>Start with a short theme. You can shape its tone and tempo here and change the notes in the score.</p>
+      <select aria-label="Instrument" value={instrument} onChange={(e) => choose(e.currentTarget.value)}>
+        <option value="felt">Felt piano</option><option value="glass">Glass bells</option><option value="organ">Organ</option><option value="bowed">Bowed strings</option>
+      </select> <button disabled={busy || s.unsaved} onClick={() => void compose()}>Start score</button>
+    </> : <p>Save this scene or add it to a film to start its score.</p>}
+    {project && s.unsaved && <p>Save your changes first.</p>}{error && <p role="alert">{error}</p>}
     {project && scores.length > 0 && <>
       <p>For a copy made in an earlier version, choose the original score. Studio checks the saved scene and gives it an independent copy.</p>
       <select aria-label="Original score" value={from} disabled={busy} onChange={(e) => pick(e.currentTarget.value)}>
         <option value="">Choose a score</option>{scores.map((name) => <option key={name}>{name}</option>)}
       </select> <button disabled={!from || busy || s.unsaved} onClick={() => void copy()}>{busy ? 'Checking…' : 'Copy score'}</button>
-      {s.unsaved && <p>Save your changes first.</p>}{error && <p role="alert">{error}</p>}
+
     </>}
     <p>A procedural score follows events in the scene, such as a gear turning or a ball hitting a surface.</p>
     <p>Sound code belongs in <code>scenes/sound/{s.document.name}/index.ts</code>.</p>

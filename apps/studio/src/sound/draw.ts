@@ -12,6 +12,11 @@ export function graphOfPart(p: AnyPart, values: Readonly<Record<string, number>>
     case 'strike': { const long = contactTime(values['hardness']) / 0.0025; return line((u) => (u > 0.04 && u < 0.04 + long * 0.94 ? Math.sin((Math.PI * (u - 0.04)) / (long * 0.94)) : 0) * (0.35 + 0.65 * Math.sqrt(values['level']))); }
     // The surface that the part runs over.
     case 'roll': { const n = clamp(1.6 / values['grain'], 3, 40); return line((u) => 0.5 + (0.12 + 0.3 * Math.sqrt(values['level'])) * (Math.sin(u * n * 6.283) + 0.6 * Math.sin(u * n * 10.3 + 1.7) + 0.3 * Math.sin(u * n * 17.1 + 4)) / 1.4, 160); }
+    case 'phrase': {
+      const beats = Math.max(1, ...p.notes.map((n) => n.beat + n.beats)), w = GRAPH.w / beats;
+      const pitches = p.notes.map((n) => n.pitch), low = Math.min(...pitches), range = Math.max(12, Math.max(...pitches) - low);
+      return p.notes.map((n) => `M${f(n.beat * w)} ${f(GRAPH.h - 4 - (n.pitch - low) * (GRAPH.h - 8) / range)}h${f(n.beats * w)}`).join('');
+    }
     // The first notes as steps of the scale.
     case 'melody': {
       const every = values['every'], n = Math.max(2, Math.ceil(36 / every)), top = Math.max(1, ...p.scale), low = Math.min(...p.scale);

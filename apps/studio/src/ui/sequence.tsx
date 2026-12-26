@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useEffect, useRef, useReducer, useState } from 'preact/hooks';
 import { timecode, type CutEdit, type Placed } from '@genesis/agent/sequence';
 import type { SceneCard } from '@genesis/agent/production';
+import { SoundRows, stackLanes } from './sound-rows.tsx';
 import { cutting, thumbnail, type Cutting } from './cut.ts';
 import { Dialog, NumberField, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
@@ -18,23 +19,33 @@ function Still({ c, scene, shot, at, large }: { c: Cutting; scene: SceneCard; sh
   const [a, b] = c.film.scenes[0].aspect ?? [16, 9], longest = large ? 704 : 192;
   const w = Math.max(16, 2 * Math.round(longest * a / Math.max(a, b) / 2));
   const h = Math.max(16, 2 * Math.round(longest * b / Math.max(a, b) / 2));
+  // During an audition finish one guide frame before requesting the latest one. A debounce
+  // on every tick would cancel every frame until the music stopped.
+  const instant = large && c.ears.active ? undefined : at;
+  const latest = useRef(at); latest.current = at;
   useEffect(() => {
-    let live = true;
+    let live = true, handle = 0, last = -1;
     const surface = canvas.current!;
-    show('drawing'); surface.getContext('2d')?.clearRect(0, 0, w, h);
+    if (instant !== undefined || !large) {
+      show('drawing'); surface.getContext('2d')?.clearRect(0, 0, w, h);
+    }
     const start = () => {
-      const o = thumbnail(c.s, scene, shot, at, w, h, () => live);
-      void o.then((pixels) => {
-        if (live) { show('done'); surface.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), w, h), 0, 0); }
+      if (!live) return;
+      const t = latest.current;
+      if (t === last) { handle = window.setTimeout(start, 90); return; }
+      last = t;
+      void thumbnail(c.s, scene, shot, t, w, h, () => live).then((pixels) => {
+        if (!live) return;
+        show('done'); surface.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), w, h), 0, 0);
+        if (instant === undefined) handle = window.setTimeout(start, 70);
       }, () => { if (live) show('failed'); });
     };
-    let handle = 0;
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) { observer.disconnect(); handle = window.setTimeout(start, large ? 95 : 15); }
+      if (entry.isIntersecting) { observer.disconnect(); handle = window.setTimeout(start, instant === undefined ? 0 : large ? 95 : 15); }
     });
     observer.observe(surface);
     return () => { live = false; clearTimeout(handle); observer.disconnect(); };
-  }, [c, scene.picture, shot, at, w, h]);
+  }, [c, scene.picture, shot, instant, w, h]);
   return <><canvas class={stage === 'drawing' ? 'cut-loading' : ''} ref={canvas} width={w} height={h} role="img" aria-label={scene.title + ' · ' + shot} />{stage === 'failed' && <small>Preview unavailable</small>}{large && stage === 'drawing' && <small role="status">Drawing this frame…</small>}</>;
 }
 
@@ -95,7 +106,7 @@ export function Monitor({ session }: Props): JSX.Element {
     if (!video || !url || !visible) { if (!visible && c.video) c.pause(); return; }
     c.video = video;
     let id = 0;
-    const tick = () => { if (!video.paused) c.clock(video.currentTime); id = requestAnimationFrame(tick); };
+    const tick = () => { if (!video.paused && !c.ears.active) c.clock(video.currentTime); id = requestAnimationFrame(tick); };
     tick();
     const start = () => {
       if (!c.live) return;
@@ -109,10 +120,10 @@ export function Monitor({ session }: Props): JSX.Element {
   const { frame, clip } = here, f = c.film, scene = f.scenes.find((s) => s.id === clip.scene);
   return <div class="cut-screen" tabIndex={0} onKeyDown={(e) => keys(c, e)}>
     <div class="cut-picture">{url ? <video key={url} ref={v} src={url} playsinline onClick={() => c.toggle()}
-      onPlay={() => { c.playing = true; c.tick(); }} onPause={() => { c.playing = false; c.tick(); }}
-      onEnded={() => c.seek(f.timing.total - 1, false)} onError={() => { c.error = 'This preview cannot be opened. Check Renders.'; c.tick(); }} />
+      onPlay={() => { c.playing = !c.ears.active; c.tick(); }} onPause={() => { c.playing = false; c.tick(); }}
+      onEnded={() => { if (!c.ears.active) c.seek(f.timing.total - 1, false); }} onError={() => { c.error = 'This preview cannot be opened. Check Renders.'; c.tick(); }} />
       : scene && <Still c={c} scene={scene} shot={clip.shot} at={frame / f.fps} large />}</div>
-    <div class="cut-foot"><time>{timecode(c.frame, f.fps)}</time><span>{url ? 'Film preview' : 'Source frame'} · {scene?.title} · {timecode(frame, f.fps)}</span>
+    <div class="cut-foot"><time>{timecode(c.frame, f.fps)}</time><span>{url ? 'Film preview' : c.ears.active ? 'Shot guide' : 'Source frame'} · {scene?.title} · {timecode(frame, f.fps)}</span>
       {url ? <button onClick={() => void v.current?.requestFullscreen()}>Full screen</button> : <button onClick={() => c.camera(clip)}>Edit camera</button>}</div>
   </div>;
 }
@@ -139,6 +150,7 @@ export function Sequence({ session }: Props): JSX.Element {
   return <div class="cut-editor" aria-label="Sequence editor" tabIndex={0} onKeyDown={(e) => keys(c, e)}>
     <div class="cut-tools">
       <button onClick={showShots}>+ Shots</button>{history}
+      <button onClick={() => c.ears.open()} aria-pressed={s.views.shown.has('mixer')} title="Edit the soundtrack at the film playhead">Soundtrack</button>
       <button class="main" onClick={() => c.toggle()} disabled={!c.preview && (blocked || c.busy)}>{c.playing ? 'Pause film' : c.preview ? 'Play film' : 'Make preview'}</button>
       <button title="Previous frame" aria-label="Previous film frame" onClick={() => c.seek(frame - 1)}>−1</button>
       <button title="Next frame" aria-label="Next film frame" onClick={() => c.seek(frame + 1)}>+1</button>
@@ -159,7 +171,11 @@ export function Sequence({ session }: Props): JSX.Element {
     {f.sequence.moments.filter((m) => m.frame >= total).map((m) => <p key={m.frame} class="cut-outside">{m.title} is past the end of the cut.
       <button disabled={c.blocked} onClick={() => void c.change([{ op: 'unmark', frame: m.frame }])}>Remove moment</button></p>)}
     <Rail c={c} zoom={zoom} />
-    <Trim key={selected.id} c={c} clip={selected} index={clips.indexOf(selected)} />
+    {s.views.shown.has('mixer') ? <div class="cut-tools cut-mix-hint">
+      <button onClick={() => s.views.show(window.innerWidth < 900 ? 'monitor' : 'agent')}>Edit picture</button>
+      {c.ears.active && <button onClick={() => c.ears.pause()}>Pause mix</button>}
+      <span>{f.lanes.length ? 'Select a sound to edit it. Drag a separate track to move it.' : 'Add a track in the Mixer.'}</span>
+    </div> : <Trim key={selected.id} c={c} clip={selected} index={clips.indexOf(selected)} />}
     {ask && <Details c={c} kind={ask} close={() => setAsk(null)} />}
   </div>;
 }
@@ -204,8 +220,9 @@ function Rail({ c, zoom }: { c: Cutting; zoom: number }): JSX.Element {
       if (from >= 0 && frames >= 1) void c.change([{ op: 'update', clip: clip.id, from, frames }], clip.id);
     };
   };
+  const mixing = c.s.views.shown.has('mixer'), rows = mixing ? stackLanes(c.film.lanes) : [];
   return <div ref={box} class="cut-scroll">
-    <div ref={line} class="cut-line" style={{ width: pct(total * zoom) }} onDragOver={(e) => {
+    <div ref={line} class={mixing ? 'cut-line with-mix' : 'cut-line'} style={{ width: pct(total * zoom), ...(mixing ? { height: `${63 + 26 * rows.length}px` } : {}) }} onDragOver={(e) => {
       if (e.dataTransfer?.types.some((x) => x.startsWith('application/genesis-'))) e.preventDefault();
     }} onDrop={drop}>
       <div class="cut-ruler">{Array.from({ length: Math.min(512, Math.ceil(total / step)) }, (_, i) =>
@@ -232,6 +249,7 @@ function Rail({ c, zoom }: { c: Cutting; zoom: number }): JSX.Element {
             <i class="trim-end" title="Trim the end" onPointerDown={(e) => drag(e, x, false)} /></>}
         </div>;
       })}
+      {mixing && <SoundRows rows={rows} c={c} />}
       <i class="cut-head" style={{ left: pct(c.frame) }} />
     </div>
   </div>;
@@ -264,12 +282,12 @@ function Trim({ c, clip: x, index }: { c: Cutting; clip: Placed; index: number }
 
 function Details({ c, kind, close }: { c: Cutting; kind: 'mark' | 'finish'; close: () => void }): JSX.Element {
   const f = c.film, [{ frame, base }] = useState({ frame: c.frame, base: f.base }), now = f.sequence.moments.find((m) => m.frame === frame);
-  const [label, set] = useState(now?.title ?? ''), [width, size] = useState(1280), [mode, look] = useState('preview'), [samples, count] = useState(48);
+  const [label, set] = useState(now?.title ?? ''), [width, size] = useState(1280), [mode, look] = useState('preview'), [samples, count] = useState(48), [sound, include] = useState(true);
   const save = (e: Event) => {
     e.preventDefault();
     if (base !== f.base || c.blocked) return;
     if (kind === 'mark') void c.change([{ op: 'mark', title: label, frame }]);
-    else void c.make(false, { width, mode, samples });
+    else void c.make(false, { width, mode, samples, sound });
     close();
   };
   return <Dialog title={kind === 'mark' ? 'Name a moment' : 'Export film'} onClose={close}>
@@ -279,7 +297,11 @@ function Details({ c, kind, close }: { c: Cutting; kind: 'mark' | 'finish'; clos
           <label>Picture<select value={mode} onChange={(e) => look(e.currentTarget.value)}><option value="preview">Real-time look</option><option value="final">Path traced</option></select></label>
           <label>Width<select value={width} onChange={(e) => size(+e.currentTarget.value)}>{[640, 960, 1280, 1920, 3840].map((n) => <option key={n} value={n}>{n} pixels</option>)}</select></label>
           {mode === 'final' && <label>Samples per pixel<NumberField label="Samples per pixel" value={samples} min={1} max={65536} int onChange={count} /></label>}
-          <p>Picture only. The new film appears in Renders. Finished frames stay available for later cuts.</p></>}
+          {f.lanes.some((x) => !x.mute && x.at < f.timing.total) ? <>
+            <label><input type="checkbox" checked={sound} onChange={(e) => include(e.currentTarget.checked)} /> Include soundtrack</label>
+            {sound && f.lanes.some((x) => !x.mute && x.at < f.timing.total && 'take' in x.source) && <p>The film will show that it uses a recording.</p>}
+          </> : <p>This cut is silent.</p>}
+          <p>The new film appears in Renders. Finished frames stay available for later cuts.</p></>}
       {base !== f.base && <p role="alert">This cut changed. Check it before continuing.</p>}
       <p class="actions"><button type="submit" class="main" disabled={c.blocked || base !== f.base || (kind === 'mark' && !label.trim())}>{kind === 'mark' ? 'Save moment' : 'Render film'}</button>
         {kind === 'mark' && now && <button type="button" disabled={c.blocked || base !== f.base} onClick={() => { void c.change([{ op: 'unmark', frame }]); close(); }}>Remove moment</button>}</p>

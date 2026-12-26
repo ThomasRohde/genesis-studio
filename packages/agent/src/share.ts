@@ -1,3 +1,4 @@
+import { keyFor, recordingsOf, type LooseAudio } from './mix-assets.ts';
 import { DEVICE, HIDDEN, isShallow, scene } from './scene-data.ts';
 import { archive, neededGenerators, usedModels, type Archive, type FrozenScene, type TakeInfo } from './production.ts';
 import type { Productions } from './productions.ts';
@@ -23,10 +24,12 @@ export interface Code {
   /** Why the studio will not run it: what in it leads out of a picture. */
   readonly notes: readonly string[];
 }
-interface Package { readonly film?: Archive; readonly scores?: readonly Code[]; readonly size: number; readonly document: SceneDocument; readonly models: readonly { readonly id: string; readonly bytes: Uint8Array<ArrayBuffer> }[]; readonly code: readonly Code[] }
+export interface SoundOffer { id: string; title: string; kind: string; bytes: number }
+interface AudioFile extends LooseAudio { bytes: Buffer }
+interface Package { readonly audio: AudioFile[]; readonly film?: Archive; readonly scores?: readonly Code[]; readonly size: number; readonly document: SceneDocument; readonly models: readonly { readonly id: string; readonly bytes: Uint8Array<ArrayBuffer> }[]; readonly code: readonly Code[] }
 /** What is left of a scene in this studio, and the parts that it cannot make. Null when nothing can be shown. */
 export interface Known { readonly document: SceneDocument | null; readonly left: readonly string[] }
-export interface Offer { readonly production?: { scenes: number; takes: number; scores: number; brief: string; notes: TakeInfo[] }; readonly id: string; readonly title: string; readonly models: number; readonly code: readonly Code[]; readonly without: readonly string[]; readonly opens: boolean }
+export interface Offer { readonly recordings?: SoundOffer[]; readonly production?: { scenes: number; takes: number; scores: number; brief: string; notes: TakeInfo[] }; readonly id: string; readonly title: string; readonly models: number; readonly code: readonly Code[]; readonly without: readonly string[]; readonly opens: boolean }
 export interface Taken { readonly production?: string; readonly name: string; readonly title: string; readonly left: readonly string[] }
 export interface Studio {
   /** Folder of the generators that people and agents made. */
@@ -107,7 +110,13 @@ export class Share {
     }
     if (models.size > MOST.models || code.size > MOST.code) throw fail('share.size', 'One production file can carry up to 32 models and 32 generator files.');
     scoresOf(data);
-    const files = [{ name: FILM, bytes: text }, ...[...models].map(([m, bytes]) => ({ name: `models/${m}.model`, bytes })),
+    let used = text.length;
+    const audio = [...recordingsOf(data)].map(([key, { ref }]) => {
+      const bytes = this.films!.audio(ref);
+      Share.roomFor(used += bytes.length);
+      return { name: `audio/${key}.wav`, bytes };
+    });
+    const files = [{ name: FILM, bytes: text }, ...audio, ...[...models].map(([m, bytes]) => ({ name: `models/${m}.model`, bytes })),
       ...[...code].map(([path, source]) => ({ name: `code/${posix.basename(path)}`, bytes: utf8.encode(source) }))];
     Share.roomFor(files.reduce((n, f) => n + f.bytes.length, 32 << 10));
     return packFiles(files);
@@ -131,7 +140,8 @@ export class Share {
     while (this.waiting.size > 1 && (this.waiting.size > MOST.waiting || [...this.waiting.values()].reduce((n, w) => n + w.given.size, 0) > MOST.memory)) this.waiting.delete([...this.waiting].find(([, w]) => !w.busy)?.[0] ?? this.waiting.keys().next().value!);
     if (given.film) {
       const scores = given.scores ?? [], code = [...given.code, ...scores];
-      return { id, title: given.film.current.cut.title, models: given.models.length, code, without: [], opens: code.length === 0,
+      const recordings = given.audio.map(({ ref, title, bytes }) => ({ id: keyFor(ref), title, bytes: bytes.length, kind: ref.kind }));
+      return { id, ...(recordings.length ? { recordings } : {}), title: given.film.current.cut.title, models: given.models.length, code, without: [], opens: code.length === 0,
         production: { scenes: given.film.current.sources.length, takes: given.film.takes.length, scores: scores.length, brief: given.film.current.cut.brief, notes: given.film.takes.map((t) => t.info) } };
     }
     return { id, title: given.document.title, models: given.models.length, code: given.code, without: known.left, opens: known.document !== null };
@@ -139,13 +149,15 @@ export class Share {
   refuse(id: string): void { if (!this.waiting.get(id)?.busy) this.waiting.delete(id); }
 
   /** Takes exactly what `offer` showed. With `code` its programs become part of the studio. */
-  async accept(id: string, code: boolean, window: Window): Promise<Taken> {
+  async accept(id: string, code: boolean, window: Window, recordings: string[] = []): Promise<Taken> {
     this.tidy();
     const w = this.waiting.get(id);
     if (!w || w.busy) throw fail('share.gone', w ? 'the studio brings this project in already' : 'the studio does not have this file any more', w ? undefined : 'choose the file again');
     w.busy = true;
     const { document, models, code: files, film } = w.given, written: { path: string; hash: string }[] = [], undo: (() => void)[] = [];
     try {
+      if (recordings.length !== w.given.audio.length || w.given.audio.some((a) => !recordings.includes(keyFor(a.ref))))
+        throw fail('share.recording', 'Decide on each recording before opening this film.');
       if (film && !code && (files.length || w.given.scores?.length)) throw fail('share.code', 'Review the code before opening this film.');
       if (w.given.scores?.some((s) => s.notes.length > 0)) throw fail('share.sound', 'The studio cannot accept this sound code.', 'Read the warnings and ask for a corrected film.');
       if (code) {
@@ -166,6 +178,7 @@ export class Share {
           if (!known.document || known.left.length) throw fail('share.scene', `The scene “${s.document.title}” needs parts this studio could not load.`, 'Check the Library and the version of the studio.');
         }
         for (const m of models) undo.push(this.studio.addModel(m.id, m.bytes));
+        for (const { ref, bytes } of w.given.audio) undo.push(this.films.receive(ref, bytes));
         const installed = this.films.install(film);
         this.waiting.delete(id);
         return { production: installed.id, name: installed.scenes[0].name, title: installed.title, left: [] };
@@ -197,7 +210,7 @@ export class Share {
     }
   }
   private async read(bytes: Uint8Array<ArrayBuffer>): Promise<Package> {
-    const files = unpackFiles(bytes, 1 + MOST.models + MOST.code), utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    const files = unpackFiles(bytes, 1 + MOST.models + MOST.code + 128), utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
     if (!files) throw damaged('its parts do not fit together');
     if (new Set(files.map((f) => f.name)).size !== files.length) throw damaged('a part is there twice');
     const [first, ...rest] = files, textOf = (b: Uint8Array): string => { try { return utf8.decode(b); } catch { throw damaged('a text in it cannot be read'); } };
@@ -209,6 +222,10 @@ export class Share {
       const result = archive.safeParse(json);
       if (!result.success || !this.films) throw damaged('the production format is newer than this studio or one of its scenes or takes is incomplete');
       film = result.data;
+      // A file name from the other computer is never a reference into this Library.
+      for (const { cut } of [film.current, ...film.takes.map((t) => t.state)]) for (const { source } of cut.mix.tracks) {
+        if ('take' in source) source.take = keyFor(source) + '.wav';
+      }
       // The sender cannot assert that any direction came from the receiving person.
       for (const { cut } of [film.current, ...film.takes.map((t) => t.state)]) cut.directionBy = 'imported';
     }
@@ -217,7 +234,16 @@ export class Share {
     const parsed = scene.safeParse(firstScene);
     if (!parsed.success) throw damaged(`its scene is wrong at ${parsed.error.issues[0].path.join('.') || 'the start'}`);
     const models: { id: string; bytes: Uint8Array<ArrayBuffer> }[] = [], texts: CodeFile[] = [];
+    const requested = film ? recordingsOf(film) : new Map<string, LooseAudio>(), audio: AudioFile[] = [];
     for (const f of rest) {
+      const key = /^audio\/((?:sound|import)-[a-f0-9]{64})\.wav$/.exec(f.name)?.[1];
+      if (key) {
+        const take = requested.get(key), bytes = Buffer.from(f.bytes.buffer, f.bytes.byteOffset, f.bytes.byteLength);
+        if (!take || bytes.length > 116_000_000 || bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE' ||
+            createHash('sha256').update(bytes).digest('hex') !== take.ref.hash) throw damaged('a recording is incomplete or changed');
+        requested.delete(key); audio.push({ ...take, bytes });
+        continue;
+      }
       const model = /^models\/([a-z0-9-]{1,80})\.model$/.exec(f.name)?.[1], file = /^code\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*\.ts)$/.exec(f.name)?.[1];
       if (model !== undefined && MODEL_ID.test(model)) {
         const own = f.bytes.slice();
@@ -232,6 +258,7 @@ export class Share {
         if (this.studio.text(path) !== text) texts.push({ path, text });
       } else throw damaged('it holds a part that the studio does not know');
     }
+    if (requested.size) throw damaged('a recording is missing');
     if (models.length > MOST.models || texts.length > MOST.code) throw fail('share.size', `a project may bring ${MOST.models} models and ${MOST.code} files of code`);
     const read = await this.studio.read(texts), code = texts.map((f, i): Code => ({ ...f, generators: read[i].generators, notes: read[i].notes.map((d) => `line ${d.path!.split(':')[1]}: ${d.message}`) }));
     if (film) {
@@ -241,7 +268,7 @@ export class Share {
     const scores = film ? scoresOf(film) : [], checked = scores.length ? await this.studio.read(scores) : [];
     if (checked.length !== scores.length) throw damaged('the sound code could not be checked');
     const sound = scores.map((s, i): Code => ({ path: s.path, text: s.text, generators: [], notes: checked[i].notes.map((n) => n.message) }));
-    return { size: bytes.length, document: parsed.data as unknown as SceneDocument, models, code, ...(film ? { film, scores: sound } : {}) };
+    return { size: bytes.length, audio, document: parsed.data as unknown as SceneDocument, models, code, ...(film ? { film, scores: sound } : {}) };
   }
 }
 

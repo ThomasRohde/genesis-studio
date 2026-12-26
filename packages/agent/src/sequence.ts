@@ -87,7 +87,8 @@ function faults(cut: Sequence, sources: readonly CutSource[], fps: number): Faul
 export function cutProblems(cut: Sequence, sources: readonly CutSource[], fps: number): string[] {
   return faults(cut, sources, fps).map((v) => v.message);
 }
-export function editSequence(original: Sequence, changes: readonly CutEdit[], sources: readonly CutSource[], fps: number, next: () => string): Sequence {
+export interface ClipCopy { source: string; created: string; split?: number }
+export function editSequence(original: Sequence, changes: readonly CutEdit[], sources: readonly CutSource[], fps: number, next: () => string, copies?: ClipCopy[]): Sequence {
   const cut = structuredClone(original), { clips } = cut;
   const find = (id?: string): number => {
     if (!id) return clips.length;
@@ -112,13 +113,19 @@ export function editSequence(original: Sequence, changes: readonly CutEdit[], so
       const i = find(e.clip), c = clips[i];
       if (e.op === 'remove') { clips.splice(i, 1); if (!clips.length) cut.fade = 0; }
       if (e.op === 'move' && e.before !== c.id) { clips.splice(i, 1); clips.splice(find(e.before), 0, c); }
-      if (e.op === 'duplicate') clips.splice(i + 1, 0, { ...c, id: next() });
+      if (e.op === 'duplicate') {
+        const id = next();
+        copies?.push({ source: c.id, created: id });
+        clips.splice(i + 1, 0, { ...c, id });
+      }
       if (e.op === 'update') for (const k of ['shot', 'from', 'frames', 'over', 'hold'] as const) {
         if (e[k] !== undefined) Object.assign(c, { [k]: e[k] });
       }
       if (e.op === 'split') {
         if (e.offset >= c.frames || e.offset <= c.over) problem('Split inside a moving shot, after its transition.');
-        clips.splice(i + 1, 0, { ...c, id: next(), from: c.from + e.offset, frames: c.frames - e.offset, over: 0 });
+        const id = next();
+        copies?.push({ source: c.id, created: id, split: e.offset });
+        clips.splice(i + 1, 0, { ...c, id, from: c.from + e.offset, frames: c.frames - e.offset, over: 0 });
         c.frames = e.offset; c.hold = 0;
       }
     }

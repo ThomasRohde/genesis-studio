@@ -1,3 +1,4 @@
+import { emptyMix, mix, type Lane } from './mix.ts';
 import { emptySequence, sequence, type Timeline } from './sequence.ts';
 import { MODEL_ID } from '@genesis/geometry/model';
 import * as z from 'zod';
@@ -18,7 +19,7 @@ const unique = (items: { id: string }[]): boolean => new Set(items.map((x) => x.
 const link = z.strictObject({ id: sceneId, origin: z.string().max(200).regex(/^[a-z0-9-]+$/), scored: z.boolean() });
 export const filmCut = z.strictObject({
   title: titleOf, brief: noteOf, directionBy: z.enum(['person', 'agent', 'imported']).default('imported'), fps: z.number().int().min(1).max(120),
-  sequence: sequence.default(emptySequence),
+  sequence: sequence.default(emptySequence), mix: mix.default(emptyMix),
   scenes: z.array(link).min(1).max(128).refine(unique),
 });
 export type FilmCut = z.infer<typeof filmCut>;
@@ -64,10 +65,18 @@ export interface SceneCard extends SceneLink {
 }
 export interface ProductionInfo { id: string; title: string; at: number; count: number; takes: number; problem?: string }
 export interface ProductionView extends Omit<FilmCut, 'scenes'> {
-  timing: Timeline;
+  timing: Timeline; lanes: Lane[];
   id: string; base: string; scenes: SceneCard[]; takes: TakeInfo[]; problems: string[];
   undo?: string; redo?: string; skipped?: string[];
 }
+/* Both the lens and the listener follow this camera for the entire source range. */
+export function inShot(d: SceneDocument, id?: string): SceneDocument {
+  if (!id) return d;
+  const shot = d.shots.find((s) => s.id === id);
+  if (!shot) throw filmError('camera', 'Choose a shot from this scene.');
+  return { ...d, shots: [{ id, camera: shot.camera, start: 0, end: d.duration }] };
+}
+
 export function usedModels(d: SceneDocument): string[] {
   return [...new Set(d.nodes.flatMap((n) => Object.values(n.params ?? {}).filter((v): v is string => typeof v === 'string' && MODEL_ID.test(v))))].sort();
 }

@@ -24,7 +24,14 @@ interface Swells { readonly with?: string }
 export interface Strike extends Part<'strike'>, Swells { /** Streams of the scene as `node.stream`, such as `train.ring`. */ readonly on: readonly string[]; readonly body: Body; readonly play?: (e: Heard, v: ValuesOf<'strike'>) => Played }
 export interface Roll extends Part<'roll'>, Swells { readonly on: readonly string[]; readonly body: Body }
 export interface Melody extends Part<'melody'>, Swells { readonly on: readonly string[]; readonly body: Body; /** Semitones above the pitch of the body. */ readonly scale: readonly number[]; readonly play?: (e: Heard, v: ValuesOf<'melody'>) => Played }
-export type Sound = Strike | Roll | Melody;
+export type Instrument = 'felt' | 'organ' | 'glass' | 'bowed';
+/** Beat zero is the first sample. Pitch is a MIDI note number, with fractional semitones allowed. */
+export interface Note { beat: number; beats: number; pitch: number; level?: number; pan?: number }
+export interface Phrase extends Part<'phrase'>, Swells {
+  readonly instrument: Instrument; readonly notes: readonly Note[];
+  readonly on: readonly string[]; readonly body?: never;
+}
+export type Sound = Strike | Roll | Melody | Phrase;
 export interface Soundtrack { readonly scene: string; readonly title: string; readonly sounds: readonly Sound[]; readonly room: Room; readonly mix: Mix }
 
 const bad = (path: string, message: string, hint?: string): GenesisError => new GenesisError({ severity: 'error', code: 'sound.value', message, path, ...(hint ? { hint } : {}) });
@@ -43,6 +50,16 @@ export const defineBody = (b: Omit<Body, 'family'>): Body => checked<'bar', Body
 export const defineStrike = (s: Omit<Strike, 'family'>): Strike => checked<'strike', Strike>('strike', s);
 export const defineRoll = (s: Omit<Roll, 'family'>): Roll => checked<'roll', Roll>('roll', s);
 export const defineMelody = (s: Omit<Melody, 'family'>): Melody => checked<'melody', Melody>('melody', s);
+export function definePhrase(s: Omit<Phrase, 'family' | 'on'>): Phrase {
+  if (!['felt', 'organ', 'glass', 'bowed'].includes(s.instrument) || !Array.isArray(s.notes) || s.notes.length > 8192)
+    throw bad(s.id, 'Choose an instrument and up to 8192 notes.');
+  for (const [i, n] of s.notes.entries()) {
+    const { beat, beats, pitch, level = 1, pan = 0 } = n;
+    if (![beat, beats, pitch, level, pan].every(Number.isFinite) || beat < 0 || beats <= 0 || beats > 1024 ||
+        pitch < 0 || pitch > 127 || level < 0 || level > 1 || Math.abs(pan) > 1) throw bad(s.id, `Check the time, pitch and level of note ${i + 1}.`);
+  }
+  return checked<'phrase', Phrase>('phrase', { ...s, on: [] });
+}
 export const defineRoom = (r: Omit<Room, 'family'>): Room => checked<'room', Room>('room', r);
 export const defineMix = (m: Omit<Mix, 'family'>): Mix => checked<'mix', Mix>('mix', m);
 export function defineSoundtrack(s: Soundtrack): Soundtrack {
@@ -55,6 +72,6 @@ export function defineSoundtrack(s: Soundtrack): Soundtrack {
 }
 export type AnyPart = Sound | Body | Room | Mix;
 /** Sounds first, then their bodies, the room and the mix. */
-export const partsOf = (s: Soundtrack): AnyPart[] => [...s.sounds, ...new Set(s.sounds.map((x) => x.body)), s.room, s.mix];
+export const partsOf = (s: Soundtrack): AnyPart[] => [...s.sounds, ...new Set(s.sounds.flatMap((x) => x.body ? [x.body] : [])), s.room, s.mix];
 /** Names of the define functions, for tools that look for values in source text. */
-export const DEFINERS: Readonly<Record<string, Family>> = { defineBody: 'bar', defineStrike: 'strike', defineRoll: 'roll', defineMelody: 'melody', defineRoom: 'room', defineMix: 'mix' };
+export const DEFINERS: Readonly<Record<string, Family>> = { definePhrase: 'phrase', defineBody: 'bar', defineStrike: 'strike', defineRoll: 'roll', defineMelody: 'melody', defineRoom: 'room', defineMix: 'mix' };

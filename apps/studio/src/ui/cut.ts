@@ -1,3 +1,4 @@
+import { Listening } from './listening.ts';
 import { currentAt, type CutEdit, type Placed } from '@genesis/agent/sequence';
 import type { ProductionView, SceneCard } from '@genesis/agent/production';
 import type { SceneDocument } from '@genesis/sdk';
@@ -16,7 +17,7 @@ export function cutting(s: Session): Cutting {
   const d = direction(s);
   let c = desks.get(s);
   if (!c || d.film && c.id !== d.film.id) {
-    c?.pause();
+    c?.pause(); c?.ears.cancel();
     c = new Cutting(d); desks.set(s, c);
   }
   return c;
@@ -25,6 +26,7 @@ export function cutting(s: Session): Cutting {
 export class Cutting {
   readonly d: Direction;
   readonly id: string;
+  readonly ears: Listening;
   private now = 0;
   video: HTMLVideoElement | null = null;
   private file?: { base: string; url: string; path: string };
@@ -36,7 +38,7 @@ export class Cutting {
   error = '';
   playing = false;
   playWhenReady = false;
-  constructor(d: Direction) { this.d = d; this.id = d.film?.id ?? ''; }
+  constructor(d: Direction) { this.d = d; this.ears = new Listening(this); this.id = d.film?.id ?? ''; }
   get s() { return this.d.s; }
   get film(): ProductionView { return this.d.film!; }
   get live(): boolean { return !!this.id && this.id === this.d.film?.id; }
@@ -52,7 +54,7 @@ export class Cutting {
     const frame = Math.floor(t * this.film.fps + 1e-5);
     if (frame !== this.now) { this.now = frame; this.tick(); }
   }
-  pause(): void { this.playWhenReady = false; this.video?.pause(); this.playing = false; }
+  pause(): void { this.ears.pause(); this.playWhenReady = false; this.video?.pause(); this.playing = false; }
   seek(n: number, monitor = true): void {
     if (!this.live) return;
     this.pause(); this.now = Math.min(this.film.timing.total - 1, Math.max(0, Math.round(n)));
@@ -83,6 +85,7 @@ export class Cutting {
     this.tick();
   }
   toggle(): void {
+    this.ears.pause();
     if (!this.current) return;
     if (this.playing) { this.pause(); this.tick(); return; }
     if (!this.preview) { void this.make(true); return; }

@@ -1,7 +1,9 @@
-import { emptySequence, editSequence, cutProblems, timeline, type CutEdit } from './sequence.ts';
+import { arrange, changeMix, emptyMix, followCut, type MixEdit, type Recording } from './mix.ts';
+import { captureAudio, fetchAudio, receiveAudio } from './mix-assets.ts';
+import { emptySequence, editSequence, cutProblems, timeline, type CutEdit, type ClipCopy } from './sequence.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { toDiagnostics, type SceneDocument } from '@genesis/sdk';
 import { hashOf } from './source.ts';
 import { removeFolder } from './remove.ts';
@@ -86,6 +88,28 @@ export class Productions {
     return [b.current, ...b.past.map((x) => x.cut), ...b.future.map((x) => x.cut)]
       .some((cut) => cut.scenes.some((link) => locator(id, link.id) === name));
   }
+  /** Scores, like scene code, belong to the scene across cut edits. A named take has its own files. */
+  setScored(name: string, present: boolean): void {
+    const id = ownerOf(name);
+    if (!id) return;
+    const b = this.book(id);
+    let changed = false;
+    for (const cut of [b.current, ...b.past.map((x) => x.cut), ...b.future.map((x) => x.cut)]) {
+      const link = cut.scenes.find((s) => locator(id, s.id) === name);
+      if (link && link.scored !== present) { link.scored = present; changed = true; }
+    }
+    if (changed) { b.serial++; publish(this.path(id), b); }
+  }
+  scoreNeeded(name: string): boolean {
+    const id = ownerOf(name);
+    if (!id) return false;
+    const b = this.book(id);
+    return [b.current, ...b.past.map((x) => x.cut), ...b.future.map((x) => x.cut)].some((cut) => {
+      const scene = cut.scenes.find((s) => locator(id, s.id) === name)?.id;
+      return !!scene && (cut.mix.tracks.some(({ source }) => 'scene' in source && source.scene === scene)
+        || cut.mix.links.some((l) => cut.sequence.clips.some((c) => c.id === l.clip && c.scene === scene)));
+    });
+  }
   private score(name: string): FrozenScene['score'] {
     if (!/^[a-z0-9-]+$/.test(name)) throw fail('name', 'Choose the saved scene first.');
     const sound = join(this.root, 'sound'), dir = join(sound, name);
@@ -125,7 +149,12 @@ export class Productions {
     const { id, current, takes } = b, problems: string[] = [], scenes = current.scenes.map((link) => this.scene(id, link, problems));
     const base = fold([b, scenes.map((s) => [s.picture, s.sound])]);
     problems.push(...cutProblems(current.sequence, scenes, current.fps));
-    return { id, base, timing: timeline(current.sequence), ...current, scenes, takes, problems, undo: b.past.at(-1)?.why, redo: b.future.at(-1)?.why };
+    const timing = timeline(current.sequence), lanes = arrange(current.mix, timing, scenes, current.fps);
+    for (const t of current.mix.tracks) {
+      const { source } = t;
+      if ('scene' in source && !scenes.some((s) => s.id === source.scene && s.score.length)) problems.push(`${t.title} needs its scene score. Restore it or remove the track.`);
+    }
+    return { id, base, timing, lanes, ...current, scenes, takes, problems, undo: b.past.at(-1)?.why, redo: b.future.at(-1)?.why };
   }
   read(id: string, installed?: ReadonlyMap<string, string>): ProductionView {
     const view = this.view(this.book(id));
@@ -175,7 +204,7 @@ export class Productions {
   }
   create(title: string, documents: SceneDocument[], fps?: number, brief = '', person = true): ProductionView {
     const fresh = documents.map((d) => this.fresh(d));
-    const cut: FilmCut = { title, sequence: emptySequence(), directionBy: person ? 'person' : 'agent', fps: fps ?? documents[0]?.fps ?? 24, brief, scenes: fresh.map((s) => s.link) };
+    const cut: FilmCut = { title, sequence: emptySequence(), mix: emptyMix(), directionBy: person ? 'person' : 'agent', fps: fps ?? documents[0]?.fps ?? 24, brief, scenes: fresh.map((s) => s.link) };
     return this.install({ format: 1, current: { cut, sources: fresh.map((s) => s.source) }, takes: [] });
   }
   install(data: Archive): ProductionView {
@@ -247,9 +276,17 @@ export class Productions {
   }
   sequence(id: string, base: string, edits: CutEdit[]): ProductionView {
     const b = this.checked(id, base), { scenes } = this.view(b);
-    const sequence = editSequence(b.current.sequence, edits, scenes, b.current.fps, () => idFor('c'));
-    return this.changed(b, { ...b.current, sequence }, 'Edit the sequence');
+    const copies: ClipCopy[] = [];
+    const sequence = editSequence(b.current.sequence, edits, scenes, b.current.fps, () => idFor('c'), copies);
+    return this.changed(b, { ...b.current, sequence, mix: followCut(b.current.mix, sequence, copies) }, 'Edit the sequence');
   }
+  mix(id: string, base: string, edits: MixEdit[]): ProductionView {
+    const b = this.checked(id, base), { scenes, timing } = this.view(b);
+    const mix = changeMix(b.current.mix, edits, timing, scenes, b.current.fps, () => idFor('a'), (name) => captureAudio(dirname(this.root), name));
+    return this.changed(b, { ...b.current, mix }, 'Edit the soundtrack');
+  }
+  audio(ref: Recording): Buffer { return fetchAudio(dirname(this.root), ref); }
+  receive(ref: Recording, bytes: Buffer): () => void { return receiveAudio(dirname(this.root), ref, bytes); }
   /** Undo an agent step only while it is still the last edit. A person's newer cut wins. */
   receipt(id: string): { id: string; token: string; why: string } {
     const { token, why } = this.book(id).past.at(-1)!;

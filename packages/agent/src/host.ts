@@ -1,3 +1,4 @@
+import { auditionMix, makeMix, soundtrack } from './mix-render.ts';
 import { assemble, prepare, restoreCut, saveCut, validateCut, usedFrames, type Prepared } from './sequence-render.ts';
 import { deliver, type Delivery } from './production-commands.ts';
 import { Productions } from './productions.ts';
@@ -41,6 +42,7 @@ import type { Permission } from './settings-commands.ts';
 import { guidance, needsOf, Questions, Settings } from './settings.ts';
 import type { WindowNews, WindowReport } from './studio-commands.ts';
 import { plain } from './words.ts';
+import { compose, uncompose } from './compose.ts';
 import { FILES, WorkDesk, type Start } from './work.ts';
 import { sameSecret, Windows, type Caller as CallerOf, type WindowState } from './windows.ts';
 
@@ -394,6 +396,12 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
   open: async (w, start) => { await askWindow(await windowOf(w), 'page.restore', start); },
   keep: async (w) => beside((await askWindow(await windowOf(w), 'page.standing', {})) as Start), kept: (id) => kept.start(id),
   changed: () => windows.tell('work', null),
+  revertScore: (scene, hash) => {
+    if (!sound.canReset(scene) || productions.scoreNeeded(scene) || !uncompose(ROOT, scene, hash)) return false;
+    productions.setScored(scene, false);
+    windows.tell('sound', scene);
+    return true;
+  },
   revertFilm: (id, token) => {
     const changed = productions.revert(id, token);
     if (changed) windows.tell('production', id);
@@ -478,16 +486,16 @@ function studioId(who: Caller) {
   return id;
 }
 
-async function audioJob<T>(method: 'sound.store' | 'sound.remix', who: Caller,
+async function audioJob<T>(method: 'sound.store' | 'sound.remix' | 'mix.render', who: Caller,
   perform: (signal: AbortSignal, check: () => void) => Promise<T>): Promise<T> {
   const job = new AbortController(), round = work.view().round;
   const signal = AbortSignal.any([job.signal, ...(who.signal ? [who.signal] : []), AbortSignal.timeout(15 * 60_000)]);
   const check = (): void => {
     still();
     signal.throwIfAborted();
-    work.mayChange();
+    if (!who.person || method !== 'mix.render') work.mayChange();
     if (!who.person) settings.check(needsOf(method, {}).filter((p) => !who.once?.includes(p)));
-    if (round?.at !== work.view().round?.at) throw fail('sound.stopped', 'the round ended before this was ready, so no file was saved');
+    if ((!who.person || method !== 'mix.render') && round?.at !== work.view().round?.at) throw fail('sound.stopped', 'the round ended before this was ready, so no file was saved');
   };
   check();
   audioJobs.set(job, who.person ? '' : who.agent);
@@ -615,6 +623,13 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const d = await filmScene(scene, who);
     return filmResult(who, () => productions.add(id, base, d), 'edit');
   },
+  'mix.edit': async ({ id, base, changes }, who) => filmResult(who, () => productions.mix(id, base, changes), 'edit'),
+  'mix.render': async (i, who) => audioJob('mix.render', who, async (signal, check) => {
+    const material = productions.material(i.id, i.base);
+    const { path, report } = await auditionMix(ROOT, material, FROZEN ? frozenSource : sourceHash(ROOT, true), i, signal, check);
+    const tracks = report.tracks.map(({ id, peak }) => ({ id, peak }));
+    return who.person ? { path, address: media.address('audio', path), ...report } : { path, ...report, tracks };
+  }),
   'sequence.plan': async (i) => planSequence(i).status,
   'sequence.render': async (i, who) => {
     if (!who.person) work.mayChange();
@@ -639,6 +654,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'project.score': async ({ name, from, base }) => {
     await sound.checkScore(from, projects.read(name).document);
     projects.attach(name, from, base);
+    productions.setScored(name, true);
     windows.tell('sound', name);
     return { name };
   },
@@ -646,7 +662,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (productions.protects(name)) throw fail('project.film', 'A film needs this scene.', 'Keep the scene with its film.');
     return projects.remove(name);
   },
-  'project.accept': async ({ id, code }, who) => { const r = await share.accept(id, code, shareWindow(who)); windows.tell('models', null); if (r.production) windows.tell('production', r.production); return r; },
+  'project.accept': async ({ id, code, recordings }, who) => { const r = await share.accept(id, code, shareWindow(who), recordings); windows.tell('models', null); if (r.production) windows.tell('production', r.production); return r; },
   'project.refuse': async ({ id }) => { share.refuse(id); return {}; },
   'source.list': async () => listSource(),
   'source.remove': async ({ path, anyway }) => putAside(path, anyway),
@@ -705,6 +721,16 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   }),
   'sound.list': async () => sound.list(),
   'sound.state': async ({ scene }) => sound.view(scene),
+  'sound.compose': async (i, who) => {
+    const { scene } = i;
+    if (!who.person) work.mayChange();
+    if (!projects.has(scene)) throw fail('sound.project', 'Save the scene first, then start a score.');
+    if (!sound.canReset(scene)) throw fail('sound.busy', 'Finish the previous sound edit first.');
+    const hash = compose(ROOT, i);
+    try { productions.setScored(scene, true); } catch (e) { uncompose(ROOT, scene, hash); throw e; }
+    windows.tell('sound', scene);
+    return { scene, hash, step: { name: scene, score: hash, before: false } };
+  },
   'sound.begin': async ({ scene, task, goal }, who) => { if (!who.person && sound.free(scene)) work.mayChange(); return sound.begin(scene, task, goal); },
   'sound.work': async ({ scene, part, says }) => sound.work(scene, part, says),
   'sound.set': async ({ scene, id, to, why }) => sound.set(scene, id, to, why),
@@ -956,16 +982,26 @@ function startSequence(prepared: Prepared, who: Caller): object {
         signal.throwIfAborted();
         if (!FROZEN) validateCut(prepared, sourceHash(ROOT, true));
       };
-      for (const g of groups.values()) {
-        const film = films.get(g.key)!;
-        for (const { from, end } of usedFrames(g.clips)) {
-          signal.throwIfAborted();
-          await drawFrames(job, film, from, end, validate);
+      const audible = options.sound && soundtrack(prepared.material).some((t) => !t.mute && t.at < outputFrames);
+      const audio = audible ? join(folder(ROOT, 'scratch'), id + '.wav') : null;
+      try {
+        const mix = audio && await makeMix(ROOT, prepared.material, prepared.engine, audio, signal);
+        if (mix) {
+          notes.push(`Sound at ${mix.loudness} LUFS, peak ${mix.peak} dBFS.${mix.recording ? ' ' + mix.recording + '.' : ''}`, ...mix.warnings);
+          if (mix.attenuation) notes.push(`Lowered the master by ${mix.attenuation} dB to protect peaks.`);
+          entry.update({ notes });
         }
-      }
-      validate();
-      await assemble(prepared, films, out, signal);
-      job.state = 'done';
+        for (const g of groups.values()) {
+          const film = films.get(g.key)!;
+          for (const { from, end } of usedFrames(g.clips)) {
+            signal.throwIfAborted();
+            await drawFrames(job, film, from, end, validate);
+          }
+        }
+        validate();
+        await assemble(prepared, films, out, signal, mix && audio ? { file: audio, report: mix } : undefined);
+        job.state = 'done';
+      } finally { if (audio) rmSync(audio, { force: true }); }
     };
     void build().catch((e: unknown) => {
       if (controller.signal.aborted) { job.state = 'cancelled'; job.notes.push('Stopped. The finished frames can be used again.'); }
@@ -1177,7 +1213,7 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
     if (q.method === 'POST' && url.pathname === '/genesis/rpc' && q.headers['content-type'] === 'application/json') {
       const { method, params, interactive } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown; interactive?: boolean };
       const caller = callerOf(q);
-      if (interactive === true || method === 'work.wait' || method === 'sound.store' || method === 'sound.remix') {
+      if (interactive === true || method === 'work.wait' || method === 'mix.render' || method === 'sound.store' || method === 'sound.remix') {
         const controller = new AbortController();
         r.once('close', () => controller.abort());
         if (r.destroyed) return;

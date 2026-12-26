@@ -9,6 +9,8 @@ import { prepare, saveCut, restoreCut, validateCut } from '../src/sequence-rende
 import { Projects } from '../src/project.ts';
 import { Productions } from '../src/productions.ts';
 import { Share, type Studio, type Window } from '../src/share.ts';
+import { approved, saveTake, digest } from '../src/recording.ts';
+import { encodeWav } from '@genesis/sound';
 import { readCode } from '../src/code-apart.ts';
 import { packFiles, unpackFiles } from '../src/model-files.ts';
 
@@ -227,4 +229,44 @@ it('renders and continues the captured version after a later edit, with the orig
   expect(() => validateCut(saved, 'v2')).toThrow();
   expect(() => saveCut(root, id, plan)).toThrow();
   expect(() => restoreCut(root, '../else', options, resume, 'v1')).toThrow();
+});
+it('carries recordings with their receipts and requires each decision on the receiving computer', async () => {
+  const { films, share } = setup('home'), film = films.create('A world inside', [room]), a = film.scenes[0];
+  const next = films.sequence(film.id, film.base, [{ op: 'insert', scene: a.id, shot: a.shots[0].id, frames: 40 }]);
+  const fixture = (n: number) => Buffer.from(encodeWav({ left: new Float32Array(48000).fill(n), right: new Float32Array(48000) }));
+  const files = [fixture(0.1), fixture(0.2)];
+  const mixed = films.mix(film.id, next.base, files.map((bytes, i) => ({
+    op: 'add', role: 'music', title: 'Variation ' + i, at: i * 7, frames: 18,
+    take: saveTake(join(root, 'home'), bytes, i ? 'sound-1s-abcdef123456.wav' : 'import-test.wav').take,
+  })));
+  const kept = films.checkpoint(film.id, mixed.base, 'First'), live = films.mix(film.id, kept.base, [{ op: 'remove', track: mixed.mix.tracks[0].id }]);
+  expect(live.lanes).toHaveLength(1);
+  const bytes = share.packProduction(film.id), away = setup('away'), offer = await away.share.offer(bytes, show);
+  const keys = offer.recordings!.map((x) => x.id);
+  expect(keys.length).toBe(2);
+  await expect(away.share.accept(offer.id, true, show, [keys[0]])).rejects.toThrow(/recording/);
+  expect(away.films.list()).toHaveLength(0);
+  await expect(away.share.accept(offer.id, true, show, [keys[0], keys[0]])).rejects.toThrow(/recording/);
+  const arrived = await away.share.accept(offer.id, true, show, keys);
+  const other = away.films.read(arrived.production!), earlier = away.films.copy(other.id, other.base, 'With both', other.takes[0].id);
+  expect(earlier.lanes.map((x) => x.at)).toEqual([0, 7]);
+  for (const [i, t] of earlier.mix.tracks.entries()) {
+    if (!('take' in t.source)) throw Error('missing recording');
+    const take = approved(join(root, 'away'), t.source.take);
+    expect([take.hash, take.kind]).toEqual([digest(files[i]), i ? 'Generated' : 'Imported']);
+  }
+  bytes[bytes.length - 1] ^= 1;
+  await expect(away.share.offer(bytes, show)).rejects.toThrow();
+  expect(films.edit(film.id, live.base, { op: 'undo' }).mix).toEqual(mixed.mix);
+});
+it('keeps linked changes on split and rolls the entire batch back on an unknown recording', () => {
+  const { films } = setup('home'), film = films.create('Picture', [watch]), scene = film.scenes[0];
+  const a = films.sequence(film.id, film.base, [{ op: 'insert', scene: scene.id, shot: scene.shots[0].id, frames: 35, from: 3 }]);
+  const clip = a.sequence.clips[0].id;
+  expect(a.lanes[0]).toMatchObject({ gain: 0, from: 3 });
+  const b = films.mix(a.id, a.base, [{ op: 'link', clip, gain: -3, tail: 9 }]);
+  expect(() => films.mix(a.id, b.base, [{ op: 'master', gain: -15 }, { op: 'add', role: 'voice', title: 'Invalid', take: 'random.wav', at: 1, frames: 20 }])).toThrow();
+  const c = films.sequence(a.id, b.base, [{ op: 'split', clip, offset: 10 }]);
+  expect(c.lanes.map((x) => [x.gain, x.tail])).toEqual([[-3, 0], [-3, 9]]);
+  expect(c.mix.master).toEqual(0);
 });

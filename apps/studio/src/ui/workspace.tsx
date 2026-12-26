@@ -24,6 +24,7 @@ function later(load: () => Promise<Panel>): Panel {
   };
 }
 const PANELS: Record<ViewName, Panel> = {
+  mixer: later(async () => (await import('./mixer.tsx')).Mixer),
   shots: later(async () => (await import('./sequence.tsx')).Shots),
   monitor: later(async () => (await import('./sequence.tsx')).Monitor),
   sequence: later(async () => (await import('./sequence.tsx')).Sequence),
@@ -37,6 +38,7 @@ const PANELS: Record<ViewName, Panel> = {
 /** Where a closed view comes back when nothing is left of the group it was in. */
 interface Home { with: readonly ViewName[]; side: 'left' | 'right' | 'above' | 'below'; size: number }
 const HOME: Record<ViewName, Home> = {
+  mixer: { with: ['agent', 'settings'], side: 'right', size: 326 },
   shots: { with: ['production', 'scene'], side: 'left', size: 306 },
   monitor: { with: ['picture', 'renders'], side: 'right', size: 640 },
   sequence: { with: ['film', 'curves'], side: 'below', size: 234 },
@@ -56,10 +58,10 @@ interface Place { views: readonly ViewName[]; at?: ViewName; side?: Home['side']
 function starting(name: LayoutName, w: number, h: number): readonly Place[] {
   // A narrow window has room for one column.
   if (name === 'cut') return w < 900
-    ? [{ views: ['picture', 'monitor', 'renders'] }, { views: ['production', 'sequence', 'shots', 'agent', 'scene', 'settings', 'film'], side: 'below', h: Math.round(h * 0.53) }]
+    ? [{ views: ['picture', 'monitor', 'renders', 'mixer'] }, { views: ['production', 'sequence', 'shots', 'agent', 'scene', 'settings', 'film'], side: 'below', h: Math.round(h * 0.53) }]
     : [{ views: ['picture', 'monitor', 'renders'] }, { views: ['production', 'shots', 'scene', 'library'], side: 'left', w: Math.min(320, Math.round(w * 0.26)) },
-      { views: ['agent', 'settings', 'history'], at: 'picture', side: 'right', w: Math.min(320, Math.round(w * 0.26)) },
-      { views: ['sequence', 'film', 'curves', 'performance'], side: 'below', h: Math.round(Math.min(260, Math.max(230, h * 0.31))) }];
+      { views: ['agent', 'mixer', 'settings', 'history'], at: 'picture', side: 'right', w: Math.min(332, Math.round(w * 0.26)) },
+      { views: ['sequence', 'film', 'curves', 'performance'], side: 'below', h: Math.round(Math.min(310, Math.max(263, h * 0.34))) }];
   if (w < 900) return name === 'picture' ? [{ views: ['picture', 'renders'] }, { views: ['agent', 'settings', 'scene', 'film', 'library'], side: 'below', h: Math.round(h * 0.45) }]
     : name === 'code' ? [{ views: ['code', 'files'] }, { views: ['picture', 'explain', 'problems', 'settings'], side: 'below', h: Math.round(h * 0.4) }]
       : name === 'sound' ? [{ views: ['agent', 'network', 'code'] }, { views: ['score', 'picture'], side: 'below', h: Math.round(h * 0.4) }]

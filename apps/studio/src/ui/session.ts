@@ -731,9 +731,9 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     if (event === 'measuring') { const ms = Math.min(120_000, Number(data) || 0); this.quietUntil = performance.now() + ms; this.engine.rest(ms); return; }
     if (event === null) this.ticket = null; else if (event === 'ticket') { this.ticket = String(data); for (const f of this.hostListeners) f('ready', null); void this.offerKept(); } else for (const f of this.hostListeners) f(event, data);
   };
-  async call<T>(method: string, params: unknown): Promise<T> {
+  async call<T>(method: string, params: unknown, signal?: AbortSignal): Promise<T> {
     if (!this.token) throw new GenesisError({ severity: 'error', code: 'host.none', message: 'this window has no render host', hint: 'open the studio with: pnpm genesis studio.open' });
-    const r = await fetch('/genesis/rpc', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${this.token}`, ...(this.ticket ? { 'x-genesis-window': this.ticket } : {}) }, body: JSON.stringify({ method, params }) });
+    const r = await fetch('/genesis/rpc', { signal, method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${this.token}`, ...(this.ticket ? { 'x-genesis-window': this.ticket } : {}) }, body: JSON.stringify({ method, params }) });
     const reply = (await r.json()) as RpcResult;
     if (!reply.ok) throw new GenesisError(reply.diagnostics as never);
     return reply.result as T;

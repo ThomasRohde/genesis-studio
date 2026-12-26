@@ -11,8 +11,8 @@ const every = (on: boolean): Permissions => Object.fromEntries(NAMES.map((n) => 
 const NEEDS: Readonly<Record<string, Permission>> = {
   'sound.review': 'review', 'sound.store': 'record', 'sound.import': 'bring', 'model.bring': 'bring', 'sound.takes': 'look', 'sound.remix': 'film', 'studio.look': 'look', 'studio.show': 'show', 'studio.measure': 'measure',
   'scene.open': 'change', 'scene.create': 'change', 'scene.edit': 'change', 'scene.undo': 'change', 'scene.redo': 'change', 'scene.save': 'change', 'project.save': 'change', 'project.remove': 'change', 'sound.set': 'change',
-  'production.create': 'change', 'production.copy': 'change', 'production.checkpoint': 'change', 'production.add': 'change', 'sequence.edit': 'change', 'production.edit': 'change',
-  'source.write': 'code', 'sound.write': 'code', 'sequence.render': 'film', 'render.video': 'film', 'film.reel': 'film',
+  'production.create': 'change', 'production.copy': 'change', 'production.checkpoint': 'change', 'production.add': 'change', 'mix.edit': 'change', 'sequence.edit': 'change', 'production.edit': 'change',
+  'sound.compose': 'code', 'source.write': 'code', 'sound.write': 'code', 'mix.render': 'film', 'sequence.render': 'film', 'render.video': 'film', 'film.reel': 'film',
 };
 export const FREE: readonly string[] = [
   'host.status', 'host.stop', 'studio.open', 'settings.get', 'job.status', 'job.cancel', 'model.list', 'renders.list', 'render.frame', 'render.sheet', 'web.save',
@@ -26,7 +26,7 @@ export const FREE: readonly string[] = [
 /** What a call needs. A few depend on what is asked for. */
 export function needsOf(method: string, input: unknown): readonly Permission[] {
   const i = (input ?? {}) as { picture?: unknown; bring?: unknown };
-  return [...(NEEDS[method] ? [NEEDS[method]] : []), ...(method === 'sound.remix' ? ['look' as const] : []), ...(method === 'model.bring' ? ['change' as const] : []), ...(method === 'studio.look' && i.picture === true ? ['picture' as const] : []), ...(method === 'scene.use' && i.bring === true ? ['change' as const] : [])];
+  return [...(NEEDS[method] ? [NEEDS[method]] : []), ...(method === 'sound.remix' ? ['look' as const] : []), ...(method === 'model.bring' || method === 'sound.compose' ? ['change' as const] : []), ...(method === 'studio.look' && i.picture === true ? ['picture' as const] : []), ...(method === 'scene.use' && i.bring === true ? ['change' as const] : [])];
 }
 
 type Kept = Pick<SettingsView, 'agents' | 'updates' | 'ask'>;

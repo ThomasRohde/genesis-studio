@@ -29,7 +29,7 @@ export interface Aside { readonly id: string; readonly title: string; readonly w
 export interface SceneStep extends Base { readonly kind: 'scene'; readonly scene: string; readonly title: string; aside?: Aside }
 export interface LookStep extends Base { readonly kind: 'look'; readonly what: 'frame' | 'sheet' | 'film' | 'window'; readonly path: string; readonly width: number; readonly height: number; readonly time?: number; readonly shot?: string; /** A small copy is kept. */ readonly copy: boolean }
 /** A file that the agent added to the project. It stays when the round is taken back, because nothing else was lost by it. */
-export interface FileStep extends Base { readonly kind: 'file'; readonly what: 'project' | 'model' | 'recording' | 'film' | 'take'; readonly film?: { id: string; token: string; why: string }; readonly name: string; /** Something was there before, and is kept. */ readonly before: boolean }
+export interface FileStep extends Base { readonly kind: 'file'; readonly what: 'project' | 'model' | 'recording' | 'film' | 'take' | 'score'; readonly score?: string; readonly film?: { id: string; token: string; why: string }; readonly name: string; /** Something was there before, and is kept. */ readonly before: boolean }
 export type Step = EditStep | SourceStep | SceneStep | LookStep | FileStep;
 export interface Focus { readonly at: number; readonly node?: string; readonly time?: number; readonly shot?: string; readonly file?: string }
 /** Code that did not pass its trial, so nothing was written. */
@@ -54,6 +54,7 @@ export interface WorkView extends WorkState { /** Agents that wait for the perso
 
 /** The studio windows, by their ids. A call waits a moment for a window that reloads, and fails when it is closed. */
 export interface Desk {
+  revertScore?: (scene: string, hash: string) => boolean;
   revertFilm?: (id: string, token: string) => boolean;
   removeMix?: (mix: Mix) => Promise<boolean>;
   /** Writes a copy of the scene in a window, so that it can come back. */
@@ -79,7 +80,7 @@ const clock = (t: number): string => new Date(t).toTimeString().slice(0, 5);
 const labelsOf = (...docs: readonly SceneDocument[]) => (id: string): string | undefined => { for (const d of docs) { const n = d.nodes.find((x) => x.id === id); if (n) return n.label ?? n.id; } return undefined; };
 const aboutText = (a: About | null): string => { if (!a) return ''; const at = [a.node && (a.param ? `${a.node}.${a.param}` : a.node), a.file, a.time !== undefined && `${+a.time.toFixed(2)} s`, a.shot && `shot ${a.shot}`].filter(Boolean); return at.length ? ` (about ${at.join(', ')} in ${a.scene})` : ''; };
 /** Commands that add a file to the project, whichever window the agent works in. */
-export const FILES: Readonly<Record<string, FileStep['what']>> = { 'production.create': 'film', 'production.copy': 'film', 'production.add': 'film', 'sequence.edit': 'film', 'production.edit': 'film', 'production.checkpoint': 'take', 'scene.save': 'project', 'project.save': 'project', 'model.bring': 'model', 'sound.import': 'recording' };
+export const FILES: Readonly<Record<string, FileStep['what']>> = { 'sound.compose': 'score', 'production.create': 'film', 'production.copy': 'film', 'production.add': 'film', 'mix.edit': 'film', 'sequence.edit': 'film', 'production.edit': 'film', 'production.checkpoint': 'take', 'scene.save': 'project', 'project.save': 'project', 'model.bring': 'model', 'sound.import': 'recording' };
 const picturesText = (p: Showing['pictures']): string => (p?.length ? ` (with ${p.length === 1 ? 'a picture' : `${p.length} pictures`})` : '');
 const withPictures = (p: Showing['pictures']): Showing => (p?.length ? { pictures: p } : {});
 /** Commands that change the scene or the code. Everything else an agent may do during a pause. */
@@ -504,6 +505,10 @@ export class WorkDesk {
         for (const x of [...s.steps].reverse()) if (x.kind === 'file' && x.film) {
           try { if (this.desk.revertFilm?.(x.film.id, x.film.token)) continue; } catch { /* broken or moved */ }
           left.push(`Film “${x.name}”`);
+        }
+        for (const x of [...s.steps].reverse()) if (x.kind === 'file' && x.score) {
+          try { if (this.desk.revertScore?.(x.name, x.score)) continue; } catch { /* changed, missing or still in use */ }
+          left.push(`Score of ${x.name}`);
         }
         for (const mix of [...(s.round!.mixes ?? [])].reverse()) {
           try { if (await this.desk.removeMix?.(mix)) continue; } catch { /* missing, locked or changed */ }

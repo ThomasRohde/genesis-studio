@@ -1,4 +1,4 @@
-import { mixDown, measure, networkOf, partsOf, planOf, renderVoice, encodeWav, stageOf, type Measured, type Network, type Plan, type Soundtrack } from '@genesis/sound';
+import { mixDown, measure, networkOf, partsOf, planOf, renderVoice, encodeWav, interleave, stageOf, type Measured, type Network, type Plan, type Soundtrack } from '@genesis/sound';
 import { audible, createLibrary } from '@genesis/library';
 import { Cooker, standInModel } from '@genesis/runtime';
 import { GenesisError, toDiagnostics, type EventStream, type SceneDocument } from '@genesis/sdk';
@@ -16,6 +16,8 @@ export interface SoundJob {
   /** Render this plan instead of the code, such as the state before a round of work. */
   readonly plan?: Plan;
   readonly wav?: boolean; readonly only?: string;
+  /** A private copy of captured score files. Return stereo float samples before the film master fader. */
+  readonly captured?: string;
 }
 export interface SoundReport { readonly network?: Network; readonly plan: Plan; readonly mix: Measured; readonly sounds: Readonly<Record<string, Measured>> }
 
@@ -23,7 +25,9 @@ export async function work(job: SoundJob): Promise<{ report: SoundReport; wav: U
   let plan = job.plan, network: Network | undefined;
   if (!plan) {
     const load = async (path: string): Promise<unknown> => ((await import(new URL(`../../../scenes/${path}`, import.meta.url).href)) as { default?: unknown }).default;
-    const track = (await load(`sound/${job.scene}/index.ts`)) as Soundtrack | undefined, doc = job.document ?? ((await load(`${job.film ?? job.scene}.scene.ts`)) as SceneDocument);
+    if (job.captured && !/^\.score-[a-zA-Z0-9]{6}$/.test(job.captured)) throw Error('Invalid score folder');
+    const track = (job.captured ? (await import(new URL(`../${job.captured}/index.ts`, import.meta.url).href)).default :
+      await load(`sound/${job.scene}/index.ts`)) as Soundtrack | undefined, doc = job.document ?? ((await load(`${job.film ?? job.scene}.scene.ts`)) as SceneDocument);
     if (!track || !Array.isArray(track.sounds)) throw new GenesisError({ severity: 'error', code: 'sound.export', message: `scenes/sound/${job.scene}/index.ts must export its soundtrack as default` });
     partsOf(track);
     const registry = createLibrary(), stage = stageOf(await new Cooker(registry, null, standInModel).cook(audible(doc, registry)), doc);
@@ -31,8 +35,8 @@ export async function work(job: SoundJob): Promise<{ report: SoundReport; wav: U
   }
   const p = plan, voices = new Map(p.voices.map((v) => [v.id, renderVoice(v, p)])), all = mixDown(p, voices);
   if (job.only !== undefined && !voices.has(job.only)) throw new GenesisError({ severity: 'error', code: 'sound.unknown', message: `there is no sound "${job.only}"`, hint: `sounds: ${[...voices.keys()].join(', ')}` });
-  const report: SoundReport = { ...(network ? { network } : {}), plan: p, mix: measure(all), sounds: Object.fromEntries(p.voices.map((v) => [v.id, measure(mixDown(p, voices, v.id))])) };
-  return { report, wav: job.wav ? encodeWav(job.only === undefined ? all : mixDown(p, voices, job.only)) : null };
+  const report: SoundReport = { ...(network ? { network } : {}), plan: p, mix: measure(all), sounds: job.captured ? {} : Object.fromEntries(p.voices.map((v) => [v.id, measure(mixDown(p, voices, v.id))])) };
+  return { report, wav: job.captured ? interleave(all) : job.wav ? encodeWav(job.only === undefined ? all : mixDown(p, voices, job.only)) : null };
 }
 
 if (process.argv[2] === '--job') {

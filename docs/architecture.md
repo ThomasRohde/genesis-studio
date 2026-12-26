@@ -206,3 +206,6 @@ A TSL sketch runs on an origin of its own, such as `http://s4k2x.localhost:<port
 ### Editing time
 
 [ADR 0010](adr/0010-one-film-clock.md) defines the sequence. The Production, Shots, Sequence and Film preview views share a session through `direction.ts` and `cut.ts`. Thumbnails use a separate cooker. The saved source is selected by scene id and camera id. `sequence.ts` contains the edit algebra and the mapping between clocks. `sequence-render.ts` plans groups of the same view, feeds them to the host's normal frame writer and streams the cut to FFmpeg. A cue sheet and a completed film are published only after the exact output length is checked.
+### Sound on the cut
+
+[ADR 0011](adr/0011-film-sound.md) explains the film mixer. `mix.ts` places sound from a cut. `mix-assets.ts` resolves local receipts. `mix-render.ts` captures score performances and prepares temporary decodes. `mix-output.ts` streams the master using the pure envelope and meter functions in `packages/sound`. The timeline and Mixer share `listening.ts`. When comparing two versions the audio player supplies the playhead. The film's render job uses the same master writer.

@@ -505,6 +505,39 @@ if (process.argv[2] === 'sound') {
     await good(w, 'sound.pause', { scene: 'perpetual-machine', on: false }); expect((await state()).paused).toBeNull();
     expect(await code('a', 'sound.pause', { scene: 'perpetual-machine', on: true })).toBe('command.person');
   });
+
+  it('composes the first score of a silent project, refuses overwrite and restores silence on Undo', async () => {
+    const a = await good<import('../src/production.ts').ProductionView>(w, 'production.create', { title: 'A new sound', scenes: ['calibration'] });
+    const scene = a.scenes[0].name, draft = { scene, instrument: 'glass', why: 'Catch the gleam' };
+    await good('a', 'work.begin', { words: 'Add a bell' });
+    await good(w, 'settings.set', { agents: { code: false } });
+    expect(await code('a', 'sound.compose', draft)).toBe('agent.permission');
+    await good(w, 'settings.set', { agents: { code: true } });
+    expect(await code('a', 'sound.compose', draft)).toBe('accepted');
+    expect(await code('a', 'sound.compose', draft)).toBe('sound.exists');
+    const before = await good<{ files: unknown[] }>('a', 'sound.state', { scene });
+    expect(before.files).toHaveLength(1);
+    await good(w, 'work.decide', { keep: false });
+    expect((await good<import('../src/production.ts').ProductionView>(w, 'production.read', { id: a.id })).scenes[0].score).toEqual([]);
+  });
+  it('gates film sound, respects Pause, and undoes a mix edit through the picture round', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    const a = await good<Film>(w, 'production.create', { title: 'The clock', scenes: ['calibration'] });
+    const data = { id: a.id, base: a.base }, edit = { ...data, changes: [{ op: 'master', gain: -3 }] };
+    await good(w, 'settings.set', { agents: { change: false, film: false } });
+    expect(await code('a', 'mix.edit', edit)).toBe('agent.permission');
+    expect(await code('a', 'mix.render', data)).toBe('agent.permission');
+    expect(await code('a', 'project.accept', { id: 'a'.repeat(64), code: true, recordings: ['import-' + 'b'.repeat(64)] })).toBe('command.person');
+    await good(w, 'settings.set', { agents: { change: true, film: true } });
+    await good('a', 'work.begin', { words: 'Leave room for the bells' });
+    await good(w, 'work.pause', { on: true });
+    expect(await code('a', 'mix.edit', edit)).toBe('work.paused');
+    expect(await code('a', 'mix.render', data)).toBe('work.paused');
+    await good(w, 'work.pause', { on: false });
+    expect((await good<Film>('a', 'mix.edit', edit)).mix.master).toEqual(-3);
+    await good(w, 'work.decide', { keep: false });
+    expect((await good<Film>(w, 'production.read', { id: a.id })).mix.master).toEqual(0);
+  });
   it('checks the sequence permissions, applies a batch once and protects the next manual edit', async () => {
     type Film = import('../src/production.ts').ProductionView;
     const a = await good<Film>(w, 'production.create', { title: 'The clock', scenes: ['calibration'] });

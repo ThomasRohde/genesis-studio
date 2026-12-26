@@ -2,9 +2,11 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { SceneDocument } from '@genesis/sdk';
+import { badge } from './audition.ts';
+import type { MixReport } from './mix-output.ts';
 import { encoder, Film, fitSize, run, type FilmPlan } from './film.ts';
 import { packPng, readFrame } from './png.ts';
-import { filmError, still } from './production.ts';
+import { filmError, inShot, still } from './production.ts';
 import { fold, type Productions } from './productions.ts';
 import { currentAt, type Placed, type Timeline } from './sequence.ts';
 import type { Delivery } from './production-commands.ts';
@@ -13,9 +15,8 @@ type Material = ReturnType<Productions['material']>;
 type Size = { width: number; height: number };
 /** A single view into the same animation. Another shot's camera and keyframes cannot invalidate these pixels. */
 export function shotPlan(doc: SceneDocument, id: string, fps: number, opts: Delivery & Size): FilmPlan {
-  const shot = doc.shots.find((s) => s.id === id);
-  if (!shot) throw filmError('camera', 'Choose a shot from this scene.');
-  const needed = new Set<string>(), pending = [...doc.output, shot.camera], nodes = new Map(doc.nodes.map((n) => [n.id, n]));
+  const { shots } = inShot(doc, id);
+  const needed = new Set<string>(), pending = [...doc.output, shots[0].camera], nodes = new Map(doc.nodes.map((n) => [n.id, n]));
   while (pending.length) {
     const node = pending.pop()!.node;
     if (needed.has(node)) continue;
@@ -24,7 +25,7 @@ export function shotPlan(doc: SceneDocument, id: string, fps: number, opts: Deli
   }
   const document: SceneDocument = {
     ...doc, name: 'shot', title: 'Shot', description: '',
-    shots: [{ id, camera: shot.camera, start: 0, end: doc.duration }],
+    shots,
     nodes: doc.nodes.filter((n) => needed.has(n.id)).map(({ label: _label, ...n }) => n),
     tracks: (doc.tracks ?? []).filter((t) => needed.has(t.node)),
   };
@@ -156,20 +157,26 @@ export async function* framePackets(line: Timeline, film: (clip: Placed) => Film
 }
 
 /** A streamed reel. A long cut need not be copied on disk or fit in a command line. */
-export async function assemble(prepared: Prepared, films: Map<string, Film>, out: string, signal: AbortSignal): Promise<void> {
+export async function assemble(prepared: Prepared, films: Map<string, Film>, out: string, signal: AbortSignal, sound?: { file: string; report: MixReport }): Promise<void> {
   const { view, lookup, options, status, engine } = prepared, { filter, options: encode } = encoder(options.codec, options.depth, false);
   const line = view.timing, packets = framePackets(line, (c) => films.get(lookup.get(c.id)!.key)!, signal);
   const temp = join(dirname(out), '.making'), part = join(temp, basename(out)), info = out + '.cues.json';
   mkdirSync(temp, { recursive: true });
+  const recording = sound?.report.recording;
+  const video = [recording && badge(recording), filter].filter(Boolean).join(',');
+  const audio = options.codec === 'vp9' ? ['-c:a', 'libopus', '-b:a', '192k'] : options.codec === 'ffv1' || options.codec === 'prores' ?
+    ['-c:a', 'pcm_s24le'] : ['-c:a', 'aac', '-b:a', '256k'];
   const cues = line.clips.map((c) => ({ ...c, label: view.scenes.find((s) => s.id === c.scene)?.shots.find((s) => s.id === c.shot)?.label ?? c.shot, key: lookup.get(c.id)!.key }));
   try {
     await run('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(view.fps), '-vcodec', 'png', '-i', 'pipe:0',
-      ...(filter ? ['-vf', filter] : []), ...encode, part], signal, packets);
+      ...(sound ? ['-i', sound.file, '-map', '0:v:0', '-map', '1:a:0', ...audio] : []),
+      ...(video ? ['-vf', video] : []), ...(recording ? ['-metadata', 'comment=' + recording] : []), ...encode, part], signal, packets);
     const count = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', part], signal);
     if (Number(count.toString().trim()) !== line.total) throw filmError('count', 'The encoder returned a different number of frames. The source frames are safe.');
     signal.throwIfAborted();
     if (existsSync(out) || existsSync(info)) throw filmError('destination', 'Choose another output file.');
-    const data = { format: 1, title: view.title, options, fps: view.fps, total: line.total, size: [status.width, status.height], fade: line.fade, engine, cues, moments: view.sequence.moments };
+    const levels = sound ? { ...sound.report, tracks: sound.report.tracks.map(({ id, peak }) => ({ id, peak })) } : undefined;
+    const data = { format: 1, title: view.title, options, recording, levels, mix: sound ? view.mix : undefined, fps: view.fps, total: line.total, size: [status.width, status.height], fade: line.fade, engine, cues, moments: view.sequence.moments };
     writeFileSync(info, JSON.stringify(data, null, 2) + '\n', { flag: 'wx', flush: true });
     try { renameSync(part, out); } catch (e) { rmSync(info, { force: true }); throw e; }
   } finally { rmSync(part, { force: true }); }

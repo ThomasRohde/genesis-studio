@@ -1,5 +1,16 @@
 # Reviewing a soundtrack in Genesis Studio
 
+## Work on an editable film
+
+1. Open a film and choose **Soundtrack** in Sequence. A scene with a score has a track that moves with the shot. Use **Start score** in the Sound layout on a saved, silent scene to write a first theme. Change the tempo or tone by selecting the part. The notes live in the scene's own code.
+2. Select a shot's sound. A lead starts it before the cut and a tail carries it across the next cut when the original has material to spare. Drag an independent track to change its start. **+ Track** can place a scene score as music across many shots, even if the scene itself is never on screen.
+3. **Mix and listen** prepares the waveforms. Check the level and listen to the transition. Place the playhead where another voice needs space, add a level point there and another where the music should return. Use Solo to check the source. Mute applies to the export.
+4. Compare the last two auditions at the same time. Keep a named take to come back to this cut after a restart. **Save WAV** writes the complete mix. **Export film** includes the soundtrack by default.
+
+A saved WAV is 48 kHz stereo with 24-bit samples. If the channels would exceed −1 dBFS, Studio turns down the entire mix by the amount shown. Listen again after lossy encoding. When a recording is used, check the disclosure on the actual film.
+
+## Review a rendered file
+
 Open a film in **Renders** and choose **Improve soundtrack**. Studio prepares an editable task for that file. Choose **Codex**, open **Model** and select a model marked **Audio input**. Select **Give to Codex**. The first comparison uses the original recording or a new render of the procedural scene.
 
 Agents may review films by default. To stop that, switch off **App settings → Send sound and film frames to the agent**. The switch is independent of window pictures. Each request can share up to ten seconds and twelve frames.

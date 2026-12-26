@@ -364,6 +364,10 @@ export class SoundDesk {
   pauseAll(on: boolean): void { for (const { scene } of this.list()) { const s = this.state(scene); if (on ? s.round !== null : s.paused !== null) this.pause(scene, on); } }
   /** False while this scene has a pause of its own. */
   free(scene: string): boolean { return this.state(scene).paused === null; }
+  canReset(scene: string): boolean {
+    const s = this.state(scene);
+    return !s.round && !s.paused && !Object.keys(s.held).length;
+  }
   async hold(scene: string, id: string, from: number, to: number): Promise<object> {
     return this.inLane(() => {
       const s = this.state(scene), found = SoundDesk.find(this.texts(scene)), p = SoundDesk.placeOf(found, id), value = +numeral(to);
@@ -436,14 +440,19 @@ export class SoundDesk {
 const LIMIT_MS = 60_000;
 let busy: Promise<unknown> = Promise.resolve();
 /** One at a time. The process may read the code and nothing else: no files to write, no network, no programs, no environment. */
-export function runSound(job: SoundJob): Promise<{ report: SoundReport; wav: Buffer | null }> {
+export function runSound(job: SoundJob, signal?: AbortSignal): Promise<{ report: SoundReport; wav: Buffer | null }> {
   const next = busy.then(() => new Promise<{ report: SoundReport; wav: Buffer | null }>((resolve, reject) => {
+    signal?.throwIfAborted();
     const child = spawn(process.execPath, [...closedOff('packages', 'scenes', 'node_modules', 'package.json'), '--max-old-space-size=1024', '--no-warnings', join(ROOT, 'packages/agent/src/sound-worker.ts'), '--job'], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: process.env['SystemRoot'] ? { SystemRoot: process.env['SystemRoot'] } : {} });
     const out: Buffer[] = [], err: Buffer[] = [], timer = setTimeout(() => { child.kill(); reject(fail('sound.slow', `the sound code did not finish within ${LIMIT_MS / 1000} s`, 'look for a loop that does not end')); }, LIMIT_MS);
+    const stop = (): void => { child.kill(); };
+    signal?.addEventListener('abort', stop, { once: true });
     child.stdout.on('data', (d: Buffer) => out.push(d)); child.stderr.on('data', (d: Buffer) => { if (err.length < 64) err.push(d); });
     child.stdin.on('error', () => undefined); child.on('error', (e) => { clearTimeout(timer); reject(e); });
     child.on('close', () => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+      if (signal?.aborted) { reject(signal.reason); return; }
       const all = Buffer.concat(out), size = all.length >= 4 ? all.readUInt32LE(0) : 0;
       type Answer = { report?: SoundReport; diagnostics?: Diagnostic[] };
       const read = (): Answer => { try { return JSON.parse(all.toString('utf8', 4, 4 + size)) as Answer; } catch { return {}; } }, answer = read();

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { findScene } from '../../../apps/studio/src/scenes.ts';
 import { type SceneDocument } from '@genesis/sdk';
+import { inShot } from '../src/production.ts';
 import { Film, run } from '../src/film.ts';
 import { removeFolder } from '../src/remove.ts';
 import { emptySequence, editSequence, timeline } from '../src/sequence.ts';
@@ -62,4 +63,10 @@ it('checks earlier pixels when a new range does not overlap the previous one', a
     expect(film.references(100, 120)).toEqual([3, 22]);
     expect(film.references(20, 40)).toEqual([22]);
   } finally { film.close(); }
+});
+it('listens through the chosen camera but leaves a free music track on the original performance', () => {
+  const shot = watch.shots[1], chosen = inShot(watch, shot.id);
+  expect(chosen.shots).toEqual(shotPlan(watch, shot.id, 24, { ...settings, width: 16, height: 16 }).document.shots);
+  expect(inShot(watch)).toBe(watch);
+  expect(() => inShot(watch, 'lost')).toThrow();
 });

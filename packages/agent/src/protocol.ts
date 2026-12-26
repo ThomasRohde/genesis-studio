@@ -70,7 +70,7 @@ export const commands = {
   'project.read': { on: 'host', about: 'The document of a project or of one of its versions, and the hash to save with.', input: z.object({ name: projectName, version: z.string().optional() }) },
   'project.score': { on: 'host', by: 'person', about: 'Checks a score against a saved scene, then makes an independent copy for it.', input: z.object({ name: projectName, from: projectName, base: z.string() }) },
   'project.remove': { on: 'host', about: 'Moves a project to scenes/saved/.removed. Nothing is deleted.', destroys: true, input: z.object({ name: projectName }) },
-  'project.accept': { on: 'host', by: 'person', about: 'Brings in a project file that the person has looked at, with or without its code.', input: z.object({ id: z.string().regex(/^[0-9a-f]{64}$/), code: z.boolean() }) },
+  'project.accept': { on: 'host', by: 'person', about: 'Brings in a project file that the person has looked at, with or without its code.', input: z.object({ id: z.string().regex(/^[0-9a-f]{64}$/), code: z.boolean(), recordings: z.array(z.string().regex(/^(?:sound|import)-[a-f0-9]{64}$/)).max(128).optional() }) },
   'project.refuse': { on: 'host', by: 'person', about: 'Forgets a project file that waits for an answer.', input: z.object({ id: z.string().regex(/^[0-9a-f]{64}$/) }) },
   'scene.guide': { on: 'host', about: 'How to make a scene that people love: a rough version within a minute, then idea, framing, light, materials, movement and what to look for. Read it before you begin a new scene.', input: z.object({}) },
   'source.list': { on: 'host', about: 'Source files that can be read, which of them can be written, and the generators they define.', input: z.object({}) },

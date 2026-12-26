@@ -65,3 +65,25 @@
 .cut-picture .cut-loading { opacity:0.38; }
 .cut-picture small { background:var(--line); padding:6px 12px; }
 .cut-outside { margin:2px 12px; color:var(--quiet); }
+.cut-line.with-mix .cut-cell { height:24px; }
+.cut-line.with-mix .cut-cell small,.cut-line.with-mix .cut-cell canvas,.cut-line.with-mix .cut-cell .trim-start,.cut-line.with-mix .cut-cell .trim-end { display:none; }
+.cut-line.with-mix .cut-cell span { display:block; min-width:0; }
+.sound-rows { position:absolute; inset:63px 0 0; }
+.sound-rows > div { height:26px; position:relative; border-bottom:1px solid var(--line); }
+.sound-rows .sound-row { cursor:grab; touch-action:none; display:block; position:absolute; top:1px; bottom:1px; padding:0; overflow:hidden; min-width:2px; border-radius:3px; border:1px solid #222; background:#1b3d42; color:#72c8c0; }
+.sound-rows .sound-row.music { background:#363155; color:#baafff; }
+.sound-rows .sound-row.effects { background:#514028; color:#f4c18a; }
+.sound-rows .sound-row.voice { background:#433042; color:#f1b3de; }
+.sound-rows .sound-row.scene { cursor:pointer; }
+.sound-rows .sound-row[aria-pressed=true],.sound-rows .sound-row:focus-visible { border-color:white; }
+.sound-rows .sound-row.muted { color:#aaa; background:#383838; }
+.sound-row svg,.sound-row > span { pointer-events:none; position:absolute; height:100%; top:0; left:0; }
+.sound-row svg { width:100%; opacity:.8; }
+.sound-row > span.attack { background:linear-gradient(to bottom right,#000b 48%,#fff9 50%,transparent 52%); }
+.sound-row > span.release { left:auto; right:0; background:linear-gradient(to bottom left,#000b 48%,#fff9 50%,transparent 52%); }
+.sound-row b { color:#fafafa; font-weight:550; border-radius:2px; position:absolute; padding:2px 6px; background:#0b0b0bcc; font-size:12px; top:2px; left:5px; max-width:calc(100% - 10px); text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.sound-row i { position:absolute; bottom:1px; width:6px; height:6px; background:#fff; transform:translateX(-3px) rotate(45deg); }
+.cut-mix-hint { color:var(--quiet); }
+.cut-editor:has(.with-mix) > .cut-tools:first-child { position:sticky; top:0; z-index:2; background:var(--panel, #272727); }
+.cut-scroll:has(.with-mix) { padding-bottom:0; }
+.cut-line.with-mix .cut-cell b { font-size:12px; }

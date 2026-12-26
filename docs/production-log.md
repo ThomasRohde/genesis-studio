@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.2 · Film direction** on `codex/sequence-120`, based on [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff` and [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`. Both earlier gates checked and reviewed. Sequence editing, assembly, transfer and frame reuse verified. The review of [#6](https://github.com/ThomasRohde/genesis-studio/pull/6) is complete. Next, build the sound tracks. The 1.1 Film workspace opens the scene animation strip. There is no cross-scene playhead or edit operation in that version.
+**1.3 · Sound and music** on `codex/sound-130`, based on [#6](https://github.com/ThomasRohde/genesis-studio/pull/6) at `fdf3be3`. Reviewed and checked the three earlier gates in [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`, [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff` and #6. All remain open for the owner. The sequence now plays with its own sound. The Windows and full checks passed. Next, review the sound changes once, then start alternatives and anchored comments.
 
 ## Flagship sketch
 
@@ -72,6 +72,19 @@ Claude reviewed the initial diff at 5324497 once. Addressed all four findings.
 - Making the new wheel train exposed a separate race when drawing by name immediately after a save. The host now supplies the saved document to its render page. Verified three successive saves, renders and reopens without waiting for a refresh.
 - The first path-traced wheel study used three clips and 129 source frames at 896 × 448. Exported 121 frames in 197 s including polling. Inspected twelve positions. Tighten the transition after the red bearing. Film files remain local.
 - Final `pnpm check` passed 1,459 tests in 134 files with one opt-in live test skipped. The native and live agent checks above preceded these changes. Multi-session recovery after a hard crash remains a delivery check.
+
+## 1.3 · Listen through the cut
+
+- [ADR 0011](adr/0011-film-sound.md). Kept the film clock, the worker for procedural sound and the existing recording receipts. A scene lane follows the selected shot. Music, effects, narration and ambience can span cuts. The film ledger, takes and package carry mix instructions. A comparison WAV is disposable.
+- At frame 77 of 104 at 24 fps a gear gives way to coloured spheres. First mixed two Perpetual Machine clips. A 15-frame tail continued into Calibration. The two exports had the same 208,000 stereo samples, measured −26.3 LUFS and peaked at −12.4 dBFS. First audition 2.21 s, warm 0.68 s. These measurements preceded per-camera listening.
+- Added a sustained note and a bell using local PCM fixtures with test import and generation receipts. There was no provider call for recordings. With the new layers the mix measured −24.6 LUFS, −10.6 dBFS. In the 640 × 360 export I heard the high strike against the lower pulse over the new image. Inspected eight positions. Verified 104 H.264 frames and 4.333333 s duration on both streams. The visible badge, embedded comment and Renders all distinguished the two kinds of recording. Cold preview with 109 source frames took 12.73 s. After lowering the master 4 dB the next preview reused all 109 in 4.42 s.
+- In the development window changed the tail, added a gain point, switched versions in motion, muted and soloed. Saved a 24-bit WAV. Refused the transferred film with only one recording checked and verified no recordings appeared. Opening it with both accepted in the second profile and re-exporting gave identical WAV bytes. Dragged a new sound from frame 19 to 29, cancelled a mix, listened again and removed the track. Checked at 786 × 720.
+- A live in-app Codex run used audio and frame reviews on both completed previews and revisited the cut at 3.21 s. It saved the starting take and adjusted the low layer at frame 77. I heard a small reduction under the high note. The video stream hashes matched. The audio streams differed. Both results retained the badge. Undo restored the mix. No paid generation.
+- Making the new film showed that a saved, silent scene could only borrow another score. Added Start score and `sound.compose`. Started a glass theme in the window, heard it and compared four local instrument renders. The glass had a distinct high onset. Bowed strings rose more gradually. A long organ note ended abruptly. Added a short release and a test. Also reproduced a one-sample overrun on a split at 29 fps and checked that a linked listener now uses the same camera as the picture.
+- Automated checks cover refusal, stale assets, agent permission and Pause, film and score Undo, sample position, clipping protection, stop during a mix, a split through a held note, 29 fps rounding, continuous and block loudness, score round trips and transfer of a recording needed only by an earlier take.
+
+- In a clean unpacked Windows profile opened the same transfer. A first run took 6.9 s to the cards. With camera listening the four tracks measured −25.3 LUFS and peaked at −11.6 dBFS. Started a bowed theme on the silent scene. On relaunch all five tracks were present and the new theme rendered to identical bytes. Found the still monitor kept cancelling its pending draws during music playback. Corrected it, verified motion in a development window and watched the rendered preview track the audition at 2.13 s. The video was muted during this comparison. Normal playback resumed with its own sound.
+- `pnpm check` passed 1,483 tests in 137 files with one opt-in test skipped. The private development package omitted start posters. Did not generate paid recordings, test a real external narrator or evaluate every delivery codec here.
 
 ## Remaining checks
 
