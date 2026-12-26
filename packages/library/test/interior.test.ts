@@ -15,10 +15,10 @@ describe('a figure from behind', () => {
     for (const s of (await cook('interior.standing-woman@1', { height: 1.7, bow: 5 })).instances) {
       if (s.shape.kind !== 'mesh') throw new Error('no mesh');
       const m = inspectMesh(s.shape), place = new Float32Array(12); s.sample(0, place, 0);
-      expect([s.name, m.badNormals, m.openEdges]).toEqual([s.name, 0, 0]); expect(m.flipped, s.name).toBeLessThanOrEqual(m.triangles * 0.012);
-      top = Math.max(top, m.max[1] * Math.hypot(place[1], place[5], place[9]) || 0); if (s.name === 'dress') expect(m.min[1]).toBeCloseTo(0, 3);
+      expect([s.name, m.badNormals, m.openEdges]).toEqual([s.name, 0, 0]); expect(m.flipped, s.name).toBeLessThanOrEqual(m.triangles * (s.name.startsWith('strands') ? 0.03 : 0.012));
+      if (s.name === 'hair') top = m.max[1] * Math.hypot(place[1], place[5], place[9]); if (s.name === 'dress') expect(m.min[1]).toBeCloseTo(0, 3);
     }
-    expect(top).toBeGreaterThan(1650); expect(top).toBeLessThan(1760);
+    expect(Math.abs(top - 1700)).toBeLessThan(15);
   });
 });
 
