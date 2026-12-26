@@ -154,7 +154,7 @@ export function Sequence({ session }: Props): JSX.Element {
     <div class="cut-tools">
       <button onClick={showShots}>+ Shots</button>{history}
       <button onClick={() => c.ears.open()} aria-pressed={s.views.shown.has('mixer')} title="Edit the soundtrack at the film playhead">Soundtrack</button>
-      <button class="main" onClick={() => c.toggleFilm()} disabled={!c.preview && (blocked || c.busy)}>{c.playing ? 'Pause film' : c.preview ? 'Play film' : 'Make preview'}</button>
+      <button class="main" onClick={() => c.toggleFilm()} disabled={(!c.preview || c.oldSound) && !c.ears.active && (blocked || c.busy || c.ears.busy)}>{c.playing || c.oldSound && c.ears.active ? 'Pause film' : c.preview ? 'Play film' : 'Make preview'}</button>
       <button title="Previous frame" aria-label="Previous film frame" onClick={() => c.seek(frame - 1)}>−1</button>
       <button title="Next frame" aria-label="Next film frame" onClick={() => c.seek(frame + 1)}>+1</button>
       <time>{timecode(frame, fps)} <small>/ {timecode(total, fps)}</small></time>
@@ -166,7 +166,7 @@ export function Sequence({ session }: Props): JSX.Element {
       <span class="cut-space" />
       {c.busy ? <><span role="status">{job ? job.phase === 'queued' ? 'Preview in queue' : job.done === job.total ? 'Writing film…' : `${job.done} / ${job.total} frames${job.secondsLeft ? ` · ${job.secondsLeft} s left` : ''}` : 'Preparing…'}</span>
         {job && <button onClick={() => void c.stop()}>Stop render</button>}</> :
-        <small>{status ? status.ready === status.total ? 'Preview frames ready' : `${status.total - status.ready} preview frames to draw` : ''}</small>}
+        <small role={c.oldSound && c.ears.busy ? 'status' : undefined}>{c.oldSound && c.ears.busy ? 'Mixing the sound…' : status ? status.ready === status.total ? 'Preview frames ready' : `${status.total - status.ready} preview frames to draw` : ''}</small>}
       {d.pending && <button class="main" onClick={() => void d.saveScene()}>Save scene</button>}
       <button disabled={blocked} onClick={() => { c.pause(); setAsk('finish'); }}>Export film</button>
     </div>

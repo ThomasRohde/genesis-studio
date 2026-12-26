@@ -271,6 +271,11 @@ it('keeps linked changes on split and rolls the entire batch back on an unknown 
   const c = films.sequence(a.id, b.base, [{ op: 'split', clip, offset: 10 }]);
   expect(c.lanes.map((x) => [x.gain, x.tail])).toEqual([[-3, 0], [-3, 9]]);
   expect(c.mix.master).toEqual(0);
+  // Finished pictures stay good through edits of the sound and the moments.
+  expect(b.content).not.toBe(a.content); expect(b.picture).toBe(a.picture);
+  const marked = films.sequence(a.id, c.base, [{ op: 'mark', frame: 4, title: 'Start' }]);
+  expect(marked.picture).toBe(c.picture);
+  expect(films.sequence(a.id, marked.base, [{ op: 'fade', frames: 5 }]).picture).not.toBe(c.picture);
 });
 const trial: Trial = async (doc, edits) => edits.reduce(applyEdit, doc);
 it('makes three takes without changing the original, combines settings and reopens either side of Undo', async () => {

@@ -40,8 +40,8 @@ function Stripe({ c, lane: v }: { c: Cutting; lane: Lane }): JSX.Element {
   return <button aria-pressed={ears.track?.id === v.id} aria-label={info} title={info} class={`sound-row ${v.role}${v.mute ? ' muted' : ''}`}
     style={{ left: pct(from), width: pct(length) }} onPointerDown={start} onClick={() => { ears.selected = v.id; c.tick(); }}>
     {wave && <Wave values={wave} />}
-    {v.fadeIn > 0 && <span class="attack" style={{ width: Math.min(100, 100 * v.fadeIn / length) + '%' }} />}
-    {v.fadeOut > 0 && <span class="release" style={{ width: Math.min(100, 100 * v.fadeOut / length) + '%' }} />}
+    {v.fadeIn > (v.before ?? 0) && <span class="attack" style={{ width: Math.min(100, 100 * (v.fadeIn - (v.before ?? 0)) / length) + '%' }} />}
+    {v.fadeOut > (v.after ?? 0) && <span class="release" style={{ width: Math.min(100, 100 * (v.fadeOut - (v.after ?? 0)) / length) + '%' }} />}
     <b>{move === null ? (v.mute ? 'Muted · ' : '') + v.title : 'Frame ' + move}</b>
     {v.points.map((k) => <i key={k.frame} style={{ left: 100 * k.frame / length + '%' }} />)}
   </button>;

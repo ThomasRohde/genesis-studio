@@ -4,7 +4,7 @@ The sequence already knows when each source frame appears. A score knows about c
 
 ## Decision
 
-Store the mix with the cut. Derive a scene lane for each clip with sound, keyed by clip id. A split inherits its levels at the new edges. A duplicated shot receives a separate set of controls. By default a dissolve fades the two scores with the picture. Leads and tails use neighbouring source time when it exists. An image hold does not repeat the last audio sample.
+Store the mix with the cut. Derive a scene lane for each clip with sound, keyed by clip id. A split inherits its levels at the new edges. A fade that is longer than its piece runs on in the next one: `before` and `after` on the link count the frames of the sound on the other side of the join. A new fade on a piece replaces that. A duplicated shot receives a separate set of controls. By default a dissolve fades the two scores with the picture. Leads and tails use neighbouring source time when it exists. An image hold does not repeat the last audio sample.
 
 Independent tracks refer either to a scene score or to the digest and origin of a recording in Studio. Their placement and gain curves follow film time. They can span many shots. A score-only scene can play throughout a film without appearing in the sequence. A take freezes the text of the score. A package includes unique recordings needed by the selected takes. Each recording requires its own selection in the receiving window before anything is installed.
 

@@ -159,13 +159,14 @@ export class Productions {
     const { id, current, takes } = b, problems: string[] = [], scenes = current.scenes.map((link) => this.scene(id, link, problems));
     const review = b.review ?? blankReview(), pictures = scenes.map((s) => [s.picture, s.sound]);
     const base = fold([b, pictures]), content = fold([current.fps, current.sequence, current.mix, pictures]);
+    const picture = fold([current.fps, { ...current.sequence, moments: [] }, scenes.map((s) => s.picture)]);
     problems.push(...cutProblems(current.sequence, scenes, current.fps));
     const timing = timeline(current.sequence), lanes = arrange(current.mix, timing, scenes, current.fps);
     for (const t of current.mix.tracks) {
       const { source } = t;
       if ('scene' in source && !scenes.some((s) => s.id === source.scene && s.score.length)) problems.push(`${t.title} needs its scene score. Restore it or remove the track.`);
     }
-    return { id, base, content, review, comments: located(review, timing, scenes), timing, lanes, ...current, scenes, takes, problems, undo: b.past.at(-1)?.why, redo: b.future.at(-1)?.why };
+    return { id, base, content, picture, review, comments: located(review, timing, scenes), timing, lanes, ...current, scenes, takes, problems, undo: b.past.at(-1)?.why, redo: b.future.at(-1)?.why };
   }
   read(id: string, installed?: ReadonlyMap<string, string>): ProductionView {
     const view = this.view(this.book(id));

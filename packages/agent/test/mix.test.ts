@@ -1,4 +1,5 @@
 import { it, expect } from 'vitest';
+import { gainAt } from '@genesis/sound';
 import { currentAt, editSequence, emptySequence, timeline } from '../src/sequence.ts';
 import { arrange, changeMix, emptyMix, followCut, type Mix, type MixEdit } from '../src/mix.ts';
 const id = 's-000000000001', other = 's-000000000002', shot = 'a';
@@ -35,6 +36,30 @@ it('keeps linked levels and a continuous edit on a split, copies settings, remov
   const copy = editSequence(cut, [{ op: 'duplicate', clip: first }], scenes, 24, clip, copies);
   expect(arrange(followCut(m, copy, copies), timeline(copy), scenes, 24)[1].gain).toEqual(-9);
   expect(followCut(m, emptySequence(), []).links).toEqual([]);
+});
+it('plays every fade at the same level after splits inside and outside of it', () => {
+  const heard = (lanes: ReturnType<typeof arrange>, t: number) => lanes.reduce((sum, l) => sum + gainAt(l, t - l.at), 0);
+  const alone = editSequence(emptySequence(), [{ op: 'insert', scene: id, shot, from: 90, frames: 6 }, { op: 'insert', scene: other, shot, frames: 20 },
+    { op: 'insert', scene: id, shot, from: 20, frames: 40, hold: 4 }], scenes, 24, clip), at = timeline(alone), last = alone.clips[2].id;
+  for (const [fadeIn, fadeOut, lead, tail] of [[30, 0, 0, 0], [0, 30, 0, 0], [40, 40, 0, 0], [25, 33, 8, 12], [undefined, 30, 0, 9], [12, undefined, 6, 0]]) {
+    const m = changeMix(emptyMix(), [{ op: 'link', clip: last, gain: -4, lead, tail, ...(fadeIn === undefined ? {} : { fadeIn }), ...(fadeOut === undefined ? {} : { fadeOut }) }], at, scenes, 24, clip, () => { throw Error(); });
+    const whole = arrange(m, at, scenes, 24);
+    for (const cuts of [[10], [31], [20, 8], [30, 20, 10], [5, 1]]) {
+      const copies: import('../src/sequence.ts').ClipCopy[] = [];
+      const next = editSequence(alone, cuts.map((offset) => ({ op: 'split' as const, clip: last, offset })), scenes, 24, clip, copies);
+      const pieces = arrange(followCut(m, next, copies), timeline(next), scenes, 24);
+      expect(pieces).toHaveLength(whole.length + cuts.length);
+      for (let t = 0; t < at.total; t += 0.5) expect(heard(pieces, t)).toBeCloseTo(heard(whole, t), 9);
+    }
+  }
+});
+it('starts a new fade in one piece of a split without the rest of the old one', () => {
+  const copies: import('../src/sequence.ts').ClipCopy[] = [], m = update(emptyMix(), { op: 'link', clip: first, fadeIn: 30, fadeOut: 35 });
+  const next = editSequence(cut, [{ op: 'split', clip: first, offset: 13 }], scenes, 24, clip, copies), split = followCut(m, next, copies), b = copies[0].created;
+  expect(split.links.map((x) => [x.fadeIn, x.before, x.fadeOut, x.after])).toEqual([[30, undefined, 35, 27], [30, 13, 35, undefined]]);
+  const set = changeMix(split, [{ op: 'link', clip: b, fadeIn: 4 }, { op: 'link', clip: first, fadeOut: 0 }], timeline(next), scenes, 24, clip, () => { throw Error(); });
+  const [x, y] = arrange(set, timeline(next), scenes, 24);
+  expect([gainAt(x, 12), gainAt(y, 0), gainAt(y, 4)].map((v) => +v.toFixed(3))).toEqual([0.4, 0, 0.657]);
 });
 it('places, trims, moves and automates a voice and protects earlier work on refusal', () => {
   const m = update(emptyMix(), { op: 'add', role: 'voice', title: 'Story', scene: id, at: 20, frames: 85 });

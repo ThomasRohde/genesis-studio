@@ -102,7 +102,7 @@ export interface SceneCard extends SceneLink {
 }
 export interface ProductionInfo { id: string; title: string; at: number; count: number; takes: number; problem?: string }
 export interface ProductionView extends Omit<FilmCut, 'scenes'> {
-  content: string; review: Review; comments: (Review['threads'][number] & { now: number | null; changed?: boolean })[];
+  content: string; /** Stays the same while an edit changes only the sound or the named moments. */ picture: string; review: Review; comments: (Review['threads'][number] & { now: number | null; changed?: boolean })[];
   timing: Timeline; lanes: Lane[];
   id: string; base: string; scenes: SceneCard[]; takes: TakeInfo[]; problems: string[];
   undo?: string; redo?: string; skipped?: string[];

@@ -87,7 +87,7 @@ function faults(cut: Sequence, sources: readonly CutSource[], fps: number): Faul
 export function cutProblems(cut: Sequence, sources: readonly CutSource[], fps: number): string[] {
   return faults(cut, sources, fps).map((v) => v.message);
 }
-export interface ClipCopy { source: string; created: string; split?: number }
+export interface ClipCopy { source: string; created: string; split?: number; /** The clip before the split. */ was?: Placed }
 export function editSequence(original: Sequence, changes: readonly CutEdit[], sources: readonly CutSource[], fps: number, next: () => string, copies?: ClipCopy[]): Sequence {
   const cut = structuredClone(original), { clips } = cut;
   const find = (id?: string): number => {
@@ -124,7 +124,7 @@ export function editSequence(original: Sequence, changes: readonly CutEdit[], so
       if (e.op === 'split') {
         if (e.offset >= c.frames || e.offset <= c.over) problem('Split inside a moving shot, after its transition.');
         const id = next();
-        copies?.push({ source: c.id, created: id, split: e.offset });
+        copies?.push({ source: c.id, created: id, split: e.offset, was: timeline(cut).clips[i] });
         clips.splice(i + 1, 0, { ...c, id, splitFrom: c.splitFrom ?? c.id, from: c.from + e.offset, frames: c.frames - e.offset, over: 0 });
         c.frames = e.offset; c.hold = 0;
       }

@@ -40,6 +40,20 @@ it('keeps a split signal continuous, without a click or a volume dip at the join
     { file, lane: { ...base, role: 'scene', id: 'c-000000000002', at: 14, from: 18, frames: 10 } }], signal());
   expect(readFileSync(a).equals(readFileSync(b))).toBe(true);
 });
+it('keeps the samples of a sound that is split inside its fades, and ramps to a level that was changed after it', async () => {
+  const file = raw(new Float32Array(RATE * 4).fill(0.35)), a = join(root, 'a.wav'), b = join(root, 'b.wav'), c = join(root, 'c.wav');
+  const lane = { ...base, role: 'scene' as const, fadeIn: 16, fadeOut: 14 }, one = { ...lane, frames: 12, after: 10 }, two = { ...lane, id: 'c-000000000002', at: 14, from: 18, frames: 10, before: 12 };
+  await writeMaster(a, 45, 24, 0, [{ file, lane }], signal());
+  await writeMaster(b, 45, 24, 0, [{ file, lane: one }, { file, lane: two }], signal());
+  const [whole, split] = [a, b].map((f) => readFileSync(f)), at = (w: Buffer, n: number) => w.readIntLE(44 + n * 6, 3) / 8388607;
+  expect(split).toHaveLength(whole.length);
+  let most = 0; for (let n = 0; n < frameSample(45, 24); n++) most = Math.max(most, Math.abs(at(whole, n) - at(split, n)));
+  expect(most).toBeLessThan(1e-6);
+  await writeMaster(c, 45, 24, 0, [{ file, lane: one }, { file, lane: { ...two, fadeOut: 0 } }], signal());
+  const changed = readFileSync(c), join14 = frameSample(14, 24);
+  let step = 0; for (let n = join14 - 300; n < join14 + 300; n++) step = Math.max(step, Math.abs(at(changed, n) - at(changed, n - 1)));
+  expect(step).toBeLessThan(0.002);
+});
 it('protects the sum from clipping, marks both kinds of recordings and counts fractional sample boundaries only once', async () => {
   const file = raw(new Float32Array(RATE * 4).fill(0.9)), a = join(root, 'a.wav');
   const r = await writeMaster(a, 50, 29, 0, (['Imported', 'Generated'] as const).map((kind, i) => ({

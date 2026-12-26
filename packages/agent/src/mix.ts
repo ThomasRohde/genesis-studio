@@ -12,7 +12,9 @@ const take = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,100}\.wav$/i);
 const role = z.enum(['effects', 'ambience', 'music', 'voice']);
 const points = z.array(z.strictObject({ frame, db })).max(128).refine((a) => a.every((k, i) => !i || k.frame > a[i - 1].frame));
 const levels = { gain: db, mute: z.boolean(), fadeIn: frame, fadeOut: frame };
-const link = z.strictObject({ clip: clipId, lead: frame, tail: frame, ...levels, fadeIn: frame.optional(), fadeOut: frame.optional() });
+const link = z.strictObject({ clip: clipId, lead: frame, tail: frame, ...levels, fadeIn: frame.optional(), fadeOut: frame.optional(),
+  // How much of a split sound lies in the pieces around this one, while a fade runs across the join.
+  before: frames.optional(), after: frames.optional() });
 const track = z.strictObject({ id: trackId, title, role, at: frame, from: frame, frames, ...levels, points,
   source: z.union([z.strictObject({ scene }), z.strictObject({ take, hash: z.string().regex(/^[a-f0-9]{64}$/), kind: z.enum(['Imported', 'Generated']) })]) });
 export const mix = z.strictObject({ master: db,
@@ -24,7 +26,7 @@ export type Track = Mix['tracks'][number];
 export type Recording = Extract<Track['source'], { take: string }>;
 export interface Lane extends Omit<Track, 'role'> {
   role: Track['role'] | 'scene';
-  lead: number; tail: number;
+  lead: number; tail: number; before?: number; after?: number;
 }
 export interface SoundScene { id: string; title: string; duration: number; score: readonly unknown[] }
 export const emptyMix = (): Mix => ({ master: 0, links: [], tracks: [] });
@@ -53,18 +55,25 @@ export function arrange(m: Mix, line: Timeline, scenes: readonly SoundScene[], f
     lanes.push({ id: c.id, source: { scene: c.scene }, title: scene.title, role: 'scene',
       at: c.at - lead, from: c.from - lead, frames: c.frames + lead + tail, lead, tail, points: [],
       gain: link?.gain ?? 0, mute: link?.mute ?? false, fadeIn: link?.fadeIn ?? incoming,
+      ...(link?.before ? { before: link.before } : {}), ...(link?.after ? { after: link.after } : {}),
       fadeOut: link?.fadeOut ?? Math.max(0, outgoing - Math.max(0, c.hold - tail)) });
   }
   return lanes.concat(m.tracks.map((t) => ({ ...t, lead: 0, tail: 0 })));
 }
-/** Split carries the head and tail on the two outer edges. Later dupes may themselves be split in the same edit. */
+/** Split carries the head and tail on the two outer edges. A fade that is longer than its piece runs on in the next one. Later dupes may themselves be split in the same edit. */
 export function followCut(original: Mix, cut: Sequence, copies: ClipCopy[]): Mix {
   const m = structuredClone(original);
-  for (const { source, created, split } of copies) {
+  for (const { source, created, split, was } of copies) {
     const v = m.links.find((x) => x.clip === source);
     if (!v) continue;
     const fresh = { ...v, clip: created };
-    if (split !== undefined) { v.tail = 0; delete v.fadeOut; fresh.lead = 0; delete fresh.fadeIn; }
+    if (split !== undefined) {
+      const head = split + Math.min(v.lead, was?.from ?? 0, was?.at ?? 0), rest = (was?.frames ?? split) - split + v.tail;
+      v.after = (v.after ?? 0) + rest; fresh.before = (v.before ?? 0) + head;
+      if ((v.fadeOut ?? 0) <= v.after) { delete v.fadeOut; delete v.after; }
+      if ((fresh.fadeIn ?? 0) <= fresh.before) { delete fresh.fadeIn; delete fresh.before; }
+      v.tail = fresh.lead = 0;
+    }
     m.links.push(fresh);
   }
   m.links = m.links.filter((v) => cut.clips.some((c) => c.id === v.clip));
@@ -84,7 +93,13 @@ export function changeMix(original: Mix, edits: MixEdit[], line: Timeline, scene
       if ((e.tail ?? 0) > Math.round(s.duration * fps) - c.from - c.frames) bad('The tail runs past the end of the source scene.');
       const prior = m.links.find((x) => x.clip === clip);
       m.links = m.links.filter((x) => x.clip !== clip);
-      if (!reset) m.links.push({ ...base, ...prior, clip, ...values });
+      if (!reset) {
+        const next = { ...base, ...prior, clip, ...values };
+        // A new fade belongs to this piece alone.
+        if (e.fadeIn !== undefined) delete next.before;
+        if (e.fadeOut !== undefined) delete next.after;
+        m.links.push(next);
+      }
     } else if (e.op === 'add') {
       const { op: _op, scene, take, ...fields } = e;
       if (!!scene === !!take) bad('Choose one source, a scene score or a recording.');

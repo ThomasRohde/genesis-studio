@@ -1,7 +1,7 @@
 import { closeSync, existsSync, openSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
-import { addToMix, frameSample, interleave, Meter, pcm24, waveHeader, type Stereo } from '@genesis/sound';
+import { addToMix, frameSample, gainAt, interleave, Meter, pcm24, waveHeader, type Stereo } from '@genesis/sound';
 import { filmError } from './production.ts';
 import type { Lane } from './mix.ts';
 
@@ -51,18 +51,19 @@ function sources(input: Input[], fps: number, frames: number, warnings: string[]
   });
   // Hard cuts between views of the same instant share the source clock. Cross over
   // from the previous ear over 4 ms. A simple split needs no filtering at all.
-  for (const a of lanes) if (a.lane.role === 'scene' && !a.lane.fadeOut) {
+  for (const a of lanes) if (a.lane.role === 'scene' && (!a.lane.fadeOut || a.lane.after)) {
     const source = a.lane.source;
     if (!('scene' in source)) continue;
     const b = lanes.find((b) => b.lane.role === 'scene' && 'scene' in b.lane.source && source.scene === b.lane.source.scene
-      && !b.lane.fadeIn && a.first + a.length === b.first && a.lane.from + a.lane.frames === b.lane.from);
+      && (!b.lane.fadeIn || b.lane.before) && a.first + a.length === b.first && a.lane.from + a.lane.frames === b.lane.from);
     if (!b) continue;
     const from = a.from + a.length;
     const length = Math.min(b.size - from, index(Math.min(frames, b.lane.at + b.lane.frames)) - b.first);
-    if (a.file !== b.file || a.lane.gain !== b.lane.gain) {
+    const ratio = gainAt(a.lane, a.lane.frames - 1e-6) / gainAt(b.lane, 0);
+    if (a.file !== b.file || Math.abs(ratio - 1) > 1e-4) {
       const samples = Math.min(192, a.size - from, Math.floor(length / 2));
       if (samples < 2) continue;
-      b.blend = { file: a.file, from, length: samples, ratio: 10 ** ((a.lane.gain - b.lane.gain) / 20) };
+      b.blend = { file: a.file, from, length: samples, ratio };
     }
     a.tail = b.head = false; b.from = from; b.length = length;
   }

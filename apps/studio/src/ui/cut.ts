@@ -29,7 +29,7 @@ export class Cutting {
   readonly ears: Listening;
   private now = 0;
   video: HTMLVideoElement | null = null;
-  private file?: { base: string; url: string; path: string };
+  private file?: { picture: string; content: string; url: string; path: string };
   private waiting = false;
   private plan = 0;
   private readonly listen = new Set<() => void>();
@@ -42,7 +42,9 @@ export class Cutting {
   get s() { return this.d.s; }
   get film(): ProductionView { return this.d.film!; }
   get live(): boolean { return !!this.id && this.id === this.d.film?.id; }
-  get preview() { return this.live && this.file?.base === this.film.content ? this.file : undefined; }
+  get preview() { return this.live && this.file?.picture === this.film.picture ? this.file : undefined; }
+  /** The pictures of the preview are right, but its sound is from before the last sound edit. */
+  get oldSound() { return !!this.preview && this.preview.content !== this.film.content; }
   get frame(): number { return this.live ? Math.max(0, Math.min(this.now, this.film.timing.total - 1)) : 0; }
   get current() { return this.live ? currentAt(this.film.timing, this.frame) : undefined; }
   get busy() { return this.waiting || !!this.job; }
@@ -89,18 +91,25 @@ export class Cutting {
     this.toggleFilm();
   }
   toggleFilm(): void {
+    const mixed = !!this.ears.active && this.oldSound;
     this.ears.pause();
-    if (!this.current) return;
+    if (!this.current || mixed) return;
     if (this.playing) { this.pause(); this.tick(); return; }
     if (!this.preview) { void this.make(true); return; }
     if (this.frame === this.film.timing.total - 1) this.seek(0, false);
+    if (this.oldSound && this.film.lanes.some((v) => !v.mute && v.at < this.film.timing.total)) {
+      // The new mix plays with the pictures that are there.
+      this.error = ''; this.s.set({ playing: false }); this.s.views.show('monitor');
+      void this.ears.draw(true).then(() => { if (this.ears.error) { this.error = this.ears.error; this.tick(); } });
+      return;
+    }
     this.playWhenReady = true; this.s.set({ playing: false }); this.s.views.show('monitor');
     if (this.video) this.play(); this.tick();
   }
   play(): void {
     const v = this.video;
     if (!v || !this.live || !this.playWhenReady) return;
-    this.playWhenReady = false;
+    this.playWhenReady = false; v.muted = this.oldSound;
     void v.play().catch(() => { if (this.video === v) { this.error = 'Press Play film to start the preview.'; this.tick(); } });
   }
   async make(play: boolean, options: object = {}): Promise<void> {
@@ -122,12 +131,12 @@ export class Cutting {
         s.tell({ text: 'Stopped. Continue in Renders or use the finished frames in another cut.', brief: true }); return;
       }
       if (job.state !== 'done') return;
-      if (!play || !this.live || film.content !== this.film.content || this.d.pending || !s.views.shown.has('sequence')) {
+      if (!play || !this.live || film.picture !== this.film.picture || this.d.pending || !s.views.shown.has('sequence')) {
         s.tell({ text: `${film.title} is in Renders.`, action: { label: 'Watch', run: () => showRender(s, job.out) } }); return;
       }
       const media = await s.call<{ address: string }>('renders.open', { path: job.out });
-      if (!this.live || film.content !== this.film.content) return;
-      this.file = { base: film.content, url: media.address, path: job.out };
+      if (!this.live || film.picture !== this.film.picture) return;
+      this.file = { picture: film.picture, content: film.content, url: media.address, path: job.out };
       this.now = 0; this.toggleFilm();
     } catch (e) { this.error = trouble(e); }
     finally { this.waiting = false; this.job = undefined; void this.inspect(); this.tick(); }
