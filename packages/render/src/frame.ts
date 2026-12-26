@@ -67,10 +67,14 @@ export function needsTracing(scene: SceneValue): boolean {
 
 /** Water that is traced, and that a flat surface can stand in for: much wider than its waves are high. */
 export const liesFlat = (s: Shape): s is TracedShape => s.kind === 'traced' && s.min[1] <= 0 && s.max[1] >= 0 && (s.max[1] - s.min[1]) * 20 < Math.min(s.max[0] - s.min[0], s.max[2] - s.min[2]);
-/** Whether the quick preview can stand in for a scene that must be traced, until its shaders are there: nothing but the waves of its water is missing. */
-export function standsIn(scene: SceneValue): boolean {
-  const traced = scene.instances.filter((s) => s.shape.kind === 'traced');
-  return traced.length > 0 && traced.every((s) => liesFlat(s.shape));
+const across = (s: Shape): number => (s.kind === 'traced' ? Math.max(s.max[0] - s.min[0], s.max[2] - s.min[2]) : 0);
+/**
+ * Whether the quick preview can stand in for a scene that must be traced, until its shaders are there. The waves of its water are missing then,
+ * and `parts` says that smaller things such as a splash are missing too. Something about as wide as the water, such as a coast, is too much to miss.
+ */
+export function standsIn(scene: SceneValue): false | 'waves' | 'parts' {
+  const traced = scene.instances.map((s) => s.shape).filter((s) => s.kind === 'traced'), rest = traced.filter((s) => !liesFlat(s)), wide = Math.max(0, ...traced.filter(liesFlat).map(across));
+  return wide > 0 && rest.every((s) => across(s) * 4 < wide) ? (rest.length ? 'parts' : 'waves') : false;
 }
 
 /** What a scene has and its quick preview leaves out, in words for a person, or nothing. Shadows and reflections of things are missing in every preview. */
