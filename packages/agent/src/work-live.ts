@@ -7,7 +7,8 @@ export interface Act {
   readonly text: string;
   /** Null while it goes on. */ readonly end: number | null;
   /** How far it is, such as "3 of 6". */ readonly note?: string;
-  /** Why it did not work. */ readonly problem?: string;
+  /** Why it did not work. The agent reads it too and repairs it, so this is no news for a person. */ readonly problem?: string;
+  /** It failed again and again, so a person should look. */ readonly stuck?: true;
   /** The same thing several times in a row, or at once. */ readonly times?: number;
 }
 /** Code that the agent writes. */
@@ -134,6 +135,8 @@ export function problemIn(text: string, failed = false): string | undefined {
   return found === undefined ? undefined : found.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300);
 }
 
+/** So many faults of the same thing in a row are no longer a way to an answer. */
+const STUCK = 5;
 const KEPT = 60, LINES = 60, WORDS_KEPT = 600, REST_MS = 120;
 interface Open { readonly n: number; readonly kind: Act['kind']; readonly at: number; readonly tool?: string; json: string; input: Input; /** The input is complete, so the tool runs. */ runs: boolean; text?: string; note?: string }
 
@@ -144,6 +147,8 @@ export class Watch {
   private last = 0;
   private code: { path: string; text: string; on: boolean; of: string } | null = null;
   private words = '';
+  /** Faults in a row, by the tool and the file. */
+  private readonly faults = new Map<string, number>();
   private sign = Date.now();
   private timer: NodeJS.Timeout | null = null;
   private over = false;
@@ -208,9 +213,11 @@ export class Watch {
     if (!x) return;
     this.open.delete(id);
     if (x.kind !== 'wait') {
-      const text = wordsFor(x.tool!, x.input)[problem === undefined ? 1 : 0], before = this.done.at(-1);
+      const command = commandOf(x.tool!), what = `${command} ${CODE.has(command) ? file(x.input) : ''}`, times = problem === undefined ? 0 : (this.faults.get(what) ?? 0) + 1;
+      if (times) this.faults.set(what, times); else this.faults.delete(what);
+      const text = times && CODE.has(command) ? (times === 1 ? `The first try of ${file(x.input)} had a fault, repairing it` : `Try ${times} of ${file(x.input)} had a fault too, repairing it`) : wordsFor(x.tool!, x.input)[problem === undefined ? 1 : 0], before = this.done.at(-1);
       if (before && before.text === text && !before.problem && problem === undefined) this.done[this.done.length - 1] = { ...before, end: Date.now(), times: (before.times ?? 1) + 1 };
-      else this.done.push({ n: x.n, kind: x.kind, at: x.at, text, end: Date.now(), ...(problem === undefined ? {} : { problem }) });
+      else this.done.push({ n: x.n, kind: x.kind, at: x.at, text, end: Date.now(), ...(problem === undefined ? {} : { problem, ...(times >= STUCK ? { stuck: true as const } : {}) }) });
       if (this.done.length > KEPT) this.done.shift();
     }
     this.idle(); this.moved();

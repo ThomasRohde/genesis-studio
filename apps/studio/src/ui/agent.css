@@ -8,7 +8,7 @@
 .agent-lamp > span { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-now { flex: none; max-height: 46%; display: flex; flex-direction: column; padding: 8px 12px 10px; border-top: 1px solid var(--line); background: #303030; overflow: hidden; overflow-wrap: anywhere; }
 .agent-now ul { flex: 0 1 auto; min-height: 0; overflow-y: auto; font-size: 12px; color: var(--quiet); } .agent-now li { display: flex; gap: 8px; padding: 2px 0 2px 16px; } .agent-now li > span { flex: 1; }
-.agent-now li small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--alarm); }
+.agent-now li small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } .agent-now li.stuck small { color: var(--alarm); }
 .agent-now > .link { flex: none; align-self: flex-start; height: auto; margin-left: 16px; padding: 0; background: none; color: var(--quiet); font-size: 12px; text-decoration: underline; }
 .agent-now .now { flex: none; display: flex; align-items: baseline; gap: 8px; margin: 6px 0 0; } .agent-now .now span { flex: 1; } .agent-now .now small { display: block; font-weight: 400; opacity: .75; font-variant-numeric: tabular-nums; }
 .agent-now .words { flex: none; margin: 4px 0 0 16px; color: var(--quiet); font-size: 12px; max-height: 4.2em; line-height: 1.4; overflow: hidden; display: flex; align-items: flex-end; white-space: pre-line; }

@@ -189,9 +189,16 @@ async function send(ws: WebSocket, method: string, params: unknown, who: Caller)
     notes = { by: agent, ...(CHANGES.has(method) && scene !== undefined ? { saw: scene } : {}), ...(!inWindow && !known.has(agent) && desk ? { restore: desk } : {}) };
     known.add(agent);
   }
-  const result = await new Promise<unknown>((ok, no) => { pending.set(id, { ws, agent, resolve: ok, reject: no }); ws.send(JSON.stringify({ id, method, params, notes })); });
+  // The work of a person is safe on the disk before another scene takes its place in their window.
+  const opens = agent !== null && inWindow && (method === 'scene.open' || method === 'scene.create'), before = opens ? ((await askWindow(ws, 'page.standing', {})) as Start) : null, copy = before?.unsaved ? kept.putStart(`yours-${randomBytes(4).toString('hex')}`, before) : null;
+  const result = await new Promise<unknown>((ok, no) => { pending.set(id, { ws, agent, resolve: ok, reject: no }); ws.send(JSON.stringify({ id, method, params, notes })); }).catch((e: unknown) => { if (copy) kept.drop(copy); throw e; });
   // A scene that made room for another one had unsaved edits of this agent.
-  const { replaced, ...rest } = (result ?? {}) as { replaced?: SceneDocument };
+  const { replaced, others, ...rest } = (result ?? {}) as { replaced?: SceneDocument; others?: boolean; opened?: string };
+  if (copy && replaced && others) {
+    ws.send(JSON.stringify({ event: 'aside', data: { id: copy, title: before!.document.title } }));
+    return { ...rest, kept: copy, note: `the person had unsaved changes in "${before!.document.title}". The studio keeps them, and the person can bring them back with a button. Leave that scene to them` };
+  }
+  if (copy) kept.drop(copy);
   return replaced ? { ...rest, kept: kept.put(`replaced-${randomBytes(4).toString('hex')}`, replaced), note: 'the scene that was open had unsaved edits of yours. scene.kept gives it back' } : result;
 }
 async function pixels(given: Omit<PageRender, 'upload'>, who: Caller, part?: (p: number) => void): Promise<PageRenderResult & { rgba: Buffer }> {
@@ -619,6 +626,11 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'work.release': async ({ place }) => work.release(place),
   'work.revert': async ({ step }, who) => { await goOn(who); return work.takeBack(step, 'you'); },
   'work.decide': async ({ keep }, who) => { cancelAudio(); if (!keep) await goOn(who); return work.decide(keep); },
+  'work.swap': async ({ id }, who) => work.swap(id, (await windowId(who)) ?? '', async () => {
+    const to = kept.start(id), at = who.person ? who.window : null, now = (await askWindow(at!, 'page.standing', {})) as Start, copy = kept.putStart(`yours-${randomBytes(4).toString('hex')}`, now);
+    try { await askWindow(at!, 'page.restore', to); } catch (e) { kept.drop(copy); throw e; }
+    kept.drop(id); return { now: { id: copy, title: now.document.title }, shows: to.document };
+  }),
   'work.before': async () => work.before(),
   'work.code': async ({ step }) => work.code(step),
   'work.look': async ({ step }) => work.look(step),

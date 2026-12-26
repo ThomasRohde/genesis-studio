@@ -157,7 +157,6 @@ describe('two windows and two agents at one host', () => {
   it('keeps the work of a person where it is', async () => {
     const w = await page('studio', 'calibration');
     await good('e1', 'scene.get'); w.engine.edit(exposure(0.7), 'you');
-    expect(await code('e1', 'scene.open', { scene: 'perpetual-machine' })).toBe('scene.unsaved');
     expect(await code('e1', 'scene.undo')).toBe('step.not-yours');
     await good('e1', 'scene.edit', { edits: exposure(0.8) });
     expect(await code('e2', 'scene.undo')).toBe('step.not-yours');

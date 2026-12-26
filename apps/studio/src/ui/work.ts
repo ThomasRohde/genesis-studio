@@ -30,6 +30,10 @@ export class Work {
     this.s = s;
     for (const e of ['pointerdown', 'keydown', 'wheel']) addEventListener(e, (x) => { if (!(x.target instanceof Element && x.target.closest('.agent-view'))) this.touched = performance.now(); }, { capture: true, passive: true });
     s.onHost((event) => { if (event === 'ready' || event === 'work') void this.read(); });
+    s.onHost((event, data) => {
+      const a = data as { id: string; title: string };
+      if (event === 'aside') s.tell({ text: `The agent opened another scene. Your changes to ${a.title} are kept.`, action: { label: 'Bring them back', run: () => void this.act('work.swap', { id: a.id }).then((ok) => { if (!ok) s.tell({ text: this.message ?? 'The changes could not be brought back.' }); }) } });
+    });
     s.onEdit = (before, after) => this.changedByPerson(before, after);
     void this.read();
   }

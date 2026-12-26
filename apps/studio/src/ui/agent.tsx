@@ -1,6 +1,6 @@
 import type { JSX } from 'preact';
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
-import type { About, EditStep, LookStep, Note, SourceStep, Step, WorkView } from '@genesis/agent/work';
+import type { About, Aside, EditStep, LookStep, Note, SourceStep, Step, WorkView } from '@genesis/agent/work';
 import { Agent as SoundAgent, statusOf as soundStatus, useRoom } from '../sound/panels.tsx';
 import { GetAgents, noAgent, OwnAgent, SignIn } from './agent-help.tsx';
 import { AgentClock, AgentNow } from './agent-now.tsx';
@@ -100,15 +100,19 @@ function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
       : noAgent(s) ? <section><h3>Get an agent</h3><p class="hint">You say what you want, and an agent on this computer builds it in front of you. The studio works with these three, through the account that you have there, and found none yet.</p><GetAgents session={s} /></section>
       : <section><h3>Start your own agent</h3><OwnAgent session={s} /></section>)}
     {v.listening > 0 && v.tasks.length === 0 && <p class="hint">Write what you want below. The agent works in the open scene, {s.document.title}. You can watch, stop it and change things yourself at any time.</p>}
-    {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.recordings?.map((label) => <strong key={label}>{label} · </strong>)}{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small>{p.says && <Says text={p.says} title={p.words ?? 'What the agent said'} closed />}{p.left && <small>Files or mixes that could not safely be undone stay here: {p.left.map((f) => f.split('/').at(-1)).join(', ')}</small>}</li>)}</ul></section>}
+    {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.recordings?.map((label) => <strong key={label}>{label} · </strong>)}{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small>{p.aside && <Beside w={w} a={p.aside} />}{p.says && <Says text={p.says} title={p.words ?? 'What the agent said'} closed />}{p.left && <small>Files or mixes that could not safely be undone stay here: {p.left.map((f) => f.split('/').at(-1)).join(', ')}</small>}</li>)}</ul></section>}
   </>;
 }
 
 const SHOWN = 4;
+/** A scene that made room for another one. Nothing in it is lost, and one press brings it back. */
+function Beside({ w, a }: { w: Work; a: Aside }): JSX.Element {
+  return <><small>{a.whose === 'person' ? `Your changes to ${a.title} are kept.` : `${a.title} of the agent is kept.`}</small> <button class="back" disabled={w.busy} onClick={() => void w.act('work.swap', { id: a.id })}>{a.whose === 'person' ? 'Bring my changes back' : 'Show it again'}</button></>;
+}
 function StepRow({ s, w, x }: { s: Session; w: Work; x: Step }): JSX.Element {
   if (x.kind === 'look') return <LookRow s={s} w={w} x={x} />;
-  if (x.kind === 'scene') return <li class="agent-step"><time>{timeOf(x.at)}</time><p>Opened {x.title}</p></li>;
   if (x.kind === 'file') return <li class="agent-step"><time>{timeOf(x.at)}</time><p>{x.what === 'project' ? 'Saved the project' : x.what === 'model' ? 'Imported the 3D model' : 'Imported the recording'} {x.name}</p><small>{x.what === 'project' && x.before ? 'The version before it is kept. ' : ''}It stays when you undo the round.</small></li>;
+  if (x.kind === 'scene') return <li class="agent-step"><time>{timeOf(x.at)}</time><p>Opened {x.title}</p>{x.aside && <Beside w={w} a={x.aside} />}</li>;
   return x.kind === 'edit' ? <EditRow s={s} w={w} x={x} /> : <SourceRow s={s} w={w} x={x} />;
 }
 function EditRow({ s, w, x }: { s: Session; w: Work; x: EditStep }): JSX.Element {

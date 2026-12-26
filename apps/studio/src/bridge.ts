@@ -73,12 +73,12 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
   const cleanNow = (): SceneDocument | null => (view ? view.clean : clean);
   /** Steps since the scene was opened or saved. */
   const open = (): { author: string }[] => { const { entries, cursor } = engine.timeline, steps = entries.slice(0, cursor + 1); return steps.slice(steps.findLastIndex((e) => e.document === cleanNow()) + 1); };
-  /** Makes room for another scene. Work of somebody else stays where it is. Unsaved work of the agent itself goes to the host, which keeps a copy. */
-  const leave = (): { replaced?: SceneDocument } => {
+  /** Makes room for another scene. Unsaved work goes to the host, which keeps a copy. `others` says that not all of it is from the agent. */
+  const leave = (): { replaced?: SceneDocument; others?: boolean } => {
     const steps = open();
     if (steps.length === 0) return {};
-    if (steps.some((s) => s.author !== me)) throw new GenesisError({ severity: 'error', code: 'scene.unsaved', message: `"${engine.document.title}" has unsaved changes that are not yours, so it stays open`, hint: 'ask the person to save it, or use scene.use --window beside to work on a scene of your own beside the window' });
-    return { replaced: engine.document };
+    const others = steps.some((s) => s.author !== me);
+    return { replaced: engine.document, ...(others ? { others } : {}) };
   };
   const mine = (e: { author: string } | undefined, what: string): void => {
     if (e && e.author !== me) throw new GenesisError({ severity: 'error', code: 'step.not-yours', message: `the ${what} step was made by ${e.author === 'you' ? 'the person' : 'somebody else'}, so you cannot take it over`, hint: 'scene.history shows who did what. Change values with scene.edit instead' });

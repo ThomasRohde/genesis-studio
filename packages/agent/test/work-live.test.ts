@@ -73,11 +73,17 @@ describe('Codex', () => {
     ]);
     expect(heard.some((h) => h.live.words === 'A leaf needs veins')).toBe(true);
     expect(heard.some((h) => h.live.typing?.code === 'const a = 1;\n')).toBe(true);
-    expect(watch.view().acts.map((a) => [a.text, a.problem])).toEqual([['Trying the new code of a.ts before it goes into the studio', 'the shader does not compile'], ['Wrote the code of a.ts', undefined], ['Writing to you', undefined]]);
+    expect(watch.view().acts.map((a) => [a.text, a.problem])).toEqual([['The first try of a.ts had a fault, repairing it', 'the shader does not compile'], ['Wrote the code of a.ts', undefined], ['Writing to you', undefined]]);
   });
 });
 
 describe('the words', () => {
+  it('asks for a person only when the same thing fails again and again', () => {
+    const w = new Watch('Codex', () => undefined), fail = (i: number, path: string): void => { w.run(`${path}${i}`, 'source_write', { path, text: '' }); w.end(`${path}${i}`, 'a fault'); };
+    for (let i = 0; i < 5; i++) { fail(i, 'a.ts'); fail(i, `b${i}.ts`); }
+    const acts = w.view().acts.filter((a) => a.problem); w.close();
+    expect(acts.filter((a) => a.stuck).map((a) => a.text)).toEqual(['Try 5 of a.ts had a fault too, repairing it']);
+  });
   /** A new command needs its sentence in `WORDS` of work-live.ts. */
   it('exist for every command of a started agent', () => expect(Object.entries(commands).filter(([n, c]) => forStarted(n, c) && !(n in WORDS)).map(([n]) => n)).toEqual([]));
   it('count the same thing in a row once', () => {

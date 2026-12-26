@@ -39,8 +39,9 @@ export function AgentNow({ session: s, review }: { session: Session; review: boo
   </section>;
 }
 function Done({ a }: { a: Act }): JSX.Element {
-  const ms = a.end! - a.at;
-  return <li class={a.problem ? 'failed' : ''}><span>{a.text}{a.times ? `, ${a.times} times` : ''}{a.problem && <small>This did not work: {a.problem}</small>}</span>{ms >= 2000 && <time>{spent(ms)}</time>}</li>;
+  // A fault that the agent repairs on its own is a part of its work. Only one that comes again and again asks for a person.
+  const ms = a.end! - a.at, code = a.text.includes(' had a fault');
+  return <li class={a.stuck ? 'stuck' : ''} title={a.problem}><span>{a.text}{a.times ? `, ${a.times} times` : ''}{a.stuck ? <small>This fails again and again: {a.problem} You can help with a note.</small> : a.problem && !code && <small>Not possible: {a.problem} It looks for another way.</small>}</span>{ms >= 2000 && <time>{spent(ms)}</time>}</li>;
 }
 /** The newest lines of the code, at the pace in which the agent writes them. */
 function Code({ t }: { t: Typing }): JSX.Element {

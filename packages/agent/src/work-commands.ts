@@ -30,6 +30,7 @@ export const workCommands = {
   'work.release': { on: 'host', by: 'person', about: 'Lets the agent change a place of the person again.', input: z.object({ place: z.string().max(200) }) },
   'work.revert': { on: 'host', by: 'person', about: 'Takes one step of the agent back.', input: z.object({ step }) },
   'work.decide': { on: 'host', by: 'person', about: 'Keeps the round, or takes all changes of the agent back.', input: z.object({ keep: z.boolean() }) },
+  'work.swap': { on: 'host', by: 'person', about: 'Brings a scene back into the window that made room for another one, and keeps the one that is there now.', input: z.object({ id: z.string().max(100) }) },
   'work.before': { on: 'host', by: 'person', about: 'The scene as it was before the round.', input: z.object({}) },
   'work.code': { on: 'host', by: 'person', about: 'The code of a step, before and after.', input: z.object({ step }) },
   'work.look': { on: 'host', by: 'person', about: 'A picture that the agent looked at.', input: z.object({ step }) },

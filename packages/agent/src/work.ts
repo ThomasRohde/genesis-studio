@@ -20,8 +20,10 @@ export interface EditStep extends Base { readonly kind: 'edit'; readonly changes
 /** A generator that a file makes. */
 export interface Made { readonly id: string; readonly title: string; /** It was not there before. */ readonly new: boolean }
 export interface SourceStep extends Base { readonly kind: 'source'; readonly path: string; /** Hashes of the texts. Null for a new file. */ readonly before: string | null; readonly after: string; readonly generators?: readonly Made[]; state: Fate; reason?: string }
+/** A scene with unsaved changes that is not in the window now but waits beside it. First it is the one of the person, and after they brought it back the one of the agent. */
+export interface Aside { readonly id: string; readonly title: string; readonly whose: 'person' | 'agent' }
 /** Another scene took the place of the one before. It can be taken back only with the whole round. */
-export interface SceneStep extends Base { readonly kind: 'scene'; readonly scene: string; readonly title: string }
+export interface SceneStep extends Base { readonly kind: 'scene'; readonly scene: string; readonly title: string; aside?: Aside }
 export interface LookStep extends Base { readonly kind: 'look'; readonly what: 'frame' | 'sheet' | 'film' | 'window'; readonly path: string; readonly width: number; readonly height: number; readonly time?: number; readonly shot?: string; /** A small copy is kept. */ readonly copy: boolean }
 /** A file that the agent added to the project. It stays when the round is taken back, because nothing else was lost by it. */
 export interface FileStep extends Base { readonly kind: 'file'; readonly what: 'project' | 'model' | 'recording'; readonly name: string; /** Something was there before, and is kept. */ readonly before: boolean }
@@ -29,13 +31,13 @@ export type Step = EditStep | SourceStep | SceneStep | LookStep | FileStep;
 export interface Focus { readonly at: number; readonly node?: string; readonly time?: number; readonly shot?: string; readonly file?: string }
 /** Code that did not pass its trial, so nothing was written. */
 export interface Draft { readonly at: number; readonly path: string; readonly tries: number; /** What was wrong, for a person who wants to know. */ readonly problem: string }
-export interface Past { readonly recordings?: string[]; readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
+export interface Past { aside?: Aside; readonly recordings?: string[]; readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
 /** The scene in a window, such as when a round began. */
 export interface Start { readonly document: SceneDocument; readonly project: ProjectRef | null; /** The scene as it was opened or last saved, when that is another one. */ readonly clean: SceneDocument | null; readonly unsaved: boolean }
 export interface ProjectRef { readonly name: string; readonly hash: string }
 export interface WorkState {
   tasks: Task[]; status: 'idle' | 'working' | 'review'; paused: number | null; says: string | null; /** Ideas of the agent for what the person could ask next. */ next: readonly string[]; focus: Focus | null; /** Since the last step. */ draft: Draft | null;
-  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; readonly about?: About; readonly comparison?: Mix; readonly mixes?: Mix[]; scene: string; /** Id of the window it happens in. */ window: string } | null;
+  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; readonly about?: About; readonly comparison?: Mix; readonly mixes?: Mix[]; scene: string; /** Id of the window it happens in. */ window: string; /** The person brought the scene from before the round back into the window. */ back?: boolean } | null;
   steps: Step[]; notes: Note[]; held: Record<string, Held>; past: Past[];
   /** Counts tasks and notes, so that a number never means two things. */
   count: number;
@@ -213,8 +215,9 @@ export class WorkDesk {
     if (held) throw fail('work.held', `the person holds "${held.name}" in the open scene, so another scene cannot take its place`, 'ask the person with work.show, or finish the work in this scene');
     const start = await this.desk.scene(window), result = await go(), { document: d } = await this.desk.scene(window);
     this.ensure(window, start);
-    this.s.round!.scene = d.name;
-    this.add({ ...this.next('', agent), kind: 'scene', scene: d.name, title: d.title });
+    this.s.round!.scene = d.name; delete this.s.round!.back;
+    const { kept } = (result ?? {}) as { kept?: string }, aside: Aside | undefined = kept?.startsWith('yours-') ? { id: kept, title: start.document.title, whose: 'person' } : undefined;
+    this.add({ ...this.next('', agent), kind: 'scene', scene: d.name, title: d.title, ...(aside ? { aside } : {}) });
     return result;
   }
   private looked(what: LookStep['what'], p: Record<string, unknown>, r: Record<string, unknown>, agent: string | null): void {
@@ -347,6 +350,20 @@ export class WorkDesk {
     this.tell(`Note ${note.n}: ${text}${aboutText(about)}`);
     return note;
   }
+  /** Changes the scene in the window for the one that waits beside it. `go` does it and says what waits now. The agent stops when the person has their own scene again, so that it does not work on in the wrong one. */
+  swap(id: string, window: string, go: () => Promise<{ now: { id: string; title: string }; shows: SceneDocument }>): Promise<object> {
+    return this.inLane(async () => {
+      const { s } = this, step = s.steps.find((x): x is SceneStep => x.kind === 'scene' && x.aside?.id === id), past = s.past.find((x) => x.aside?.id === id), whose = (step ?? past)?.aside?.whose ?? 'person', { now, shows } = await go();
+      const other: Aside = { ...now, whose: whose === 'person' ? 'agent' : 'person' };
+      if (step) step.aside = other; if (past) past.aside = other;
+      if (s.round && s.round.window === window) {
+        s.round.scene = shows.name; s.round.back = whose === 'person' && shows.name === this.start().document.name;
+        if (whose === 'person' && s.paused === null) s.paused = Date.now();
+        this.tell(whose === 'person' ? `The person brought their own scene "${shows.title}" back into the window and paused you. Your scene waits beside it.` : `The person put your scene "${shows.title}" back into the window.`);
+      } else this.save();
+      return { shows: shows.name, aside: other };
+    });
+  }
   pause(on: boolean): object {
     const { s } = this;
     if ((s.paused !== null) !== on) { s.paused = on ? Date.now() : null; this.tell(on ? 'The person paused you.' : 'The person lets you go on.'); }
@@ -402,7 +419,7 @@ export class WorkDesk {
       const left: string[] = [];
       if (!keep) {
         const { window } = s.round!, start = this.start(), { document: d } = await this.desk.scene(window);
-        if (s.steps.some((x) => x.kind === 'scene')) await this.desk.open(window, start);
+        if (s.steps.some((x) => x.kind === 'scene') && !s.round!.back) await this.desk.open(window, start);
         else {
           const mine = (c: Change): boolean => s.held[c.place] !== undefined || (c.was === null && Object.keys(s.held).some((k) => k.startsWith(`${c.place}.`)));
           const edits = backEdits(changesOf(start.document, d).filter((c) => !mine(c)));
@@ -422,8 +439,8 @@ export class WorkDesk {
           left.push(mix.path);
         }
       }
-      const { round } = s;
-      s.past = [...s.past, { at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
+      const { round } = s, aside = s.steps.findLast((x): x is SceneStep => x.kind === 'scene' && x.aside !== undefined)?.aside;
+      s.past = [...s.past, { ...(aside && (keep || aside.whose === 'agent') ? { aside } : {}), at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
       Object.assign(s, { round: null, status: 'idle', says: null, next: [], focus: null, draft: null, held: {}, steps: [] });
       this.tell(keep ? 'The person kept the round. It is finished.' : 'The person took the whole round back. It is finished.');
       return { verdict: keep ? 'kept' : 'undone', left: [...new Set(left)] };

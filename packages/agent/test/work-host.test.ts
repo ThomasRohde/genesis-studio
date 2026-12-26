@@ -382,6 +382,26 @@ if (process.argv[2] === 'sound') {
     await good(w, 'work.decide', { keep: false });
     expect([w.engine.document.name, w.view.unsaved]).toEqual(['calibration', false]);
   });
+  it('opens another scene over unsaved changes of the person, and loses nothing', async () => {
+    const aside = async () => { const x = (await state()).steps.find((y) => y.kind === 'scene'); return x?.kind === 'scene' ? x.aside : undefined; }, open = () => [w.engine.document.name, light(), w.view.unsaved];
+    const start = async (): Promise<void> => { await w.view.open('calibration'); w.engine.edit(exposure(0.77), 'you'); await good('u1', 'scene.use', { window: w.id }); await good('u1', 'work.begin', { words: 'Another scene' }); await good('u1', 'scene.open', { scene: 'perpetual-machine' }); };
+    await start();
+    expect(open()[0]).toBe('perpetual-machine'); expect(await aside()).toMatchObject({ title: 'Calibration', whose: 'person' }); expect(w.events).toContain('aside');
+    // Taking back the round brings the unsaved scene, still unsaved.
+    await good(w, 'work.decide', { keep: false }); expect(open()).toEqual(['calibration', 0.77, true]);
+    // The button changes the two scenes, there and back, and the agent waits meanwhile.
+    await start(); await good('u1', 'scene.edit', { edits: exposure(0.2) });
+    await good(w, 'work.swap', { id: (await aside())!.id });
+    expect(open()).toEqual(['calibration', 0.77, true]); expect(await aside()).toMatchObject({ whose: 'agent' }); expect(await code('u1', 'scene.edit', { edits: exposure(0.1) })).toBe('work.paused');
+    await good(w, 'work.swap', { id: (await aside())!.id }); expect(open().slice(0, 2)).toEqual(['perpetual-machine', 0.2]);
+    await good(w, 'work.swap', { id: (await aside())!.id }); await good(w, 'work.pause', { on: false });
+    // What the person did after that stays, also when the round goes.
+    w.engine.edit([{ op: 'set-grade', value: { contrast: 1.2 } }], 'you'); await good(w, 'work.mine', { places: [{ place: '~grade.contrast', name: 'Contrast', now: '1.2' }], settled: true });
+    await good(w, 'work.decide', { keep: false }); expect(open()).toEqual(['calibration', 0.77, true]); expect(w.engine.document.grade.contrast).toBe(1.2);
+    // Kept work leaves the button in the list of earlier work.
+    await start(); await good(w, 'work.decide', { keep: true });
+    const last = (await state()).past.at(-1)!; expect(last.aside).toMatchObject({ whose: 'person' }); await good(w, 'work.swap', { id: last.aside!.id }); expect(open()).toEqual(['calibration', 0.77, true]);
+  });
   it('survives a reload of the window', async () => {
     await good('a', 'work.begin', { words: 'Go on' });
     const { id, engine, view } = w;

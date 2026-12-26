@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GenesisError, type SceneDocument } from '@genesis/sdk';
+import type { Start } from './work.ts';
 
-export interface KeptInfo { readonly id: string; readonly name: string; readonly title: string; readonly at: string; /** Who made the edits: a window, an agent, or work that made room for another scene. */ readonly from: 'window' | 'agent' | 'replaced' }
-const ID = /^(window|agent|replaced)-[A-Za-z0-9-]{1,80}$/;
+export interface KeptInfo { readonly id: string; readonly name: string; readonly title: string; readonly at: string; /** Who made the edits: a window, an agent, or work that made room for another scene. `yours` is work of a person that an agent moved aside. */ readonly from: 'window' | 'agent' | 'replaced' | 'yours' }
+const ID = /^(window|agent|replaced|yours)-[A-Za-z0-9-]{1,80}$/;
 const MOST = 50;
 
 /**
@@ -14,18 +15,25 @@ export class Kept {
   private readonly dir: string;
   constructor(dir: string) { this.dir = dir; }
   private file(id: string): string { if (!ID.test(id)) throw new GenesisError({ severity: 'error', code: 'kept.unknown', message: `there is no kept scene "${id}"`, hint: 'scene.kept lists them' }); return join(this.dir, `${id}.json`); }
-  put(id: string, document: SceneDocument): string {
+  put(id: string, document: SceneDocument): string { return this.write(id, document); }
+  /** A scene of a person with everything that a window needs to go on with it: its project, and how it was when it was saved last. */
+  putStart(id: string, start: Start): string { return this.write(id, start); }
+  private write(id: string, what: SceneDocument | Start): string {
     const file = this.file(id);
     mkdirSync(this.dir, { recursive: true });
-    writeFileSync(file, JSON.stringify(document));
-    for (const old of this.list().slice(MOST)) rmSync(this.file(old.id), { force: true });
+    writeFileSync(file, JSON.stringify(what));
+    // The work of a person never makes room for copies of agents, which can be many.
+    const [yours, others] = [true, false].map((mine) => this.list().filter((k) => (k.from === 'yours') === mine));
+    for (const old of [...yours.slice(MOST), ...others.slice(MOST)]) rmSync(this.file(old.id), { force: true });
     return id;
   }
   drop(id: string): void { rmSync(this.file(id), { force: true }); }
-  read(id: string): SceneDocument {
+  read(id: string): SceneDocument { const x = this.raw(id); return 'document' in x ? x.document : x; }
+  start(id: string): Start { const x = this.raw(id); return 'document' in x ? x : { document: x, project: null, clean: null, unsaved: true }; }
+  private raw(id: string): SceneDocument | Start {
     const file = this.file(id);
     if (!existsSync(file)) throw new GenesisError({ severity: 'error', code: 'kept.unknown', message: `there is no kept scene "${id}"`, hint: 'scene.kept lists them' });
-    return JSON.parse(readFileSync(file, 'utf8')) as SceneDocument;
+    return JSON.parse(readFileSync(file, 'utf8')) as SceneDocument | Start;
   }
   /** Newest first. */
   list(): KeptInfo[] {
