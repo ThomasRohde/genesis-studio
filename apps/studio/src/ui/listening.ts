@@ -72,18 +72,18 @@ export class Listening {
   async draw(play: boolean, solo?: string, save = false): Promise<void> {
     const { c } = this;
     if (c.blocked || this.running) return;
-    if (!save && play && this.last?.base === c.film.base && this.last.solo === solo) { this.hear(this.last); return; }
+    if (!save && play && this.last?.base === c.film.content && this.last.solo === solo) { this.hear(this.last); return; }
     c.pause(); this.error = ''; this.saved = undefined;
-    const ctrl = this.running = new AbortController(), { base, id } = c.film;
+    const ctrl = this.running = new AbortController(), { base, id, content } = c.film;
     const title = solo ? c.film.lanes.find((x) => x.id === solo)?.title ?? 'Solo' : 'Full mix';
     c.tick();
     try {
       const result = await c.s.call<MixReport & { path: string; address: string }>('mix.render', { id, base, solo, save }, ctrl.signal);
       if (!c.live || ctrl.signal.aborted) return;
-      if (this.last?.base !== base || this.last?.solo !== solo) this.prior = this.last;
-      this.last = { ...result, base, solo, title, player: new Audio(result.address) };
+      if (this.last?.base !== content || this.last?.solo !== solo) this.prior = this.last;
+      this.last = { ...result, base: content, solo, title, player: new Audio(result.address) };
       if (save) this.saved = result.path;
-      if (base === c.film.base && play) this.hear(this.last);
+      if (content === c.film.content && play) this.hear(this.last);
     } catch (e) { if (!ctrl.signal.aborted) this.error = trouble(e); }
     finally { this.running = undefined; c.tick(); }
   }

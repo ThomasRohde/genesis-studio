@@ -1,4 +1,4 @@
-import type { TakeInfo } from '@genesis/agent/production';
+import type { ProductionView, TakeInfo } from '@genesis/agent/production';
 import { unpackFiles } from '@genesis/agent/model-files';
 import { readInfo } from '@genesis/geometry/model';
 import { GenesisError, toDiagnostics, type Diagnostic } from '@genesis/sdk';
@@ -11,10 +11,10 @@ import type { Session } from './session.ts';
 /** One file of code in a project from somebody else. `text` is only ever shown. */
 export interface ForeignCode { readonly path: string; readonly text: string; readonly generators: readonly { readonly id: string; readonly title: string }[]; /** Why the studio will not run it. */ readonly notes: readonly string[] }
 /** What the host found in the file. Nothing of it is in the project yet. */
-export interface Offer { readonly recordings?: { id: string; title: string; bytes: number; kind: string; url?: string }[]; readonly production?: { scenes: number; takes: number; scores: number; brief: string; notes: TakeInfo[] }; readonly id: string; readonly title: string; readonly models: number; readonly code: readonly ForeignCode[]; /** Parts that need the code. */ readonly without: readonly string[]; /** False when nothing can be shown without the code. */ readonly opens: boolean }
+export interface Offer { readonly recordings?: { id: string; title: string; bytes: number; kind: string; url?: string }[]; readonly production?: { scenes: number; takes: number; scores: number; brief: string; notes: TakeInfo[]; threads: number; decisions: number }; readonly id: string; readonly title: string; readonly models: number; readonly code: readonly ForeignCode[]; /** Parts that need the code. */ readonly without: readonly string[]; /** False when nothing can be shown without the code. */ readonly opens: boolean }
 type Then = (then: () => void) => void;
 /** A saved project on its way out, and all that the file holds, as it was read from the file itself. */
-export interface Gift { readonly recordings?: number; readonly production?: { scenes: number; takes: number }; readonly name: string; readonly title: string; readonly file: Blob; readonly models: readonly { readonly title: string; readonly source: string }[]; readonly code: readonly string[]; /** The scene has newer edits that are not saved. */ readonly behind: boolean; /** A web page shows the scene by itself. Its sound may go along. */ readonly page?: { readonly sound: boolean } }
+export interface Gift { readonly recordings?: number; readonly production?: { scenes: number; takes: number; notes: boolean }; readonly name: string; readonly title: string; readonly file: Blob; readonly models: readonly { readonly title: string; readonly source: string }[]; readonly code: readonly string[]; /** The scene has newer edits that are not saved. */ readonly behind: boolean; /** A web page shows the scene by itself. Its sound may go along. */ readonly page?: { readonly sound: boolean } }
 /** One production, 32 models, 32 generators and up to 128 original recordings. */
 const PARTS = 193;
 export function contentsOf(bytes: Uint8Array): Pick<Gift, 'models' | 'code' | 'recordings'> {
@@ -119,9 +119,10 @@ export class BringDesk {
       this.set({ gift: { name, title, file, ...contentsOf(new Uint8Array(await file.arrayBuffer())), behind: s.project?.name === name && s.unsaved } });
     } catch (e) { s.tell({ stays: true, text: `${title} could not become a file. ${inWords(e)}` }); }
   }
-  async giveFilm(id: string, title: string, scenes: number, selected: readonly string[]): Promise<void> {
-    const file = await (await this.s.bytes(`/genesis/productions/${encodeURIComponent(id)}`, new Blob([JSON.stringify(selected)]))).blob();
-    this.set({ gift: { name: slug(title) || 'film', title, file, ...contentsOf(new Uint8Array(await file.arrayBuffer())), behind: false, production: { scenes, takes: selected.length } } });
+  async giveFilm(f: ProductionView, selected: readonly string[], notes: boolean): Promise<void> {
+    const { id, title, base } = f;
+    const file = await (await this.s.bytes(`/genesis/productions/${encodeURIComponent(id)}`, new Blob([JSON.stringify({ takes: selected, review: notes, base })]))).blob();
+    this.set({ gift: { name: slug(title) || 'film', title, file, ...contentsOf(new Uint8Array(await file.arrayBuffer())), behind: false, production: { scenes: f.scenes.length, takes: selected.length, notes } } });
   }
   /** Makes a web page of the open scene, as it stands on the screen, saved or not. */
   async givePage(): Promise<void> {

@@ -124,6 +124,7 @@ export function Monitor({ session }: Props): JSX.Element {
       onEnded={() => { if (!c.ears.active) c.seek(f.timing.total - 1, false); }} onError={() => { c.error = 'This preview cannot be opened. Check Renders.'; c.tick(); }} />
       : scene && <Still c={c} scene={scene} shot={clip.shot} at={frame / f.fps} large />}</div>
     <div class="cut-foot"><time>{timecode(c.frame, f.fps)}</time><span>{url ? 'Film preview' : c.ears.active ? 'Shot guide' : 'Source frame'} · {scene?.title} · {timecode(frame, f.fps)}</span>
+      <button disabled={c.blocked} onClick={() => { c.pause(); c.d.review(c.frame, undefined, true); }}>Comment here</button>
       {url ? <button onClick={() => void v.current?.requestFullscreen()}>Full screen</button> : <button onClick={() => c.camera(clip)}>Edit camera</button>}</div>
   </div>;
 }

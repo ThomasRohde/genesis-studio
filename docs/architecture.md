@@ -209,3 +209,6 @@ A TSL sketch runs on an origin of its own, such as `http://s4k2x.localhost:<port
 ### Sound on the cut
 
 [ADR 0011](adr/0011-film-sound.md) explains the film mixer. `mix.ts` places sound from a cut. `mix-assets.ts` resolves local receipts. `mix-render.ts` captures score performances and prepares temporary decodes. `mix-output.ts` streams the master using the pure envelope and meter functions in `packages/sound`. The timeline and Mixer share `listening.ts`. When comparing two versions the audio player supplies the playhead. The film's render job uses the same master writer.
+### Directing alternatives
+
+[ADR 0012](adr/0012-creative-review.md) records the ownership of a creative decision. `alternatives.ts` derives the editable fields. `Productions` alone allocates a new working scene edition and publishes the change. The window compares up to three takes, optionally beside today's cut. It uses `ReviewClock` over actual exported previews for synchronized playback and `thumbnail` for the frame under the pencil. The agent can submit named trials and review the resulting media through Studio's existing permission checks. The person closes a thread and chooses a combination in the same window, including when no agent has run.

@@ -19,7 +19,7 @@ function Wave({ values }: { values: number[] }): JSX.Element {
 function Stripe({ c, lane: v }: { c: Cutting; lane: Lane }): JSX.Element {
   const { ears, film } = c, { total } = film.timing, { last } = ears, [move, drag] = useState<number | null>(null);
   const linked = v.role === 'scene', from = move ?? v.at, length = Math.min(v.frames, total - from);
-  const wave = last?.base === film.base && last.tracks.find((w) => w.id === v.id)?.wave;
+  const wave = last?.base === film.content && last.tracks.find((w) => w.id === v.id)?.wave;
   const pct = (f: number) => f / total * 100 + '%';
   const info = `${linked ? 'Scene' : v.role} · ${v.title} · ${v.at}–${v.at + v.frames} · ${v.mute ? 'Muted' : v.gain + ' dB'}`;
   const start = (e: PointerEvent) => {

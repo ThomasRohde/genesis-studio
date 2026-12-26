@@ -4,7 +4,9 @@
 
 ## Active work
 
-**1.3 · Sound and music** on `codex/sound-130`, based on [#6](https://github.com/ThomasRohde/genesis-studio/pull/6) at `fdf3be3`. Reviewed and checked the three earlier gates in [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`, [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff` and #6. All remain open for the owner. The sequence now plays with its own sound. The Windows, live agent and full checks passed. Reviewed in [#7](https://github.com/ThomasRohde/genesis-studio/pull/7). Next, alternatives and anchored comments.
+**1.4 · Direct and compare** on `codex/alternatives-140`. [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`, [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff`, [#6](https://github.com/ThomasRohde/genesis-studio/pull/6) at `fdf3be3` and [#7](https://github.com/ThomasRohde/genesis-studio/pull/7) at `df7f19c` have each had one review and a full check. All await the owner. The new branch starts from #7.
+
+Next, review the comparison changes. Then exercise provider discovery, interruption and continuation before the render queue.
 
 ## Flagship sketch
 
@@ -91,6 +93,17 @@ Claude reviewed the initial diff at 5324497 once. Addressed all four findings.
 One review of c2a0d46 raised four points. In the development window Space actually attempted a render during an audition. Now Space and a click on video stop the audition. The explicit film button can switch to normal playback. The approval button inside Add track had submit semantics. The first simulated click did not change the cut on this machine. Made the button independent and verified a second simulated request. One approval, two tracks before and after, form still open, no render or provider call.
 
 A test of two angles through a held tone showed a zero sample. Same-scene hard cuts with continuous source time now blend camera responses over 192 samples. Tested the edge, midpoint and end. Same-camera splits retain exact sample continuity. Added age and space budgets with tests for active readers, A/B in two windows, closing one, and leaving unknown files alone. The picture source hash excludes the private worker directory. Observed the temporary directory during a concurrent 109-frame render. Both jobs completed, a four-second review succeeded and the directory was gone afterwards. Final `pnpm check` passed 1,485 tests in 138 files with one optional live test skipped.
+
+## 1.4 · In progress
+
+- Built a vaulted nave and a brass orrery with the Studio source and scene commands in the isolated production. Inspected six views at 920 × 460. A window of radial tracery and a red enamel dial carry the shape of the gear train into the wider room. The eclipse is too obscured by the foreground ring. This is a useful brief for comparing new lens positions.
+
+- After four failing tests for proposals and their ownership, implemented [ADR 0012](adr/0012-creative-review.md). In the window, compared three 72-frame trials. Drew an area at frame 22, linked it to a node, replied, resolved and reopened. Combined the light from one take with the orbit from another. Undo restored the old scene. Redo after closing and reopening restored the combined scene. Playback drift of up to 37 ms could leave adjacent frames on pause. After snapping, all three players stopped at 2.333 s.
+- Three more regressions reproduced and fixed. Held comments follow a split and never jump to a duplicate. The package leaves discussions out by default and filters decisions referring to omitted takes. New take digests reject changed files.
+- Live Codex in Studio received a creative brief and a comment at frame 36. It saved the starting cut, proposed a warmer key, an overhead close shot and a moving camera. It rendered all three at 384 × 216, reviewed their media and replied in the open discussion. Independently checked the images and listened to each three-second clip. Its description matched the change of framing and the four-note phrase. The starting copy had zero differences. The window set one aside, combined four settings from the close shot with the other camera's movement, undid and redid, and sent a copy with the discussion.
+
+- Clean unpacked 1.4.0 Windows build without start-page posters. Transferred the four takes with one thread and one decision. Confirmed imported attribution, the five settings and the rejected take. Cancelled a preview and found zero published films. Rendered 72 frames of the combination at 736 × 414 and checked movement and sound. An annotated region on an earlier framing could point at another object after adoption. A later fix hides it on a changed picture, with a regression covering Undo. Final development `pnpm check` passed 1,498 tests in 138 files, one optional test skipped. Did not repeat the live provider session on that last change.
+- In the flagship, aimed the start of the pullback at the gear train and tracked the centre of the room as it came into view. Resized the orbiting moon to match the apparent size of the sun for a camera inside the sphere. The new view makes the passage across the sun legible.
 
 ## Remaining checks
 

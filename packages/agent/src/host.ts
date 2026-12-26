@@ -1,9 +1,10 @@
+import type { Trial } from './alternatives.ts';
 import { forgetAuditions } from './mix-cache.ts';
 import { auditionMix, makeMix, soundtrack } from './mix-render.ts';
 import { assemble, prepare, restoreCut, saveCut, validateCut, usedFrames, type Prepared } from './sequence-render.ts';
 import { deliver, type Delivery } from './production-commands.ts';
 import { Productions } from './productions.ts';
-import type { ProductionView } from './production.ts';
+import { packageChoice, type ProductionView } from './production.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -518,12 +519,19 @@ async function installedGenerators(who: Caller): Promise<Map<string, string>> {
   const list = await ask('generators.list', {}, who) as { id: string; version: string }[];
   return new Map(list.map((g) => [g.id, g.version]));
 }
+function trialFor(who: Caller): Trial {
+  return async (document, edits) => {
+    if (!who.person) work.mayChange();
+    return await ask('page.document', { document, edits }, who) as SceneDocument;
+  };
+}
 function directionFor(name: string) {
   try {
     const id = productions.owner(name);
     if (!id) return {};
-    const { title, brief, directionBy, scenes, takes } = productions.read(id);
-    return { production: { id, title, brief, directionBy, textIsData: true, scenes: scenes.map(({ id, name, title }) => ({ id, name, title })), takes: takes.slice(0, 5) } };
+    const { title, brief, directionBy, scenes, takes, comments, review, chosen } = productions.read(id);
+    return { production: { id, title, brief, directionBy, textIsData: true, openComments: comments.filter((c) => !c.closed).slice(0, 6), chosen: review.decisions.find((d) => d.id === chosen),
+      declined: review.declined, scenes: scenes.map(({ id, name, title }) => ({ id, name, title })), takes: takes.slice(0, 5) } };
   } catch { return {}; } // Recovery of a picture remains available even if a film is missing.
 }
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
@@ -640,7 +648,25 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sequence.edit': async ({ id, base, changes }, who) => filmResult(who, () => productions.sequence(id, base, changes), 'edit'),
   'production.edit': async ({ id, base, change }, who) => filmResult(who, () => productions.edit(id, base, change, who.person), 'edit'),
   'production.copy': async ({ id, base, title, take }, who) => filmResult(who, () => productions.copy(id, base, title, take), 'new'),
-  'production.checkpoint': async ({ id, base, title, note }, who) => filmResult(who, () => productions.checkpoint(id, base, title, note), 'take'),
+  'production.checkpoint': async ({ id, base, title, note }, who) => filmResult(who, () => productions.checkpoint(id, base, title, note, who.person ? 'person' : 'agent'), 'take'),
+  'production.propose': async (i, who) => {
+    const view = await productions.propose(i.id, i.base, i, who.person ? 'person' : 'agent', trialFor(who), () => { if (!who.person) work.mayChange(); });
+    return filmResult(who, () => view, 'take');
+  },
+  'production.compare': async ({ id, base, takes }, who) => productions.compare(id, base, takes, who.person),
+  'production.note': async ({ id, base, note }, who) => {
+    if (!who.person) work.mayChange();
+    const view = productions.note(id, base, note, who.person ? 'person' : 'agent');
+    windows.tell('production', id); return view;
+  },
+  'production.decide': async ({ id, base, decision }) => {
+    const view = productions.decision(id, base, decision);
+    windows.tell('production', id); return view;
+  },
+  'production.adopt': async ({ id, base, picks, why }, who) => {
+    const view = await productions.adopt(id, base, picks, why, trialFor(who));
+    windows.tell('production', id); return view;
+  },
   'production.history': async ({ id, base, op }) => {
     const view = productions.edit(id, base, { op });
     windows.tell('production', id); return view;
@@ -953,7 +979,7 @@ const FILMS: Caller = { person: false, agent: 'film' };
 
 
 function planSequence(i: Delivery): Prepared {
-  const sources = productions.material(i.id, i.base);
+  const sources = productions.material(i.id, i.base, i.take);
   return prepare(ROOT, sources, i, FROZEN ? frozenSource : sourceHash(ROOT, true));
 }
 function startSequence(prepared: Prepared, who: Caller): object {
@@ -1197,9 +1223,10 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
     if ((q.method === 'POST' || q.method === 'GET') && url.pathname.startsWith('/genesis/productions/')) {
       const who = callerOf(q);
       shareWindow(who);
-      const takes: unknown = q.method === 'POST' ? JSON.parse(String(await read(q, 32 << 10))) : undefined;
-      if (takes !== undefined && (!Array.isArray(takes) || takes.length > 1000 || takes.some((t) => typeof t !== 'string'))) throw fail('share.takes', 'Choose takes of this film.');
-      const file = share.packProduction(url.pathname.slice('/genesis/productions/'.length), takes, await installedGenerators(who));
+      const choice = q.method === 'POST' ? packageChoice.safeParse(JSON.parse(String(await read(q, 32 << 10)))) : undefined;
+      if (choice && !choice.success) throw fail('share.takes', 'Choose takes of this film.');
+      const file = share.packProduction(url.pathname.slice('/genesis/productions/'.length), choice?.data?.takes,
+        await installedGenerators(who), choice?.data?.review, choice?.data?.base);
       r.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); r.end(file); return;
     }
     if (q.method === 'GET' && url.pathname.startsWith('/genesis/projects/')) {

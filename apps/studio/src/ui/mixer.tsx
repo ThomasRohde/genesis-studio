@@ -111,7 +111,7 @@ export function Mixer({ session }: { session: Session }): JSX.Element {
     return () => { ears.pause(); ears.cancel(); };
   }, [c, shown]);
   if (!c.live || !c.film.timing.total) return <div class="mixer"><b>Start a soundtrack</b><p>Add a shot to a film to work with sound.</p><button onClick={() => session.views.show('production')}>Films</button></div>;
-  const { film } = c, { last, prior, track, active } = ears, dirty = last && last.base !== film.base;
+  const { film } = c, { last, prior, track, active } = ears, dirty = last && last.base !== film.content;
   const error = ears.error || c.d.error;
   return <div class="mixer" aria-label="Film mixer">
     <div class="mix-actions">

@@ -18,6 +18,11 @@ export class Direction {
   films: ProductionInfo[] = [];
   omitted?: { id: string; titles: string[] };
   film: ProductionView | null = null;
+  reviewing: { take?: string | undefined; note: boolean; at: number } | null = null;
+  review(at: number, take?: string, note = false): void {
+    this.reviewing = { take, note, at };
+    this.s.views.show('production'); this.s.changed();
+  }
   busy = '';
   error = '';
   private refreshes = 0;
@@ -67,9 +72,15 @@ export class Direction {
   }
   async modify(method: string, params: object, reveal?: 'first' | 'last'): Promise<boolean> {
     const { s, film } = this, before = s.document, whole = method === 'production.create', useOpen = (whole || method === 'production.add') && !('scene' in params || 'scenes' in params);
+    const here = this.here, switchFiles = method === 'production.history' || method === 'production.adopt';
+    if (switchFiles && this.pending) { this.error = 'Save this scene before changing its version.'; s.changed(); return false; }
     return this.run('Saving the film…', async () => {
       const data = await s.call<ProductionView>(method, { ...(!whole && film ? { id: film.id, base: film.base } : {}), ...params });
       this.film = data;
+      if (switchFiles && here && s.document === before && !s.unsaved) {
+        const next = data.scenes.find((x) => x.id === here.id);
+        if (next && next.name !== before.name) await this.openScene(next.name);
+      }
       if (data.skipped?.length) this.omitted = { id: data.id, titles: data.skipped };
       if (reveal) {
         const name = data.scenes[reveal === 'first' ? 0 : data.scenes.length - 1].name;

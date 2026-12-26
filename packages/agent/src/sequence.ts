@@ -9,7 +9,7 @@ export const clipId = z.string().regex(/^c-[0-9a-f]{12}$/);
 const title = z.string().trim().min(1).max(160).refine((s) => !HIDDEN.test(s) && !/[\n\r\t]/.test(s));
 const shot = z.string().min(1).max(200).refine((s) => !HIDDEN.test(s));
 const scene = z.string().regex(/^s-[0-9a-f]{12}$/);
-const clip = z.strictObject({ id: clipId, scene, shot, from: frame, frames: length, hold: frame, over: frame });
+const clip = z.strictObject({ id: clipId, splitFrom: clipId.optional(), scene, shot, from: frame, frames: length, hold: frame, over: frame });
 export const sequence = z.strictObject({
   clips: z.array(clip).max(512).refine((a) => new Set(a.map((x) => x.id)).size === a.length),
   moments: z.array(z.strictObject({ frame, title })).max(1000).refine((a) => a.every((m, i) => !i || m.frame > a[i - 1].frame)),
@@ -116,7 +116,7 @@ export function editSequence(original: Sequence, changes: readonly CutEdit[], so
       if (e.op === 'duplicate') {
         const id = next();
         copies?.push({ source: c.id, created: id });
-        clips.splice(i + 1, 0, { ...c, id });
+        clips.splice(i + 1, 0, { ...c, id, splitFrom: undefined });
       }
       if (e.op === 'update') for (const k of ['shot', 'from', 'frames', 'over', 'hold'] as const) {
         if (e[k] !== undefined) Object.assign(c, { [k]: e[k] });
@@ -125,7 +125,7 @@ export function editSequence(original: Sequence, changes: readonly CutEdit[], so
         if (e.offset >= c.frames || e.offset <= c.over) problem('Split inside a moving shot, after its transition.');
         const id = next();
         copies?.push({ source: c.id, created: id, split: e.offset });
-        clips.splice(i + 1, 0, { ...c, id, from: c.from + e.offset, frames: c.frames - e.offset, over: 0 });
+        clips.splice(i + 1, 0, { ...c, id, splitFrom: c.splitFrom ?? c.id, from: c.from + e.offset, frames: c.frames - e.offset, over: 0 });
         c.frames = e.offset; c.hold = 0;
       }
     }

@@ -160,3 +160,10 @@ A production in a `.genesis` file starts with `genesis-production-1.json`. A sin
 `mix.render` auditions the cut or one lane as stereo WAV. `save` keeps the result. `sound.review` can sample it when the person allows media review. `sequence.render` includes the mix by default when there is sound. `sound: false` requests picture only. Linked recordings must match the receipt and content hash. [ADR 0011](adr/0011-film-sound.md) covers timing, disclosure and transfer.
 
 `sound.compose` starts an editable score on a silent saved project. It needs both code and change permissions. `definePhrase` is a sound part with typed notes. Beat zero starts at scene time zero. `beats` is the duration before release. Pitch 69 is 440 Hz, pan ranges from −1 to +1 and level is a multiplier. `felt`, `glass`, `organ` and `bowed` use local synthesis. No recording or account is required.
+### Takes and review
+
+`production.propose` accepts the latest `base`, a title and an explanation, optional parent `from` and picture, cut or audio edits. `production.compare` describes the changed fields of up to three named takes against the saved cut. Only the Studio window receives full comparison documents. `sequence.render` accepts `take` to preview that version. A successful proposal is a new take. It never advances the working edit.
+
+`production.note` anchors a comment to a film frame and optionally a take, object and normalized rectangle. It also appends replies. A missing sample has `now: null`. Use `production.decide` and `production.adopt` in the window only. A setting in the latter is the pair of take id and comparison key. Supply a reason. The whole selection succeeds together or leaves the working sources alone.
+
+`base` protects edits including changes to notes. `content` identifies the working film for audition, so a reply does not interrupt playback. Existing productions without a review, take digest or scene edition keep their original meaning. See [ADR 0012](adr/0012-creative-review.md).

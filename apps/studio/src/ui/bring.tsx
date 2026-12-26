@@ -29,6 +29,7 @@ function Contents({ d, gift }: { d: BringDesk; gift: Gift }): JSX.Element {
     <p>Whoever gets this file can read all of it:</p>
     <ul class="bring-contents">
       {gift.production ? <li>The film <b>{shortName(gift.title)}</b>, its direction, {gift.production.scenes} scenes, sound code and {gift.production.takes} named takes.</li> : <li>The scene <b>{shortName(gift.title)}</b>, with its title, description, all settings and names{gift.behind && '. It is the last saved version, without your latest changes'}.</li>}
+      {gift.production && <li>{gift.production.notes ? 'Includes review comments and decisions for the selected material.' : 'Comments and decisions stay here.'}</li>}
       {!!gift.recordings && <li>{gift.recordings} original WAV {gift.recordings === 1 ? 'recording' : 'recordings'}, including sounds used in the selected takes.</li>}
       {gift.models.map((m, i) => <li key={i}>The model <b>{shortName(m.title)}</b>, with the name of the file it came from: {shortName(m.source, 120)}.</li>)}
       {gift.code.map((c) => <li key={c}>The code <b>{shortName(c)}</b>, with everything that is written in it.</li>)}
@@ -43,6 +44,7 @@ function FilmText({ offer }: { offer: Offer }): JSX.Element | null {
   if (!film) return null;
   return <section class="film-text" aria-label="Imported direction and notes" tabIndex={0}>
     <strong>Imported direction</strong><p>{film.brief || 'No direction yet.'}</p>
+    {(film.threads > 0 || film.decisions > 0) && <p>Contains {film.threads} review {film.threads === 1 ? 'thread' : 'threads'} and {film.decisions} {film.decisions === 1 ? 'decision' : 'decisions'}. Studio marks them as imported.</p>}
     {film.notes.map((t) => <div key={t.id}><b>{t.title}</b>{t.note && <p>{t.note}</p>}</div>)}
   </section>;
 }

@@ -42,7 +42,7 @@ export class Cutting {
   get s() { return this.d.s; }
   get film(): ProductionView { return this.d.film!; }
   get live(): boolean { return !!this.id && this.id === this.d.film?.id; }
-  get preview() { return this.live && this.file?.base === this.film.base ? this.file : undefined; }
+  get preview() { return this.live && this.file?.base === this.film.content ? this.file : undefined; }
   get frame(): number { return this.live ? Math.max(0, Math.min(this.now, this.film.timing.total - 1)) : 0; }
   get current() { return this.live ? currentAt(this.film.timing, this.frame) : undefined; }
   get busy() { return this.waiting || !!this.job; }
@@ -118,12 +118,12 @@ export class Cutting {
         s.tell({ text: 'Stopped. Continue in Renders or use the finished frames in another cut.', brief: true }); return;
       }
       if (job.state !== 'done') return;
-      if (!play || !this.live || film.base !== this.film.base || this.d.pending || !s.views.shown.has('sequence')) {
+      if (!play || !this.live || film.content !== this.film.content || this.d.pending || !s.views.shown.has('sequence')) {
         s.tell({ text: `${film.title} is in Renders.`, action: { label: 'Watch', run: () => showRender(s, job.out) } }); return;
       }
       const media = await s.call<{ address: string }>('renders.open', { path: job.out });
-      if (!this.live || film.base !== this.film.base) return;
-      this.file = { base: film.base, url: media.address, path: job.out };
+      if (!this.live || film.content !== this.film.content) return;
+      this.file = { base: film.content, url: media.address, path: job.out };
       this.now = 0; this.toggleFilm();
     } catch (e) { this.error = trouble(e); }
     finally { this.waiting = false; this.job = undefined; void this.inspect(); this.tick(); }
@@ -154,7 +154,7 @@ export class Cutting {
 /** Thumbnails use the same camera and a separate cooker. The live simulation never seeks for a card. */
 const cards = new WeakMap<Session, Map<string, Promise<Uint8Array<ArrayBuffer>>>>();
 let drawing = Promise.resolve();
-export function thumbnail(s: Session, scene: SceneCard, shot: string, time: number, width: number, height: number, wanted: () => boolean): Promise<Uint8Array<ArrayBuffer>> {
+export function thumbnail(s: Session, scene: Pick<SceneCard, 'name' | 'picture'> & { document?: SceneDocument }, shot: string, time: number, width: number, height: number, wanted: () => boolean): Promise<Uint8Array<ArrayBuffer>> {
   let cache = cards.get(s);
   if (!cache) { cache = new Map(); cards.set(s, cache); }
   const key = [scene.picture, shot, time, width, height].join(':'), found = cache.get(key);
@@ -164,7 +164,7 @@ export function thumbnail(s: Session, scene: SceneCard, shot: string, time: numb
   });
   const draw = async () => {
     if (!wanted()) throw new Error('View closed');
-    const { document } = await s.call<{ document: SceneDocument }>('project.read', { name: scene.name });
+    const document = scene.document ?? (await s.call<{ document: SceneDocument }>('project.read', { name: scene.name })).document;
     const cook = s.engine.newCooker();
     try {
       if (document.nodes.some((n) => s.generatorOf(n).temporal === 'stateful')) {

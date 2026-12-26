@@ -29,7 +29,7 @@ interface AudioFile extends LooseAudio { bytes: Buffer }
 interface Package { readonly audio: AudioFile[]; readonly film?: Archive; readonly scores?: readonly Code[]; readonly size: number; readonly document: SceneDocument; readonly models: readonly { readonly id: string; readonly bytes: Uint8Array<ArrayBuffer> }[]; readonly code: readonly Code[] }
 /** What is left of a scene in this studio, and the parts that it cannot make. Null when nothing can be shown. */
 export interface Known { readonly document: SceneDocument | null; readonly left: readonly string[] }
-export interface Offer { readonly recordings?: SoundOffer[]; readonly production?: { scenes: number; takes: number; scores: number; brief: string; notes: TakeInfo[] }; readonly id: string; readonly title: string; readonly models: number; readonly code: readonly Code[]; readonly without: readonly string[]; readonly opens: boolean }
+export interface Offer { readonly recordings?: SoundOffer[]; readonly production?: { scenes: number; takes: number; scores: number; brief: string; notes: TakeInfo[]; threads: number; decisions: number }; readonly id: string; readonly title: string; readonly models: number; readonly code: readonly Code[]; readonly without: readonly string[]; readonly opens: boolean }
 export interface Taken { readonly production?: string; readonly name: string; readonly title: string; readonly left: readonly string[] }
 export interface Studio {
   /** Folder of the generators that people and agents made. */
@@ -84,9 +84,9 @@ export class Share {
     return packFiles([{ name: SCENE, bytes: utf8.encode(JSON.stringify(document)) }, ...[...models].map(([id, bytes]) => ({ name: `models/${id}.model`, bytes })), ...[...code].map(([path, t]) => ({ name: `code/${posix.basename(path)}`, bytes: utf8.encode(t) }))]);
   }
   /** Send all named takes. Render caches and private agent conversations never travel. */
-  packProduction(id: string, selected?: readonly string[], installed?: ReadonlyMap<string, string>): Uint8Array<ArrayBuffer> {
+  packProduction(id: string, selected?: readonly string[], installed?: ReadonlyMap<string, string>, notes = false, base?: string): Uint8Array<ArrayBuffer> {
     if (!this.films) throw damaged('the studio cannot read a production');
-    const data = this.films.collect(id, selected), utf8 = new TextEncoder(), text = utf8.encode(JSON.stringify(data));
+    const data = this.films.collect(id, selected, notes, base), utf8 = new TextEncoder(), text = utf8.encode(JSON.stringify(data));
     if (text.length > 64 << 20) throw fail('share.size', 'The film with its takes is larger than 64 MB.', 'Save a shorter selection of takes.');
     if (installed) for (const { title, sources } of [{ title: 'The current cut', sources: data.current.sources },
       ...data.takes.map(({ info, state }) => ({ title: info.title, sources: state.sources }))]) {
@@ -142,7 +142,8 @@ export class Share {
       const scores = given.scores ?? [], code = [...given.code, ...scores];
       const recordings = given.audio.map(({ ref, title, bytes }) => ({ id: keyFor(ref), title, bytes: bytes.length, kind: ref.kind }));
       return { id, ...(recordings.length ? { recordings } : {}), title: given.film.current.cut.title, models: given.models.length, code, without: [], opens: code.length === 0,
-        production: { scenes: given.film.current.sources.length, takes: given.film.takes.length, scores: scores.length, brief: given.film.current.cut.brief, notes: given.film.takes.map((t) => t.info) } };
+        production: { scenes: given.film.current.sources.length, takes: given.film.takes.length, scores: scores.length, brief: given.film.current.cut.brief, notes: given.film.takes.map((t) => t.info),
+          threads: given.film.review?.threads.length ?? 0, decisions: given.film.review?.decisions.length ?? 0 } };
     }
     return { id, title: given.document.title, models: given.models.length, code: given.code, without: known.left, opens: known.document !== null };
   }
@@ -228,6 +229,9 @@ export class Share {
       }
       // The sender cannot assert that any direction came from the receiving person.
       for (const { cut } of [film.current, ...film.takes.map((t) => t.state)]) cut.directionBy = 'imported';
+      for (const { info } of film.takes) info.by = 'imported';
+      for (const t of film.review?.threads ?? []) for (const p of t.posts) p.by = 'imported';
+      for (const d of film.review?.decisions ?? []) d.by = 'imported';
     }
     const firstScene = film?.current.sources[0].document ?? json;
     if (!isShallow(firstScene)) throw damaged('its scene is nested too deeply');

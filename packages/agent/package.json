@@ -14,6 +14,7 @@
     "./model-files": "./src/model-files.ts",
     "./remove": "./src/remove.ts",
     "./share": "./src/share.ts",
+    "./alternatives": "./src/alternatives.ts",
     "./production": "./src/production.ts",
     "./sequence": "./src/sequence.ts",
     "./mix": "./src/mix.ts",

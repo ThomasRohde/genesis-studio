@@ -520,6 +520,30 @@ if (process.argv[2] === 'sound') {
     await good(w, 'work.decide', { keep: false });
     expect((await good<import('../src/production.ts').ProductionView>(w, 'production.read', { id: a.id })).scenes[0].score).toEqual([]);
   });
+  it('reserves film review decisions to a person, checks permissions and keeps an agent experiment separate', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    const a = await good<Film>(w, 'production.create', { title: 'Alternatives', scenes: ['calibration'] });
+    const scene = a.scenes[0].id, name = a.scenes[0].name, next = { id: a.id, base: a.base, title: 'Cool glass', note: 'A lower exposure.',
+      picture: [{ scene, edits: [{ op: 'set-grade', value: { exposure: -0.75 } }] }] };
+    await good('a', 'work.begin', { words: 'Make a separate take' });
+    await good(w, 'settings.set', { agents: { change: false } });
+    expect(await code('a', 'production.propose', next)).toBe('agent.permission');
+    await good(w, 'settings.set', { agents: { change: true } });
+    await good(w, 'work.pause', { on: true });
+    expect(await code('a', 'production.propose', next)).toBe('work.paused');
+    await good(w, 'work.pause', { on: false });
+    const b = await good<Film>('a', 'production.propose', next);
+    const take = b.takes[0].id;
+    const select = { id: b.id, base: b.base, picks: [{ take, key: scene + '/~grade.exposure' }], why: 'Keep the glow' };
+    expect(b.scenes[0].name).toBe(name);
+    expect(await code('a', 'production.adopt', select)).toBe('command.person');
+    expect(await code('a', 'production.decide', { id: b.id, base: b.base, decision: { op: 'decline', take } })).toBe('command.person');
+    expect(await code('a', 'production.compare', { id: b.id, base: b.base, takes: [take] })).toBe('accepted');
+    await good(w, 'work.decide', { keep: false });
+    const selected = await good<Film>(w, 'production.adopt', select);
+    expect(selected.scenes[0].name).not.toBe(name);
+    expect(selected.review.decisions).toHaveLength(1);
+  });
   it('gates film sound, respects Pause, and undoes a mix edit through the picture round', async () => {
     type Film = import('../src/production.ts').ProductionView;
     const a = await good<Film>(w, 'production.create', { title: 'The clock', scenes: ['calibration'] });

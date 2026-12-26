@@ -9,6 +9,8 @@ import { Dialog, useSession } from './parts.tsx';
 import { direction, type Direction } from './direction.ts';
 import { workOf } from './work.ts';
 import type { Session } from './session.ts';
+import { cutting } from './cut.ts';
+import { ReviewRoom } from './review.tsx';
 import './production.css';
 
 const titles = { start: 'Start a film', add: 'Add a scene', title: 'Rename film', brief: 'Creative direction', take: 'Keep a take', copy: 'Make a copy' };
@@ -33,13 +35,14 @@ export function Production({ session }: { session: Session }): JSX.Element {
       {d.films.length > 0 && <section><h3>Continue a film</h3>{d.films.map((f) => <button key={f.id} class="source-row" onClick={() => void d.choose(f.id)}>
         <b>{f.title}</b><small>{f.problem ?? `${f.count} scenes · ${f.takes} takes · ${new Date(f.at).toLocaleDateString()}`}</small></button>)}</section>}
     </>}
+    {film && d.reviewing && <ReviewRoom d={d} f={film} start={d.reviewing} key={film.id} close={() => { d.reviewing = null; s.changed(); }} />}
     {ask && <Question d={d} choice={ask} close={() => setAsk(null)} />}
   </div>;
 }
 
 function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose }): JSX.Element {
   const { s, busy } = d, pending = d.pending, blocked = pending || !!busy || !!f.problems.length;
-  const history = workOf(s).view?.past.filter((p) => f.scenes.some((c) => c.name === p.scene)) ?? [];
+  const history = workOf(s).view?.past.filter((p) => p.scene && ownerOf(p.scene) === f.id) ?? [];
   const [packing, pack] = useState(false);
   return <>
     <section>
@@ -54,7 +57,7 @@ function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose })
         <button disabled={!!busy} onClick={() => ask({ kind: 'brief' })}>{!f.brief ? 'Set direction' : f.directionBy === 'person' ? 'Edit direction' : 'Review direction'}</button>
         <button disabled={!!busy} onClick={() => ask({ kind: 'title' })}>Rename</button>
       </div>
-      <div class="reel-actions">{(['undo', 'redo'] as const).map((op) => <button key={op} title={f[op]} disabled={!!busy || !f[op]} onClick={() => void d.modify('production.history', { op })}>{op === 'undo' ? 'Undo film edit' : 'Redo'}</button>)}</div>
+      <div class="reel-actions">{(['undo', 'redo'] as const).map((op) => <button key={op} title={f[op]} disabled={!!busy || pending || !f[op]} onClick={() => void d.modify('production.history', { op })}>{op === 'undo' ? 'Undo film edit' : 'Redo'}</button>)}</div>
     </section>
     {d.omitted?.id === f.id && <p role="status" class="film-dirty">Left unreadable takes out of this copy · {d.omitted.titles.join(', ')}
       <button onClick={() => { d.omitted = undefined; s.changed(); }}>Dismiss</button></p>}
@@ -68,9 +71,18 @@ function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose })
       {!d.here && <p class="hint">The open scene is outside this film. Choose a scene above to return.</p>}
     </section>
     <section><div class="reel-actions"><h3>Takes</h3><button class="main" disabled={blocked} onClick={() => ask({ kind: 'take' })}>Keep a take</button></div>
+      {(f.takes.length > 0 || f.timing.total > 0) && <div class="reel-actions">
+        {f.takes.length > 0 && <button disabled={blocked} onClick={() => { const c = cutting(s); c.pause(); d.review(c.frame); }}>Compare takes</button>}
+        {f.timing.total > 0 && <button disabled={blocked} onClick={() => { const c = cutting(s); c.pause(); d.review(c.frame, undefined, true); }}>Comments · {f.comments.length}</button>}
+      </div>}
+      {f.review.decisions.length > 0 && <details class="review-history"><summary>Creative decisions · {f.review.decisions.length}</summary>
+        {[...f.review.decisions].reverse().map((d) => <div key={d.id}><p>{d.why}</p>
+          <small>{d.by === 'imported' ? 'Imported' : d.id === f.chosen ? 'In this cut' : 'Earlier decision'} · {new Date(d.at).toLocaleString()}</small>
+          {d.choices.map((p) => <small key={p.key}>{p.title} · {p.label}</small>)}</div>)}</details>}
       {!f.takes.length && <p class="hint">Save today’s cut and sound before trying a new direction.</p>}
-      {f.takes.map((t) => <div key={t.id} class="film-take"><b>{t.title}</b><small>{new Date(t.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</small>
-        {t.note && <p>{t.note}</p>}<button disabled={!!busy || pending} onClick={() => ask({ kind: 'copy', take: t })}>Open as a copy</button></div>)}
+       {f.takes.map((t) => <div key={t.id} class="film-take"><b>{t.title}</b>
+        <small>{f.review.declined.includes(t.id) ? 'Set aside' : t.by === 'agent' ? 'Agent take' : t.by === 'imported' ? 'Imported' : 'Saved take'}{t.from && ' · From ' + (f.takes.find((v) => v.id === t.from)?.title ?? 'earlier take')}</small><small>{new Date(t.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</small>
+        {t.note && <p>{t.note}</p>}<div class="reel-actions"><button disabled={blocked} onClick={() => { const c = cutting(s); c.pause(); d.review(c.frame, t.id); }}>Compare</button><button disabled={!!busy || pending} onClick={() => ask({ kind: 'copy', take: t })}>Open as a copy</button></div></div>)}
     </section>
     <section><div class="reel-actions"><button disabled={blocked} onClick={() => ask({ kind: 'copy' })}>Duplicate</button>
       <button disabled={blocked} onClick={() => pack(true)}>Save film as a file</button></div>
@@ -92,10 +104,11 @@ function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose })
 
 function Selection({ d, f, close }: { d: Direction; f: ProductionView; close: () => void }): JSX.Element {
   const [base] = useState(f.base), all = f.takes.map((t) => t.id);
+  const [notes, include] = useState(false);
   const [selected, set] = useState(all), stale = f.base !== base || d.pending;
   const save = async (): Promise<void> => {
     if (stale) return;
-    if (await d.run('Packing the film…', () => bringing(d.s).giveFilm(f.id, f.title, f.scenes.length, selected))) close();
+    if (await d.run('Packing the film…', () => bringing(d.s).giveFilm(f, selected, notes))) close();
   };
   return <Dialog title="What goes with the film?" onClose={close}><div class="film-selection">
     <p>The current cut always goes along. Leave out any takes you want to keep here.</p>
@@ -104,6 +117,10 @@ function Selection({ d, f, close }: { d: Direction; f: ProductionView; close: ()
     </div><div class="film-choices">{f.takes.map((t) => <label key={t.id}>
       <input type="checkbox" checked={selected.includes(t.id)} onChange={(e) => set(e.currentTarget.checked ? [...selected, t.id] : selected.filter((id) => id !== t.id))} />
       {t.title}</label>)}</div></>}
+    {(f.comments.length > 0 || f.review.decisions.length > 0 || f.review.declined.length > 0) && <>
+      <label><input type="checkbox" checked={notes} onChange={(e) => include(e.currentTarget.checked)} /> Include comments and decisions</label>
+      <p class="hint">Includes replies, resolved threads and reasons for choices. Threads on omitted takes and decisions using them stay here. Check your notes for private information.</p>
+    </>}
     {stale && <p class="error">The film changed. Check the latest version first.</p>}
     {d.error && <p role="alert" class="error">{d.error}</p>}
     <p class="actions"><button class="main" disabled={!!d.busy || stale} onClick={() => void save()}>{d.busy || 'Review contents'}</button>
