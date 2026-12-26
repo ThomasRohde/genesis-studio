@@ -9,6 +9,19 @@ const cook = async (generator: string, params: Record<string, ParamValue> = {}):
   output: [{ node: 'room', output: 'scene' }], shots: [{ id: 'main', start: 0, end: 6, camera: { node: 'camera', output: 'camera' } }],
 }))).scene;
 
+describe('a figure from behind', () => {
+  it('is made of sound, closed meshes and has the height that was asked for', async () => {
+    let top = 0;
+    for (const s of (await cook('interior.standing-woman@1', { height: 1.7, bow: 5 })).instances) {
+      if (s.shape.kind !== 'mesh') throw new Error('no mesh');
+      const m = inspectMesh(s.shape), place = new Float32Array(12); s.sample(0, place, 0);
+      expect([s.name, m.badNormals, m.openEdges]).toEqual([s.name, 0, 0]); expect(m.flipped, s.name).toBeLessThanOrEqual(m.triangles * 0.012);
+      top = Math.max(top, m.max[1] * Math.hypot(place[1], place[5], place[9]) || 0); if (s.name === 'dress') expect(m.min[1]).toBeCloseTo(0, 3);
+    }
+    expect(top).toBeGreaterThan(1650); expect(top).toBeLessThan(1760);
+  });
+});
+
 describe('an old room', () => {
   it('is made of sound meshes', async () => {
     for (const s of (await cook('surroundings.quiet-room@1')).instances) {

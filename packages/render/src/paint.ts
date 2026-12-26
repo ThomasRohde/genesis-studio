@@ -11,7 +11,11 @@ struct U { size: vec2u, unit: f32, amount: f32, along: vec2i, sigma: f32, reach:
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.30, 0.55, 0.15)); }
 fn inside(q: vec2i) -> vec2i { return clamp(q, vec2i(0), vec2i(u.size) - 1); }
 fn grid(c: vec2i, k: u32) -> f32 { var v = (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (k * 0xcb1ab31fu); v = (v ^ (v >> 15u)) * 0x2c1b3c6du; v = (v ^ (v >> 12u)) * 0x297a2d39u; v ^= v >> 15u; return f32(v >> 8u) / 16777216.0; }
-fn cloud(p: vec2f, k: u32) -> f32 { let c = vec2i(floor(p)); let f = fract(p); let t = f * f * (3.0 - 2.0 * f); return mix(mix(grid(c, k), grid(c + vec2i(1, 0), k), t.x), mix(grid(c + vec2i(0, 1), k), grid(c + vec2i(1, 1), k), t.x), t.y) - 0.5; }`;
+fn cloud(p: vec2f, k: u32) -> f32 { let c = vec2i(floor(p)); let f = fract(p); let t = f * f * (3.0 - 2.0 * f); return mix(mix(grid(c, k), grid(c + vec2i(1, 0), k), t.x), mix(grid(c + vec2i(0, 1), k), grid(c + vec2i(1, 1), k), t.x), t.y) - 0.5; }
+/** Places where the painter lets an edge melt away, about a tenth of the picture. q in thousandths of the width. */
+fn lost(q: vec2f) -> f32 { return smoothstep(0.20, 0.34, cloud(q / 62.0 + 11.0, 31u) + 0.5 * cloud(q / 25.0 + 5.0, 32u)); }
+/** Only edges between close tones may melt. A strong edge always stays. */
+fn quiet(gap: vec3f) -> f32 { return 1.0 - smoothstep(0.05, 0.14, max(abs(gap.r), max(abs(gap.g), abs(gap.b)))); }`;
 /** One direction of a Gaussian. Wide ones take every n-th pixel. */
 const BLUR = /* wgsl */ `${U}
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -36,7 +40,7 @@ const JOIN = /* wgsl */ `${U}
 @group(0) @binding(1) var pic: texture_2d<f32>;
 @group(0) @binding(2) var soft: texture_2d<f32>;
 @group(0) @binding(3) var dst: texture_storage_2d<rgba16float, write>;
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) { if (all(g.xy < u.size)) { textureStore(dst, g.xy, vec4f(textureLoad(pic, g.xy, 0).rgb, textureLoad(soft, g.xy, 0).a)); } }`;
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) { if (all(g.xy < u.size)) { let s = textureLoad(soft, g.xy, 0); let c = textureLoad(pic, g.xy, 0).rgb; textureStore(dst, g.xy, vec4f(mix(c, s.rgb, 0.8 * lost(vec2f(g.xy) / u.unit) * quiet(c - s.rgb)), s.a)); } }`;
 /** Which way the forms run: products of the slope of the tone. */
 const SLOPE = /* wgsl */ `${U}
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -61,7 +65,9 @@ fn hairs(x: f32, c: vec2i) -> f32 { let i = floor(x); let f = x - i; return mix(
   if (any(g.xy >= u.size)) { return; }
   let q = vec2i(g.xy); let p = vec2f(g.xy); var c = textureLoad(under, q, 0); let here = textureLoad(colour, q, 0).rgb;
   let w = u.width * u.unit; let l = u.length * u.unit; let s = w * 0.95; let reach = i32(u.reach); let n = 2 * reach + 1; let all_ = n * n;
-  let wanted = select(1.0, saturate(textureLoad(pic, q, 0).a / max(u.keep, 1e-6) - 0.35), u.keep > 0.0);
+  // Light is laid on thick, with many short strokes. Shade stays thin and broad.
+  let there = p / u.unit; let thick = smoothstep(0.62, 0.86, lum(here)) * smoothstep(-0.16, 0.12, cloud(there / 13.0, 33u)); let gone = lost(there);
+  let wanted = select(1.0, max(saturate(textureLoad(pic, q, 0).a / max(u.keep, 1e-6) - 0.35) * (1.0 - 0.45 * gone), 0.8 * thick), u.keep > 0.0);
   if (wanted <= 0.0) { textureStore(dst, q, c); return; }
   let base = vec2i(floor(p / s)); let far = 0.25 * (l * l + w * w); let stride = select(16, 32, all_ > 60);
   for (var i = 0; i < all_; i++) {
@@ -69,8 +75,8 @@ fn hairs(x: f32, c: vec2i) -> f32 { let i = floor(x); let f = x - i; return mix(
     let at = (vec2f(cell) + vec2f(h(cell, 1u), h(cell, 2u))) * s; let d = p - at;
     if (dot(d, d) >= far) { continue; }
     let where_ = inside(vec2i(at)); let t = textureLoad(slope, where_, 0).xyz / 300.0; let turn = vec2f(t.x - t.z, 2.0 * t.y);
-    // Where no form leads the brush, it swings loosely, mostly across, and every third stroke crosses the others.
-    let sure = length(turn) / (t.x + t.z + 1e-4) * saturate((t.x + t.z) * 300.0); let free = 0.12 * sin(at.x / f32(u.size.x) * 9.0 + at.y / f32(u.size.x) * 5.0) + (h(cell, 3u) - 0.5) * 0.8 + select(0.0, 1.5708, h(cell, 9u) < 0.32);
+    // Where no form leads the brush, it swings loosely, across in some places and upright in others.
+    let sure = length(turn) / (t.x + t.z + 1e-4) * saturate((t.x + t.z) * 300.0); let free = 0.12 * sin(at.x / f32(u.size.x) * 9.0 + at.y / f32(u.size.x) * 5.0) + (h(cell, 3u) - 0.5) * 0.9 + select(0.0, 1.5708, h(cell, 9u) < 0.5 + 1.5 * cloud(at / u.unit / 75.0, 34u));
     let two = -turn / max(length(turn), 1e-9) * sure + vec2f(cos(2.0 * free), sin(2.0 * free)) * (1.0 - sure) * 0.6; let a = 0.5 * atan2(two.y, two.x); let dir = vec2f(cos(a), sin(a));
     let x = dot(d, dir) / (0.5 * l); let y = dot(d, vec2f(-dir.y, dir.x)) / (0.5 * w) + (h(cell, 4u) - 0.5) * 0.5 * x * x;
     if (abs(x) >= 1.0 || abs(y) >= 1.0) { continue; }
@@ -78,11 +84,11 @@ fn hairs(x: f32, c: vec2i) -> f32 { let i = floor(x); let f = x - i; return mix(
     // No two strokes come out of the pot alike: a little lighter or darker, a little warmer or cooler.
     // Over larger places the pot itself drifts between ochre and violet, lighter and darker. White paint has less of it.
     let tint = textureLoad(colour, where_, 0).rgb; let pot = at / u.unit; let grey = (tint.r + tint.g + tint.b) / 3.0; let full = (0.4 + 0.6 * grey) * (1.0 - 0.6 * smoothstep(0.72, 0.95, grey));
-    let warm = ((h(cell, 6u) - 0.5) * 0.030 + 0.014 * cloud(pot / 48.0, 3u) + 0.030 * cloud(pot / 17.0 + 50.0, 4u)) * full;
-    let rose = ((h(cell, 10u) - 0.5) * 0.008 + 0.050 * max(0.0, cloud(pot / 19.0 + 20.0, 5u) - 0.05)) * full;
-    let tone = ((h(cell, 8u) - 0.5) * 0.140 + 0.070 * cloud(pot / 24.0 + 30.0, 7u) + 0.090 * cloud(pot / 9.0 + 70.0, 9u)) * (0.4 + 0.6 * grey);
+    let warm = ((h(cell, 6u) - 0.5) * 0.030 + 0.014 * cloud(pot / 48.0, 3u) + 0.018 * cloud(pot / 17.0 + 50.0, 4u)) * full;
+    let rose = ((h(cell, 10u) - 0.5) * 0.008 + 0.034 * max(0.0, cloud(pot / 19.0 + 20.0, 5u) - 0.05)) * full;
+    let tone = ((h(cell, 8u) - 0.5) * 0.140 + 0.030 * cloud(pot / 24.0 + 30.0, 7u) + 0.045 * cloud(pot / 9.0 + 70.0, 9u)) * (0.4 + 0.6 * grey);
     let paint = tint + tone + vec3f(warm + rose, warm * 0.30 - 0.6 * rose, 0.5 * rose - warm);
-    let gap = abs(paint - here); let off = max(gap.r, max(gap.g, gap.b)) / u.tolerance; let cover = load * u.strength * wanted * exp(-off * off);
+    let gap = abs(paint - here); let off = max(gap.r, max(gap.g, gap.b)) / (u.tolerance * (1.0 + 1.2 * gone + 0.15 * thick)); let cover = load * u.strength * wanted * exp(-off * off);
     c = mix(c, vec4f(paint, (0.35 + 0.65 * hair) * load), cover);
   }
   textureStore(dst, q, c);
@@ -93,21 +99,31 @@ const hangWgsl = (deep: boolean): string => /* wgsl */ `${U}
 @group(0) @binding(2) var painted: texture_2d<f32>;
 @group(0) @binding(3) var${deep ? '<storage, read_write> dst: array<vec2u>' : ' dst: texture_storage_2d<rgba8unorm, write>'};
 fn hash(p: vec3u) -> vec3f { var v = p * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> vec3u(16u); v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return vec3f(v) * 2.3283064365386963e-10; }
-/** Threads of the canvas run across and show as broken dashes where the paint is thin. Thick light paint dries in short ridges. */
+/**
+ * How high the paint stands. Shade is thin and smooth, and the woven canvas shows through it here and there. Light is thick: there the
+ * bristles of the strokes stand up and cover the canvas.
+ */
 fn relief(q: vec2i) -> f32 {
-  let p = vec2f(q) / u.unit; let c = textureLoad(painted, inside(q), 0); let light = saturate(lum(c.rgb) * 1.5 - 0.45);
-  let row = p.y + 0.35 * cloud(p / vec2f(30.0, 8.0), 11u);
-  let seen = 0.45 + 1.7 * cloud(p / vec2f(9.0, 2.6), 12u) + 0.9 * cloud(p / 30.0, 18u); let across = 1.5 * max(0.0, cloud(p / 19.0, 19u) - 0.04);
-  let threads = 0.7 * seen * sin(2.8 * row) + across * sin(2.8 * (p.x + 0.4 * cloud(p / 9.0, 14u)));
-  let dashes = 1.8 * cloud(vec2f(p.x / 2.7, row / 0.8), 13u) + 1.3 * cloud(p / 0.8 + 7.0, 20u);
-  let ridges = cloud(vec2f(p.x / 2.6 + 1.5 * cloud(p / 3.5, 15u), p.y / 1.15 + 1.5 * cloud(p / 4.0, 16u)), 17u);
-  return 0.9 * c.a + mix(0.60, 0.42, light) * (threads + dashes) + mix(0.6, 2.6, light) * ridges;
+  let p = vec2f(q) / u.unit; let c = textureLoad(painted, inside(q), 0); let v = lum(c.rgb);
+  let thick = smoothstep(0.55, 0.84, v) * smoothstep(-0.22, 0.14, cloud(p / 13.0, 33u) + 0.5 * cloud(p / 5.0, 35u));
+  // The weave runs on without a gap and is almost equally strong everywhere, with its fine threads across. Only thick paint fills it. Threads
+  // wander a little and differ in thickness, and never get finer than the picture can show.
+  let fine = max(1.5, 2.3 / u.unit); let t = vec2f(p.x + 0.9 * cloud(p / vec2f(9.0, 26.0), 14u), p.y + 1.5 * cloud(p / vec2f(30.0, 7.0), 11u) + 0.9 * cloud(p / vec2f(12.0, 3.4), 44u)) / vec2f(1.5 * fine, fine); let id = vec2i(floor(t)); let f = sin(3.14159 * fract(t));
+  let thread = f.y * (0.35 + 1.1 * grid(vec2i(id.y, i32(floor(p.x / 7.0 + 7.0 * grid(vec2i(id.y, 0), 39u)))), 38u)) + 0.30 * f.x * (0.4 + 1.2 * grid(vec2i(i32(floor(p.y / 5.0 + 7.0 * grid(vec2i(id.x, 1), 40u))), id.x), 41u));
+  let crumbs = cloud(vec2f(p.x / 2.4 + 1.5 * cloud(p / 3.5, 15u), p.y / 1.3 + 1.5 * cloud(p / 4.0, 16u)), 17u);
+  // Paint drags along the brush in short, flat ridges of every size.
+  let ridges = cloud(vec2f(p.x / 9.0, p.y / 1.7 + 0.8 * cloud(p / 8.0, 45u)), 46u) + 0.9 * cloud(vec2f(p.x / 5.0, p.y / 1.05 + 0.6 * cloud(p / 5.0, 47u)), 48u);
+  let dust = cloud(vec2f(p.x / 1.5, p.y / 0.75), 20u) + 0.7 * cloud(p / 0.7 + 3.0, 21u);
+  return (0.5 + 2.8 * thick) * c.a + (1.0 - 0.55 * thick) * 0.52 * thread + (0.55 + 1.7 * thick) * crumbs + 1.15 * ridges + (0.75 + 0.5 * thick) * dust;
 }
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
   if (any(g.xy >= u.size)) { return; }
   let q = vec2i(g.xy); let e = max(1, i32(round(0.6 * u.unit))); let k = u.unit / f32(e);
   let here = relief(q); let slope = vec2f(relief(q + vec2i(e, 0)) - here, relief(q + vec2i(0, e)) - here) * k;
-  let body = textureLoad(painted, q, 0).rgb; let light = 0.052 * clamp(dot(slope, vec2f(0.30, -0.75)), -2.0, 2.0) * smoothstep(0.35, 1.2, u.unit) * smoothstep(0.02, 0.30, lum(body));
+  // The last, thinnest brush draws what the broad ones have smeared: edges stand exact, but follow a hand that is not quite steady.
+  let there = vec2f(q) / u.unit; let hand = vec2f(q) + u.unit * 0.8 * vec2f(cloud(there / 14.0, 42u), cloud(there / 14.0 + 40.0, 43u)); let i = vec2i(floor(hand)); let f = fract(hand);
+  let line = mix(mix(textureLoad(pic, inside(i), 0).rgb, textureLoad(pic, inside(i + vec2i(1, 0)), 0).rgb, f.x), mix(textureLoad(pic, inside(i + vec2i(0, 1)), 0).rgb, textureLoad(pic, inside(i + vec2i(1, 1)), 0).rgb, f.x), f.y);
+  let wet = textureLoad(painted, q, 0).rgb; let miss = abs(line - wet); let body = mix(wet, line, 0.9 * smoothstep(0.035, 0.10, max(miss.r, max(miss.g, miss.b))) * (1.0 - lost(there) * quiet(miss))); let light = 0.040 * clamp(dot(slope, vec2f(0.45, -0.70)), -2.4, 2.4) * smoothstep(0.35, 1.2, u.unit) * smoothstep(0.02, 0.30, lum(body));
   var v = mix(textureLoad(pic, q, 0).rgb, body + light * mix(vec3f(1.0), body / max(lum(body), 0.05), 0.6), u.amount);
   let r = hash(vec3u(g.xy, u32(u.seed))); let r2 = hash(vec3u(g.yx, u32(u.seed) + 7919u));
   v += (r.x + r2.x - 1.0) * u.grain * (1.0 - 0.6 * dot(saturate(v), vec3f(0.2126, 0.7152, 0.0722)));
@@ -117,7 +133,7 @@ fn relief(q: vec2i) -> f32 {
 }`;
 
 /** Width and length of the strokes, how thick the paint lies, how much detail a place needs before it gets such strokes, and how far the colour may be off. */
-const LAYERS = [[26, 90, 0.75, 0, 0.10], [13, 48, 0.7, 0, 0.055], [7, 22, 0.5, 0, 0.06], [3.2, 14, 0.75, 0.012, 0.08], [1.7, 8, 0.8, 0.02, 0.2]] as const;
+const LAYERS = [[26, 90, 0.75, 0, 0.10], [13, 48, 0.7, 0, 0.055], [7, 22, 0.5, 0, 0.06], [3.2, 11, 0.5, 0, 0.07], [1.6, 8, 0.85, 0.012, 0.09]] as const;
 
 /** Room for the numbers of every pass. */
 const SLOTS = 64;
@@ -151,7 +167,7 @@ export class Painter {
       p.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8)); p.end();
     };
     const soften = (from: GPUTexture, to: GPUTexture, sigma: number, between = x): void => { run(blur, [from, between], { along: [1, 0], sigma: sigma * unit }); run(blur, [between, to], { along: [0, 1], sigma: sigma * unit }); };
-    soften(raw, a, 5); run(detail, [raw, a, b]); soften(b, colour, 1.6); run(join, [raw, colour, pic]);
+    soften(raw, a, 5); run(detail, [raw, a, b]); soften(b, colour, 2.3); run(join, [raw, colour, pic]);
     soften(pic, a, 6 * brush);
     let under = a, over = b;
     for (let layer = 0; layer < LAYERS.length; layer++) {

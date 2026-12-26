@@ -29,6 +29,7 @@ import { mist } from './surroundings/mist.ts';
 import { underwater } from './surroundings/underwater.ts';
 import { afloat, sea } from './surroundings/sea.ts';
 import { curtain } from './interior/curtain.ts';
+import { quietFigure } from './interior/figure.ts';
 import { quietRoom } from './interior/quiet-room.ts';
 import { wallGenerator } from './interior/wall.ts';
 
@@ -49,4 +50,4 @@ export { audible } from './audible.ts';
 
 export const generators: readonly AnyGenerator[] = [waveCam, epicyclicTrain, balance, tourbillon, movementFrame, watchStudio, rayToStone, orbitCamera, gyroidOrb, swatches, cathedral, cathedralLight, cathedralCamera, framing, move, rackFocus, handheld, blendCameras, pathCamera, spectrumEngine, opticsLight, moveInScene, importedModel];
 const orderGenerators: readonly AnyGenerator[] = [perfectOrder, daylightStudio];
-export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators, ...orderGenerators, ...simulationGenerators, ...worldGenerators, ...shapeGenerators, ...stockGenerators, room, quietRoom, wallGenerator, curtain, ground, sky, mist, underwater, sea, afloat, ...madeGenerators);
+export const createLibrary = (): GeneratorRegistry => new GeneratorRegistry().register(...generators, ...orderGenerators, ...simulationGenerators, ...worldGenerators, ...shapeGenerators, ...stockGenerators, room, quietRoom, wallGenerator, curtain, quietFigure, ground, sky, mist, underwater, sea, afloat, ...madeGenerators);

@@ -47,11 +47,11 @@ export function panelledWall(at: () => Xform, w: WallPlan): InstanceSet[] {
     const lw = W / 2 - F - 37, S = 34;
     for (const s of [-1, 1]) for (const [y0, y1, rows] of [[sill + F, mid - 38, 3], [mid + 38, sill + H - F, 2]] as const) {
       const cx = x + s * (37 + lw / 2), h = y1 - y0;
-      stick(cx - lw / 2 + S / 2, y0, S, h, 44, 6); stick(cx + lw / 2 - S / 2, y0, S, h, 44, 6); stick(cx, y0, lw, S + 10, 44, 6); stick(cx, y1 - S, lw, S, 44, 6); stick(cx, y0, 17, h, 26, 6);
-      for (let i = 1; i < rows; i++) stick(cx, y0 + S + ((h - 2 * S) * i) / rows - 8, lw, 17, 26, 6);
+      stick(cx - lw / 2 + S / 2, y0, S, h, 44, 6); stick(cx + lw / 2 - S / 2, y0, S, h, 44, 6); stick(cx, y0, lw, S + 10, 44, 6); stick(cx, y1 - S, lw, S, 44, 6); stick(cx, y0, 25, h, 30, 7);
+      for (let i = 1; i < rows; i++) stick(cx, y0 + S + ((h - 2 * S) * i) / rows - 12, lw, 25, 30, 7);
     }
     add('window', mergeMeshes(...parts), w.paint, at().translate(0, 0, -depth));
-    add('window board', roundBox(W + 150, 30, 70, 9), w.paint, at().translate(x, sill - 28, 24));
+    add('window board', roundBox(W + 150, 34, 130, 9), w.paint, at().translate(x, sill - 32, 54));
   }
   if (w.door) {
     const { x, width: W, height: H, open, hinge } = w.door, s = hinge === 'left' ? 1 : -1, T = 42, wide = W - 8, tall = H - 14;

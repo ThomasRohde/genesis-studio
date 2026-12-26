@@ -2,18 +2,20 @@ import { MeshBuilder } from '@genesis/geometry';
 import { defineGenerator, p, xform, type InstanceSet, type Material, type MeshData, type Random, type SurfaceProgram, type Vec3 } from '@genesis/sdk';
 import { fixed } from '../instances.ts';
 
-/** Fine cloth seen from some way off: thicker threads and thin places. a = [units per mm, strength, _, _]. */
+/** Fine cloth seen from some way off: thicker threads and thin places. a = [units per mm, strength, how much the folds shade, _]. */
 const VOILE: SurfaceProgram = { id: 'int_voile', wgsl: /* wgsl */ `
 fn int_voile_h(p: vec2i) -> f32 { var h = (bitcast<u32>(p.x) * 0x8da6b343u) ^ (bitcast<u32>(p.y) * 0xd8163841u); h = (h ^ (h >> 15u)) * 0x2c1b3c6du; h = (h ^ (h >> 12u)) * 0x297a2d39u; h ^= h >> 15u; return f32(h >> 8u) / 16777216.0; }
 fn int_voile_n(p: vec2f) -> f32 { let c = vec2i(floor(p)); let f = fract(p); let u = f * f * (3.0 - 2.0 * f); return mix(mix(int_voile_h(c), int_voile_h(c + vec2i(1, 0)), u.x), mix(int_voile_h(c + vec2i(0, 1)), int_voile_h(c + vec2i(1, 1)), u.x), u.y); }
 fn int_voile(s: ptr<function, Surface>, a: vec4f, b: vec4f) {
   let q = (*s).p / a.x; let pixel = (*s).footprint / a.x; let see = 1.0 - smoothstep(1.5, 5.0, pixel);
   let warp = int_voile_n(vec2f((q.x + q.z) * 0.35, q.y * 0.012)); let weft = int_voile_n(vec2f((q.x + q.z) * 0.010, q.y * 0.30)); let cloud = int_voile_n(q.xy * 0.02 + 31.0);
+  // Light takes a longer way through a fold that turns away, so its sides are darker and warmer than its front.
+  let front = abs(normalize((*s).shade_n).z); (*s).base *= mix(vec3f(1.0), mix(vec3f(0.50, 0.46, 0.40), vec3f(1.0), smoothstep(0.10, 0.92, front)), a.z);
   (*s).base *= 1.0 + a.y * (((warp - 0.5) * 0.10 + (weft - 0.5) * 0.08) * see + (cloud - 0.5) * 0.07);
 }` };
 /** Thin curtain cloth that the sun shines through. */
 export const sheer = ({ scale = 1, color = [0.86, 0.835, 0.775] as Vec3, translucency = 0.55, openness = 0.12 } = {}): Material => ({
-  name: 'sheer cloth', baseColor: color, metallic: 0, roughness: 0.95, ior: 1.3, translucency, openness, finish: { program: VOILE, a: [scale, 1, 0, 0] },
+  name: 'sheer cloth', baseColor: color, metallic: 0, roughness: 0.95, ior: 1.3, translucency, openness, finish: { program: VOILE, a: [scale, 1, 0.85, 0] },
 });
 
 export interface Drape {
@@ -23,13 +25,15 @@ export interface Drape {
   readonly drawn?: number;
   /** Height of the band that holds it, from the lower edge, as a share of the whole. */
   readonly tie?: number; readonly folds?: number;
+  /** For a pair: how much less the right one is drawn, and how much lower its band sits. 0 makes both alike. */
+  readonly uneven?: number;
 }
 /**
  * A cloth that hangs from a rod in the plane z = 0 and is drawn to the left. It is one surface: its upper left corner is at the origin,
  * and it hangs to y = -height. Folds keep the length of the cloth, so they get deeper where it is pushed together.
  */
 export function drape({ width, height, fullness = 1.7, drawn = 0.75, tie = 0.3, folds = 9 }: Drape, r: Random): MeshData {
-  const NU = 60 * folds >> 1, NV = 150, mesh = new MeshBuilder(), phase = Array.from({ length: 6 }, () => r.next() * 6.283), own = Array.from({ length: folds + 2 }, () => 0.65 + 0.7 * r.next());
+  const NU = 60 * folds >> 1, NV = 150, mesh = new MeshBuilder(), phase = Array.from({ length: 6 }, () => r.next() * 6.283), own = Array.from({ length: folds + 2 }, () => 0.3 + 1.3 * r.next());
   const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   // The inner edge runs in a soft bow from the top to the band, and widens a little below it.
   const inner = (v: number): number => { const at = 1 - tie; if (v < at) { const s = v / at; return 1 - drawn * (0.90 * s + 0.10 * s * s * s) - 0.05 * drawn * Math.sin(Math.PI * s); } const s = (v - at) / tie; return 1 - drawn * (1 - 0.055 * smooth(0, 0.8, s)); };
@@ -37,7 +41,7 @@ export function drape({ width, height, fullness = 1.7, drawn = 0.75, tie = 0.3, 
   const at = (u: number, v: number): Vec3 => {
     const x0 = outer(v) * width, x1 = Math.max(x0 + width * 0.08, inner(v) * width), w = x1 - x0, wave = w / folds, tight = Math.min(5.5, (fullness * width) / w);
     const deep = Math.min(wave * 1.5, (wave / Math.PI) * Math.sqrt(Math.max(0.02, tight - 1)) * 0.8);
-    const wander = 0.55 * Math.sin(u * 5.1 + phase[0] + v * 1.7) + 0.3 * Math.sin(u * 11.3 + phase[1] - v * 2.9), f = u * folds + wander * (0.25 + 0.5 * v), k = Math.min(folds + 1, Math.max(0, Math.floor(u * folds))), g = u * folds - k, size = own[k] + ((own[k + 1] ?? 1) - own[k]) * (g * g * (3 - 2 * g));
+    const wander = 0.85 * Math.sin(u * 5.1 + phase[0] + v * 1.7) + 0.38 * Math.sin(u * 11.3 + phase[1] - v * 2.9), f = u * folds + wander * (0.25 + 0.5 * v), k = Math.min(folds + 1, Math.max(0, Math.floor(u * folds))), g = u * folds - k, size = own[k] + ((own[k + 1] ?? 1) - own[k]) * (g * g * (3 - 2 * g));
     const a = 2 * Math.PI * f, z = deep * size * (Math.sin(a) + 0.28 * Math.sin(2 * a + phase[2] + 2 * v) + 0.12 * Math.sin(3 * a + phase[3] - 5 * v)) * (0.35 + 0.65 * smooth(0, 0.25, v));
     const sag = drawn * width * 0.05 * u * smooth(0, 1 - tie, v) * (1 - smooth(1 - tie, 1, v));
     return [x0 + w * (u - (0.08 / folds) * Math.sin(2 * a) * Math.min(1, tight - 1)), -height * v - sag, z];
@@ -78,5 +82,5 @@ export const curtain = defineGenerator({
 /** Curtains in millimetres, the middle of their hem at the origin of `at`. */
 export function hang(at: ReturnType<typeof xform>, q: Drape & { readonly pair: boolean }, material: Material, stream: (name: string) => Random): InstanceSet[] {
   const one = { ...q, width: q.pair ? q.width / 2 : q.width }, side = (s: 1 | -1) => xform().matrix(Array.from(at.m) as never).translate((-s * q.width) / 2, q.height, 0).scale(s, 1, 1);
-  return q.pair ? [fixed('left curtain', drape(one, stream('left')), material, [side(1)]), fixed('right curtain', drape(one, stream('right')), material, [side(-1)])] : [fixed('curtain', drape(one, stream('left')), material, [side(1)])];
+  return q.pair ? [fixed('left curtain', drape(one, stream('left')), material, [side(1)]), fixed('right curtain', drape({ ...one, drawn: (one.drawn ?? 0.75) * (1 - (q.uneven ?? 0)), tie: (one.tie ?? 0.3) * (1 - 0.6 * (q.uneven ?? 0)) }, stream('right')), material, [side(-1)])] : [fixed('curtain', drape(one, stream('left')), material, [side(1)])];
 }
