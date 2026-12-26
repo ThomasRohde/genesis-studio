@@ -98,7 +98,7 @@ export function menusOf(s: Session, { app, text, ask, save, start, leave, pickFi
 /** The keys of the window that no menu shows, and those that open the menus. */
 export const KEYS: readonly (readonly [keys: string, what: string])[] = [
   ['Space', 'Play or stop'], ['Left, Right', 'One frame back or on. With Shift, ten'], ['Home', 'Back to the start'],
-  ['F', 'Show only the picture, on the whole screen'], ['Escape', 'Back to the shots, or out of the whole screen'],
+  ['C', 'Comment on a place in the picture, for the agent'], ['F', 'Show only the picture, on the whole screen'], ['Escape', 'Back to the shots, or out of the whole screen'],
   ['W A S D, Q E', 'Move while you look around'], ['Ctrl+S', 'Save. In the code editor, save the file'],
   ['Ctrl+Z, Ctrl+Y', 'Undo and redo. In a text, only the typing'], ['F10', 'Go to the menus. The arrows move in them'], ['Alt+F, E, V, A, H', 'Open File, Edit, View, Agents or Help'],
 ];

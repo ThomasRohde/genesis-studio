@@ -2,7 +2,7 @@
 export type Tool = 'pen' | 'arrow' | 'box' | 'words';
 export type Dot = readonly [x: number, y: number];
 /** Places go from 0 to 1 across the picture. An arrow points at its last place. */
-export interface Ink { readonly kind: Tool; readonly dots: readonly Dot[]; readonly text?: string }
+export interface Ink { readonly kind: Tool | 'spot'; readonly dots: readonly Dot[]; /** The words, or the number of a pin. */ readonly text?: string; /** Another mark says already what this one means. */ readonly beside?: true }
 
 const RED = '#ff2f45', EDGE = '#ffffff';
 /** Letters of a mark, as a part of the longest side. */
@@ -25,11 +25,17 @@ function path(c: Pen, one: Ink, w: number, h: number, thick: number): void {
   for (let i = 1; i < at.length - 1; i++) c.quadraticCurveTo(...at[i], (at[i][0] + at[i + 1][0]) / 2, (at[i][1] + at[i + 1][1]) / 2);
   c.lineTo(...z);
 }
+/** A numbered pin, with its middle on the place. */
+function pin(c: Pen, x: number, y: number, r: number, text: string): void {
+  c.save(); c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.fillStyle = RED; c.fill(); c.strokeStyle = EDGE; c.lineWidth = r / 5; c.stroke();
+  c.fillStyle = EDGE; c.textAlign = 'center'; c.font = `600 ${r * 1.15}px "Segoe UI", system-ui, sans-serif`; c.fillText(text, x, y + r * 0.05); c.restore();
+}
 /** Red with a white edge, so that a mark shows on any picture. */
 export function draw(c: Pen, all: readonly Ink[], w: number, h: number): void {
   const long = Math.max(w, h), thick = Math.max(2.5, long / 300);
   c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.font = letters(long); c.textBaseline = 'middle';
   for (const one of all) for (const edge of [true, false]) {
+    if (one.kind === 'spot') { if (edge) pin(c, one.dots[0][0] * w, one.dots[0][1] * h, thick * 5, one.text ?? ''); continue; }
     c.strokeStyle = edge ? EDGE : RED; c.lineWidth = edge ? thick * 1.9 : thick;
     if (one.kind !== 'words') { path(c, one, w, h, thick); c.stroke(); continue; }
     const [x, y] = one.dots[0];
@@ -44,7 +50,8 @@ export function placeOf(one: Ink): [number, number, number, number] {
 }
 /** Places in the picture that a mark speaks of. Words alone point at nothing. */
 export function aimsOf(one: Ink): readonly Dot[] {
-  if (one.kind === 'words') return [];
+  if (one.kind === 'words' || one.beside) return [];
+  if (one.kind === 'spot') return one.dots;
   if (one.kind === 'arrow') return [one.dots.at(-1)!];
   const [x0, y0, x1, y1] = placeOf(one), inside: Dot[] = [];
   for (let i = 0; i < 5; i++) for (let k = 0; k < 5; k++) inside.push([x0 + ((x1 - x0) * (i + 0.5)) / 5, y0 + ((y1 - y0) * (k + 0.5)) / 5]);
@@ -53,4 +60,4 @@ export function aimsOf(one: Ink): readonly Dot[] {
   return closed ? inside : one.dots.filter((_, i) => i % Math.max(1, Math.floor(one.dots.length / 12)) === 0);
 }
 /** Too small to be meant. */
-export const isSlip = (one: Ink): boolean => { if (one.kind === 'words') return !one.text?.trim(); const [x0, y0, x1, y1] = placeOf(one); return Math.hypot(x1 - x0, y1 - y0) < 0.008; };
+export const isSlip = (one: Ink): boolean => { if (one.kind === 'spot') return false; if (one.kind === 'words') return !one.text?.trim(); const [x0, y0, x1, y1] = placeOf(one); return Math.hypot(x1 - x0, y1 - y0) < 0.008; };

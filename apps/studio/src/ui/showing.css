@@ -1,11 +1,6 @@
-/* Pictures that a person shows to an agent. The drawing lies exactly on the picture, so nothing jumps when it starts. */
-.draw-start { align-self: start; justify-self: end; z-index: 1; margin: 12px; background: #2a2a2ad9; } .draw-start:hover:not(:disabled) { background: #464646; }
-.draw-on-stage { position: relative; z-index: 4; display: grid; place-items: center; width: 100%; height: 100%; background: var(--surround); }
+/* Pictures that a person shows to an agent. */
 .drawing { position: relative; outline: none; }
 .drawing-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } dialog .drawing { padding: 0 18px 16px; } dialog .drawing-bar { margin-bottom: 10px; } dialog:has(.drawing) { width: fit-content; }
-/* The bar takes the free place above the picture first, and a line that is being drawn goes under it. */
-.draw-on-stage .drawing { position: static; } .drawing.busy .drawing-bar { opacity: 0.25; pointer-events: none; }
-.draw-on-stage .drawing-bar { position: absolute; z-index: 1; top: 4px; left: 10px; right: 10px; padding: 6px; background: #2a2a2af2; border-radius: 4px; box-shadow: 0 6px 24px #0008; }
 .drawing-tools { display: flex; gap: 2px; } .drawing-tools button[aria-pressed=true] { background: var(--ink); color: #1a1a1a; } .drawing-end { display: flex; gap: 8px; margin-left: auto; }
 .drawing-paper { position: relative; } .drawing-paper canvas { display: block; } .drawing-paper .ink { position: absolute; inset: 0; cursor: crosshair; touch-action: none; } .drawing-paper .ink.words { cursor: text; }
 .drawing-words { position: absolute; transform: translateY(-50%); width: 16em; margin: 0; padding: 0; border: 0; border-bottom: 2px solid #ff2f45; outline: none; background: #ffffffe6; color: #ff2f45; font: 600 16px "Segoe UI", system-ui, sans-serif; }

@@ -16,7 +16,7 @@ const part = z.number().min(0).max(1), vec = z.tuple([z.number(), z.number(), z.
 export const pictureSchema = z.object({
   id: z.string().regex(/^[a-f0-9]{16}$/), from: z.enum(['paste', 'file', 'link', 'studio', 'render', 'agent']), name: z.string().max(300).optional(),
   scene: z.string().max(80).optional(), time: z.number().min(0).optional(), shot: z.string().max(80).optional(), camera: z.object({ position: vec, target: vec, focalLength: z.number() }).optional(),
-  marks: z.array(z.object({ kind: z.enum(['pen', 'arrow', 'box', 'words']), at: z.tuple([part, part, part, part]), text: z.string().max(300).optional(), on: z.array(z.object({ node: z.string().max(80), label: z.string().max(200) })).max(4).optional() })).max(60).optional(),
+  marks: z.array(z.object({ kind: z.enum(['spot', 'pen', 'arrow', 'box', 'words']), at: z.tuple([part, part, part, part]), text: z.string().max(300).optional(), on: z.array(z.object({ node: z.string().max(80), label: z.string().max(200) })).max(4).optional() })).max(60).optional(),
 });
 const pictures = z.array(pictureSchema).max(6).optional();
 const step = z.number().int().min(1);

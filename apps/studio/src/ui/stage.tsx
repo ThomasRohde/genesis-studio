@@ -8,7 +8,8 @@ import type { Session } from './session.ts';
 import { tidy } from '../code/graph.ts';
 import { FirstStep } from './ask.tsx';
 import { problemSays } from '../cannot.ts';
-import { DrawOnStage, watchPaste } from './showing.tsx';
+import { watchPaste } from './showing.tsx';
+import { Callouts } from './callout.tsx';
 import { onPictureBack } from './living.tsx';
 import { besides, carry, grainOf, handlesOf, labelFor, markOf, moveTo, spotOf, startOf, type Handle, type Way } from './handles.ts';
 import { dolly, fly, look, orbit, poseOf } from './view.ts';
@@ -166,7 +167,7 @@ export function Stage({ session }: { session: Session }): JSX.Element {
     {s.guides && <svg class="guides" viewBox="0 0 300 300" preserveAspectRatio="none" style={{ width: `${box.w}px`, height: `${box.h}px` }} aria-hidden="true"><path d="M100 0V300M200 0V300M0 100H300M0 200H300" /><rect x="15" y="15" width="270" height="270" /><path d="M147 150H153M150 145V155" /></svg>}
     {handles && !s.playing && !s.presenting && !s.waiting && <Handles s={s} w={box.w} h={box.h} wheel={wheel} />}
     <Value s={s} />
-    <DrawOnStage session={s} w={box.w} h={box.h} />
+    <Callouts session={s} w={box.w} h={box.h} />
     <ModelDrop session={s} />
     <FirstStep session={s} />
     {s.comparing && <div class="notice before" role="status"><p>The scene as it was before this round of work</p><button onClick={() => s.compare(null)}>Show it as it is now</button></div>}

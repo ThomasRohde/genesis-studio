@@ -7,6 +7,24 @@ import type { Session } from './session.ts';
 import { isPictureLink, picturesIn, showingOf, type Sheet } from './showing.ts';
 import './showing.css';
 
+/** Where a press is on the element that took it, from 0 to 1. */
+export function dotOf(e: PointerEvent, el = e.currentTarget as HTMLElement): Dot { const r = el.getBoundingClientRect(), part = (x: number): number => Math.min(1, Math.max(0, x)); return [part((e.clientX - r.left) / r.width), part((e.clientY - r.top) / r.height)]; }
+/** One mark, from the press until the hand lets go. */
+export function stroke(e: PointerEvent, kind: Exclude<Tool, 'words'>, now: { current: Ink | null }, paint: () => void, done: (one: Ink) => void): void {
+  const el = e.currentTarget as HTMLElement, first = dotOf(e, el);
+  el.setPointerCapture(e.pointerId); now.current = { kind, dots: [first, first] };
+  const move = (m: PointerEvent): void => {
+    const all = kind === 'pen' && m.getCoalescedEvents?.().length ? m.getCoalescedEvents() : [m];
+    now.current = { kind, dots: kind === 'pen' ? [...now.current!.dots, ...all.map((x) => dotOf(x, el))] : [first, dotOf(m, el)] }; paint();
+  };
+  const up = (): void => {
+    el.removeEventListener('pointermove', move); for (const x of ['pointerup', 'pointercancel'] as const) el.removeEventListener(x, up);
+    const one = now.current!; now.current = null;
+    if (isSlip(one)) paint(); else done(one);
+  };
+  el.addEventListener('pointermove', move); for (const x of ['pointerup', 'pointercancel'] as const) el.addEventListener(x, up);
+}
+
 const TOOLS: readonly (readonly [Tool, string, string])[] = [['pen', 'Pen', 'Draw round a thing or along it'], ['arrow', 'Arrow', 'Drag towards the thing that you mean'], ['box', 'Box', 'Drag a frame round a part'], ['words', 'Words', 'Click where the words begin']];
 
 /** A picture under the pen, with the tools above it. `most` is the room in pixels. */
@@ -29,21 +47,12 @@ function Drawing({ s, sheet, most, done }: { s: Session; sheet: Sheet; most: { w
   const write = (): void => { setInk(written()); type(null); };
   const down = (e: PointerEvent): void => {
     if (e.button !== 0 || d.busy) return;
-    const el = e.currentTarget as HTMLElement, r = el.getBoundingClientRect(), at = (m: PointerEvent): Dot => [Math.min(1, Math.max(0, (m.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (m.clientY - r.top) / r.height))], first = at(e);
+    const first = dotOf(e);
     e.preventDefault(); e.stopPropagation();
     if (typing) { write(); if (tool === 'words') return; }
     if (tool === 'words') { type({ at: first, text: '' }); return; }
-    box.current?.focus({ preventScroll: true }); el.setPointerCapture(e.pointerId); now.current = { kind: tool, dots: [first, first] }; box.current?.classList.add('busy');
-    const move = (m: PointerEvent): void => {
-      const one = now.current!, all = tool === 'pen' && m.getCoalescedEvents?.().length ? m.getCoalescedEvents() : [m];
-      now.current = { kind: tool, dots: tool === 'pen' ? [...one.dots, ...all.map(at)] : [first, at(m)] }; paint();
-    };
-    const up = (): void => {
-      el.removeEventListener('pointermove', move); for (const x of ['pointerup', 'pointercancel'] as const) el.removeEventListener(x, up);
-      const one = now.current!; now.current = null; box.current?.classList.remove('busy');
-      if (isSlip(one)) paint(); else setInk((all) => [...all, one]);
-    };
-    el.addEventListener('pointermove', move); for (const x of ['pointerup', 'pointercancel'] as const) el.addEventListener(x, up);
+    box.current?.focus({ preventScroll: true });
+    stroke(e, tool, now, paint, (one) => setInk((all) => [...all, one]));
   };
   // The keys belong to the drawing, and not to the scene behind it.
   const keys = (e: KeyboardEvent): void => {
@@ -64,14 +73,6 @@ function Drawing({ s, sheet, most, done }: { s: Session; sheet: Sheet; most: { w
     </div>
     {d.wrong && <p class="error" role="alert">{d.wrong}</p>}
   </div>;
-}
-
-/** Lies over the stage. The picture stands still under it until the person is done. */
-export function DrawOnStage({ session, w, h }: { session: Session; w: number; h: number }): JSX.Element | null {
-  const s = useSession(session), d = showingOf(s);
-  if (d.sheet?.at === 'stage') return <div class="draw-on-stage"><Drawing key={d.sheet.about.time} s={s} sheet={d.sheet} most={{ w, h }} done="Show it to the agent" /></div>;
-  if (!s.token || s.presenting || s.waiting || s.comparing) return null;
-  return <button type="button" class="draw-start" title="Stops the picture, so that you can draw on it and show the agent what you mean" onClick={() => void d.freeze()}>Draw for the agent</button>;
 }
 
 function Small({ s, p, onClick }: { s: Session; p: Picture; onClick?: () => void }): JSX.Element {
@@ -103,7 +104,7 @@ export function AddPictures({ session }: { session: Session }): JSX.Element | nu
     <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" multiple hidden onChange={(e) => { const all = picturesIn(e.currentTarget.files); e.currentTarget.value = ''; if (all.length) void d.take(all, 'file'); }} />
     {d.wrong && !d.sheet && <p class="error" role="alert">{d.wrong}</p>}
     {large && <Large s={s} p={large} close={() => show(null)} />}
-    {d.sheet?.at === 'dialog' && <Dialog title="Draw on the picture" onClose={() => d.cancel()}><Drawing s={s} sheet={d.sheet} most={{ w: Math.min(1200, innerWidth * 0.84), h: innerHeight * 0.66 }} done="Done" /></Dialog>}
+    {d.sheet && <Dialog title="Draw on the picture" onClose={() => d.cancel()}><Drawing s={s} sheet={d.sheet} most={{ w: Math.min(1200, innerWidth * 0.84), h: innerHeight * 0.66 }} done="Done" /></Dialog>}
   </div>;
 }
 

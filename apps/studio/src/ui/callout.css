@@ -1,0 +1,14 @@
+/* Comments on the picture. The red is the one that the agent sees in its picture. */
+.callout-start { align-self: start; justify-self: end; z-index: 3; margin: 12px; background: #2a2a2ad9; } .callout-start:hover:not(:disabled) { background: #464646; } .callout-start[aria-pressed=true] { background: var(--ink); color: #1a1a1a; }
+.callouts { position: relative; z-index: 2; pointer-events: none; } .callouts > button, .callouts > .callout { pointer-events: auto; }
+.callouts.aim { pointer-events: auto; cursor: crosshair; touch-action: none; } .callouts.aim > p { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 4px; background: #2a2a2af2; white-space: nowrap; pointer-events: none; }
+.callout-box { position: absolute; border: 2px solid #ff2f45; outline: 1px solid #fff; border-radius: 2px; }
+.callouts.write { z-index: 4; pointer-events: auto; } .callouts.write > canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; } .callouts.write > canvas:first-child { pointer-events: none; }
+.pin { position: absolute; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; min-width: 0; margin: -13px 0 0 -13px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: #ff2f45; color: #fff; font: 600 13px/1 "Segoe UI", system-ui, sans-serif; box-shadow: 0 2px 8px #0009; pointer-events: none; }
+button.pin { cursor: pointer; } button.pin:hover:not(:disabled), button.pin:active { background: #d91f34; color: #fff; } .pin.answered { box-shadow: 0 0 0 3px #ffffff59, 0 2px 8px #0009; }
+.pin.small { position: static; display: inline-grid; width: 20px; height: 20px; margin: 0 7px 0 0; border-width: 1.5px; font-size: 11px; box-shadow: none; vertical-align: 1px; pointer-events: auto; }
+.callout { position: absolute; z-index: 2; box-sizing: border-box; width: 272px; max-height: 60%; overflow-y: auto; padding: 10px; border-radius: 8px; background: #2a2a2afa; box-shadow: 0 8px 28px #000a; cursor: default; user-select: text; }
+.callout > p { margin: 0 0 6px; overflow-wrap: anywhere; } .callout > small { color: var(--quiet); } .callout textarea { display: block; box-sizing: border-box; width: 100%; min-height: 48px; margin: 0; resize: none; }
+.callout blockquote { margin: 0 0 4px; padding: 0 0 0 10px; border-left: 2px solid var(--quiet); } .callout blockquote p { margin: 0 0 6px; }
+.callout .callout-tools { display: flex; gap: 4px; margin: 8px 0 0; } .callout-tools button { flex: 1; height: 26px; padding: 0 4px; } .callout-tools button[aria-pressed=true] { background: var(--ink); color: #1a1a1a; }
+.callout .callout-end { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; } .callout-end > span { flex: 1; } .callout-end .link { padding: 0; } .callout .error { margin: 8px 0 0; color: var(--alarm); }

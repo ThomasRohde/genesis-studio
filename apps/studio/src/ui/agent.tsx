@@ -6,6 +6,7 @@ import { Agent as SoundAgent, statusOf as soundStatus, useRoom } from '../sound/
 import { GetAgents, noAgent, OwnAgent, SignIn } from './agent-help.tsx';
 import { AgentClock, AgentNow } from './agent-now.tsx';
 import { AgentStart, chosenProgram, nameOfAgent, signOf, signsIn, startChosen, startTask, statusHere, takesTasks, useDesk } from './agent-start.tsx';
+import { PinOf } from './callout.tsx';
 import { Says } from './says.tsx';
 import { Dialog, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
@@ -59,7 +60,7 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
       {(round || v.paused !== null || v.listening > 0) && <button disabled={w.busy} onClick={() => void w.act('work.pause', { on: v.paused === null })}>{v.paused === null ? 'Pause' : 'Let it continue'}</button>}</header>
     <SignIn session={s} />
     <div class="agent-log" ref={log} onScroll={(e) => { const t = e.currentTarget, end = t.scrollHeight - t.scrollTop - t.clientHeight < 40; if (end) low.current = true; else if (t.scrollTop < top.current) low.current = false; top.current = t.scrollTop; }}>
-      {round && <section class="agent-task"><h3>{round.words ?? 'The agent changes the scene. It has not said why.'}</h3><ShownPictures session={s} pictures={round.pictures} />{v.says && v.status !== 'review' && <p>{v.says}</p>}</section>}
+      {round && <section class="agent-task"><h3><PinOf session={s} pictures={round.pictures} />{round.words ?? 'The agent changes the scene. It has not said why.'}</h3><ShownPictures session={s} pictures={round.pictures} />{v.says && v.status !== 'review' && <p>{v.says}</p>}</section>}
       {!round && <Idle s={s} w={w} v={v} />}
       {round && <ol>{lines(v).map((x) => ('kind' in x ? <StepRow key={`s${x.n}`} s={s} w={w} x={x} /> : <NoteRow key={`n${x.n}`} s={s} w={w} n={x} />))}</ol>}
       {round && !changed && v.steps.length === 0 && !v.draft && !works(s) && <p class="hint">Nothing has changed yet.</p>}
@@ -99,7 +100,7 @@ function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
   const program = takesTasks(s) || signsIn(s) ? null : chosenProgram(s);
   return <>
     {v.tasks.length === 0 && <Ideas s={s} w={w} v={v} ideas={v.past.at(-1)?.verdict === 'kept' ? v.past.at(-1)!.next ?? [] : []} />}
-    {v.tasks.length > 0 && <section><h3>Waiting</h3><ul class="agent-tasks">{v.tasks.map((t) => <li key={t.n}><p>{t.text}</p>{t.about?.node && <small>About {w.labels(t.about.node) ?? t.about.node}</small>}<ShownPictures session={s} pictures={t.pictures} /><button disabled={w.busy} onClick={() => void w.act('work.drop', { task: t.n })}>Remove</button>{program && <button class="main" disabled={w.busy} title={`${program.name} begins with this task in the open scene`} onClick={() => void startTask(s, t.n)}>Start {program.name}</button>}</li>)}</ul></section>}
+    {v.tasks.length > 0 && <section><h3>Waiting</h3><ul class="agent-tasks">{v.tasks.map((t) => <li key={t.n}><p><PinOf session={s} pictures={t.pictures} />{t.text}</p>{t.about?.node && <small>About {w.labels(t.about.node) ?? t.about.node}</small>}<ShownPictures session={s} pictures={t.pictures} /><button disabled={w.busy} onClick={() => void w.act('work.drop', { task: t.n })}>Remove</button>{program && <button class="main" disabled={w.busy} title={`${program.name} begins with this task in the open scene`} onClick={() => void startTask(s, t.n)}>Start {program.name}</button>}</li>)}</ul></section>}
     {v.listening === 0 && !works(s) && !signsIn(s) && (chosenProgram(s) ? v.tasks.length === 0 && <section><h3>Give a task</h3><p class="hint">Write what you want below. The studio then starts {chosenProgram(s)!.name}, and you see here what it does. It can change the scene, write new generators, and render. You can take every change back.</p></section>
       : noAgent(s) ? <section><h3>Get an agent</h3><p class="hint">You say what you want, and an agent on this computer builds it in front of you. The studio works with these three, through the account that you have there, and found none yet.</p><GetAgents session={s} /></section>
       : <section><h3>Start your own agent</h3><OwnAgent session={s} /></section>)}
@@ -159,7 +160,7 @@ function LookRow({ s, w, x }: { s: Session; w: Work; x: LookStep }): JSX.Element
   </li>;
 }
 function NoteRow({ s, w, n }: { s: Session; w: Work; n: Note }): JSX.Element {
-  return <li class="agent-note"><time>{timeOf(n.at)}</time><p>{n.text}</p><ShownPictures session={s} pictures={n.pictures} />{n.about?.node && <small>About {w.labels(n.about.node) ?? n.about.node}</small>}
+  return <li class="agent-note"><time>{timeOf(n.at)}</time><p><PinOf session={s} pictures={n.pictures} />{n.text}</p><ShownPictures session={s} pictures={n.pictures} />{n.about?.node && <small>About {w.labels(n.about.node) ?? n.about.node}</small>}
     {n.answer !== undefined ? <blockquote><Says text={n.answer} title={n.text} /></blockquote> : <small>{n.read ? 'The agent has read this.' : 'Not read yet.'}</small>}</li>;
 }
 

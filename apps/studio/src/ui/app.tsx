@@ -10,6 +10,7 @@ import { formatsFor } from './format.ts';
 import { MenuBar } from './menu-bar.tsx';
 import { showRender } from './renders.tsx';
 import type { Session } from './session.ts';
+import { showingOf } from './showing.ts';
 import { watchPaste } from './showing.tsx';
 import { ProjectDialogs, saveOr, type Ask } from './projects.tsx';
 import { Transport } from './transport.tsx';
@@ -35,6 +36,7 @@ export function App({ session }: Props): JSX.Element {
       else if (k === 'arrowleft' && !(e.target as HTMLElement).matches('input')) s.step(e.shiftKey ? -10 : -1);
       else if (k === 'home') s.seek(0);
       else if (k === 'f') void present(s, !s.presenting);
+      else if (k === 'c' && s.token && !s.presenting && !e.repeat) showingOf(s).aim(!showingOf(s).aiming);
       else if (k === 'escape' && s.presenting) void present(s, false);
       else if (k === 'escape' && s.free) s.set({ free: null });
       else return;
