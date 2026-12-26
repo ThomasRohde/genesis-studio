@@ -24,6 +24,6 @@ export class Slower {
     before.told = this.now();
     // New code is the usual reason, so it stands first.
     const names = other.sort((a, b) => Number(b.made) - Number(a.made)).slice(0, 5).map((p) => p.label).join(', ');
-    return `This scene has become ${times.toFixed(times < 10 ? 1 : 0)} times slower: drawing a million paths took ${(pace / 1000).toFixed(2)} s, and ${(before.fastest / 1000).toFixed(2)} s at its fastest. New or changed since then: ${names}. Repair this before you add anything, because the person waits and the graphics card gets hot. To find the cause, render with width 480 and samples 8, and switch one of them off in "edits": { "op": "update-node", "node": "…", "value": { "enabled": false } }. In your own shaders a tighter box, fewer steps and fewer octaves of noise help the most. Of ready things take fewer.`;
+    return `This scene has become ${times.toFixed(times < 10 ? 1 : 0)} times slower: drawing a million paths took ${(pace / 1000).toFixed(2)} s, and ${(before.fastest / 1000).toFixed(2)} s at its fastest. New or changed since then: ${names}. Repair this before you add anything, because the person waits and the graphics card gets hot. To find the cause, render with width 480 and samples 8, and switch one of them off in "edits": [{ "op": "update-node", "node": "…", "value": { "enabled": false } }]. In your own shaders a tighter box, fewer steps and fewer octaves of noise help the most. Of ready things take fewer.`;
   }
 }
