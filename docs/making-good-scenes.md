@@ -106,7 +106,7 @@ Only for a still picture or a camera that holds still: `paint: 1` in the grade. 
 - The camera moves slowly and in one direction, 5 to 15° or a gentle push. It never passes through anything: ask `camera.inspect`.
 
 ## 7. Look at it like a stranger
-Render, and look at the picture before you read your own code. The film strip and the quick preview have simple light: a closed room is pale and blue there, and only a rendered picture is right. Ask in this order:
+Render, and look at the picture before you read your own code. The film strip has the light of the picture. Only the quick preview has simple light: a closed room is pale and blue there. A look without `out` has 8 seconds for drawing. When its `note` says that it became smaller or got fewer samples, use it for shape, light and composition only, and set `within: 30` before you judge fine detail or noise. Ask in this order:
 1. Would a person who does not know the task say what this is?
 2. What is the first thing that the eye finds? Is it the idea?
 3. Is anything floating, cut through, empty, flickering, black or burnt out? Look closely at one place where parts touch.
