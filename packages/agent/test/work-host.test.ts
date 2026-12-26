@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -68,8 +68,12 @@ describe('an agent works while a person watches', () => {
 
   beforeAll(async () => {
     box = sandbox();
-    const file = join(box.dir, '.genesis/work-test/host.json');
-    host = spawn(process.execPath, ['packages/agent/src/host.ts'], { cwd: box.dir, windowsHide: true, env: { ...process.env, GENESIS_HOST: 'work-test', GENESIS_CHROME: process.execPath, GENESIS_FROZEN: '', GENESIS_PORT: '' } });
+    const file = join(box.dir, '.genesis/work-test/host.json'), bin = join(box.dir, 'bin'), codex = join(bin, process.platform === 'win32' ? 'codex.exe' : 'codex'), still = join(bin, 'still.cjs');
+    // A program with the name of Codex that starts and then does nothing, so that a test can stop it.
+    mkdirSync(bin); try { linkSync(process.execPath, codex); } catch { copyFileSync(process.execPath, codex); }
+    writeFileSync(still, "if (/[\\\\/]exec$/.test(process.argv[1] ?? '')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);");
+    const own = process.env['GENESIS_LIVE_CODEX'] === '1' ? {} : { GENESIS_AGENT_PATH: bin, NODE_OPTIONS: `--require "${still.replaceAll('\\', '/')}"` };
+    host = spawn(process.execPath, ['packages/agent/src/host.ts'], { cwd: box.dir, windowsHide: true, env: { ...process.env, GENESIS_HOST: 'work-test', GENESIS_CHROME: process.execPath, GENESIS_FROZEN: '', GENESIS_PORT: '', ...own } });
     for (const s of [host.stdout!, host.stderr!]) s.on('data', (d: Buffer) => { log += String(d); });
     for (let i = 0; i < 240 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 250));
     if (!existsSync(file)) throw new Error(`the host did not start: ${log.slice(-600)}`);
@@ -90,6 +94,33 @@ describe('an agent works while a person watches', () => {
     controller.abort();
     expect(await pending).toBe('AbortError');
     await expect.poll(async () => (await state()).listening, { timeout: 5000 }).toBe(0);
+  });
+
+  it.runIf(process.env['GENESIS_LIVE_CODEX'] !== '1')('takes nothing more from a stopped agent, also when its change was on its way', async () => {
+    type Status = { run: import('../src/launch.ts').Run | null };
+    const stopped = () => expect.poll(async () => (await good<Status>(w, 'agent.list')).run?.state, { timeout: 15000 }).toBe('stopped');
+    const { agent, state: first } = (await good<Status>(w, 'agent.start', { program: 'codex' })).run!, bright = light(), late = 'packages/library/src/made/late.ts';
+    expect(first).toBe('running');
+    expect(await code(agent, 'work.begin', { words: 'Make it brighter' })).toBe('accepted');
+    let tried = (): void => undefined, goOn = (): void => undefined;
+    const atTrial = new Promise<void>((done) => { tried = done; }), usual = stand['page.trial'];
+    stand['page.trial'] = async (p) => { tried(); await new Promise<void>((done) => { goOn = done; }); return usual(p); };
+    try {
+      // The code is on trial, and the edit waits behind it.
+      const written = code(agent, 'source.write', { path: late, text: 'export const late = 1;\n', base: null }), edited = code(agent, 'scene.edit', { edits: exposure(2) });
+      await Promise.race([atTrial, written.then((x) => { throw new Error(`the code was not tried: ${x}`); })]);
+      await good(w, 'agent.stop'); await stopped();
+      goOn();
+      expect([await written, await edited]).toEqual(['agent.over', 'agent.over']);
+    } finally { stand['page.trial'] = usual; }
+    expect(existsSync(join(box.dir, late))).toBe(false); expect(light()).toBe(bright);
+    expect((await state()).steps).toEqual([]);
+    for (const [m, p] of [['work.say', { text: 'Still here' }], ['sound.begin', { scene: 'perpetual-machine', task: 'Softer teeth' }], ['scene.get', {}], ['work.wait', { since: 0, seconds: 0 }]] as const) expect(await code(agent, m, p), m).toBe('agent.over');
+    // An agent that a person started, and the next one of the studio, still work.
+    expect(await code('codex', 'scene.edit', { edits: exposure(0.4) })).toBe('accepted');
+    const next = (await good<Status>(w, 'agent.start', { program: 'codex' })).run!.agent;
+    expect(next).not.toBe(agent); expect(await code(next, 'scene.edit', { edits: exposure(0.5) })).toBe('accepted');
+    await good(w, 'agent.stop'); await stopped();
   });
 
   // Explicit opt-in only. Uses the signed-in Codex account with the production launcher and MCP server.

@@ -14,12 +14,12 @@ const alive = (pid: number): boolean => { try { process.kill(pid, 0); return tru
 const until = async (f: () => boolean, ms = 60_000): Promise<void> => { const began = Date.now(); while (!f()) { if (Date.now() - began > ms) throw new Error('waited too long'); await new Promise((r) => setTimeout(r, 25)); } };
 
 /** A launcher whose Claude is a small script run by node. */
-function fake(script: string, acp = false) {
+function fake(script: string, acp = false, closeMs?: number) {
   const file = join(dir, `${Math.random().toString(36).slice(2)}.mjs`), said: LaunchState[] = [];
   writeFileSync(file, script);
   const { acp: _, ...claude } = byId('claude');
   const program = { ...claude, files: () => [process.execPath], args: () => [file], ...(acp ? { acp: true as const } : {}) };
-  return { said, launcher: new Launcher(dir, (s) => said.push(s), { programs: [program], path: dir }) };
+  return { said, launcher: new Launcher(dir, (s) => said.push(s), { programs: [program], path: dir, ...(closeMs === undefined ? {} : { closeMs }) }) };
 }
 
 describe('what may be started', () => {
@@ -163,6 +163,42 @@ describe('a run', () => {
     await until(() => !launcher.running);
     expect(launcher.state().run!.state).toBe('stopped');
     expect(said.map((s) => s.run!.state)).toEqual(['running', 'stopping', 'stopped']);
+  });
+  it('frees the place when something that it started keeps its pipes open', async () => {
+    const out = join(dir, 'left.json');
+    const { launcher } = fake(`import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs';
+      const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: ['ignore', 'inherit', 'inherit'], detached: true }); c.unref();
+      writeFileSync(${JSON.stringify(out)}, String(c.pid)); process.exit(0);`, false, 1000);
+    const { agent } = launcher.start('claude').run!, began = Date.now();
+    launcher.still(agent); launcher.still('claude');
+    await until(() => !launcher.running);
+    try {
+      expect(alive(Number(readFileSync(out, 'utf8')))).toBe(true); expect(Date.now() - began).toBeLessThan(15_000);
+      expect(launcher.state().run).toMatchObject({ agent, state: 'ended' });
+      expect(() => { launcher.still(agent); }).toThrow(/is over/); launcher.still('claude');
+    } finally { process.kill(Number(readFileSync(out, 'utf8'))); }
+  });
+  it('says so when a program does not close, and lets the person start another one', async () => {
+    const { launcher, said } = fake('setInterval(() => {}, 1000);', false, 0);
+    launcher.start('claude'); launcher.stop();
+    await until(() => !launcher.running);
+    // It was given no time at all, so it is certainly still there.
+    expect(launcher.state().run).toMatchObject({ state: 'failed', reason: expect.stringMatching(/^Claude did not close\. .*start an agent again/) as string });
+    expect(said.map((s) => s.run!.state)).toEqual(['running', 'stopping', 'failed']);
+    const next = launcher.start('claude').run!; await new Promise((r) => setTimeout(r, 300));
+    // The late end of the first one does not touch the second.
+    expect(launcher.state().run!.agent).toBe(next.agent);
+    launcher.stop(); await until(() => !launcher.running);
+  });
+  it('fails in words when the program is gone or broken', async () => {
+    const broken = join(dir, 'broken.exe'), start = (file: string) => { const l = new Launcher(dir, () => undefined, { programs: [{ ...byId('claude'), files: () => [file] }], path: dir }); return l; };
+    writeFileSync(broken, 'no program');
+    const l = start(broken); let thrown = '';
+    try { l.start('claude'); await until(() => !l.running); thrown = l.state().run!.reason!; } catch (e) { thrown = (e as Error).message; }
+    expect(thrown).toMatch(/Claude could not start: /); expect(l.running).toBe(false);
+    const folder = join(dir, process.platform === 'win32' ? 'claude.exe' : 'claude'); mkdirSync(folder, { recursive: true });
+    const g = start(folder); g.start('claude'); await until(() => !g.running);
+    expect(g.state().run).toMatchObject({ state: 'failed', reason: expect.stringMatching(/^Claude could not start: /) as string });
   });
   it('holds a conversation over the Agent Client Protocol', async () => {
     const out = join(dir, 'acp.json');

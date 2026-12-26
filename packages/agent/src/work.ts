@@ -53,6 +53,8 @@ export interface Desk {
   /** Writes edits into the history of the window. */
   edit(window: string, edits: readonly SceneEdit[], label: string, author: string): Promise<void>;
   open(window: string, start: Start): Promise<void>;
+  /** Throws when the agent that asks has no more say, because the person stopped it. */
+  still?(): void;
   /** Removes a file of the agent that still has this text, and fails when the studio must not. Without it new files always stay. */
   remove?(path: string, hash: string): void;
   /** Tells every window that something about the work changed. */
@@ -109,7 +111,7 @@ export class WorkDesk {
   private start(): Start { return JSON.parse(readFileSync(join(this.dir, 'before.json'), 'utf8')) as Start; }
   before(): SceneDocument { if (!this.s.round) throw fail('work.before', 'no round of work is open, so there is no "before"'); return this.start().document; }
   /** Refuses while the person has paused the work. */
-  mayChange(): void { if (this.s.paused !== null) { this.alive(); throw fail('work.paused', `the person paused you at ${clock(this.s.paused)}`, 'wait with work.wait. You may still read, render and answer notes'); } }
+  mayChange(): void { this.desk.still?.(); if (this.s.paused !== null) { this.alive(); throw fail('work.paused', `the person paused you at ${clock(this.s.paused)}`, 'wait with work.wait. You may still read, render and answer notes'); } }
 
   // ---------------------------------------------------------------- what an agent does with other commands
   /**

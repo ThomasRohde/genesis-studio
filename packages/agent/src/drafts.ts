@@ -33,9 +33,9 @@ const refuse = (list: readonly Diagnostic[]): GenesisError => new GenesisError([
 
 let lane: Promise<unknown> = Promise.resolve();
 /** One at a time, because each write changes what the next one is tried against. */
-export function writeTried(path: string, text: string, base: string | null, pages: Pages, step: (note: string) => void = () => undefined): Promise<Written> { step('waits for its turn'); const r = lane.then(() => tried(path, text, base, pages, step)); lane = r.catch(() => undefined); return r; }
+export function writeTried(path: string, text: string, base: string | null, pages: Pages, step: (note: string) => void = () => undefined, /** Throws when the change is no longer wanted. */ still: () => void = () => undefined): Promise<Written> { step('waits for its turn'); const r = lane.then(() => { still(); return tried(path, text, base, pages, step, still); }); lane = r.catch(() => undefined); return r; }
 
-async function tried(path: string, text: string, base: string | null, pages: Pages, step: (note: string) => void): Promise<Written> {
+async function tried(path: string, text: string, base: string | null, pages: Pages, step: (note: string) => void, still: () => void): Promise<Written> {
   const at = locate(path, 'write'), old = at.exists ? readSource(at.path) : null;
   if ((old?.hash ?? null) !== base) throw fail('source.conflict', old === null ? `there is no file ${at.path}` : base === null ? `${at.path} exists already` : `${at.path} changed on disk after you read it`, old === null ? 'use base null for a new file' : 'read it again and repeat the change');
   if (old?.text === text) return { path: at.path, hash: old.hash, generators: [], notes: ['The text is the same as before, so nothing changed.'] };
@@ -52,6 +52,8 @@ async function tried(path: string, text: string, base: string | null, pages: Pag
 
   step('brings it into the studio');
   const known = new Set(listSource().flatMap((f) => f.generators)), inLibrary = at.path.startsWith('packages/'), before = await pages.libraries(), had = await pages.errors();
+  // The trial took a while. From here on the change happens, and it is written down.
+  still();
   const made = writeSource(at.path, text, base), notes = found.map((d) => `${d.path ? `${d.path}: ` : ''}${d.message}${d.hint ? `. ${d.hint}` : ''}`);
   const back = async (why: readonly Diagnostic[]): Promise<never> => {
     const now = await pages.libraries().catch(() => []);

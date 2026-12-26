@@ -52,6 +52,8 @@ export interface Tools {
   /** The scene that is open in the studio, if a window is open. */
   open(): Promise<SceneDocument | null>;
   changed(scene: string): void;
+  /** Throws when the agent that asks has no more say, because the person stopped it. */
+  still?(): void;
 }
 const fail = (code: string, message: string, hint?: string, path?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(path ? { path } : {}), ...(hint ? { hint } : {}) });
 const short = (m: Measured): Short => ({ peak: m.peak, loudness: m.loudness, brightness: m.brightness, pitch: m.pitch });
@@ -180,6 +182,7 @@ export class SoundDesk {
   // ---------------------------------------------------------------- the agent
   private alive(s: SoundState): void { s.seen = Date.now(); }
   private mayChange(s: SoundState): void {
+    this.tools.still?.();
     if (!s.round) throw fail('sound.round', 'no round of work is open', 'start one with sound.begin and give the task in the words of the person');
     if (s.paused !== null) throw fail('sound.paused', `the person paused you at ${clock(s.paused)}`, 'wait with sound.wait. You may still read, measure and answer notes');
   }

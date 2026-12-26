@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -316,7 +317,12 @@ const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.r
   // Tests name the only folders to look in, so that they never find the agents of the person.
   ...(process.env['GENESIS_AGENT_PATH'] === undefined ? {} : { path: process.env['GENESIS_AGENT_PATH'] }),
 });
+/** Who gave the command that runs now. It follows a command through every queue. */
+const acting = new AsyncLocalStorage<Caller>();
+/** Refuses a started agent whose run is over. A command can wait in a queue for a while, so this is asked again at the moment of each change. */
+const still = (): void => { const who = acting.getStore(); if (who && !who.person) launcher.still(who.agent); };
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
+  still,
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
   open: async () => { const w = windows.front; return w ? ((await askWindow(w, 'scene.get', {})) as SceneDocument) : null; },
 });
@@ -327,6 +333,7 @@ async function windowOf(id: string): Promise<WebSocket> {
 }
 /** The work of agents in the studio windows, as the person sees it. */
 const work = new WorkDesk(join(STATE_DIR, 'work'), {
+  still,
   scene: async (w) => (await askWindow(await windowOf(w), 'page.standing', {})) as Start,
   tried: async (w, edits) => (await askWindow(await windowOf(w), 'page.document', { edits })) as SceneDocument,
   edit: async (w, edits, label, author) => { await askWindow(await windowOf(w), 'page.edit', { edits, label, author }); },
@@ -477,7 +484,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (!isSoundPath(at)) {
       // A film that renders here would mix two versions of the code. The editor asks the person about it.
       if (!person && [...jobs.values()].some((j) => j.state === 'running')) throw fail('source.busy', 'a film renders on this host, and new code would break it', 'wait until job.status says that it is done, and do something else meanwhile');
-      const r = person ? writeSource(path, text, base) : await writeTried(path, text, base, pagesOf(who), (note) => step(who, 'source.write', given, note)); say('source written', r.path); return r;
+      const r = person ? writeSource(path, text, base) : await writeTried(path, text, base, pagesOf(who), (note) => step(who, 'source.write', given, note), still); say('source written', r.path); return r;
     }
     if (!person) throw fail('source.sound', `${at} is sound code, and a person may have paused the work or hold a value in it`, 'an agent uses sound.write. In the studio, wait until the window is connected again and save once more. The text in the editor is still there');
     return sound.saved(at, text, base);
@@ -714,8 +721,10 @@ const simulated = async (doc: SceneDocument): Promise<boolean> => {
   return doc.nodes.some((n) => list.find((g) => g.id === n.generator.split('@')[0])?.temporal === 'stateful');
 };
 
-async function run(method: string, params: unknown, who: Caller): Promise<RpcResult> {
+const run = (method: string, params: unknown, who: Caller): Promise<RpcResult> => acting.run(who, () => obey(method, params, who));
+async function obey(method: string, params: unknown, who: Caller): Promise<RpcResult> {
   try {
+    still();
     if (!Object.hasOwn(commands, method)) throw fail('command.unknown', `there is no command "${method}"`, `commands: ${Object.keys(commands).join(', ')}`);
     const spec = commands[method as CommandName];
     if ('by' in spec && !who.person) throw fail('command.person', `${method} is for the person at the studio window`, method === 'settings.set' ? 'the person changes this in the view App settings' : 'ask the person to do it there. A command in a terminal counts as an agent');
@@ -723,7 +732,7 @@ async function run(method: string, params: unknown, who: Caller): Promise<RpcRes
     if (!parsed.success) throw new GenesisError(parsed.error.issues.map((x) => ({ severity: 'error' as const, code: 'command.input', message: x.message, path: x.path.join('.') })));
     // Here and nowhere else, so it holds for the command line, for MCP and for whatever comes next.
     if (!who.person) settings.check(needsOf(method, parsed.data));
-    const go = (): Promise<unknown> => (spec.on === 'host' ? (handlers as Record<string, (i: unknown, who: Caller) => Promise<unknown>>)[method](parsed.data, who) : ask(method, parsed.data, who));
+    const go = async (): Promise<unknown> => { still(); return spec.on === 'host' ? (handlers as Record<string, (i: unknown, who: Caller) => Promise<unknown>>)[method](parsed.data, who) : ask(method, parsed.data, who); };
     // What an agent does in a window goes over the desk, which holds it back during a pause and writes it down.
     const result = who.person || !work.minds(method) ? await go() : await work.around(method, parsed.data as Record<string, unknown>, who.agent, await windowId(who), go);
     return { ok: true, result: await withNews(method, result, who) };

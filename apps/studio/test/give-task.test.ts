@@ -34,3 +34,24 @@ it('without any agent the task waits', async () => {
   expect(await giveTask(s as never, 'A quiet room', 'new')).toBeNull();
   expect([calls.includes('work.ask'), calls.includes('agent.start')]).toEqual([true, false]);
 });
+
+/** A window in which Claude is at work already when the task comes. */
+async function atWork(end: { state: string; reason?: string }, left: { tasks?: object[]; round?: object | null } = {}) {
+  const { giveTask } = await import('../src/ui/agent-start.tsx'), calls: string[] = [], hosts: ((event: string, data?: unknown) => void)[] = [], run = { state: 'running', program: 'claude', name: 'Claude', agent: 'claude-000001' };
+  let asked: string[] = [];
+  const call = async (name: string, p: { text?: string }): Promise<unknown> => {
+    calls.push(name);
+    if (name === 'agent.list') return { programs: [claude], run };
+    if (name === 'agent.start') return { programs: [claude], run: { ...run, agent: 'claude-000002' } };
+    if (name === 'work.ask') asked = [p.text!];
+    return { tasks: asked.map((text, i) => ({ n: i + 1, text })), round: null, steps: [], status: 'idle', focus: null, listening: 0, ...(calls.includes('over') ? left : {}) };
+  };
+  const s = { call, onHost: (f: (event: string) => void) => { hosts.push(f); }, changed: () => undefined, blank: () => undefined, views: { show: () => undefined, shown: new Set() }, document: { name: 'untitled' }, tell: () => undefined };
+  expect(await giveTask(s as never, 'A quiet room', 'new')).toBeNull();
+  expect(calls).not.toContain('agent.start');
+  const over = async (run2: object): Promise<number> => { calls.push('over'); for (const f of hosts) f('agents', { programs: [claude], run: { ...run, ...run2 } }); await new Promise((go) => setTimeout(go, 20)); return calls.filter((c) => c === 'agent.start').length; };
+  return { first: await over(end), second: await over({ agent: 'claude-000002', state: 'ended' }) };
+}
+it('a task that comes while an agent is just ending starts one agent, and never a second', async () => expect(await atWork({ state: 'ended' })).toEqual({ first: 1, second: 1 }));
+it('after a failure or a stop it waits for the person', async () => { for (const state of ['failed', 'stopped']) expect(await atWork({ state })).toEqual({ first: 0, second: 0 }); });
+it('nobody starts for a task that the agent took', async () => { expect(await atWork({ state: 'ended' }, { tasks: [] })).toEqual({ first: 0, second: 0 }); expect(await atWork({ state: 'ended' }, { round: { at: 1 } })).toEqual({ first: 0, second: 0 }); });

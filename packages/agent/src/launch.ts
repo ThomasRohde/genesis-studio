@@ -145,6 +145,8 @@ export function reasonOf(p: Pick<Program, 'name' | 'shell'>, said: string): stri
   return plain(said) || `${p.name} ended without a reason.`;
 }
 
+/** Takes the folder of a run away. One that is still in use stays, because that must not end the host. */
+function discard(folder: string): void { try { removeFolder(folder); } catch { /* the system clears it one day */ } }
 /** Ends a program with everything that it started. */
 function endTree(child: ChildProcess): void {
   if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
@@ -166,6 +168,8 @@ function endTree(child: ChildProcess): void {
 }
 /** Nobody wants to find an agent the next morning that has worked all night. */
 const LONGEST_MS = 2 * 60 * 60_000;
+/** How long a program may take to close before the place is free without it. */
+const CLOSE_MS = 15_000;
 
 /** The folders of PATH as Windows has them now. A program that was installed after the host began is in there, and not in the host's own PATH. */
 const pathNow = async (): Promise<string> => {
@@ -175,12 +179,14 @@ const pathNow = async (): Promise<string> => {
   return all.join(delimiter).replace(/%([^%;]+)%/g, (whole, name: string) => process.env[name] ?? whole);
 };
 
-export interface LauncherOptions { /** Hears what the agent does, several times a second. */ readonly live?: (l: Live) => void; readonly programs?: readonly Program[]; readonly path?: string; readonly prompt?: string }
+export interface LauncherOptions { /** Hears what the agent does, several times a second. */ readonly live?: (l: Live) => void; readonly programs?: readonly Program[]; readonly path?: string; readonly prompt?: string; readonly closeMs?: number }
 export class Launcher {
   private run: Run | null = null;
   private child: ChildProcess | null = null;
   private watch: Watch | null = null;
   private requestStop: (() => void) | null = null;
+  /** Names of started agents whose run is over. A call of theirs can still be on its way. */
+  private readonly over = new Set<string>();
   private readonly folder: string;
   private readonly changed: (s: LaunchState) => void;
   private readonly options: LauncherOptions;
@@ -231,7 +237,9 @@ export class Launcher {
     const server: Server = { command: process.execPath, args: [join(ROOT, 'packages/agent/src/mcp.ts')], env };
     // An empty folder outside the project, so that no rules for developers and no project settings apply.
     const cwd = mkdtempSync(join(tmpdir(), 'genesis-agent-'));
-    const child = spawn(file, p.args(server, pick), { cwd, env: cleanEnv(process.env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: false, detached: !win });
+    let child: ChildProcess;
+    // A file that is no program throws here, and one that is gone says so in 'error' below.
+    try { child = spawn(file, p.args(server, pick), { cwd, env: cleanEnv(process.env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: false, detached: !win }); } catch (e) { discard(cwd); throw fail('agent.broken', `${p.name} could not start: ${plain((e as Error).message)}`, `install ${p.name} again`); }
     const run: Run = { program: id, name: p.name, agent, since: Date.now(), state: 'running' };
     const watch = new Watch(p.name, (l) => { if (this.child === child) this.options.live?.(l); }), read = p.reader();
     this.run = run; this.child = child; this.watch = watch;
@@ -242,16 +250,27 @@ export class Launcher {
     writeFileSync(log, `${new Date().toISOString()} ${p.name} ${file}\n`);
     const note = (x: string): void => { if (written < 4 << 20) { written += x.length; appendFileSync(log, x.endsWith('\n') ? x : `${x}\n`); } };
     // A kill request is asynchronous. Keep the slot until the process and its pipes close.
-    let outcome: Run | null = null;
+    let outcome: Run | null = null, late: NodeJS.Timeout | undefined;
+    /** Frees the place. It comes with 'close', or without it when a program does not end or something keeps its pipes open. */
+    const settle = (): void => {
+      if (this.child !== child) return;
+      clearTimeout(late); this.child = null; this.requestStop = null; this.quiet();
+      const ended = child.pid === undefined || child.exitCode !== null || child.signalCode !== null;
+      this.run = { ...outcome!, until: Date.now(), ...(ended ? {} : { state: 'failed' as const, reason: `${p.name} did not close. The studio takes no more changes from it, and you can start an agent again. If ${p.name} still uses your account, end it in the ${win ? 'Task Manager' : 'system monitor'}.` }) };
+      note(`${this.run.state} ${this.run.reason ?? ''}`);
+      this.changed(this.state());
+      setTimeout(() => discard(cwd), 1000).unref();
+    };
+    const settleSoon = (first = (): void => undefined): void => { clearTimeout(late); late = setTimeout(() => { first(); settle(); }, this.options.closeMs ?? CLOSE_MS); };
     const finish = (state: 'ended' | 'failed' | 'stopped', reason?: string, cause?: 'signin'): void => {
       if (this.child !== child || outcome) return;
       outcome = { ...run, state, ...(reason ? { reason } : {}), ...(cause ? { cause } : {}) };
-      clearTimeout(limit);
+      clearTimeout(limit); this.over.add(agent);
       if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
         this.run = { ...run, state: 'stopping' };
         this.quiet();
         this.changed(this.state());
-        endTree(child);
+        endTree(child); settleSoon();
       }
     };
     this.requestStop = () => finish('stopped');
@@ -261,15 +280,10 @@ export class Launcher {
     child.stderr!.on('data', (b: Buffer) => { errors = (errors + String(b)).slice(-4000); note(String(b)); });
     child.stdin!.on('error', () => { /* It ended before it read everything. The exit says why. */ });
     child.on('error', (e) => finish('failed', `${p.name} could not start: ${plain(e.message)}`));
-    child.once('close', (code) => {
-      if (this.child !== child) return;
-      if (!outcome) { if (code === 0 && !said) finish('ended'); else fell(said || errors); }
-      this.child = null; this.requestStop = null; this.quiet();
-      this.run = { ...outcome!, until: Date.now() };
-      note(`${this.run.state} ${this.run.reason ?? ''}`);
-      this.changed(this.state());
-      setTimeout(() => removeFolder(cwd), 1000).unref();
-    });
+    const gone = (code: number | null): void => { if (!outcome) { if (code === 0 && !said) finish('ended'); else fell(said || errors); } };
+    // A program that it left behind can keep the pipes open for ever.
+    child.once('exit', (code) => { if (this.child === child) settleSoon(() => gone(code)); });
+    child.once('close', (code) => { gone(code); settle(); });
     const prompt = this.options.prompt ?? PROMPT;
     if (p.acp) void converse(child, cwd, server, prompt, note, follow, (x) => (x === null ? watch.ready() : watch.starting(x)), pick.model).then((stop) => (stop === 'end_turn' ? finish('ended') : finish('failed', `${p.name} stopped early (${plain(stop)}).`)), (e: Error) => fell(e.message));
     else {
@@ -281,6 +295,8 @@ export class Launcher {
 
   /** The studio tells how far a tool of the started agent is. Other agents have no place to show it. */
   step(agent: string, command: CommandName, given: Readonly<Record<string, unknown>>, note: string): void { if (this.run?.agent === agent) this.watch?.step(command, given, note); }
+  /** Refuses an agent that the studio started, once its run is over. Agents that a person started are never refused. */
+  still(agent: string): void { if (this.over.has(agent)) throw fail('agent.over', 'your run in the studio is over, so nothing was changed', 'end now'); }
   private quiet(): void { this.watch?.close(); this.watch = null; }
   stop(): LaunchState {
     this.requestStop?.();

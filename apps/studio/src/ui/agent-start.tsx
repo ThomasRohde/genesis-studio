@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Choice, LaunchState, Models } from '@genesis/agent/launch';
+import type { WorkView } from '@genesis/agent/work';
 import type { Live } from '@genesis/agent/work-live';
 import type { Session } from './session.ts';
 import { workOf } from './work.ts';
@@ -10,15 +11,22 @@ type ProgramId = LaunchState['programs'][number]['id'];
 const KEPT = 'genesis.agent', HOW = 'genesis.agent.how', MYSELF = 'myself';
 const NAMES: Readonly<Record<ProgramId, string>> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 
-interface Desk { state: LaunchState | null; problem: string | null; /** What a program offers, or why it did not say. */ readonly tell: Set<() => void>; /** Asks again and again whether the person has signed in. */ signing: { readonly id: ProgramId; readonly timer: number } | null }
+interface Desk { state: LaunchState | null; problem: string | null; readonly tell: Set<() => void>; /** Asks again and again whether the person has signed in. */ signing: { readonly id: ProgramId; readonly timer: number } | null; /** The task that went to a run already at work, which can end without seeing it. */ given: { readonly agent: string; readonly text: string } | null }
 const desks = new WeakMap<Session, Desk>();
 /** One for each window. The view can close and open again while an agent works. */
 function deskOf(s: Session): Desk {
   const had = desks.get(s);
   if (had) return had;
-  const d: Desk = { state: null, problem: null, tell: new Set(), signing: null };
+  const d: Desk = { state: null, problem: null, tell: new Set(), signing: null, given: null };
   desks.set(s, d);
-  const take = (state: LaunchState): void => { d.state = state; for (const f of d.tell) f(); s.changed(); };
+  const take = (state: LaunchState): void => {
+    d.state = state; for (const f of d.tell) f(); s.changed();
+    const { given } = d, { run } = state;
+    if (!given || run?.state === 'running') return;
+    // Only once, and only after a good end. After a failure or a stop the task waits for the person.
+    d.given = null;
+    if (run?.agent === given.agent && run.state === 'ended') void s.call<WorkView>('work.state', {}).then((v) => (!v.round && !v.listening && v.tasks.some((t) => t.text === given.text) ? startChosen(s) : null), () => null);
+  };
   const ask = (): void => { void s.call<LaunchState>('agent.list', {}).then(take, () => { /* 'ready' asks again */ }); };
   s.onHost((event, data) => { if (event === 'agents') take(data as LaunchState); else if (event === 'live') { if (d.state) { d.state = { ...d.state, live: data as Live }; for (const f of d.tell) f(); } } else if (event === 'ready') ask(); });
   ask();
@@ -105,6 +113,11 @@ export async function giveTask(s: Session, words: string, scene: 'new' | 'open')
   if (scene === 'new') s.blank();
   s.views.show('agent');
   if (!await w.act('work.ask', { text, about: { scene: s.document.name } })) return w.message ?? 'The studio did not take the task.';
+  if (run?.state === 'running' && p) {
+    // It can also have ended while the task was on its way.
+    if (d.state.run?.state === 'ended') return startChosen(s);
+    d.given = { agent: run.agent, text };
+  }
   return waits || !p ? null : startChosen(s);
 }
 /** Whether somebody is there already who takes the tasks that wait. */
