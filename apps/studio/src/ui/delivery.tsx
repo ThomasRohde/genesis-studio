@@ -65,17 +65,21 @@ export function Delivery({ c, close }: Props): JSX.Element {
         }}>{Object.keys(presets).map((name) => <option key={name}>{name}</option>)}<option>Custom</option></select></label>
         <label>Format<select value={opts.codec} onChange={(e) => {
           const codec = e.currentTarget.value as Options['codec'];
-          change({ codec, depth: codec === 'h264' ? 8 : 16 });
+          change({ codec });
         }}>{Object.entries(formats).map(([v, name]) => <option key={v} value={v}>{name}</option>)}</select></label>
         <label>Picture<select value={opts.mode} onChange={(e) => change({ mode: e.currentTarget.value as Options['mode'] })}>
           <option value="preview">Real-time look</option><option value="final">Path traced</option>
         </select></label>
         <label>Width<select value={opts.width} onChange={(e) => change({ width: +e.currentTarget.value })}>
-          {[640, 960, 1280, 1536, 1920, 2560, 3840].map((n) => <option key={n} value={n}>{n} pixels</option>)}
+          {[480, 640, 896, 960, 1280, 1536, 1920, 2560, 3840].map((n) => <option key={n} value={n}>{n} pixels</option>)}
+        </select></label>
+        <label>Source frames<select value={opts.depth} onChange={(e) => change({ depth: e.currentTarget.value === '16' ? 16 : 8 })}>
+          <option value="8">8 bit</option><option value="16">16 bit</option>
         </select></label>
         {opts.mode === 'final' && <>
           <label>Samples per pixel<NumberField label="Samples per pixel" value={opts.samples} min={1} max={65536} int onChange={(samples) => change({ samples })} /></label>
           <label>Light bounces<NumberField label="Light bounces" value={opts.bounces} min={1} max={32} int onChange={(bounces) => change({ bounces })} /></label>
+          <label>Noise reduction<NumberField label="Noise reduction" value={opts.denoise} min={0} max={4} onChange={(denoise) => change({ denoise })} /></label>
         </>}
       </fieldset>
       <p>{opts.codec === 'ffv1' ? 'RGB · lossless' : 'Rec. 709 · SDR'} · {opts.depth}-bit source frames

@@ -109,6 +109,14 @@ export class Renders {
   private parse(file: string): RenderRecord {
     try { return JSON.parse(readFileSync(file, 'utf8')) as RenderRecord; } catch (e) { const before = this.read.get(file); if (before) return before; throw e; }
   }
+  /** Only a finished local preview can be attached to a reopened film. No scan of the render tree. */
+  previews(id: string) {
+    return this.records(this.root).filter((j) => j.state === 'done' && j.sequence?.id === id && j.mode === 'preview' &&
+        (j.codec === 'h264' || j.codec === 'vp9') && playsHere(j.out))
+      .sort((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt))
+      .map(({ out: path, width, height }) => ({ path, width, height }));
+  }
+
   /** Records of one copy of the project. A host that ended in the middle leaves a record that no longer beats. */
   private records(root: string): RenderJob[] {
     const dir = folderOf(root), copy = slashes(relative(this.root, root)), out: RenderJob[] = [];

@@ -22,6 +22,17 @@ describe('the record of renders', () => {
     mode: 'final', codec: 'h264', depth: 8, sound: true,
   } as const;
   const delivery = { ...film, sequence, out: 'out/films/test.mp4', id: '123456789abc', by: 'person' } as const;
+  it('locates finished local previews from another host without crossing production or copy boundaries', () => {
+    const preview = { ...delivery, sequence: { ...sequence, mode: 'preview' }, codec: 'h264', mode: 'preview', width: 480, height: 270 } as const;
+    const d = new Renders(root, 'dev');
+    d.begin(preview).end('done');
+    d.begin({ ...preview, id: '123456789aff', out: 'out/films/later.mp4' }).end('paused');
+    d.begin({ ...preview, id: '123456789aaa', out: 'out/films/last.mp4', mode: 'final' }).end('done');
+    new Renders(join(root, 'out', 'copy'), 'dev').begin(preview).end('done');
+    const after = new Renders(root, 'app');
+    expect(after.previews(sequence.id)).toEqual([{ path: preview.out, width: 480, height: 270 }]);
+    expect(after.previews('f-ffffffffffffffff')).toEqual([]);
+  });
   it('refuses an export when its queue record cannot be made durable', () => {
     const d = new Renders(root, 'dev');
     mkdirSync(join(root, '.genesis', '.renders', delivery.id + '.json'), { recursive: true });

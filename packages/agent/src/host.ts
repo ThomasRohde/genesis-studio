@@ -4,7 +4,7 @@ import { auditionMix, makeMix, soundtrack } from './mix-render.ts';
 import { allowance, DeliveryQueue } from './queue.ts';
 import { frameStorage } from './storage.ts';
 import { fetchAudio } from './mix-assets.ts';
-import { checkManifest, cueText, inputsOf } from './manifest.ts';
+import { checkManifest, findPreview, cueText, inputsOf } from './manifest.ts';
 import { assemble, prepare, protectedPictures, restoreCut, saveCut, validateCut, usedFrames, type Prepared } from './sequence-render.ts';
 import { deliver, type Delivery } from './production-commands.ts';
 import { Productions } from './productions.ts';
@@ -683,7 +683,15 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const tracks = report.tracks.map(({ id, peak }) => ({ id, peak }));
     return who.person ? { path, address: media.address('audio', path), ...report } : { path, ...report, tracks };
   }),
-  'sequence.plan': async (i) => planSequence(i).status,
+  'sequence.plan': async ({ findPreview: look, ...options }, who) => {
+    const cut = planSequence(options);
+    if (!look) return cut.status;
+    const { edit, build } = inputsOf(cut);
+    const audible = soundtrack(cut.material).some((t) => !t.mute && t.at < cut.status.outputFrames);
+    const preview = await findPreview(renders.previews(options.id), (path) => media.locate(path),
+      { id: options.id, edit, build, audible }, who.signal ?? new AbortController().signal);
+    return { ...cut.status, preview };
+  },
   'sequence.render': async (i, who) => {
     if (!who.person) work.mayChange();
     return startSequence(planSequence(i), who);
