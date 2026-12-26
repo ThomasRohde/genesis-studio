@@ -131,7 +131,7 @@ http.prependListener('upgrade', (q, socket, head) => {
   if (q.headers.host !== `127.0.0.1:${port}` || q.headers.origin !== origin || !sameToken(url.searchParams.get('token'))) { socket.destroy(); return; }
   wss.handleUpgrade(q, socket, head, (ws) => {
     ws.on('message', (raw) => {
-      const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; failed?: unknown; id?: string; reply?: RpcResult; drawn?: { upload: string; part: number }; scene?: string; desk?: { document: SceneDocument; unsaved: boolean }; front?: true; state?: WindowState; document?: SceneDocument };
+      const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; failed?: unknown; id?: string; reply?: RpcResult; drawn?: { upload: string; part: number }; scene?: string; desk?: { document: SceneDocument; unsaved: boolean }; front?: true; state?: WindowState; recovery?: Start; document?: SceneDocument };
       if (m.log) say('[page]', m.log);
       if (m.ready && url.searchParams.get('role') === 'studio') { say('studio connected', windows.open(ws, url.searchParams.get('window'))); } else if (m.ready) {
         gpuInfo = m.ready; page = ws; broken = null;
@@ -140,7 +140,7 @@ http.prependListener('upgrade', (q, socket, head) => {
       }
       const id = windows.idOf(ws);
       if (id && m.front) windows.toFront(ws);
-      if (id && m.state) { windows.tellState(ws, m.state); if (m.document) kept.put(`window-${id}`, m.document); else if (!m.state.unsaved) kept.drop(`window-${id}`); }
+      if (id && m.state) { windows.tellState(ws, m.state); if (m.recovery) kept.putStart(`window-${id}`, m.recovery); else if (m.document) kept.put(`window-${id}`, m.document); else if (!m.state.unsaved) kept.drop(`window-${id}`); }
       if (m.failed && !page) {
         broken = { ws, error: pageBroken(m.failed) };
         say('page broken', broken.error.message);
@@ -359,6 +359,7 @@ const acting = new AsyncLocalStorage<Caller>();
 const still = (): void => { const who = acting.getStore(); if (who && !who.person) launcher.still(who.agent); };
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
   still,
+  saved: (name) => projects.has(name) ? projects.read(name).document : undefined,
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
   open: async () => { const w = windows.front; return w ? ((await askWindow(w, 'scene.get', {})) as SceneDocument) : null; },
 });
@@ -523,6 +524,16 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     return { window, ...(doc ? ((await ask('scene.create', { document: doc }, who)) as object) : {}) };
   },
   'scene.kept': async ({ id }) => { if (id !== undefined) return kept.read(id); return kept.list().filter((k) => k.from !== 'window' || !windows.byId(k.id.slice(7))); },
+  'scene.recover': async ({ id }, who) => {
+    if (!who.person || !id.startsWith('window-') || windows.byId(id.slice(7))) throw fail('kept.active', 'this copy is not from a closed window');
+    const start = kept.start(id), current = (await askWindow(who.window, 'page.standing', {})) as Start;
+    if (current.unsaved) throw fail('kept.changes', 'save this scene first');
+    await askWindow(who.window, 'page.restore', start);
+    // Keep at least one durable copy, even if the new window closes before its next autosave.
+    const to = windows.idOf(who.window);
+    if (to) { kept.putStart(`window-${to}`, start); kept.drop(id); }
+    return {};
+  },
   'scene.forget': async ({ id }) => { kept.drop(id); return {}; },
   'agent.list': async () => launcher.state(),
   'agent.look': async () => launcher.look(),
@@ -554,6 +565,12 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'project.save': async ({ name, document, base }) => { const before = projects.has(name); return { ...projects.save(name, document as unknown as SceneDocument, base), step: { name, before } }; },
   'project.versions': async ({ name }) => projects.versions(name),
   'project.read': async ({ name, version }) => projects.read(name, version),
+  'project.score': async ({ name, from, base }) => {
+    await sound.checkScore(from, projects.read(name).document);
+    projects.attach(name, from, base);
+    windows.tell('sound', name);
+    return { name };
+  },
   'project.remove': async ({ name }) => projects.remove(name),
   'project.accept': async ({ id, code }, who) => { const r = await share.accept(id, code, shareWindow(who)); windows.tell('models', null); return r; },
   'project.refuse': async ({ id }) => { share.refuse(id); return {}; },
@@ -638,7 +655,9 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.decide': async ({ scene, keep }) => sound.decide(scene, keep),
   'work.state': async (_, who) => {
     await goOn(who, false);
-    const at = who.person || !settings.allows('look') ? null : (work.place && windows.byId(work.place.window)) || seenBy(who), view = work.view();
+    const at = who.person || !settings.allows('look') ? null : (work.place && windows.byId(work.place.window)) || seenBy(who);
+    // Windows select the matching history when they change scenes. An agent only receives its own context.
+    const view = work.view(who.person ? undefined : work.place?.scene ?? (at && windows.stateOf(at)?.scene) ?? '');
     if (!at) return view;
     try { const { scene, title, time, shot, playing, selected, camera, views } = await soon<WindowReport>(at, 'page.look', {}, who, GLANCE_MS); return { ...view, sees: { scene, title, time, shot, playing, selected, camera, views: views.inFront } }; } catch { return view; }
   },
@@ -1033,4 +1052,6 @@ mkdirSync(STATE_DIR, { recursive: true });
 writeFileSync(PORT_FILE, String(port));
 writeFileSync(STATE_FILE, JSON.stringify({ port, token, pid: process.pid }), { mode: 0o600 });
 say(`Genesis host ready at ${origin}/`);
-ensureChrome();
+// Packaging walks the imports only. Terminating its temporary host on Windows
+// would otherwise strand a browser holding the staging folder open.
+if (process.env['GENESIS_PREPARE_ONLY'] !== '1') ensureChrome();

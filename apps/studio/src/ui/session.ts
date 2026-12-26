@@ -1,3 +1,4 @@
+import { savedState } from './continuity.ts';
 import { limitsOf, partsOf, shiftKeys } from './tracks.ts';
 import { GenesisError, resolveParams, toDiagnostics, sampleTrack, type AnyGenerator, type Diagnostic, type ParamDef, type ParamTrack, type ParamValue, type SceneDocument, type SceneEdit, type SceneNode, type SceneValue, type Shot } from '@genesis/sdk';
 import type { ComponentChild } from 'preact';
@@ -239,7 +240,7 @@ export class Session {
   saved(d: SceneDocument, name: string, hash: string): void {
     const whole = this.document === d;
     if (this.document.name !== name) this.engine.edit([{ op: 'set-scene', value: { name } }], 'agent', 'Name the project');
-    this.project = { name, hash }; this.clean = whole ? this.document : d;
+    this.project = { name, hash }; this.clean = whole ? this.document : { ...d, name };
     localStorage.setItem('genesis.scene', name);
     this.changed();
   }
@@ -253,21 +254,22 @@ export class Session {
     const when = new Date(lost.at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
     this.tell({ text: `"${lost.title}" from ${when} has edits that were not saved.`, action: { label: 'Open it', run: () => {
       if (this.unsaved) { this.tell({ text: 'Save this scene first. The other one waits.' }); return; }
-      void this.call<SceneDocument>('scene.kept', { id: lost.id }).then(async (d) => { this.take(d, 'you'); await this.call('scene.forget', { id: lost.id }); }).catch((e: unknown) => { this.problems = toDiagnostics(e); this.changed(); });
+      void this.call('scene.recover', { id: lost.id }).catch((e: unknown) => { this.problems = toDiagnostics(e); this.changed(); });
     } } });
   }
-  get unsaved(): boolean { return this.document !== this.clean; }
+  private readonly isSaved = savedState();
+  get unsaved(): boolean { return !this.isSaved(this.document, this.clean); }
   blank(): void { this.show(blankScene(), null); }
   /** Saves under the project's own name, or as a new project when a name is given. */
   async save(name?: string, title?: string): Promise<void> {
     const to = name ?? this.project?.name;
     if (!to) throw new GenesisError({ severity: 'error', code: 'project.name', message: 'this scene needs a name first' });
     const d = this.document, titled = title ?? d.title;
-    const { hash } = await this.call<{ hash: string }>('project.save', { name: to, document: { ...d, name: to, title: titled }, base: this.project?.name === to ? this.project.hash : null });
+    const { hash } = await this.call<{ hash: string }>('project.save', { name: to, document: { ...d, title: titled }, base: this.project?.name === to ? this.project.hash : null });
     // Edits made while the file was written are not in it.
     const whole = this.document === d;
     if (this.document.name !== to || this.document.title !== titled) this.edit([{ op: 'set-scene', value: { name: to, title: titled } }], 'Name the project');
-    this.project = { name: to, hash }; this.clean = whole ? this.document : d;
+    this.project = { name: to, hash }; this.clean = whole ? this.document : { ...d, name: to, title: titled };
     localStorage.setItem('genesis.scene', to);
     this.changed();
   }

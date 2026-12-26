@@ -27,7 +27,7 @@ export async function work(job: SoundJob): Promise<{ report: SoundReport; wav: U
     if (!track || !Array.isArray(track.sounds)) throw new GenesisError({ severity: 'error', code: 'sound.export', message: `scenes/sound/${job.scene}/index.ts must export its soundtrack as default` });
     partsOf(track);
     const registry = createLibrary(), stage = stageOf(await new Cooker(registry, null, standInModel).cook(audible(doc, registry)), doc);
-    plan = planOf(track, stage); network = networkOf(track, stage.stream as (n: string) => EventStream | undefined, stage.value);
+    plan = planOf({ ...track, scene: job.scene }, stage); network = networkOf(track, stage.stream as (n: string) => EventStream | undefined, stage.value);
   }
   const p = plan, voices = new Map(p.voices.map((v) => [v.id, renderVoice(v, p)])), all = mixDown(p, voices);
   if (job.only !== undefined && !voices.has(job.only)) throw new GenesisError({ severity: 'error', code: 'sound.unknown', message: `there is no sound "${job.only}"`, hint: `sounds: ${[...voices.keys()].join(', ')}` });

@@ -1,7 +1,9 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { copyFileSync, lstatSync, rmSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GenesisError, type SceneDocument } from '@genesis/sdk';
 import { ROOT } from './client.ts';
+import { removeFolder } from './remove.ts';
 import { hashOf } from './source.ts';
 
 /** Saved scenes with their earlier versions. Nothing here ever deletes a file: saving keeps the old text and removing moves it. */
@@ -29,8 +31,34 @@ export class Projects {
       .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
   }
   has(name: string): boolean { return existsSync(this.file(name)); }
+
+  /** A copy owns its score. Keep the files together, including any local imports.
+   * The entry point becomes visible only after all of its siblings are on disk. */
+  private copyScore(from: string | null, name: string): void {
+    const sound = join(this.root, 'sound'), to = join(sound, name);
+    if (lstatSync(to, { throwIfNoEntry: false })) throw fail('project.sound-taken', `there is already sound code for "${name}"`, 'choose another name to keep that sound separate');
+    if (!from || !NAME.test(from) || from === name) return;
+    const source = join(sound, from);
+    if (!existsSync(join(source, 'index.ts'))) return;
+    const files = readdirSync(source, { withFileTypes: true });
+    if (!lstatSync(sound).isDirectory() || !lstatSync(source).isDirectory() || files.some((e) => !e.isFile() || !/^[a-z0-9-]+\.ts$/.test(e.name))) {
+      throw fail('project.sound-files', `the score for "${from}" contains a link, folder or unsupported file`, 'keep sound code together as plain .ts files');
+    }
+    const staging = join(this.root, `.copy-${randomBytes(8).toString('hex')}`);
+    mkdirSync(staging);
+    try {
+      for (const { name: file } of files) copyFileSync(join(source, file), join(staging, file));
+      renameSync(staging, to);
+    } finally { removeFolder(staging); }
+  }
+  /** An older project can lack a score. A person chooses the source explicitly. */
+  attach(name: string, from: string, base: string): void {
+    if (this.read(name).hash !== base) throw fail('project.conflict', 'the project changed while the score was being checked', 'open it again');
+    if (!NAME.test(from) || from === name || !existsSync(join(this.root, 'sound', from, 'index.ts'))) throw fail('project.no-score', 'that score is missing');
+    this.copyScore(from, name);
+  }
   /** `base` is the hash that the project had when it was opened, null for a new project, undefined to save in any case. */
-  save(name: string, document: SceneDocument, base?: string | null): { name: string; hash: string; path: string } {
+  save(name: string, document: SceneDocument, base?: string | null, source: string | null = document.name): { name: string; hash: string; path: string } {
     const file = this.file(name);
     if (!Array.isArray(document.nodes) || !Array.isArray(document.shots) || !Array.isArray(document.output)) throw fail('project.document', 'this is not a scene document');
     if (existsSync(join(this.root, `${name}.scene.ts`))) throw fail('project.name-taken', `"${name}" is a scene in source`, 'save under another name');
@@ -43,15 +71,22 @@ export class Projects {
       copyFileSync(file, kept);
     }
     mkdirSync(join(this.root, 'saved'), { recursive: true });
-    if (there !== text) writeFileSync(file, text);
+    if (there !== text) {
+      const temp = `${file}.${randomBytes(8).toString('hex')}.part`;
+      try {
+        writeFileSync(temp, text, { flag: 'wx' });
+        if (there === null) this.copyScore(source, name);
+        renameSync(temp, file);
+      } finally { rmSync(temp, { force: true }); }
+    }
     return { name, hash: hashOf(text), path: `scenes/saved/${name}.scene.json` };
   }
   /** Saves under this name, or under the next free one. Nothing is replaced. */
   add(wanted: string, document: SceneDocument): string {
-    const stem = wanted.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'project', taken = (n: string): boolean => existsSync(this.file(n)) || existsSync(join(this.root, `${n}.scene.ts`));
+    const stem = wanted.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'project', taken = (n: string): boolean => existsSync(this.file(n)) || existsSync(join(this.root, 'sound', n)) || existsSync(join(this.root, `${n}.scene.ts`));
     let name = stem;
     for (let i = 2; taken(name); i++) name = `${stem}-${i}`;
-    return this.save(name, document, null).name;
+    return this.save(name, document, null, null).name;
   }
   versions(name: string): ProjectVersion[] { this.existing(name); return this.stamps(name).map((version) => ({ version, title: Projects.title(join(this.shelf(name), `${version}.scene.json`)), savedAt: timeOf(version) })); }
   /** The hash always belongs to the current file, so that an old version can be saved over it. */

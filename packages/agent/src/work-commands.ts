@@ -9,7 +9,7 @@ const says = z.string().min(3).max(600), report = z.string().min(3).max(12_000).
 /** Field of the commands that change something. */
 export const why = z.string().max(400).optional().describe('Why, in one sentence for the person who watches.');
 export const aboutSchema = z.object({
-  scene: z.string().max(80), node: z.string().max(80).optional(), param: z.string().max(80).optional(), time: z.number().min(0).optional(), shot: z.string().max(80).optional(), file: z.string().max(300).optional(),
+  scene: z.string().max(80), sound: z.boolean().optional(), node: z.string().max(80).optional(), param: z.string().max(80).optional(), time: z.number().min(0).optional(), shot: z.string().max(80).optional(), file: z.string().max(300).optional(),
 }).describe('What the words are about.');
 const part = z.number().min(0).max(1), vec = z.tuple([z.number(), z.number(), z.number()]);
 /** A picture that the person shows. The marks are drawn on it already. Here they stand in words, with what lies under them. */

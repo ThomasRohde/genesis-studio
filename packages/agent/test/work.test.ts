@@ -73,6 +73,15 @@ describe('the rules between a person and an agent, for the picture', () => {
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'genesis-work-')); open = scene(); labels = []; project = null; desk = make(); });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+
+  it('keeps decisions and suggestions with the scene after reopening', async () => {
+    const name = open.name;
+    await begin(); desk.show('Look now', ['Turn it up']); await desk.decide(true);
+    desk = make();
+    expect(desk.view(name).past[0]).toMatchObject({ scene: name, next: ['Turn it up'] });
+    expect(desk.view('elsewhere').past).toEqual([]);
+    expect(JSON.stringify(await desk.wait(0, 0))).not.toContain('Make it calmer');
+  });
   it('a task of the person reaches an agent that waits, and becomes a round', async () => {
     const waiting = desk.wait(0, 5);
     expect(desk.view().listening).toBe(1);
@@ -110,6 +119,17 @@ describe('the rules between a person and an agent, for the picture', () => {
     expect([setting('gear', 'teeth'), drawn]).toEqual([24, 1]);
     desk.pause(false);
     expect(await code(teeth(30))).toBe('accepted');
+  });
+  it('does not undo into another scene or replace newer edits after reopening', async () => {
+    await begin(); await teeth(30);
+    open = { ...open, name: 'other' };
+    expect(await code(teeth(33))).toBe('work.elsewhere');
+    expect(await code(desk.decide(false))).toBe('work.elsewhere');
+    expect(setting('gear', 'teeth')).toBe(30);
+    open = after(scene(), [{ op: 'set-param', node: 'gear', param: 'teeth', value: 44 }, { op: 'set-grade', value: { bloom: 0.8 } }]);
+    desk = make();
+    await desk.decide(false);
+    expect([setting('gear', 'teeth'), open.grade.bloom]).toEqual([44, 0.8]);
   });
   it('what the person changed is theirs until they release it, and survives "undo all"', async () => {
     await begin(); await edit([{ op: 'set-grade', value: { bloom: 0.3 } }]);

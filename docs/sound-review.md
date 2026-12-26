@@ -12,6 +12,14 @@ To bring in an existing recording, choose **Import a WAV**, listen to it and imp
 
 **Play original** and **Play new mix** open the films in Renders. The export in `out/sound/versions` is named after its film, such as `emergence-mix-2.mp4`, and has a `.mix.json` recipe and a WAV snapshot for a procedural layer. Keep the referenced files with the recipe. A label in the film, its metadata, Renders and Agent identifies imported or generated audio, even after another mix. **Undo all** removes unchanged comparison exports from this round. Recordings stay available. Studio reports files it could not safely remove.
 
+## Keeping a score
+
+Choose **File → Projects → Save a copy** for an independent scene and score. Rename a project there to keep its versions and score together. Sound code is saved as you edit it. Decide on its round under **Sound edits** and on scene changes under **Task**. You can choose and start the same agent in Sound as in Picture.
+
+A project saved in an older version may have no score. In **View → Sound**, choose its original score and select **Copy score**. Studio checks the saved scene before making a copy. Pick a score written for that scene's events. A scene with no source of those events may be silent.
+
+If a window closed with edits, select **Open it** on the start page or **Recover** in Projects. New recovery copies remember where they were last saved. Save under a different name if somebody else changed that project. Older copies without that information need a new name.
+
 ## Comparing versions
 
 In Renders, switch between **Original** and **New mix** while playing or paused. The player seeks to the same time and keeps your speed, mute and loop choices. The file details and file actions stay with the film you opened. A kept mix can find its original from the adjacent recipe while both files remain available.

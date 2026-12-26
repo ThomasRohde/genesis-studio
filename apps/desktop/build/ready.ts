@@ -12,7 +12,7 @@ export async function ready(project: string): Promise<number> {
   // Vite keeps only the hash of its settings. The text behind it passes through here.
   writeFileSync(spy, `import { appendFileSync } from 'node:fs';\nconst real = JSON.stringify;\nJSON.stringify = (v, ...more) => { const text = real(v, ...more); if (v && typeof v === 'object' && 'optimizeDepsPluginNames' in v) appendFileSync(${JSON.stringify(log)}, real(text) + '\\n'); return text; };\n`);
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GENESIS_|NODE_ENV$|NODE_OPTIONS$|VITE)/i.test(k)));
-  const host = spawn(process.execPath, ['--import', `file:///${spy.replaceAll('\\', '/')}`, join(project, 'packages/agent/src/host.ts')], { cwd: project, env: { ...env, GENESIS_HOST: 'ready' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const host = spawn(process.execPath, ['--import', `file:///${spy.replaceAll('\\', '/')}`, join(project, 'packages/agent/src/host.ts')], { cwd: project, env: { ...env, GENESIS_HOST: 'ready', GENESIS_PREPARE_ONLY: '1' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let said = ''; for (const s of [host.stdout, host.stderr]) s.on('data', (b: Buffer) => { said += b; });
   const ended = new Promise<void>((r) => host.once('exit', () => r()));
   try {

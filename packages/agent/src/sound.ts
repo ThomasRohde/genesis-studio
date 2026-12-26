@@ -51,6 +51,8 @@ export interface Tools {
   check(path: string, text: string): Promise<SourceProblem[]>;
   /** The scene that is open in the studio, if a window is open. */
   open(): Promise<SceneDocument | null>;
+  /** A saved copy need not be open, and has no scene module. */
+  saved?(name: string): SceneDocument | undefined;
   changed(scene: string): void;
   /** Throws when the agent that asks has no more say, because the person stopped it. */
   still?(): void;
@@ -145,9 +147,16 @@ export class SoundDesk {
   }
 
   // ---------------------------------------------------------------- measuring
+  /** Check a proposed score in the restricted worker before copying any file. */
+  async checkScore(scene: string, document: SceneDocument): Promise<void> {
+    this.files(scene);
+    const key = this.key(scene, document);
+    await this.tools.run({ scene, document });
+    if (this.key(scene, document) !== key) throw fail('sound.moving', 'the score changed during the check', 'try again');
+  }
   async measure(scene: string): Promise<SoundReport> {
     this.files(scene);
-    const doc = await this.tools.open(), document = doc?.name === scene ? doc : undefined;
+    const doc = await this.tools.open(), document = doc?.name === scene ? doc : this.tools.saved?.(scene);
     for (let i = 0; i < 4; i++) {
       const key = this.key(scene, document);
       if (this.measured?.key === key) return this.measured.report;
@@ -166,10 +175,11 @@ export class SoundDesk {
   }
   async render(scene: string, sound: string | undefined, before: boolean, film?: string): Promise<Buffer> {
     this.files(scene);
-    if (film !== undefined && !existsSync(join(ROOT, `scenes/${film}.scene.ts`))) throw fail('scene.unknown', `there is no scene "${film}"`);
+    const doc = await this.tools.open(), name = film ?? scene, document = doc?.name === name ? doc : this.tools.saved?.(name);
+    if (!document && film !== undefined && !existsSync(join(ROOT, `scenes/${film}.scene.ts`))) throw fail('scene.unknown', `there is no scene "${film}"`);
     if (film !== undefined && before) throw fail('sound.film', 'the state before the round is kept for the scene itself only', 'leave out film or before');
-    const doc = await this.tools.open(), plan = before ? this.before(scene) : undefined;
-    const { wav } = await this.tools.run({ scene, wav: true, ...(sound === undefined ? {} : { only: sound }), ...(plan ? { plan } : film !== undefined ? { film } : doc?.name === scene ? { document: doc } : {}) });
+    const plan = before ? this.before(scene) : undefined;
+    const { wav } = await this.tools.run({ scene, wav: true, ...(sound === undefined ? {} : { only: sound }), ...(plan ? { plan } : document ? { document } : film !== undefined ? { film } : {}) });
     if (!wav?.length) throw fail('sound.render', 'the sound process sent no samples');
     return wav;
   }

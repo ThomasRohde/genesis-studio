@@ -2,6 +2,24 @@
 
 Progress is measured in working capability and looked-at pictures, not in files. The app is the product, and the films show what it can do. Each piece of work gets one independent review at most, then the owner decides.
 
+## The road from 1.0.1 to 2.0
+
+A film stays editable from the first idea to a second cut on another computer. One local production connects scenes, cameras, simulation, sound, direction and delivery. Keep the existing engines, the reviewed project import path and the same commands for the app and its agents. The [development record](production-log.md) tracks tests, branches, decisions and open work. The versions below are engineering gates. Only the owner releases them.
+
+| Gate | A person can… | Proof needed |
+|---|---|---|
+| 1.0.2 | Save a copy, change its picture and score, decide on the changes and come back tomorrow | Independent sound, accurate saved state, scoped history, interrupted work and a disposable upgrade from 1.0.1 |
+| 1.1 | Keep a production together, duplicate it and carry it to another installation | Stable references, revisions, safe import of local dependencies and an actionable missing file report |
+| 1.2 | Cut and preview shots from different scenes using one film clock | Three shots from two scenes. The cut frames agree with export. A local change leaves other renders usable |
+| 1.3 | Place a cue on a frame and carry sound across a cut | A procedural score, a continuous layer, editable fades, alternatives, a checked mix and disclosure on export |
+| 1.4 | Direct an agent and choose parts of its takes | Three alternatives, synchronized review, a decision that survives restart, pause, takeover and a live in-app run |
+| 1.5 | Finish a long film in several sessions | Interrupt, relaunch, resume, inspect and transfer a real production with its manifest |
+| 2.0.0 | Start from an idea or an example, finish unaided, revise with an agent and deliver another cut | Clean and upgraded desktop, visual and audible review of the entire flagship, passing tests and a local release candidate |
+
+**The Clockwork Universe** is the running production test. Follow the transmission of one pulse from a small movement to a vast orrery. Let the sound anticipate the next space. Let the final motion settle before the music ends. Use original generators and the Studio film workflow. Existing flagships remain intact. Record what the production reveals and fix the app first.
+
+## Earlier milestones
+
 ## Milestone 1: first vertical slice (this thread)
 - [x] SDK, geometry kernel, runtime, path tracer, host and CLI
 - [x] First frames of Perpetual Machine on the RTX 4060

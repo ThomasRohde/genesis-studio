@@ -166,7 +166,7 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
   const items = d.list?.items ?? [], at = items.findIndex((x) => x.files.some((f) => f.path === path)), item = at < 0 ? undefined : items[at], film = open !== null && open.seconds !== null;
   useEffect(() => { let live = true; s.call<Opened>('renders.open', { path }).then((o) => { if (live) setOpen(o); }, (e: unknown) => { if (live) setWrong(said(e)); }); box.current?.focus({ preventScroll: true }); return () => { live = false; }; }, []);
   const review = (): void => {
-    const key = 'genesis.agent.words';
+    const key = `genesis.agent.words.${s.document.name}`;
     if (workOf(s).round || sessionStorage.getItem(key)?.trim()) {
       setNote({ text: 'Finish the current task or draft in Agent first.' }); return;
     }

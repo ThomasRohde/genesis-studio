@@ -72,7 +72,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
   let me = 'agent', clean: SceneDocument | null = null, saving: SceneDocument | null = null;
   const cleanNow = (): SceneDocument | null => (view ? view.clean : clean);
   /** Steps since the scene was opened or saved. */
-  const open = (): { author: string }[] => { const { entries, cursor } = engine.timeline, steps = entries.slice(0, cursor + 1); return steps.slice(steps.findLastIndex((e) => e.document === cleanNow()) + 1); };
+  const open = (): { author: string }[] => { if (view && !view.unsaved) return []; const { entries, cursor } = engine.timeline, steps = entries.slice(0, cursor + 1); return steps.slice(steps.findLastIndex((e) => e.document === cleanNow()) + 1); };
   /** Makes room for another scene. Unsaved work goes to the host, which keeps a copy. `others` says that not all of it is from the agent. */
   const leave = (): { replaced?: SceneDocument; others?: boolean } => {
     const steps = open();
@@ -237,7 +237,7 @@ export function connectBridge(engine: Engine, token: string, view?: StudioView):
     const { document } = engine, { unsaved } = view;
     if (told.document === document && told.unsaved === unsaved) return;
     told = { document, unsaved };
-    send({ state: { scene: document.name, title: document.title, unsaved }, ...(unsaved ? { document } : {}) });
+    send({ state: { scene: document.name, title: document.title, unsaved }, ...(unsaved ? { recovery: { document, project: view.project ?? null, clean: view.clean, unsaved } } : {}) });
   };
   const front = (): void => send({ front: true });
   const ends = view ? [view.subscribe(() => { timer ||= window.setTimeout(tell, TELL_MS); })] : [];

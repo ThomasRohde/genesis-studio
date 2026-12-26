@@ -34,7 +34,7 @@ export type Step = EditStep | SourceStep | SceneStep | LookStep | FileStep;
 export interface Focus { readonly at: number; readonly node?: string; readonly time?: number; readonly shot?: string; readonly file?: string }
 /** Code that did not pass its trial, so nothing was written. */
 export interface Draft { readonly at: number; readonly path: string; readonly tries: number; /** What was wrong, for a person who wants to know. */ readonly problem: string }
-export interface Past { aside?: Aside; readonly recordings?: string[]; readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
+export interface Past { /** Older records have no scene. */ readonly scene?: string; readonly comments?: readonly { text: string; answer?: string }[]; aside?: Aside; readonly recordings?: string[]; readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
 /** The scene in a window, such as when a round began. */
 export interface Start { readonly document: SceneDocument; readonly project: ProjectRef | null; /** The scene as it was opened or last saved, when that is another one. */ readonly clean: SceneDocument | null; readonly unsaved: boolean }
 export interface ProjectRef { readonly name: string; readonly hash: string }
@@ -123,7 +123,10 @@ export class WorkDesk {
   private alive(): void { this.s.seen = Date.now(); }
   /** An agent called. Its name stands in the view. */
   heard(agent: string): void { this.s.agent = agent; this.alive(); }
-  view(): WorkView { return { ...this.s, listening: this.waiting.size }; }
+  view(scene?: string): WorkView {
+    const { past } = this.s;
+    return { ...this.s, past: scene === undefined ? past : past.filter((p) => p.scene === scene), listening: this.waiting.size };
+  }
   /** Offer both films to the person who requested the mix, even after a reload. */
   comparison(at: number, mix: Mix): void {
     if (this.s.round?.at !== at) return;
@@ -167,12 +170,15 @@ export class WorkDesk {
       if (this.s.round && this.s.round.window !== window) return go();
       if (method === 'scene.open' || method === 'scene.create') return this.opened(window, agent, go);
       const start = await this.desk.scene(window), { document: before } = start;
+      this.sameScene(before);
       if (method === 'scene.edit') {
         const { edits, label, why } = params as { edits: SceneEdit[]; label?: string; why?: string }, after = await this.desk.tried(window, edits);
         this.guard(changesOf(before, after), before, after);
         const result = await go();
         this.ensure(window, start);
-        this.edited(before, (await this.desk.scene(window)).document, why ?? label ?? '', agent);
+        const current = (await this.desk.scene(window)).document;
+        this.edited(before, current, why ?? label ?? '', agent);
+        if (before.name !== current.name) { this.nowIn(before.name, current.name); this.save(); }
         return result;
       }
       const result = await go();
@@ -192,6 +198,10 @@ export class WorkDesk {
   shownIn(window: string | null): boolean { return window !== null && this.s.round?.window === window; }
   minds(method: string): boolean { return CHANGES.has(method) || LOOKS[method] !== undefined; }
   /** Refuses changes at places that belong to the person. */
+  private sameScene(d: SceneDocument): void {
+    const scene = this.s.round?.scene;
+    if (scene && d.name !== scene) throw fail('work.elsewhere', `the open task is in "${scene}"`, 'return to that scene before changing it or taking a step back');
+  }
   private guard(changes: readonly Change[], ...docs: readonly SceneDocument[]): void {
     for (const c of changes) {
       // A held setting also protects its node from being removed.
@@ -414,6 +424,7 @@ export class WorkDesk {
       const later = 'take the later steps back first';
       if (x.kind === 'edit') {
         const { window } = this.s.round!, { document: d } = await this.desk.scene(window), over = overtaken(d, x.changes);
+        this.sameScene(d);
         if (over.length) throw fail('work.later', `"${placeName(over[0].place, labelsOf(d))}" changed again after step ${n}, so the step cannot be taken back alone`, later, over[0].place);
         const edits = backEdits(x.changes);
         if (by !== 'you') this.guard(changesOf(d, await this.desk.tried(window, edits)), d);
@@ -443,6 +454,7 @@ export class WorkDesk {
       if (!keep) {
         const { window } = s.round!, start = this.start(), first = s.steps.find((x): x is SceneStep => x.kind === 'scene');
         let { document: d } = await this.desk.scene(window), whole = false;
+        this.sameScene(d);
         if (first && !s.round!.back) {
           // What the person did in the scene that goes away now stays beside the window too.
           if (Object.keys(s.held).length) aside = this.desk.keep ? { ...(await this.desk.keep(window)), whose: 'person' } : undefined;
@@ -453,7 +465,15 @@ export class WorkDesk {
         }
         if (!whole) {
           const mine = (c: Change): boolean => s.held[c.place] !== undefined || (c.was === null && Object.keys(s.held).some((k) => k.startsWith(`${c.place}.`)));
-          const edits = backEdits(changesOf(start.document, d).filter((c) => !mine(c)));
+          // A person may have reopened a newer save before the window rejoined this round.
+          // Revert only values still at this agent's last edit. Never copy a stale snapshot over the rest.
+          const last = new Map<string, Change>();
+          for (const step of s.steps) {
+            if (step === first) break;
+            if (step.kind === 'edit' && step.state === 'done') for (const c of step.changes) last.set(c.place, c);
+          }
+          for (const c of overtaken(d, [...last.values()])) last.delete(c.place);
+          const edits = backEdits(changesOf(start.document, d).filter((c) => last.has(c.place) && !mine(c)));
           if (edits.length) await this.desk.edit(window, edits, 'Take back the work of the agent', 'you');
         }
         for (const x of s.steps) if (x.kind === 'edit' && x.state === 'done') x.state = 'undone';
@@ -472,8 +492,8 @@ export class WorkDesk {
       }
       this.goOn();
       const { round } = s;
-      s.past = [...s.past, { ...(aside ? { aside } : {}), at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
-      Object.assign(s, { round: null, status: 'idle', says: null, next: [], focus: null, draft: null, held: {}, away: {}, steps: [] });
+      s.past = [...s.past, { scene: round!.scene, ...(s.notes.length ? { comments: s.notes.map(({ text, answer }) => ({ text, answer })) } : {}), ...(aside ? { aside } : {}), at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
+      Object.assign(s, { round: null, status: 'idle', says: null, next: [], focus: null, draft: null, held: {}, away: {}, steps: [], notes: [], last: [] });
       this.tell(keep ? 'The person kept the round. It is finished.' : 'The person took the whole round back. It is finished.');
       return { verdict: keep ? 'kept' : 'undone', left: [...new Set(left)] };
     });
