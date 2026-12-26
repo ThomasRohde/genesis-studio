@@ -4,7 +4,11 @@
 
 ## Active work
 
-**1.1 · Editable productions** on `codex/productions-110`, based on [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`. Transfer, independent review and verification complete in [#5](https://github.com/ThomasRohde/genesis-studio/pull/5). Next, add one frame clock and a cut across several scenes on a dependent branch. Keep each milestone in a reviewable branch. No branch is a release.
+**1.2 · Film direction** on `codex/sequence-120`, based on [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff` and [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`. Both earlier gates checked and reviewed. Sequence editing, assembly, transfer and frame reuse verified. Next, review the change and build the sound tracks. The 1.1 Film workspace opens the scene animation strip. There is no cross-scene playhead or edit operation in that version.
+
+## Flagship sketch
+
+A small escapement sets a world in motion. Follow the pulse along an avenue of brass wheels to the armillary in a dark stone nave. A moon crosses the sun. The weight runs out. The last note is a single tooth settling into its stop. Work in a film of its own. Preserve every existing showcase scene.
 
 ## Baseline · 26 December 2026
 
@@ -49,6 +53,15 @@ Claude reviewed the initial diff at b42c30f once. Addressed all five findings.
 - Recover a healthy take even with damaged neighbours. Report omitted versions. Choose individual takes to send, including just the current cut.
 
 Repeated the transfer in a fresh development profile. Adopted a changed brief, saved the current cut alone (14,129 bytes) and with one named take (27,654 bytes). Reopened both and verified 0, 1 and 2 takes across the three films. Refused then accepted a film without code. Regression tests also cover a missing generator version and a damaged take. Final `pnpm check` passed 1,442 tests in 132 files with one opt-in live test skipped. Native and live agent checks above preceded these corrections. No new provider request for this verification.
+
+## Film direction · 1.2
+
+- [ADR 0010](adr/0010-one-film-clock.md) gives the film clock, camera dependencies and streamed cut. The first release of the editor exports picture alone. Sound follows on that same clock.
+- Development host. Built three shots in two scenes, stopped after 12 of 109 unique frames and found no unfinished film in Renders. Resumed in 12.5 s, including polling. Verified H.264, Rec.709, 480 × 270, 24 fps and 104 frames after an eight-frame dissolve and three-frame hold. Trimming reused 97 of 97 source frames (3.2 s). Changing one camera reused 57 of 97 (5.9 s). Inspected the cut at twelve positions.
+- In the development window started from a watch and a material study. Set the trim, hold, fades, dissolve and marker. Split, duplicated, moved in both directions, removed and changed a camera. Played, paused, sought to frame 75 at exactly 3.125 s and exported. Checked the resulting 125-frame, 640 × 360 film. The 786 × 720 check exposed poor contrast and initially blank thumbnails. Added loading feedback and corrected the selected time label. On the source camera at one second added an elevation key at 16°. Just its 33 frames became due again. The other 91 were ready.
+- Live Codex in the Agent view kept a take, lengthened the last hold by twelve frames and marked frame 89. It identified a red jewel and four metal discs on opposite sides of the cut. Confirmed both by looking at exported frames 88 and 89. The output had 137 frames. The agent reported correctly that there was no audio stream. Chose Undo all. The cut matched the original.
+- Clean unpacked Windows 1.2 trial opened in 12.4 s during a test run. Accepted the new package into another profile. Stopped the render at 29 of 124 and checked the empty gallery. Chose Continue, verified one completed film with no remaining stopped job, then played the cut again in the film monitor (125 frames). An obsolete stop notice remained over the new playback and led to a window correction. Desktop types passed. No signing or distribution.
+- First full check passed 1,456 tests in 134 files with one opt-in live test skipped. Tests cover command permissions, Pause, Undo, a later human change, timing, holds, overlaps, camera reuse, 8 and 16 bit light mixing, aborted encoders, package transfer and opening old takes.
 
 ## Remaining checks
 

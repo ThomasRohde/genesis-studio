@@ -1,3 +1,4 @@
+import { emptySequence, sequence, type Timeline } from './sequence.ts';
 import { MODEL_ID } from '@genesis/geometry/model';
 import * as z from 'zod';
 import { GenesisError, type SceneDocument, type Shot } from '@genesis/sdk';
@@ -17,6 +18,7 @@ const unique = (items: { id: string }[]): boolean => new Set(items.map((x) => x.
 const link = z.strictObject({ id: sceneId, origin: z.string().max(200).regex(/^[a-z0-9-]+$/), scored: z.boolean() });
 export const filmCut = z.strictObject({
   title: titleOf, brief: noteOf, directionBy: z.enum(['person', 'agent', 'imported']).default('imported'), fps: z.number().int().min(1).max(120),
+  sequence: sequence.default(emptySequence),
   scenes: z.array(link).min(1).max(128).refine(unique),
 });
 export type FilmCut = z.infer<typeof filmCut>;
@@ -56,12 +58,13 @@ export const changeFilm = z.discriminatedUnion('op', [
 export type FilmChange = z.infer<typeof changeFilm>;
 
 export interface SceneCard extends SceneLink {
-  readonly name: string; readonly title: string; readonly duration: number; readonly fps: number; readonly shots: readonly Shot[];
+  readonly aspect?: readonly [number, number]; readonly name: string; readonly title: string; readonly duration: number; readonly fps: number; readonly shots: readonly Shot[];
   readonly picture: string; readonly sound: string; readonly score: readonly string[];
   readonly models: readonly string[]; readonly generators: readonly string[]; readonly code: readonly string[];
 }
 export interface ProductionInfo { id: string; title: string; at: number; count: number; takes: number; problem?: string }
 export interface ProductionView extends Omit<FilmCut, 'scenes'> {
+  timing: Timeline;
   id: string; base: string; scenes: SceneCard[]; takes: TakeInfo[]; problems: string[];
   undo?: string; redo?: string; skipped?: string[];
 }

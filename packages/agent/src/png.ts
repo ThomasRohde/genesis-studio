@@ -1,5 +1,5 @@
 import { promisify } from 'node:util';
-import { crc32, deflate, deflateSync } from 'node:zlib';
+import { crc32, deflate, deflateSync, inflate } from 'node:zlib';
 
 const chunk = (type: string, data: Uint8Array): Buffer => {
   const out = Buffer.alloc(data.length + 12);
@@ -42,6 +42,30 @@ function assemble(width: number, height: number, packed: Uint8Array, text: Reado
 export const encodePng = (width: number, height: number, rgba: Uint8Array, text: Readonly<Record<string, string>> = {}, layout = PLAIN): Buffer => assemble(width, height, deflateSync(scanlines(width, height, rgba, layout), { level: 6 }), text, layout);
 /** The same picture, compressed faster and beside the caller. For the frames of a film. */
 export const packPng = async (width: number, height: number, rgba: Uint8Array, layout = PLAIN): Promise<Buffer> => assemble(width, height, await promisify(deflate)(scanlines(width, height, rgba, layout), { level: 2 }), {}, layout);
+
+
+/** Inverse of packPng for the opaque frame cache only. Never used on incoming assets. */
+export async function readFrame(png: Buffer, width: number, height: number, depth: 8 | 16): Promise<Buffer> {
+  const end = png.length - 16;
+  if (png.length < 72 || png.readUInt32BE(16) !== width || png.readUInt32BE(20) !== height ||
+      png[24] !== depth || png[25] !== 2 || png.toString('ascii', 50, 54) !== 'IDAT' ||
+      png.readUInt32BE(46) !== end - 54 || png.readUInt32BE(end) !== crc32(png.subarray(50, end))) {
+    throw new Error('A cached frame is incomplete. Render this shot again.');
+  }
+  const bytes = depth / 8, stride = width * 3 * bytes + 1, size = stride * height;
+  const raw = await promisify(inflate)(png.subarray(54, end), { maxOutputLength: size });
+  if (raw.length !== size) throw new Error('This cached frame has a different size.');
+  const rgba = Buffer.alloc(width * height * 4 * bytes, 255);
+  let i = 0, out = 0;
+  for (let y = 0; y < height; y++) {
+    if (raw[i++] !== (y ? 2 : 0)) throw new Error('This frame came from another film writer.');
+    for (let x = 0; x < width; x++, out += bytes) for (let k = 0; k < 3 * bytes; k++, i++, out++) {
+      if (y) raw[i] += raw[i - stride];
+      rgba[out ^ (bytes - 1)] = raw[i];
+    }
+  }
+  return rgba;
+}
 
 /** Lays a transparent picture of 8 bits over a chequered board, so that a reader sees what is there. */
 export function overBoard(width: number, height: number, rgba: Uint8Array): Uint8Array {

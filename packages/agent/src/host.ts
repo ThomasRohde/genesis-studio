@@ -1,3 +1,5 @@
+import { assemble, prepare, usedFrames, type Prepared } from './sequence-render.ts';
+import { deliver, type Delivery } from './production-commands.ts';
 import { Productions } from './productions.ts';
 import type { ProductionView } from './production.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -249,9 +251,15 @@ interface Job {
   /** Folder of the finished frames, and what the job has to say about them. */
   frames: string; reused: number; lostPages: number; notes: string[];
   /** What the Renders view of every window sees of it. */
+  controller?: AbortController; owner?: string;
   entry: RenderEntry;
 }
 const jobs = new Map<string, Job>();
+function stopJob(job: Job): void {
+  if (job.state !== 'running') return;
+  job.stop = true;
+  job.controller?.abort(fail('sequence.cancel', 'Stopped the sequence. Its finished frames are safe.'));
+}
 const inside = (path: string): string => {
   const full = isAbsolute(path) ? path : resolve(ROOT, path), rel = relative(ROOT, full);
   if (rel.startsWith('..') || isAbsolute(rel)) throw fail('path.outside', `${path} is outside the project`, 'write under out/');
@@ -345,6 +353,7 @@ const approvals = new Approvals();
 const OWN_SOUND = join(dirname(STATE_DIR), 'own-sound');
 const audioJobs = new Map<AbortController, string>();
 function cancelAudio(agent?: string): void {
+  for (const j of jobs.values()) if (j.owner && (!agent || j.owner === agent)) stopJob(j);
   for (const [job, owner] of audioJobs) if (!agent || owner === agent) job.abort(fail('sound.stopped', 'this was stopped before it was ready, so no file was saved'));
 }
 
@@ -601,6 +610,12 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const d = await filmScene(scene, who);
     return filmResult(who, () => productions.add(id, base, d), 'edit');
   },
+  'sequence.plan': async (i) => planSequence(i).status,
+  'sequence.render': async (i, who) => {
+    if (!who.person) work.mayChange();
+    return startSequence(planSequence(i), who);
+  },
+  'sequence.edit': async ({ id, base, changes }, who) => filmResult(who, () => productions.sequence(id, base, changes), 'edit'),
   'production.edit': async ({ id, base, change }, who) => filmResult(who, () => productions.edit(id, base, change, who.person), 'edit'),
   'production.copy': async ({ id, base, title, take }, who) => filmResult(who, () => productions.copy(id, base, title, take), 'new'),
   'production.checkpoint': async ({ id, base, title, note }, who) => filmResult(who, () => productions.checkpoint(id, base, title, note), 'take'),
@@ -751,6 +766,14 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const plays = playsHere(path) ? path : ['.mp4', '.webm'].map((x) => path.slice(0, -extname(path).length) + x).find((p) => film && existsSync(join(ROOT, p)));
     const plan = film && existsSync(frames) ? (JSON.parse(readFileSync(frames, 'utf8')) as { plan: FilmPlan }).plan : null, from = plan ? ((await renders.of(path))?.first ?? 0) / plan.fps : 0;
     const cuts = plan?.document.shots.map((s) => ({ label: s.label ?? s.id, at: s.start - from })) ?? [];
+    if (!plan && film && existsSync(full + '.cues.json')) {
+      try {
+        const { cues, fps } = JSON.parse(readFileSync(full + '.cues.json', 'utf8'));
+        if (Array.isArray(cues) && Number.isFinite(fps) && fps > 0) for (const c of cues.slice(0, 512)) {
+          if (typeof c?.label === 'string' && Number.isSafeInteger(c.at)) cuts.push({ label: c.label, at: c.at / fps });
+        }
+      } catch { /* Older files and damaged cue sheets still play. */ }
+    }
     let original: string | undefined;
     if (film && existsSync(full + '.mix.json')) {
       try {
@@ -765,7 +788,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'renders.stop': async ({ id }) => {
     const j = await jobFor(id);
     if (j.state !== 'running') throw fail('job.ended', 'this render has ended already');
-    if (jobs.has(id)) { jobs.get(id)!.stop = true; return { stopping: id }; }
+    if (jobs.has(id)) { stopJob(jobs.get(id)!); return { stopping: id }; }
     if (j.kind !== 'film') throw fail('job.stop', 'only a film can be stopped');
     let there: HostState;
     try { there = JSON.parse(readFileSync(Renders.stateOf(ROOT, j), 'utf8')) as HostState; } catch { throw fail('job.host', 'the host of this film is gone'); }
@@ -773,11 +796,16 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (!reply.ok) throw new GenesisError(reply.diagnostics as never);
     return { stopping: id };
   },
-  'renders.continue': async ({ id }) => {
+  'renders.continue': async ({ id }, who) => {
     const j = await jobFor(id);
     if (j.kind !== 'film' || j.first === undefined || !j.codec) throw fail('job.continue', 'only a film can continue');
     if (j.state === 'running') throw fail('film.busy', 'this film is running');
     if (j.copy) throw fail('job.copy', `this film belongs to the copy of the project in ${j.copy}, whose code may differ`, 'continue it from there');
+    if (j.sequence) {
+      const job = startSequence(planSequence(deliver.parse(j.sequence)), who);
+      renders.dismiss(j);
+      return job;
+    }
     const out = inside(j.out), file = join(Film.folder(out), 'film.json');
     if (!existsSync(file)) throw fail('film.gone', 'the frames of this film and its plan are gone, so it cannot continue', 'take it off the list and render it again');
     const { plan } = JSON.parse(readFileSync(file, 'utf8')) as { plan: FilmPlan };
@@ -855,7 +883,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'model.import': async () => { throw fail('command.terminal', 'a model file comes in through the window or the command line, which read it with the rights of the person', 'genesis model.import --file <path>'); },
   'job.status': async ({ id }) => report(jobOf(id)),
-  'job.cancel': async ({ id }) => { jobOf(id).stop = true; return report(jobOf(id)); },
+  'job.cancel': async ({ id }) => { stopJob(jobOf(id)); return report(jobOf(id)); },
 };
 const sizeAndLook = (i: Size & { samples: number; mode: 'final' | 'preview' }): Size & { samples: number; mode: 'final' | 'preview' } => ({ width: i.width, height: i.height, samples: i.samples, mode: i.mode });
 /** JSON for the text of a PNG, which knows only Latin-1. */
@@ -890,12 +918,67 @@ const LOST_IN_A_ROW = 3;
 /** A film goes on by itself, whatever the one who started it does meanwhile. */
 const FILMS: Caller = { person: false, agent: 'film' };
 
+
+function planSequence(i: Delivery): Prepared {
+  const sources = productions.material(i.id, i.base);
+  return prepare(ROOT, sources, i, FROZEN ? frozenSource : sourceHash(ROOT, true));
+}
+function startSequence(prepared: Prepared, who: Caller): object {
+  const { status, view, groups, options } = prepared, { width, height, total, outputFrames } = status;
+  const { mode, samples, codec } = options, id = randomBytes(6).toString('hex');
+  const out = inside(`out/films/${view.id}-${stamp()}-${id}.${EXTENSION[codec]}`);
+  const films = new Map<string, Film>(), controller = new AbortController();
+  try {
+    let have = 0;
+    for (const g of groups.values()) {
+      const film = Film.open(g.dir, g.plan);
+      films.set(g.key, film);
+      for (const { from, end } of usedFrames(g.clips)) have += film.finished(from, end).length;
+    }
+    const room = films.values().next().value!.room(total - have);
+    const notes = [`${outputFrames} output frames from ${view.timing.clips.length} clips. ${have} of ${total} source frames ready.`,
+      `Frames need up to ${room.needed}. ${room.free} free.`];
+    const entry = renders.begin({ id, kind: 'film', by: by(who), scene: view.id, title: view.title, sequence: options,
+      width, height, samples, mode, first: 0, fps: view.fps, codec, done: have, total, out: shown(out), notes });
+    const job: Job = { id, state: 'running', done: have, total, out: shown(out), startedAt: Date.now(), msPerFrame: 0, stop: false,
+      frames: 'out/.sequence', reused: have, lostPages: 0, notes, entry, controller, ...(!who.person ? { owner: who.agent } : {}) };
+    jobs.set(id, job);
+    // Keep ownership of the source frames until the complete movie and its cue sheet are published.
+    const build = async (): Promise<void> => {
+      const { signal } = controller;
+      const validate = (): void => {
+        signal.throwIfAborted();
+        if (!FROZEN && planSequence(options).status.clips.some((c, i) => c.key !== status.clips[i]?.key))
+          throw fail('sequence.changed', 'The code of a shot changed. Check the latest cut and render again.');
+      };
+      for (const g of groups.values()) {
+        const film = films.get(g.key)!;
+        for (const { from, end } of usedFrames(g.clips)) {
+          signal.throwIfAborted();
+          await drawFrames(job, film, from, end, validate);
+        }
+      }
+      validate();
+      await assemble(prepared, films, out, signal);
+      job.state = 'done';
+    };
+    void build().catch((e: unknown) => {
+      if (controller.signal.aborted) { job.state = 'cancelled'; job.notes.push('Stopped. The finished frames can be used again.'); }
+      else { job.state = 'failed'; job.error = toDiagnostics(e); say('sequence failed', e); }
+    }).finally(async () => {
+      await Promise.allSettled([...films.values()].map(async (film) => { try { await film.settled(); } finally { film.close(); } }));
+      entry.end(job.state === 'running' ? 'failed' : job.state, { done: job.done, notes: job.notes, ...(job.error ? { error: why(new GenesisError(job.error as never)) } : {}) });
+    });
+    return report(job);
+  } catch (e) { for (const film of films.values()) film.close(); throw e; }
+}
+
 /**
  * Renders the frames that are missing and makes the video from all of them. Before it adds to frames of an earlier run,
  * or goes on in a new page, it renders finished ones again. They must come out the same to the last bit, so that a film
  * can never change its look or jump in the middle.
  */
-async function produce(job: Job, codec: Codec, film: Film, first: number, last: number, out: string): Promise<void> {
+async function drawFrames(job: Job, film: Film, first: number, last: number, validate?: () => void): Promise<void> {
   const { plan } = film, doc = plan.document;
   const draw = async (frame: number): Promise<Buffer> => (await pixels(clean({ shot: plan.shot, width: plan.width, height: plan.height, samples: plan.samples, denoise: plan.denoise, bounces: plan.bounces, mode: plan.mode, depth: plan.depth ?? 8, transparent: plan.transparent ?? false, document: doc, time: frame / plan.fps }) as Omit<PageRender, 'upload'>, FILMS)).rgba;
   let entry = null as FilmRun | null, before = film.lastRun?.machine, inARow = 0;
@@ -903,6 +986,7 @@ async function produce(job: Job, codec: Codec, film: Film, first: number, last: 
   let proved: WebSocket | null = null;
   const prove = async (next: number): Promise<void> => {
     const stateful = await simulated(doc); // also starts the page, whose versions are needed next
+    validate?.();
     const all = film.finished(first, last), now = machine();
     // The neighbour shows a simulation that went another way. With other code or another driver, more of the film is asked.
     const near = all.filter((f) => f < next).at(-1) ?? all[0];
@@ -943,6 +1027,10 @@ async function produce(job: Job, codec: Codec, film: Film, first: number, last: 
     touch();
   }
   await film.settled();
+}
+
+async function produce(job: Job, codec: Codec, film: Film, first: number, last: number, out: string): Promise<void> {
+  await drawFrames(job, film, first, last);
   let count = 0;
   while (first + count < last && film.has(first + count)) count++;
   if (count === 0) { job.state = 'cancelled'; job.notes.push('no frame was finished, so there is no video'); return; }

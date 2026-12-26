@@ -1,6 +1,6 @@
 {
   "name": "@genesis/desktop",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Genesis Studio as a program for Windows",

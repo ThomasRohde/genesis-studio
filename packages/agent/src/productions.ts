@@ -1,3 +1,4 @@
+import { emptySequence, editSequence, cutProblems, timeline, type CutEdit } from './sequence.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ import {
 
 const idFor = (prefix: string): string => `${prefix}-${randomBytes(prefix === 'f' ? 8 : 6).toString('hex')}`;
 const message = (e: unknown): string => toDiagnostics(e)[0].message;
-const fold = (v: unknown): string => hashOf(JSON.stringify(v, (_k, x: unknown) =>
+export const fold = (v: unknown): string => hashOf(JSON.stringify(v, (_k, x: unknown) =>
   x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x));
 const MAX = 64 << 20;
 const fileText = (file: string): string => {
@@ -114,7 +115,7 @@ export class Productions {
       const needed = usedModels(document), generators = [...new Set(document.nodes.map((n) => n.generator))];
       for (const m of needed) if (!models.has(m)) problems.push(`${document.title} needs ${m}. Bring its original 3D file into the Library again.`);
       const picture = fold([{ ...document, name: '' }, [...code].map(([path, text]) => [path, hashOf(text)])]);
-      return { ...link, name, title: document.title, duration: document.duration, fps: document.fps, shots: document.shots, picture, sound: fold(score), score: score.map((x) => x.file), models: needed, generators, code: [...code.keys()] };
+      return { ...link, name, aspect: document.aspect, title: document.title, duration: document.duration, fps: document.fps, shots: document.shots, picture, sound: fold(score), score: score.map((x) => x.file), models: needed, generators, code: [...code.keys()] };
     } catch (e) {
       problems.push(message(e));
       return { ...link, name, title: link.origin, duration: 0, fps: 0, shots: [], picture: '', sound: '', score: [], models: [], generators: [], code: [] };
@@ -123,7 +124,8 @@ export class Productions {
   private view(b: Ledger): ProductionView {
     const { id, current, takes } = b, problems: string[] = [], scenes = current.scenes.map((link) => this.scene(id, link, problems));
     const base = fold([b, scenes.map((s) => [s.picture, s.sound])]);
-    return { id, base, ...current, scenes, takes, problems, undo: b.past.at(-1)?.why, redo: b.future.at(-1)?.why };
+    problems.push(...cutProblems(current.sequence, scenes, current.fps));
+    return { id, base, timing: timeline(current.sequence), ...current, scenes, takes, problems, undo: b.past.at(-1)?.why, redo: b.future.at(-1)?.why };
   }
   read(id: string, installed?: ReadonlyMap<string, string>): ProductionView {
     const view = this.view(this.book(id));
@@ -173,7 +175,7 @@ export class Productions {
   }
   create(title: string, documents: SceneDocument[], fps?: number, brief = '', person = true): ProductionView {
     const fresh = documents.map((d) => this.fresh(d));
-    const cut: FilmCut = { title, directionBy: person ? 'person' : 'agent', fps: fps ?? documents[0]?.fps ?? 24, brief, scenes: fresh.map((s) => s.link) };
+    const cut: FilmCut = { title, sequence: emptySequence(), directionBy: person ? 'person' : 'agent', fps: fps ?? documents[0]?.fps ?? 24, brief, scenes: fresh.map((s) => s.link) };
     return this.install({ format: 1, current: { cut, sources: fresh.map((s) => s.source) }, takes: [] });
   }
   install(data: Archive): ProductionView {
@@ -224,6 +226,19 @@ export class Productions {
     const current = { ...b.current, scenes: [...b.current.scenes, link] };
     still.parse({ cut: { ...current, scenes: [link] }, sources: [source] });
     return this.changed(b, current, 'Add a scene', [source]);
+  }
+  material(id: string, base: string) {
+    const b = this.checked(id, base), view = this.view(b);
+    if (view.problems.length) throw fail('incomplete', view.problems.join(' '));
+    if (!view.timing.total) throw fail('empty', 'Add a shot to the sequence first.');
+    const sources = new Map(b.current.scenes.map((link) => [link.id, this.source(id, link).document]));
+    const program = (d: SceneDocument): string => fold([...this.share.partsOf(d).code]);
+    return { view, sources, program };
+  }
+  sequence(id: string, base: string, edits: CutEdit[]): ProductionView {
+    const b = this.checked(id, base), { scenes } = this.view(b);
+    const sequence = editSequence(b.current.sequence, edits, scenes, b.current.fps, () => idFor('c'));
+    return this.changed(b, { ...b.current, sequence }, 'Edit the sequence');
   }
   /** Undo an agent step only while it is still the last edit. A person's newer cut wins. */
   receipt(id: string): { id: string; token: string; why: string } {

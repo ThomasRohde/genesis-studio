@@ -1,7 +1,7 @@
 /** Every panel of the window. The order is the order in the View menu. */
 export const VIEWS = {
   picture: 'Picture', scene: 'Scene', library: 'Library', variations: 'Variations', history: 'History', settings: 'Settings',
-  production: 'Production', film: 'Animation', curves: 'Curves', performance: 'Performance',
+  production: 'Production', shots: 'Shots', sequence: 'Sequence', monitor: 'Film preview', film: 'Animation', curves: 'Curves', performance: 'Performance',
   files: 'Files', code: 'Code', problems: 'Problems', explain: 'Explain',
   sketch: 'TSL sketch', 'sketch-picture': 'Sketch picture', 'sketch-wgsl': 'Sketch as WGSL',
   renders: 'Renders',

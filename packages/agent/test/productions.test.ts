@@ -192,3 +192,18 @@ it('checks the current film and selected takes against the installed generator v
   expect(share.packProduction(a.id, [], installed).length).toBeGreaterThan(0);
   expect(films.read(a.id, new Map()).problems[0]).toContain(current.scenes[0].generators[0]);
 });
+it('keeps cuts through a transfer, an old take and undo after restarting', async () => {
+  const { films, share } = setup('home'), film = films.create('Transit', [watch, room]), [a, b] = film.scenes;
+  const next = films.sequence(film.id, film.base, [{ op: 'insert', scene: a.id, shot: a.shots[0].id, frames: 35, from: 3 },
+    { op: 'insert', scene: b.id, shot: b.shots[0].id, frames: 18, over: 5 }, { op: 'mark', title: 'Impact', frame: 23 }]);
+  expect(next.timing.total).toBe(48);
+  const old = films.checkpoint(film.id, next.base, 'First'), edit = films.sequence(film.id, old.base, [{ op: 'split', clip: next.sequence.clips[0].id, offset: 18 }]);
+  expect(edit.timing.clips.length).toBe(3);
+  const away = setup('away'), file = share.packProduction(film.id), proposed = await away.share.offer(file, show);
+  const opened = await away.share.accept(proposed.id, true, show), copy = away.films.read(opened.production!);
+  expect(copy.sequence).toEqual(edit.sequence);
+  expect(away.films.copy(copy.id, copy.base, 'Earlier', copy.takes[0].id).sequence).toEqual(next.sequence);
+  const reload = setup('home').films;
+  expect(reload.edit(film.id, edit.base, { op: 'undo' }).sequence).toEqual(next.sequence);
+  expect(() => films.sequence(film.id, edit.base, [{ op: 'unmark', frame: 23 }])).toThrow();
+});

@@ -79,12 +79,12 @@ const clock = (t: number): string => new Date(t).toTimeString().slice(0, 5);
 const labelsOf = (...docs: readonly SceneDocument[]) => (id: string): string | undefined => { for (const d of docs) { const n = d.nodes.find((x) => x.id === id); if (n) return n.label ?? n.id; } return undefined; };
 const aboutText = (a: About | null): string => { if (!a) return ''; const at = [a.node && (a.param ? `${a.node}.${a.param}` : a.node), a.file, a.time !== undefined && `${+a.time.toFixed(2)} s`, a.shot && `shot ${a.shot}`].filter(Boolean); return at.length ? ` (about ${at.join(', ')} in ${a.scene})` : ''; };
 /** Commands that add a file to the project, whichever window the agent works in. */
-export const FILES: Readonly<Record<string, FileStep['what']>> = { 'production.create': 'film', 'production.copy': 'film', 'production.add': 'film', 'production.edit': 'film', 'production.checkpoint': 'take', 'scene.save': 'project', 'project.save': 'project', 'model.bring': 'model', 'sound.import': 'recording' };
+export const FILES: Readonly<Record<string, FileStep['what']>> = { 'production.create': 'film', 'production.copy': 'film', 'production.add': 'film', 'sequence.edit': 'film', 'production.edit': 'film', 'production.checkpoint': 'take', 'scene.save': 'project', 'project.save': 'project', 'model.bring': 'model', 'sound.import': 'recording' };
 const picturesText = (p: Showing['pictures']): string => (p?.length ? ` (with ${p.length === 1 ? 'a picture' : `${p.length} pictures`})` : '');
 const withPictures = (p: Showing['pictures']): Showing => (p?.length ? { pictures: p } : {});
 /** Commands that change the scene or the code. Everything else an agent may do during a pause. */
 const CHANGES = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'scene.open', 'scene.create', 'source.write', ...Object.keys(FILES)]);
-const LOOKS: Readonly<Record<string, LookStep['what']>> = { 'render.frame': 'frame', 'render.sheet': 'sheet', 'render.video': 'film', 'studio.look': 'window' };
+const LOOKS: Readonly<Record<string, LookStep['what']>> = { 'render.frame': 'frame', 'render.sheet': 'sheet', 'sequence.render': 'film', 'render.video': 'film', 'studio.look': 'window' };
 /** Code of the refusal when a draft does not work. */
 const TRIAL = 'source.trial';
 /** The view shows so many rounds. Of older ones only the beginning of a long report stays. */

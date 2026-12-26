@@ -44,6 +44,10 @@ function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose })
   return <>
     <section>
       <h2>{f.title}</h2><small>{f.fps} fps · {f.scenes.length} {f.scenes.length === 1 ? 'scene' : 'scenes'}</small>
+      <div class="reel-actions">
+        <button class="main" onClick={() => s.views.show('sequence')}>{f.timing.total ? `Sequence · ${+(f.timing.total / f.fps).toFixed(2)} s` : 'Cut the film'}</button>
+        <button onClick={() => s.views.show('shots')}>Browse shots</button>
+      </div>
       {f.brief && f.directionBy !== 'person' && <small>{f.directionBy === 'agent' ? 'Agent suggestion' : 'Imported direction'} · Review before using with an agent</small>}
       {f.brief && <p class="direction">{f.brief}</p>}
       <div class="reel-actions">

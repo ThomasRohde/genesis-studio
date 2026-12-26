@@ -505,6 +505,29 @@ if (process.argv[2] === 'sound') {
     await good(w, 'sound.pause', { scene: 'perpetual-machine', on: false }); expect((await state()).paused).toBeNull();
     expect(await code('a', 'sound.pause', { scene: 'perpetual-machine', on: true })).toBe('command.person');
   });
+  it('checks the sequence permissions, applies a batch once and protects the next manual edit', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    const a = await good<Film>(w, 'production.create', { title: 'The clock', scenes: ['calibration'] });
+    const insert = { id: a.id, base: a.base, changes: [{ op: 'insert', scene: a.scenes[0].id, shot: 'main', frames: 22 }, { op: 'mark', title: 'Impact', frame: 9 }] };
+    await good(w, 'settings.set', { agents: { change: false, film: false } });
+    expect(await code('a', 'sequence.edit', insert)).toBe('agent.permission');
+    expect(await code('a', 'sequence.render', { id: a.id, base: a.base })).toBe('agent.permission');
+    await good(w, 'settings.set', { agents: { change: true, film: true } });
+    await good('a', 'work.begin', { words: 'Shorten this cut' });
+    await good(w, 'work.pause', { on: true });
+    expect(await code('a', 'sequence.edit', insert)).toBe('work.paused');
+    await good(w, 'work.pause', { on: false });
+    const b = await good<Film>('a', 'sequence.edit', insert);
+    expect(b.timing.total).toBe(22);
+    await good(w, 'work.decide', { keep: false });
+    const old = await good<Film>(w, 'production.read', { id: a.id });
+    expect(old.sequence).toEqual(a.sequence);
+    await good('a', 'work.begin', { words: 'Try again' });
+    const again = await good<Film>('a', 'sequence.edit', { ...insert, base: old.base });
+    await good(w, 'sequence.edit', { id: a.id, base: again.base, changes: [{ op: 'fade', frames: 3 }] });
+    await good(w, 'work.decide', { keep: false });
+    expect((await good<Film>(w, 'production.read', { id: a.id })).sequence.fade).toBe(3);
+  });
   it('shares the film edit with the person, checks permissions and honours Pause and Undo', async () => {
     type Film = import('../src/production.ts').ProductionView;
     const a = await good<Film>(w, 'production.create', { title: 'The clock', scenes: ['calibration', 'perpetual-machine'] });

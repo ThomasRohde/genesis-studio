@@ -55,6 +55,7 @@ class RenderDesk {
   }
   /** Says that a film ended, but only when the person cannot see it here. */
   private ended(j: Job, bad: Job | undefined): void {
+    if (j.sequence && (!bad || bad.state === 'cancelled') && this.s.views.shown.has('sequence')) return;
     if ((j.kind !== 'film' && j.by !== 'person') || this.s.notice || this.s.views.shown.has('renders')) return;
     if (bad) this.s.tell({ text: `${j.title} stopped after ${bad.done} of ${bad.total} frames.`, action: { label: 'See why', run: () => { this.set({ path: null }); this.s.views.show('renders'); } } });
     else if (j.host) this.s.tell({ text: `${j.title} is finished.`, action: { label: j.kind === 'film' ? 'Watch it' : 'Look at it', run: () => showRender(this.s, j.out) } });

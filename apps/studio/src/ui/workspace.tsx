@@ -24,6 +24,9 @@ function later(load: () => Promise<Panel>): Panel {
   };
 }
 const PANELS: Record<ViewName, Panel> = {
+  shots: later(async () => (await import('./sequence.tsx')).Shots),
+  monitor: later(async () => (await import('./sequence.tsx')).Monitor),
+  sequence: later(async () => (await import('./sequence.tsx')).Sequence),
   production: later(async () => (await import('./production.tsx')).Production),
   picture: Stage, scene: Tree, library: Library, variations: Variations, history: Steps, settings: Inspector, film: Film, curves: Curves, performance: Performance, renders: Renders, app: AppSettings,
   files: later(async () => (await import('./source.tsx')).Files), code: later(async () => (await import('./source.tsx')).Code), problems: later(async () => (await import('./source.tsx')).Problems), explain: later(async () => (await import('./source.tsx')).Explain),
@@ -34,6 +37,9 @@ const PANELS: Record<ViewName, Panel> = {
 /** Where a closed view comes back when nothing is left of the group it was in. */
 interface Home { with: readonly ViewName[]; side: 'left' | 'right' | 'above' | 'below'; size: number }
 const HOME: Record<ViewName, Home> = {
+  shots: { with: ['production', 'scene'], side: 'left', size: 306 },
+  monitor: { with: ['picture', 'renders'], side: 'right', size: 640 },
+  sequence: { with: ['film', 'curves'], side: 'below', size: 234 },
   production: { with: ['scene', 'library'], side: 'left', size: 306 },
   picture: { with: ['renders'], side: 'right', size: 640 }, renders: { with: ['picture'], side: 'right', size: 640 },
   scene: { with: ['library', 'variations', 'history', 'files'], side: 'right', size: 304 }, library: { with: ['scene', 'variations', 'history', 'files'], side: 'right', size: 304 },
@@ -50,10 +56,10 @@ interface Place { views: readonly ViewName[]; at?: ViewName; side?: Home['side']
 function starting(name: LayoutName, w: number, h: number): readonly Place[] {
   // A narrow window has room for one column.
   if (name === 'cut') return w < 900
-    ? [{ views: ['picture', 'renders'] }, { views: ['production', 'agent', 'scene', 'settings', 'film'], side: 'below', h: Math.round(h * 0.5) }]
-    : [{ views: ['picture', 'renders'] }, { views: ['production', 'scene', 'library'], side: 'left', w: Math.min(320, Math.round(w * 0.26)) },
+    ? [{ views: ['picture', 'monitor', 'renders'] }, { views: ['production', 'sequence', 'shots', 'agent', 'scene', 'settings', 'film'], side: 'below', h: Math.round(h * 0.53) }]
+    : [{ views: ['picture', 'monitor', 'renders'] }, { views: ['production', 'shots', 'scene', 'library'], side: 'left', w: Math.min(320, Math.round(w * 0.26)) },
       { views: ['agent', 'settings', 'history'], at: 'picture', side: 'right', w: Math.min(320, Math.round(w * 0.26)) },
-      { views: ['film', 'curves', 'performance'], at: 'picture', side: 'below', h: Math.round(Math.min(210, h * 0.27)) }];
+      { views: ['sequence', 'film', 'curves', 'performance'], side: 'below', h: Math.round(Math.min(260, Math.max(230, h * 0.31))) }];
   if (w < 900) return name === 'picture' ? [{ views: ['picture', 'renders'] }, { views: ['agent', 'settings', 'scene', 'film', 'library'], side: 'below', h: Math.round(h * 0.45) }]
     : name === 'code' ? [{ views: ['code', 'files'] }, { views: ['picture', 'explain', 'problems', 'settings'], side: 'below', h: Math.round(h * 0.4) }]
       : name === 'sound' ? [{ views: ['agent', 'network', 'code'] }, { views: ['score', 'picture'], side: 'below', h: Math.round(h * 0.4) }]

@@ -25,6 +25,7 @@ export function App({ session }: Props): JSX.Element {
   const listen = useCallback((w: Window): (() => void) => {
     const keys = (e: KeyboardEvent): void => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !e.defaultPrevented) { e.preventDefault(); if (!(e.target as HTMLElement).closest('dialog')) void saveOr(s, setAsk); return; }
+      if ((e.target as HTMLElement).closest('.cut-editor, .cut-screen')) return;
       const field = (e.target as HTMLElement).matches('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable], [contenteditable] *, .monaco-editor *');
       if (field || (e.target as HTMLElement).closest('dialog')) return;
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
@@ -85,7 +86,7 @@ function Bar({ session: s, onExport, onStart, ask, leave }: Props & { onExport: 
     <label class="inline" title="Traces the paths of light while nothing moves, for a picture without shortcuts"><input type="checkbox" class="switch" checked={s.refine} onChange={(e) => s.set({ refine: e.currentTarget.checked })} />Path trace</label>
     <select aria-label="Picture format" value={s.format} onChange={(e) => s.set({ format: e.currentTarget.value })}>{formatsFor(s.document).map((f) => <option key={f}>{f}</option>)}</select>
     <button onClick={() => void present(s, true)} title="F">Present</button>
-    <button class="main" onClick={onExport}>Render</button>
+    <button class="main" onClick={onExport}>{s.views.layout === 'cut' ? 'Render scene' : 'Render'}</button>
   </header>;
 }
 
