@@ -112,12 +112,20 @@ export class Engine {
   /** Real-time picture through the same grade as the final. Looks that show data skip the grade. Three.js loads on first use. Call it inside `exclusive`. */
   async preview(view: FrameView, seed = 1, post = this.post): Promise<GPUTexture> {
     await this.rasterise(view, post);
+    return this.shown(view, seed, post);
+  }
+  /** The same for somebody who waits for the first picture. While a sky is compiled that takes seconds, a simple one stands in, and `better` says when the full one is there. */
+  async firstPreview(view: FrameView): Promise<{ readonly texture: GPUTexture; readonly better: Promise<unknown> | null }> {
+    const { better } = await this.rasterise(view, this.post, false, false);
+    return { texture: await this.shown(view, 1, this.post), better };
+  }
+  private async shown(view: FrameView, seed: number, post: PostChain): Promise<GPUTexture> {
     return view.look && view.look !== 'picture' ? post.hdr : post.finish(view.grade, seed);
   }
 
-  private async rasterise(view: FrameView, post: PostChain, transparent = false): Promise<void> {
-    this.raster ??= import('@genesis/render/raster').then((m) => m.RasterPreview.create(this.gpu, this.maps));
-    await (await this.raster).render(view, post.target(view.width, view.height), transparent);
+  private quick(): Promise<RasterPreview> { return (this.raster ??= import('@genesis/render/raster').then((m) => m.RasterPreview.create(this.gpu, this.maps))); }
+  private async rasterise(view: FrameView, post: PostChain, transparent = false, patient = true): Promise<{ readonly better: Promise<unknown> | null }> {
+    return (await this.quick()).render(view, post.target(view.width, view.height), transparent, patient);
   }
 
   /** Whoever accumulates samples over several calls checks this first, because the tracer holds one picture. */
@@ -131,7 +139,7 @@ export class Engine {
     const before = this.small; let done = (): void => {}; this.small = new Promise((r) => { done = r; });
     await before;
     try {
-      const { scene } = await this.exclusive(() => (doc ? from.cook(doc, o.time) : this.cook(o.time)), true); if (needsTracing(scene) || o.traced) await this.tracer.compile(scene, false, !doc || o.traced).catch(() => undefined);   // a fault comes again when it is drawn
+      const { scene } = await this.exclusive(() => (doc ? from.cook(doc, o.time) : this.cook(o.time)), true); await (needsTracing(scene) || o.traced ? this.tracer.compile(scene, false, !doc || o.traced) : (await this.quick()).compile(scene)).catch(() => undefined);   // a fault comes again when it is drawn
       return await this.shoot(o, doc, from);
     } finally { done(); }
   }

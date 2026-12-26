@@ -136,6 +136,8 @@ export class LivePicture {
   private under: Promise<void> = Promise.resolve(); private ready = 0; private took = 0;
   /** The last scene whose shaders were asked for. */
   private wanted: { revision: unknown; ready: boolean } = { revision: null, ready: true };
+  /** A preview with a simple sky is shown, and the full sky is still being compiled. */
+  private waits: { ready: boolean } | null = null;
   /** Scene and moment that the window shows. */
   private shown = { scene: '', pose: '', revision: '' };
   private samples = 0; private done = false; private kind: 'preview' | 'trace' = 'preview';
@@ -157,6 +159,8 @@ export class LivePicture {
 
   async draw(cooked: CookedScene, view: FrameView, o: LiveOptions): Promise<LivePictureResult> {
     const quality = LIVE_QUALITIES[o.quality ?? 'balanced'], { engine } = this, entered = performance.now(), began = o.began ?? entered, fixed = Math.max(entered - began, o.playing && o.moved ? engine.stepsMs : 0), { document, scene } = cooked, W = view.width, H = view.height;
+    // The full sky is there. A traced picture has it already.
+    if (this.waits?.ready) { this.waits = null; if (this.kind === 'preview') this.key = ''; }
     const key = `${cooked.revision}|${view.time}|${JSON.stringify(view.camera(view.time))}|${W}x${H}|${o.quality}|${o.knob ?? ''}|${o.playing}`, fresh = o.playing || o.moved || key !== this.key;
     if (fresh) { this.touched = began; this.done = false; this.samples = 0; }
     this.key = key;
@@ -179,9 +183,10 @@ export class LivePicture {
       if (!trace || !ready) {
         const s = o.playing ? SHARES[this.shares.at] : 1, small = s === 1 ? view : { ...view, width: Math.max(64, Math.round((W * s) / 8) * 8), height: Math.max(64, Math.round((H * s) / 8) * 8) };
         this.kind = 'preview'; this.last = null;
-        const texture = await engine.preview(small);
+        const { texture, better } = await engine.firstPreview(small);
+        if (!better) this.waits = null; else if (!this.waits) { const w: { ready: boolean } = { ready: false }; this.waits = w; void better.then(() => { w.ready = true; }); }
         await engine.gpu.device.queue.onSubmittedWorkDone();
-        const r = result(texture, refine || !ready, 0, s);
+        const r = result(texture, refine || !ready || this.waits !== null, 0, s);
         if (o.playing && (o.adapt ?? true)) this.shares.tick(r.ms, o.fps, SHARES.length - 1, fixed);
         return r;
       }
@@ -202,7 +207,7 @@ export class LivePicture {
       await before;
       return { ...r, ms: this.took };
     }
-    if (!refine || this.done || this.samples >= most) return result(null, false);
+    if (!refine || this.done || this.samples >= most) return result(null, this.waits !== null);
     if (!resting || o.busy) return result(null, true);
 
     const { tracer, post } = engine;
