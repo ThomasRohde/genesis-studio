@@ -4,9 +4,18 @@
 
 ## Active work
 
-**1.4.1 · Collaboration and handoff** on `codex/collaborators-141`. [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`, [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff`, [#6](https://github.com/ThomasRohde/genesis-studio/pull/6) at `fdf3be3`, [#7](https://github.com/ThomasRohde/genesis-studio/pull/7) at `df7f19c` and [#8](https://github.com/ThomasRohde/genesis-studio/pull/8) at `e291274` have each had one review and a full check. All await the owner.
+**1.5.0 · Delivery** on `codex/delivery-150`, based on `9769132`. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
-The handoff review is complete. Simultaneous H.264 and H.265 exports of 60 frames currently hit `film.busy` on the shared shot. Next, queue these jobs, stop the host mid-frame and verify delivery in a fresh window.
+| PR | Head | Work |
+| --- | --- | --- |
+| [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) | `67e4939` | Continuity |
+| [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) | `da4fdff` | Productions |
+| [#6](https://github.com/ThomasRohde/genesis-studio/pull/6) | `fdf3be3` | Direction |
+| [#7](https://github.com/ThomasRohde/genesis-studio/pull/7) | `df7f19c` | Score and mixer |
+| [#8](https://github.com/ThomasRohde/genesis-studio/pull/8) | `e291274` | Takes |
+| [#9](https://github.com/ThomasRohde/genesis-studio/pull/9) | `f59667a` | Handoff |
+
+The queue, relaunch and format checks are complete. Next finish the delivery manifest, cache management and a clean transfer. The last gate is a complete first run and release candidate with the finished production.
 
 ## Flagship sketch
 
@@ -130,6 +139,18 @@ The current model list governs timed review. A receipt records the material retu
 One Claude review of [#9](https://github.com/ThomasRohde/genesis-studio/pull/9) at `082c784` found four issues. Reproduced all four. Corrected draft focus when an answer arrives, immediate cancellation of discovery, a second task arriving while launching and receipts when a soundtrack ends first. In a development window, typed through an answer and confirmed that the same field retained focus and the whole sentence. A delayed fake program verified cancellation, both queued tasks, the different picture and sound durations and revoking review access during extraction. Aligned the stop wait in the test with the existing Windows program tests after the shorter wait expired under load. Final `pnpm check` passed 1,509 tests in 138 files, with the optional live test skipped. Live provider and unpacked checks above preceded the corrections.
 
 Film progress. Chose the eclipse camera and the gradual stop in separate decisions. The new carillon solves a pendulum at 720 steps per second and reports both impact time and incoming speed. Checked both impacts and the wide shot, then corrected the scale location and the arc of the close camera.
+
+## 1.5 · In progress
+
+Before a queue, simultaneous H.264 and H.265 exports of 60 frames hit `film.busy` on a shared shot. The first job was cancelled and 35 frames remained. Limit the queue to production exports. Keep the existing single scene commands and contracts. A serial worker should permit reuse, avoid holding two copies of the picture at full resolution and allow the next export to run even after a failure. The project already saves the cut for each job, so keep using those snapshots and the cross-host render list.
+
+[ADR 0013](adr/0013-delivery.md) keeps one worker per host. The waiting list has no GPU pages or open frame locks. Defer execution until disk space, the saved cut, code and permissions have been checked again. The record must exist before acknowledgement. Continue uses the old cut even if the person has made an edit. A quit asks the jobs to pause. A crash leaves a stopped job once its heartbeat expires.
+
+- Four simultaneous exports at 704 × 396. Waiting positions 1, 2 and 3. Cancelled one and paused another before they started. Paused the active one after 9 frames. The second reused 9. The resumed first job reused 72. No waiting job published a partial film. A second resume was refused.
+- Window trial with 3 formats. Paused an active job and a waiting one. The third finished. Resumed the first two, then terminated only the isolated test host. The last update showed 26 frames. A new window found 28 complete frames, reused them, finished the 960 × 540 H.264 and the waiting 640 × 360 ProRes HQ exports. A separate normal quit reached two paused records within 221 ms on this machine.
+- Decoded all five formats at 72 frames and 24 fps. Checked pictures from the resumed films, the 16-bit RGB archive and the 10-bit VP9 delivery. The latter two reused the full ProRes picture cache. Rec. 709 tags for video and full range RGB for the archive. Planning estimates are budgets, not reservations.
+- Clean Windows unpacked build with a transferred project. Opened in 6.86 s, again in 4.21 s. Queued and played a 72-frame screening copy with the score. The timeline reported the newly completed preview. In an actual in-app session after restart, Codex received 12 frames and three seconds of samples from the screening file. It located the early change in pitch and a reflection on the lower left. Checked the pictures and listened separately. No image or sound generation service was used. Full check passed with 1,518 tests and one opt-in skip.
+- Film progress. Auditioned two versions of the physics-driven bell score. Kept the second at −23.8 LUFS and −6.5 dBFS peak. Watched samples and listened through a 328-frame, three-shot carillon study at 896 × 448 and 32 samples. This test took 223 seconds. The score for the gear train and the musical arc still need work.
 
 ## Remaining checks
 

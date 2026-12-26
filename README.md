@@ -34,6 +34,10 @@ Download it only from the release page above. If you do not want to trust an uns
 
 How the program is built, and what macOS and Linux need: [apps/desktop](apps/desktop/README.md).
 
+## Finish a film in the development build
+
+In **Sequence**, choose **Make preview** to check the timing. **Export film** lets you choose a quick review, a screening copy, the finished film, an editing master or a lossless archive. Check the size and free space, then **Add to queue**. In **Renders**, pause a film to let another run. Resume after reopening to use the original settings and completed frames. For an editable copy, use **Save film as a file** in Production.
+
 ## Start from the source
 You need:
 - Node 25 or newer

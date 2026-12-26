@@ -33,3 +33,5 @@ progress:indeterminate { background: linear-gradient(90deg, var(--track) 35%, #9
 .player .screen { position: relative; }
 .compare-tracks { display: flex; position: absolute; z-index: 2; top: 10px; left: 10px; gap: 3px; background: #191919ed; border-radius: 6px; padding: 3px; }
 .compare-tracks button[aria-pressed=true] { color: #141414; background: #ededed; }
+.jobs .job-controls { display:flex; flex-wrap:wrap; gap:6px; }
+@container renders (max-width:480px) { .jobs li .about { flex-basis:100%; } }

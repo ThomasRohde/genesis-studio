@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { madeWith, Media, rangeOf } from '../src/media.ts';
 import { encodePng } from '../src/png.ts';
 import { Renders, scan } from '../src/renders.ts';
@@ -16,6 +16,61 @@ const film = { kind: 'film' as const, scene: 'emergence', title: 'Emergence', wi
 const all = { kind: 'all' as const, text: '', limit: 60 };
 
 describe('the record of renders', () => {
+
+  const sequence = {
+    id: 'f-0123456789abcdef', base: 'a'.repeat(64), samples: 8, denoise: 2, bounces: 5, width: 64,
+    mode: 'final', codec: 'h264', depth: 8, sound: true,
+  } as const;
+  const delivery = { ...film, sequence, out: 'out/films/test.mp4', id: '123456789abc', by: 'person' } as const;
+  it('refuses an export when its queue record cannot be made durable', () => {
+    const d = new Renders(root, 'dev');
+    mkdirSync(join(root, '.genesis', '.renders', delivery.id + '.json'), { recursive: true });
+    expect(() => d.begin(delivery)).toThrow('queue');
+    expect(existsSync(join(root, '.genesis', '.renders', delivery.id + '.json.part'))).toBe(false);
+  });
+
+  it('uses the film title for a production and keeps the file name available', async () => {
+    const d = new Renders(root, 'dev'), e = d.begin(delivery);
+    put(delivery.out);
+    e.end('done');
+    expect((await d.list(all)).items[0]).toMatchObject({ title: film.title, name: 'test', delivery: { width: 64, height: 36, codec: 'h264', samples: 8 } });
+    expect((await d.list({ ...all, text: 'h264' })).total).toBe(1);
+  });
+
+  it('never resumes an active or dismissed job', async () => {
+    const d = new Renders(root, 'dev'), e = d.begin(delivery);
+    try {
+      const current = (await d.list(all)).running[0];
+      expect(d.canContinue(current)).toBe(false);
+      e.end('paused');
+      const paused = (await d.list(all)).stopped[0];
+      expect(d.canContinue(paused)).toBe(true);
+      d.dismiss(paused);
+      expect(d.canContinue(paused)).toBe(false);
+    } finally { e.end('cancelled'); }
+  });
+
+  it('shows the queue order and preserves a pause across a long break', async () => {
+    const d = new Renders(root, 'dev'), out = (n: number) => `out/films/test${n}.mp4`;
+    const a = d.begin({ ...film, out: out(1), by: 'person' }), b = d.begin({ ...film, out: out(2), by: 'person' });
+    try {
+      a.stage('drawing'); b.stage('queued', 1);
+      expect((await d.list(all)).running).toMatchObject([{ phase: 'drawing' }, { phase: 'queued', ahead: 1 }]);
+      a.end('paused', { done: 5 }); b.stage('encoding');
+      const now = Date.now();
+      const p = new Renders(root, 'dev');
+      const { stopped, running } = await p.list(all);
+      expect(stopped).toMatchObject([{ state: 'paused', done: 5 }]);
+      expect(running).toMatchObject([{ phase: 'encoding', ahead: 0 }]);
+      b.end('done');
+      const later = vi.spyOn(Date, 'now').mockReturnValue(now + 12 * 86_400_000);
+      try { expect((await p.list(all)).stopped.map((r) => r.id)).toEqual([a.record.id]); }
+      finally { later.mockRestore(); }
+      p.dismiss(stopped[0]);
+      expect((await p.list(all)).stopped).toHaveLength(0);
+    } finally { a.end('cancelled'); b.end('cancelled'); }
+  });
+
   it('follows a film from its start to its file, whoever started it', async () => {
     const mine = new Renders(root, 'dev'), other = new Renders(root, 'cinema-frozen');
     const e = other.begin({ ...film, id: 'abcd1234', by: 'agent', out: 'out/films/a.mp4' });

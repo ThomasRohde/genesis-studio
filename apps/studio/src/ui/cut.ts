@@ -8,7 +8,7 @@ import type { Session } from './session.ts';
 import { showRender } from './renders.tsx';
 
 interface Status { outputFrames: number; ready: number; total: number; clips: { id: string; frames: number; ready: number }[] }
-interface Job { id: string; state: string; out: string; done: number; total: number; secondsLeft: number; error?: { message: string }[] }
+interface Job { phase?: string; id: string; state: string; out: string; done: number; total: number; secondsLeft: number; error?: { message: string }[] }
 const wait = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 const desks = new WeakMap<Session, Cutting>();
 
@@ -114,6 +114,9 @@ export class Cutting {
         job = this.job = await s.call<Job>('job.status', { id: job.id });
       }
       if (job.state === 'failed') throw new Error(job.error?.[0]?.message ?? 'Look in Renders for the reason this cut stopped.');
+      if (job.state === 'paused') {
+        s.tell({ text: 'Preview paused. Continue in Renders.', action: { label: 'Queue', run: () => showRender(s) } }); return;
+      }
       if (job.state === 'cancelled') {
         s.tell({ text: 'Stopped. Continue in Renders or use the finished frames in another cut.', brief: true }); return;
       }

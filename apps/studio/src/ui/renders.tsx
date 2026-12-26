@@ -11,7 +11,7 @@ import type { Session } from './session.ts';
 import { showingOf } from './showing.ts';
 import './renders.css';
 
-type Job = RenderJob & { thumb?: string };
+type Job = RenderJob & { thumb?: string; local?: boolean };
 type Item = RenderItem & { thumb: string; recording?: string };
 interface List { running: Job[]; stopped: Job[]; items: Item[]; total: number }
 interface Opened extends MediaInfo { original?: string; path: string; address: string; playable: boolean; cuts: { label: string; at: number }[]; scene?: string; made: { scene?: string; time?: number; shot?: string; samples?: number; tiles?: string[] } | null }
@@ -55,7 +55,7 @@ class RenderDesk {
   }
   /** Says that a film ended, but only when the person cannot see it here. */
   private ended(j: Job, bad: Job | undefined): void {
-    if (j.sequence && (!bad || bad.state === 'cancelled') && this.s.views.shown.has('sequence')) return;
+    if (j.sequence && bad?.state === 'paused') return;
     if ((j.kind !== 'film' && j.by !== 'person') || this.s.notice || this.s.views.shown.has('renders')) return;
     if (bad) this.s.tell({ text: `${j.title} stopped after ${bad.done} of ${bad.total} frames.`, action: { label: 'See why', run: () => { this.set({ path: null }); this.s.views.show('renders'); } } });
     else if (j.host) this.s.tell({ text: `${j.title} is finished.`, action: { label: j.kind === 'film' ? 'Watch it' : 'Look at it', run: () => showRender(this.s, j.out) } });
@@ -67,6 +67,8 @@ const deskOf = (s: Session): RenderDesk => { let d = desks.get(s); if (!d) desks
 export function showRender(s: Session, path: string | null = null): void { deskOf(s).set({ path }); s.views.show('renders'); }
 
 const who = (by: 'person' | 'agent'): string => (by === 'person' ? 'You' : 'An agent');
+const format = (codec: string): string => ({ h264: 'H.264', h265: 'H.265', prores: 'ProRes HQ' })[codec] ?? codec.toUpperCase();
+const label = (item: RenderItem): string => (item.delivery && item.title) || item.name;
 const KIND: Record<RenderItem['kind'], string> = { still: 'Picture', sheet: 'Contact sheet', film: 'Film', reel: 'Reel' };
 
 export function Renders({ session }: { session: Session }): JSX.Element {
@@ -87,11 +89,13 @@ export function Renders({ session }: { session: Session }): JSX.Element {
       <small role="status">{l ? `${l.total} ${l.total === 1 ? 'render' : 'renders'}` : ''}</small>
     </div>
     {(d.wrong || d.trouble) && <p class="error" role="alert">{d.wrong || d.trouble}</p>}
-    {l && l.running.length > 0 && <section aria-label="Running"><h3>Running</h3><ul class="jobs">{l.running.map((j) => <Running key={j.id} session={s} desk={d} job={j} />)}</ul></section>}
+    {l && l.running.length > 0 && <section aria-label="Running"><h3>Render queue</h3><ul class="jobs">{l.running.map((j) => <Running key={j.id} session={s} desk={d} job={j} />)}</ul></section>}
     {l && l.stopped.length > 0 && <Stopped session={s} desk={d} jobs={l.stopped} />}
     {l && (l.items.length > 0 ? <section aria-label="Finished">{(l.running.length > 0 || l.stopped.length > 0) && <h3>Finished</h3>}
       <ul class="shots">{l.items.map((x) => <li key={x.id}><button onClick={() => d.set({ path: x.files[0].path })} title={x.files.map((f) => f.path).join('\n')}>
-        <Thumb src={x.thumb} film={x.kind === 'film' || x.kind === 'reel'} /><b>{x.name}</b><small>{x.recording && <strong>{x.recording} · </strong>}{KIND[x.kind]}, {ago(x.at)}{x.by ? `, by ${x.by === 'person' ? 'you' : 'an agent'}` : ''}</small></button></li>)}</ul>
+        <Thumb src={x.thumb} film={x.kind === 'film' || x.kind === 'reel'} /><b>{label(x)}</b>
+        {x.delivery && <small>{format(x.delivery.codec ?? 'film')} · {x.delivery.width} × {x.delivery.height}{x.delivery.mode === 'preview' ? ' · preview' : ` · ${x.delivery.samples} samples`}</small>}
+        <small>{x.recording && <strong>{x.recording} · </strong>}{KIND[x.kind]}, {ago(x.at)}{x.by ? `, by ${x.by === 'person' ? 'you' : 'an agent'}` : ''}</small></button></li>)}</ul>
       {l.items.length < l.total && <p class="more"><button onClick={() => d.set({ limit: Math.min(600, d.limit + PAGE) })} disabled={d.limit >= 600}>{d.limit >= 600 ? 'Search to find older renders' : 'Show more'}</button></p>}
     </section> : <p class="hint empty">{d.text || d.kind !== 'all' ? 'Nothing fits this search.' : 'Nothing is rendered yet. The Render button at the top makes a picture or a film of this scene.'}</p>)}
     {!l && !d.wrong && <p class="hint empty">Looking through the renders</p>}
@@ -132,31 +136,45 @@ function Thumb({ src, film }: { src: string | undefined; film: boolean }): JSX.E
 }
 
 function Running({ session: s, desk: d, job: j }: { session: Session; desk: RenderDesk; job: Job }): JSX.Element {
-  const [stopping, setStopping] = useState(false), what = j.kind === 'sheet' ? 'pictures' : 'frames', whole = j.kind === 'still' || j.kind === 'reel';
-  const stop = (): void => { setStopping(true); d.set({ trouble: '' }); s.call('renders.stop', { id: j.id }).then(() => d.load(), (e: unknown) => { setStopping(false); d.set({ trouble: said(e) }); }); };
+  const [request, ask] = useState(''), whole = j.kind === 'still' || j.kind === 'reel';
+  const stop = (pause: boolean) => {
+    ask(pause ? 'Pausing' : 'Stopping'); d.set({ trouble: '' });
+    void s.call(pause ? 'job.pause' : 'renders.stop', { id: j.id }).then(() => d.load(),
+      (e: unknown) => { ask(''); d.set({ trouble: said(e) }); });
+  };
+  const last = j.phase === 'stopping' || j.phase === 'pausing';
+  const text = request || (j.phase === 'queued' ? `Waiting · ${j.ahead} ahead` :
+    j.phase === 'checking' ? 'Checking the saved cut' : j.phase === 'mixing' ? 'Mixing the soundtrack' :
+    j.phase === 'encoding' ? 'Writing and checking the film' : j.phase === 'pausing' ? 'Pausing' :
+    j.phase === 'stopping' ? 'Stopping' : whole ? (j.kind === 'reel' ? 'Joining the clips' : 'Rendering') :
+    j.done >= j.total ? 'Writing the file' :
+    `${j.done} of ${j.total} ${j.kind === 'sheet' ? 'pictures' : j.sequence ? 'source frames' : 'frames'}${j.secondsLeft !== null ? ` · ${left(j.secondsLeft)}` : ''}`);
   return <li>
-    <Thumb src={j.thumb} film={j.kind === 'film'} />
+    {(!j.sequence || j.thumb) && <Thumb src={j.thumb} film={j.kind === 'film'} />}
     <div class="about">
-      <p><b>{j.title}</b> <small>{KIND[j.kind]}{j.width ? `, ${j.width} × ${j.height}` : ''}{j.mode === 'preview' ? ', preview' : j.samples ? `, ${j.samples} samples` : ''}</small></p>
-      <progress {...(whole ? {} : { value: j.done, max: j.total })} aria-label={`Progress of ${j.title}`} />
-      <p>{whole ? (j.kind === 'reel' ? 'Joining the clips' : 'Rendering') : `${j.done} of ${j.total} ${what}`}{j.secondsLeft !== null && j.done < j.total ? `, ${left(j.secondsLeft)}` : ''}{!whole && j.done >= j.total ? ', writing the file' : ''}</p>
+      <p><b>{j.title}</b> <small>{j.codec ? format(j.codec) : KIND[j.kind]}{j.width ? ` · ${j.width} × ${j.height}` : ''}{j.mode === 'preview' ? ' · preview' : j.samples ? ` · ${j.samples} samples` : ''}</small></p>
+      {j.phase !== 'queued' && <progress {...(whole || j.phase === 'encoding' ? {} : { value: j.done, max: j.total })} aria-label={`Progress of ${j.title}`} />}
+      <p>{text}</p>
       <small>{j.by ? `${who(j.by)} started it ${ago(j.startedAt)}` : `Started ${ago(j.startedAt)}`}{j.copy ? `, in ${j.copy}` : ''}</small>
     </div>
-    {j.kind === 'film' && j.by && <button disabled={stopping} onClick={stop} title="The finished frames are kept, and the film can continue later.">{stopping ? 'Stopping' : 'Stop'}</button>}
+    {j.kind === 'film' && j.by && <div class="job-controls">
+      {j.local && j.sequence && <button disabled={!!request || last} onClick={() => stop(true)} title="Keep this job in the list and let the next film start.">Pause</button>}
+      <button disabled={!!request || last} onClick={() => stop(false)} title="End this render. Finished frames are kept.">Stop</button>
+    </div>}
   </li>;
 }
 
 function Stopped({ session: s, desk: d, jobs }: { session: Session; desk: RenderDesk; jobs: Job[] }): JSX.Element {
   const [all, setAll] = useState(false), [waiting, setWaiting] = useState<string | null>(null);
   const act = (command: string, id: string): void => { setWaiting(id); d.set({ trouble: '' }); s.call(command, { id }).then(() => d.load(), (e: unknown) => d.set({ trouble: said(e) })).finally(() => setWaiting(null)); };
-  const why = (j: Job): string => (j.state === 'cancelled' ? 'Stopped' : j.state === 'failed' ? 'Failed' : 'Its render host ended');
-  return <section aria-label="Stopped"><h3>Not finished</h3><ul class="jobs">{(all ? jobs : jobs.slice(0, 3)).map((j) => <li key={j.id}>
+  const why = (j: Job): string => (j.state === 'paused' ? 'Paused' : j.state === 'cancelled' ? 'Stopped' : j.state === 'failed' ? 'Failed' : 'Its render host ended');
+  return <section aria-label="Stopped"><h3>Paused and unfinished</h3><ul class="jobs">{(all ? jobs : jobs.slice(0, 3)).map((j) => <li key={j.id}>
     <div class="about">
-      <p><b>{j.title}</b> <small>{j.out}</small></p>
+      <p><b>{j.title}</b> <small>{j.sequence ? `${format(j.codec ?? 'film')} · ${j.width} × ${j.height} · ${j.mode === 'preview' ? 'Preview' : 'Path traced'}` : j.out}</small></p>
       <p>{why(j)} {ago(j.endedAt ?? j.startedAt)}{j.kind === 'film' ? ` after ${j.done} of ${j.total} frames` : ''}{j.by ? `. ${who(j.by)} started it` : ''}.</p>
       {j.error && <p class="error">{j.error}</p>}
     </div>
-    {j.kind === 'film' && !j.copy && <button class="main" disabled={waiting === j.id} onClick={() => act('renders.continue', j.id)} title="Renders the missing frames of the same film, even when the scene has changed since.">Continue</button>}
+    {j.kind === 'film' && !j.copy && <button class="main" disabled={waiting === j.id} onClick={() => act('renders.continue', j.id)} title="Renders the missing frames of the same film, even when the scene has changed since.">{j.state === 'paused' ? 'Resume' : 'Continue'}</button>}
     <button disabled={waiting === j.id} onClick={() => act('renders.dismiss', j.id)} title="The files stay where they are.">Take off the list</button>
   </li>)}</ul>{jobs.length > 3 && <p class="more"><button onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${jobs.length}`}</button></p>}</section>;
 }
@@ -196,7 +214,7 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
   };
   const copy = (): void => { void navigator.clipboard.writeText(path).then(() => setNote({ text: 'The path is in the clipboard.' }), () => setNote({ text: 'The browser did not allow a copy.' })); };
   return <div class="render-detail" ref={box} tabIndex={-1} onKeyDown={keys}>
-    <div class="renders-bar"><button onClick={() => d.set({ path: null })} title="Escape">All renders</button><b class="render-name">{item?.name ?? path.slice(path.lastIndexOf('/') + 1)}</b>
+    <div class="renders-bar"><button onClick={() => d.set({ path: null })} title="Escape">All renders</button><b class="render-name" title={path}>{item ? label(item) : path.slice(path.lastIndexOf('/') + 1)}</b>
       <button disabled={at <= 0} onClick={() => go(-1)}>Newer</button><button disabled={at < 0 || at >= items.length - 1} onClick={() => go(1)}>Older</button></div>
     <div class="render-body">
       {wrong ? <p class="error" role="alert">{wrong}</p> : !open ? <p class="hint empty">Opening</p> : film ? <Player session={s} open={open} time={time} /> : <Still open={open} />}

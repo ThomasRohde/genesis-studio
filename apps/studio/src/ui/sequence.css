@@ -87,3 +87,15 @@
 .cut-editor:has(.with-mix) > .cut-tools:first-child { position:sticky; top:0; z-index:2; background:var(--panel, #272727); }
 .cut-scroll:has(.with-mix) { padding-bottom:0; }
 .cut-line.with-mix .cut-cell b { font-size:12px; }
+dialog:has(.delivery) { width:min(510px,94vw); max-height:93vh; overflow-y:auto; }
+.film-question.delivery { width:auto; padding:0 18px 14px; }
+.delivery fieldset { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:16px 0; border:0; padding:0; }
+.delivery fieldset label { margin:0; font-size:13px; color:var(--quiet); }
+.delivery fieldset select,.delivery fieldset input { min-width:0; width:100%; height:32px; color:var(--ink); }
+.delivery .deliver-audio { display:flex; align-items:center; gap:8px; }
+.delivery .deliver-audio input { width:auto; }
+.delivery-plan { padding:12px; border-radius:4px; background:var(--surround); }
+.delivery-plan p { margin:6px 0 0; color:var(--quiet); }
+.delivery [role=alert] { color:var(--alarm); }
+.delivery .actions { justify-content:flex-start; flex-wrap:wrap; align-items:center; gap:12px; }
+@media (max-width:480px) { .delivery fieldset { grid-template-columns:1fr; } }

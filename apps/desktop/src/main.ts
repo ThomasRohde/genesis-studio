@@ -96,7 +96,11 @@ function studio(): void {
   async function mayQuit(): Promise<boolean> {
     const running = (await host.running())?.jobs.filter((j) => j.state === 'running') ?? [];
     if (!running.length) return true;
-    const j = running[0], a = await dialog.showMessageBox({ type: 'question', message: 'A film is still rendering.', detail: `${j.out}: ${j.done} of ${j.total} frames are done. The finished frames stay, and the Renders view can continue the film later.`, buttons: ['Keep rendering', 'Stop the film and quit'], defaultId: 0, cancelId: 0, noLink: true });
+    const j = running[0], a = await dialog.showMessageBox({
+      type: 'question', message: running.length > 1 ? `${running.length} films are in the render queue.` : 'A film is still rendering.',
+      detail: `${j.done} of ${j.total} frames are ready for ${j.out.split('/').pop()}. Finished frames stay. Continue each film later in Renders.`,
+      buttons: ['Keep rendering', 'Stop and quit'], defaultId: 0, cancelId: 0, noLink: true,
+    });
     return a.response === 1;
   }
   /** A page writes down what it has when its window closes, so it gets a moment for that. */
