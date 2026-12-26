@@ -97,6 +97,8 @@ export class Direction {
     bringing(this.s).leave(() => void this.run('Opening…', async () => {
       const data = await this.s.call<ProductionView>('production.read', { id });
       this.film = data;
+      // A film that is new here, such as the copy of an exported cut, still has to come into the list.
+      if (!this.films.some((f) => f.id === id)) this.again = true;
       const first = data.scenes.find((c) => c.picture);
       if (first) await this.openScene(first.name);
     }));
