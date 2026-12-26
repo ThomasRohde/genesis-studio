@@ -1,12 +1,12 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { frameSample } from '@genesis/sound';
+import { frameSample, musicPlan } from '@genesis/sound';
 import { filmError, inShot, type FrozenScene } from './production.ts';
 import { fold, type Productions } from './productions.ts';
 import { digest, folder } from './recording.ts';
 import { fetchAudio, keyFor } from './mix-assets.ts';
-import { arrange, type Lane } from './mix.ts';
+import { arrange, musicSeconds, type Lane, type Music } from './mix.ts';
 import { runSound } from './sound.ts';
 import { holdAudio, offerAudition, trimAudio } from './mix-cache.ts';
 import { writeMaster, type Input, type MixReport } from './mix-output.ts';
@@ -41,13 +41,21 @@ function cached(path: string): boolean {
   return !!stat?.isFile() && stat.size > 0 && stat.size <= 512 << 20 && stat.size % 8 === 0 &&
     !!lstatSync(proof, { throwIfNoEntry: false })?.isFile() && digest(readFileSync(path)) === readFileSync(proof, 'utf8');
 }
-async function score(root: string, scene: FrozenScene, key: string, signal: AbortSignal): Promise<string> {
+async function playMusic(music: Music, duration: number, signal: AbortSignal): Promise<Buffer> {
+  if (duration > musicSeconds) throw filmError('length', 'Use cues of five minutes or less.');
+  const plan = musicPlan(music, duration);
+  const answer = await runSound({ scene: plan.scene, plan, samples: true }, signal);
+  if (!answer.wav?.length || answer.wav.length % 8) throw filmError('music', 'Could not play these notes.');
+  return answer.wav;
+}
+
+async function score(root: string, key: string, signal: AbortSignal, render: () => Promise<Buffer>): Promise<string> {
   const dir = join(root, '.genesis/.scores');
   mkdirSync(dir, { recursive: true });
   if (!lstatSync(dir).isDirectory()) throw filmError('score', 'Studio needs an ordinary folder for its sound cache.');
   const file = join(dir, key + '.f32');
   if (cached(file)) return file;
-  const bytes = await play(root, scene, signal);
+  const bytes = await render();
   signal.throwIfAborted();
   const part = file + '.' + randomBytes(8).toString('hex');
   try {
@@ -73,14 +81,19 @@ export async function makeMix(root: string, material: Material, engine: string, 
     for (const lane of wanted) {
       signal.throwIfAborted();
       const shot = lane.role === 'scene' ? timing.clips.find((c) => c.id === lane.id)?.shot : undefined;
-      const ref = lane.source, key = 'scene' in ref ? JSON.stringify([ref.scene, shot]) : keyFor(ref);
+      const ref = lane.source, duration = (lane.from + lane.frames) / fps;
+      const key = 'scene' in ref ? JSON.stringify([ref.scene, shot]) : 'take' in ref ? keyFor(ref) :
+        fold(['music', sound, duration, ref.music]);
       if (!files.has(key)) {
         if ('scene' in ref) {
           const s = sources.get(ref.scene);
           if (!s?.score.length) throw filmError('score', `Restore the score for ${lane.title}.`);
           const source = { ...s, document: inShot(s.document, shot) };
           const fingerprint = fold([sound, engine, source, material.program(s.document)]);
-          const file = await score(root, source, fingerprint, signal);
+          const file = await score(root, fingerprint, signal, () => play(root, source, signal));
+          release.push(holdAudio(file)); files.set(key, file);
+        } else if ('music' in ref) {
+          const file = await score(root, key, signal, () => playMusic(ref.music, duration, signal));
           release.push(holdAudio(file)); files.set(key, file);
         } else {
           const data = fetchAudio(root, ref), file = join(scratch, key + '.f32');

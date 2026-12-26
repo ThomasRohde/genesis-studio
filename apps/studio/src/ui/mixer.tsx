@@ -8,6 +8,8 @@ import { NumberField } from './parts.tsx';
 import { Recording } from './recording.tsx';
 import { useCut } from './sequence.tsx';
 import type { Session } from './session.ts';
+import { MusicEditor } from './music.tsx';
+import { instruments } from './notes.ts';
 import './mixer.css';
 
 type Values = Partial<Pick<Lane, 'gain' | 'from' | 'at' | 'frames' | 'lead' | 'tail' | 'fadeIn' | 'fadeOut' | 'mute'>>;
@@ -76,6 +78,7 @@ function Envelope({ c, t }: { c: Cutting; t: Lane }): JSX.Element {
 }
 function Channel({ c, t }: { c: Cutting; t: Lane }): JSX.Element {
   const { ears, film } = c, linked = t.role === 'scene', { source } = t;
+  const [editing, edit] = useState(false);
   const change = (values: Values) => void ears.change(linked ? { op: 'link', clip: t.id, ...values } : { op: 'set', track: t.id, ...values });
   const field = (value: keyof Omit<Values, 'mute'>, label: string) => <label>{label}
     <NumberField label={'Track ' + label.toLowerCase()} int={value !== 'gain'} min={value === 'gain' ? -80 : value === 'frames' ? 1 : 0}
@@ -84,7 +87,9 @@ function Channel({ c, t }: { c: Cutting; t: Lane }): JSX.Element {
     <select aria-label="Sound track" value={t.id} onChange={(e) => { ears.selected = e.currentTarget.value; c.tick(); }}>
       {film.lanes.map((v) => <option key={v.id} value={v.id}>{v.mute ? 'Muted · ' : ''}{v.title} · {timecode(v.at, film.fps)}</option>)}
     </select>
-    <small>{roles[t.role]} · {'scene' in source ? 'Procedural' : source.kind + ' audio'} · {t.frames} frames</small>
+    <small>{roles[t.role]} · {'scene' in source ? 'Procedural' : 'music' in source ? instruments[source.music.instrument] : source.kind + ' audio'} · {t.frames} frames</small>
+    {'music' in source && <button class="edit-score" disabled={ears.busy} onClick={() => edit(true)}>Edit notes · {source.music.notes.length}</button>}
+    {editing && <MusicEditor c={c} track={t} close={() => edit(false)} />}
     {t.at >= film.timing.total && <p class="error">This track starts after the film.</p>}
     <div class="mix-actions">
       {field('gain', 'Gain dB')}
@@ -105,6 +110,8 @@ function Channel({ c, t }: { c: Cutting; t: Lane }): JSX.Element {
 export function Mixer({ session }: { session: Session }): JSX.Element {
   const c = useCut(session), { ears } = c, shown = session.views.shown.has('mixer');
   const [adding, add] = useState(false);
+  const [writing, write] = useState(false);
+  useEffect(() => { add(false); write(false); }, [c.id]);
   useEffect(() => {
     if (!shown) return;
     if (c.live && c.film.lanes.length && !ears.last && !c.blocked && !c.film.problems.length) void ears.draw(false);
@@ -123,7 +130,9 @@ export function Mixer({ session }: { session: Session }): JSX.Element {
         <button class="main" disabled={!active && (c.blocked || !film.lanes.length)} onClick={() => active ? ears.pause() : void ears.draw(true)}>{active ? 'Pause mix' : !last || dirty || last.solo ? 'Mix and listen' : 'Listen'}</button>}
       <button disabled={ears.busy || c.blocked || !film.lanes.length} title="Save the full 24-bit soundtrack in Renders, under sound/mixes" onClick={() => void ears.draw(false, undefined, true)}>Save WAV</button>
       {!adding && <button onClick={() => add(true)}>+ Track</button>}
+      {!adding && <button disabled={ears.busy || c.blocked} onClick={() => write(true)}>Write music</button>}
     </div>
+    {writing && <MusicEditor c={c} close={() => write(false)} />}
     {ears.busy && <small role="status">Rendering the saved sounds…</small>}
     {last && <section class="mix-readout">
       <div class="mix-actions">
@@ -136,7 +145,7 @@ export function Mixer({ session }: { session: Session }): JSX.Element {
     {ears.saved && last && <p role="status">Saved in sound/mixes. <a href={last.address} download={film.title + '.wav'}>Save a copy</a></p>}
     {error && <p role="alert" class="error">{error}</p>}
     {adding ? <AddSound c={c} close={() => add(false)} /> : track ? <Channel key={track.id} c={c} t={track} /> :
-      <p>Add music, ambience, effects or narration. Choose a scene score or a recording. Place it at the playhead.</p>}
+      <p>Write music for the film. Or use + Track to place a scene score or a recording at the playhead.</p>}
   </div>;
 }
 function Readout({ c }: { c: Cutting }): JSX.Element {

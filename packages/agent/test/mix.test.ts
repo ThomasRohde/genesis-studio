@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
 import { gainAt } from '@genesis/sound';
 import { currentAt, editSequence, emptySequence, timeline } from '../src/sequence.ts';
-import { arrange, changeMix, emptyMix, followCut, type Mix, type MixEdit } from '../src/mix.ts';
+import { arrange, changeMix, emptyMix, followCut, mixEdit, type Mix, type MixEdit } from '../src/mix.ts';
 const id = 's-000000000001', other = 's-000000000002', shot = 'a';
 const scenes = [id, other].map((id, i) => ({ id, title: 'Scene ' + i, duration: 12, shots: [{ id: shot, start: 0, end: 12 }], score: i ? [] : ['index.ts'] }));
 let n = 0;
@@ -69,4 +69,21 @@ it('places, trims, moves and automates a voice and protects earlier work on refu
   expect(() => update(k, { op: 'add', scene: other, at: 0, role: 'music', frames: 20, title: 'Silent' })).toThrow();
   expect(m.tracks[0].at).toEqual(20);
   expect(update(k, { op: 'remove', track }).tracks).toEqual([]);
+});
+it('keeps an instrument on film time and changes the notes without replacing the track', () => {
+  const cue = { op: 'add', role: 'music', title: 'The vault', at: 8, frames: 81, gain: -4,
+    music: { instrument: 'felt', notes: [{ beat: 0, beats: .5, pitch: 60 }] } };
+  const m = update(emptyMix(), mixEdit.parse(cue)), t = m.tracks[0];
+  expect(t.source).toMatchObject({ music: { tempo: 96, attack: .012, instrument: 'felt' } });
+  const n = update(m, mixEdit.parse({ op: 'set', track: t.id, music: { instrument: 'bowed', tempo: 75,
+    notes: [{ beat: .25, beats: 2, pitch: 64.3, level: .4, pan: -.5 }] } }));
+  const again = followCut(n, editSequence(cut, [{ op: 'move', clip: first }], scenes, 24, clip), []);
+  expect(again.tracks[0]).toMatchObject({ id: t.id, at: 8, frames: 81, gain: -4, source: { music: { tempo: 75, instrument: 'bowed' } } });
+  expect(t.source).toMatchObject({ music: { instrument: 'felt' } });
+  for (const patch of [{ scene: id }, { take: 'take.wav' }, { frames: 7201 }, { at: line.total }])
+    expect(() => update(m, mixEdit.parse({ ...cue, ...patch }))).toThrow();
+  for (const patch of [{ tempo: 0 }, { notes: [] }, { notes: [{ beat: -1, beats: .2, pitch: 60 }] }, { instrument: 'flute' }])
+    expect(() => mixEdit.parse({ ...cue, music: { ...cue.music, ...patch } })).toThrow();
+  const linked = update(emptyMix(), mixEdit.parse({ ...cue, music: undefined, scene: id }));
+  expect(() => update(linked, mixEdit.parse({ op: 'set', track: linked.tracks[0].id, music: cue.music }))).toThrow();
 });

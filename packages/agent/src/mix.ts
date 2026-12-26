@@ -15,14 +15,31 @@ const levels = { gain: db, mute: z.boolean(), fadeIn: frame, fadeOut: frame };
 const link = z.strictObject({ clip: clipId, lead: frame, tail: frame, ...levels, fadeIn: frame.optional(), fadeOut: frame.optional(),
   // How much of a split sound lies in the pieces around this one, while a fade runs across the join.
   before: frames.optional(), after: frames.optional() });
+const unit = z.number().min(0).max(1);
+const notes = z.array(z.strictObject({
+  beat: z.number().min(0).max(100_000).describe('Start beat. Zero is the beginning of the phrase.'),
+  beats: z.number().positive().max(1024).describe('Duration in beats. Notes may overlap.'),
+  pitch: z.number().min(0).max(127).describe('MIDI pitch. Middle C is 60. Fractional semitones are allowed.'),
+  level: unit.optional(), pan: z.number().min(-1).max(1).optional(),
+})).min(1).max(8192);
+const music = z.strictObject({
+  instrument: z.enum(['felt', 'glass', 'organ', 'bowed']), notes,
+  tempo: z.number().min(20).max(300).default(96), attack: z.number().min(.001).max(4).default(.012),
+  release: z.number().min(.01).max(10).default(.85), colour: unit.default(.56),
+  decay: z.number().min(.1).max(8).default(1.7), amount: unit.default(.18),
+});
+export type Music = z.infer<typeof music>;
 const track = z.strictObject({ id: trackId, title, role, at: frame, from: frame, frames, ...levels, points,
-  source: z.union([z.strictObject({ scene }), z.strictObject({ take, hash: z.string().regex(/^[a-f0-9]{64}$/), kind: z.enum(['Imported', 'Generated']) })]) });
+  source: z.union([z.strictObject({ scene }), z.strictObject({ music }), z.strictObject({ take, hash: z.string().regex(/^[a-f0-9]{64}$/), kind: z.enum(['Imported', 'Generated']) })]) });
 export const mix = z.strictObject({ master: db,
   links: z.array(link).max(512).refine((a) => new Set(a.map((x) => x.clip)).size === a.length),
   tracks: z.array(track).max(128).refine((a) => new Set(a.map((x) => x.id)).size === a.length),
 });
 export type Mix = z.infer<typeof mix>;
 export type Track = Mix['tracks'][number];
+export const musicSeconds = 300;
+export const fitsMusic = (m: Mix, fps: number) => m.tracks.every((t) =>
+  !('music' in t.source) || t.from + t.frames <= musicSeconds * fps);
 export type Recording = Extract<Track['source'], { take: string }>;
 export interface Lane extends Omit<Track, 'role'> {
   role: Track['role'] | 'scene';
@@ -35,8 +52,8 @@ const control = { ...fader, points: points.optional().describe('A level curve. I
 export const mixEdit = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('master'), gain: db }),
   z.strictObject({ op: z.literal('link'), clip: clipId, ...fader, lead: frame.optional(), tail: frame.optional(), reset: z.boolean().optional() }),
-  z.strictObject({ op: z.literal('add'), scene: scene.optional(), take: take.optional(), title, role, at: frame, from: frame.optional(), frames, ...control }),
-  z.strictObject({ op: z.literal('set'), track: trackId, title: title.optional(), role: role.optional(), at: frame.optional(), from: frame.optional(), frames: frames.optional(), ...control }),
+  z.strictObject({ op: z.literal('add'), scene: scene.optional(), take: take.optional(), music: music.optional(), title, role, at: frame, from: frame.optional(), frames, ...control }),
+  z.strictObject({ op: z.literal('set'), track: trackId, music: music.optional(), title: title.optional(), role: role.optional(), at: frame.optional(), from: frame.optional(), frames: frames.optional(), ...control }),
   z.strictObject({ op: z.literal('remove'), track: trackId }),
 ]);
 export type MixEdit = z.infer<typeof mixEdit>;
@@ -82,7 +99,7 @@ export function followCut(original: Mix, cut: Sequence, copies: ClipCopy[]): Mix
 export function changeMix(original: Mix, edits: MixEdit[], line: Timeline, scenes: readonly SoundScene[], fps: number,
   next: () => string, recording: (name: string) => Recording): Mix {
   const m = structuredClone(original);
-  const score = (id: string) => scenes.find((s) => s.id === id && s.score.length) ?? bad('Choose a scene with sound code or a recording.');
+  const score = (id: string) => scenes.find((s) => s.id === id && s.score.length) ?? bad('Choose a scene with sound code.');
   for (const e of edits) {
     if (e.op === 'master') m.master = e.gain;
     else if (e.op === 'link') {
@@ -101,16 +118,23 @@ export function changeMix(original: Mix, edits: MixEdit[], line: Timeline, scene
         m.links.push(next);
       }
     } else if (e.op === 'add') {
-      const { op: _op, scene, take, ...fields } = e;
-      if (!!scene === !!take) bad('Choose one source, a scene score or a recording.');
-      const source = take ? recording(take) : { scene: score(scene!).id };
+      const { op: _op, scene, take, music, ...fields } = e;
+      if ([scene, take, music].filter(Boolean).length !== 1) bad('Choose one source, a scene score, an instrument or a recording.');
+      const source = music ? { music } : take ? recording(take) : { scene: score(scene!).id };
       m.tracks.push({ id: next(), source, from: 0, gain: 0, mute: false, fadeIn: 0, fadeOut: 0, points: [], ...fields });
     } else {
-      const { op, track, ...fields } = e;
+      const { op, track } = e;
       const i = m.tracks.findIndex((v) => v.id === track);
       if (i < 0) bad('Choose an existing track.');
       if (op === 'remove') m.tracks.splice(i, 1);
-      else Object.assign(m.tracks[i], fields);
+      else {
+        const { op: _kind, track: _id, music, ...fields } = e;
+        if (music) {
+          if (!('music' in m.tracks[i].source)) bad('Choose an instrument track to edit its notes.');
+          m.tracks[i].source = { music };
+        }
+        Object.assign(m.tracks[i], fields);
+      }
     }
     const t = e.op === 'add' ? m.tracks.at(-1) : e.op === 'set' ? m.tracks.find((v) => v.id === e.track) : undefined;
     if (t && (e.op === 'add' || e.op === 'set' && (e.at !== undefined || e.frames !== undefined || e.from !== undefined))) {
@@ -119,5 +143,7 @@ export function changeMix(original: Mix, edits: MixEdit[], line: Timeline, scene
     }
   }
   if (m.tracks.length > 128) bad('Keep at most 128 independent tracks.');
+  if (!fitsMusic(m, fps))
+    bad('Keep each music cue within five minutes. Place another cue after it for a longer score.');
   return mix.parse(m);
 }

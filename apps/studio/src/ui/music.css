@@ -1,0 +1,39 @@
+dialog.music-editor { width:min(920px,96vw); max-height:94vh; overflow:auto; color:var(--ink); }
+.music-editor header { gap:8px; }
+.music-editor header h2 { margin-right:auto; }
+.music-editor fieldset { margin:0; border:0; min-width:0; padding:2px 18px 16px; }
+.score-fields, .score-bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.score-fields { align-items:flex-end; padding-block:8px 10px; }
+.score-fields label { display:grid; gap:3px; flex:1 1 54px; min-width:0; color:var(--quiet); font-size:12px; }
+.score-fields label:has(select) { flex:1.55 0 116px; }
+.score-fields .score-name { flex:2.5 0 160px; }
+.score-fields select, .score-fields input, .score-fields input.number { color:var(--ink); padding:4px 6px; width:100%; min-width:0; line-height:1.3; font-size:14px; }
+.score-bar { margin:6px 0; gap:6px; font-size:13px; }
+.score-bar label { display:flex; align-items:center; gap:5px; }
+.score-bar strong { font-weight:550; font-variant-numeric:tabular-nums; }
+.score-bar .space { flex:1; }
+.score-bar small { color:var(--quiet); font-size:12px; }
+.score-bar.explanation { justify-content:space-between; }
+.music-editor .roll { display:block; width:100%; touch-action:none; cursor:crosshair; background:var(--surround); margin:9px 0; user-select:none; }
+.roll-grid:focus-visible { outline:2px solid #a1dbd1; }
+.roll text { fill:#c4c6c7; font-size:10px; font-variant-numeric:tabular-nums; pointer-events:none; }
+.roll .white-key { fill:#303236; }
+.roll .black-key { fill:#242629; }
+.roll .bar, .roll .beat, .roll .division { stroke:#80838a; stroke-width:.9px; }
+.roll .beat { opacity:.54; } .roll .division { opacity:.19; }
+.roll .shot { stroke:#efbd76; stroke-width:1.2; opacity:.72; }
+.roll .shot-label { fill:#efbd76; }
+.roll .playing { stroke:white; stroke-width:1.6; pointer-events:none; }
+.roll .outside { fill:#0d0e11; opacity:.72; }
+.roll rect[data-note] { fill:#91d6cc; cursor:grab; }
+.roll rect[data-note].chosen { fill:#ffca88; stroke:#fff0d3; }
+.music-editor summary { cursor:pointer; padding:6px 0; }
+.music-editor [role=alert] { color:var(--alarm); margin:8px 0; }
+.music-editor details { border-block:1px solid var(--line); margin-bottom:10px; }
+.mixer .edit-score { margin-top:5px; }
+@media (max-height:760px) and (min-width:800px) {
+  dialog.music-editor { width:812px; max-height:98vh; }
+  .music-editor fieldset { padding:0 12px 8px; }
+  .score-fields { padding:2px 0 7px; }
+  .score-bar { margin:3px 0; }
+}

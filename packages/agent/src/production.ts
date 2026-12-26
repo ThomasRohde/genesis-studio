@@ -1,4 +1,4 @@
-import { emptyMix, mix, type Lane } from './mix.ts';
+import { emptyMix, fitsMusic, mix, type Lane } from './mix.ts';
 import { clipId, emptySequence, sequence, type Timeline } from './sequence.ts';
 import { MODEL_ID } from '@genesis/geometry/model';
 import * as z from 'zod';
@@ -58,7 +58,7 @@ export const filmCut = z.strictObject({
   title: titleOf, brief: noteOf, directionBy: z.enum(['person', 'agent', 'imported']).default('imported'), fps: z.number().int().min(1).max(120),
   chosen: decisionKey.optional(), sequence: sequence.default(emptySequence), mix: mix.default(emptyMix),
   scenes: z.array(link).min(1).max(128).refine(unique),
-});
+}).refine((cut) => fitsMusic(cut.mix, cut.fps), 'Music cues can be up to five minutes long, including any source offset.');
 export type FilmCut = z.infer<typeof filmCut>;
 export type SceneLink = z.infer<typeof link>;
 export const takeInfo = z.strictObject({ id: takeId, title: titleOf, note: noteOf, at: time, from: takeId.optional(), by: by.optional(), automatic: z.boolean().optional(), digest: revision.optional() });
