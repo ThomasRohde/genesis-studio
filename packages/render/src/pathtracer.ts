@@ -59,14 +59,18 @@ export function implicitsOf(scene: SceneValue): SurfaceProgram[] {
   return [...found.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
-/** Distinct traced shapes of a scene, in a stable order. Their buffers are named after the program, so ids are unique. */
+/**
+ * One traced shape for each program of a scene, in a stable order. Buffers are named after the program, so shapes with buffers need an id each.
+ * Shapes without any may share a program: their box, `a` and `b` lie in the table of the kernel, one row for each shape.
+ */
 export function tracedOf(scene: SceneValue): TracedShape[] {
   const found = new Map<string, TracedShape>();
   for (const { shape } of scene.instances) {
     if (shape.kind !== 'traced') continue;
     const before = found.get(shape.program.id);
-    if (before && before !== shape) throw new GenesisError({ severity: 'error', code: 'shape.traced-id', message: `two different traced shapes share the id "${shape.program.id}"`, hint: 'their buffers are named after the id, so derive it from context.random.seed' });
-    found.set(shape.program.id, shape);
+    const shares = before && before.storage.length + shape.storage.length === 0 && before.program.wgsl === shape.program.wgsl && before.volume === shape.volume && before.moves === shape.moves;
+    if (before && before !== shape && !shares) throw new GenesisError({ severity: 'error', code: 'shape.traced-id', message: `two different traced shapes share the id "${shape.program.id}"`, hint: 'their buffers are named after the id, so derive it from context.random.seed' });
+    if (!before) found.set(shape.program.id, shape);
   }
   return [...found.values()].sort((a, b) => (a.program.id < b.program.id ? -1 : 1));
 }
@@ -578,7 +582,7 @@ function packMaterials(materials: readonly Material[], slots: ReadonlyMap<string
     const o = (materials.length + i) * row;
     f.set(s.min, o); f.set(s.max, o + 8);
     if (s.kind === 'implicit') { f[o + 4] = s.relaxation ?? 1; f[o + 5] = s.detail ?? 0; f[o + 16] = s.maxSteps ?? 192; f.set(s.quick ?? s.b ?? [0, 0, 0, 0], o + 12); }
-    u[o + 18] = s.kind === 'implicit' ? implicits.findIndex((q) => q.id === s.program.id) : traced.indexOf(s);
+    u[o + 18] = s.kind === 'implicit' ? implicits.findIndex((q) => q.id === s.program.id) : traced.findIndex((q) => q.program.id === s.program.id);
     f.set(s.a ?? [0, 0, 0, 0], o + 20); f.set(s.b ?? [0, 0, 0, 0], o + 24);
   });
   if (medium) {   // layout documented next to mediumWgsl
