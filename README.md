@@ -54,7 +54,11 @@ pnpm studio                  # opens the studio in its own window
 
 The studio begins with a start page. Write what you want to make, or press one of the ideas, and the agent of your choice begins on a new scene while you watch. Below are your projects, the scenes that come with the studio, and a short guide to the window. **New scene** gives you an empty stage with a plinth and light. **File → Start page** brings you back. The desktop app brings the pictures of the scenes with it. In a copy of the source the window draws them the first time, one after the other, or `node apps/desktop/build/posters.ts` draws them all in better quality.
 
+To tell the agent about one place, press **Comment** on the picture (or the key C), click there and write. You can also paste, drop or link a picture beside your words. The pictures go to the agent, and so to its maker.
+
 To use a 3D model of your own, open the Library and press "Bring in a model", or drop the file on the picture. The studio reads .glb, .gltf, .obj and .stl files with up to 500,000 triangles and 256 MB. It takes the shape and the materials with their images (PNG, JPEG and WebP). When the images lie beside the model, choose them together with it. Large images are made smaller. Movement, cameras and lights of the file stay out, and the studio tells you so. The model is then in the folder `models/`, so take that folder along when you move the project.
+
+Agents can also work on the sound of a film: listen to it, mix it, bring in a WAV from the project folder, and generate a recording. For a generated recording the studio sends a text to OpenAI through your own Codex account and uses its allowance. The film then says that a recording is in it. You can switch this off in **App settings → Generate recordings**, or choose there to decide about each one. See [Reviewing a soundtrack](docs/sound-review.md).
 
 To give a project to somebody, press "Save as a file" in the Projects dialog. The `.genesis` file holds the saved scene, its models, and the code of the generators that you or an agent made for it. Its sound and earlier versions stay with you. To take one in, press "Bring in a project", or drop the file on the picture.
 
