@@ -1,6 +1,6 @@
-import { BackSide, BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, ExternalTexture, FrontSide, HalfFloatType, Mesh, NodeMaterial, PerspectiveCamera, RenderTarget, RepeatWrapping, Scene, SphereGeometry, StorageBufferAttribute, Vector2, Vector3, Vector4, WebGPURenderer, type Node, type Texture } from 'three/webgpu';
-import { attribute as meshData, bool, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, context, frontFacing, instanceIndex, normalGeometry, positionGeometry, sampler, screenCoordinate, storage, texture, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
-import { SURFACE_WGSL, type AreaLight, type InstanceSet, type SceneValue, type Shape } from '@genesis/sdk';
+import { BackSide, BoxGeometry, BufferAttribute, BufferGeometry, DepthTexture, DoubleSide, ExternalTexture, FloatType, FrontSide, HalfFloatType, LessEqualCompare, LinearFilter, Matrix4, Mesh, NodeMaterial, OrthographicCamera, PerspectiveCamera, RenderTarget, RepeatWrapping, Scene, SphereGeometry, StorageBufferAttribute, Vector2, Vector3, Vector4, WebGPURenderer, type Node, type Texture } from 'three/webgpu';
+import { attribute as meshData, bool, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, context, frontFacing, instanceIndex, normalGeometry, positionGeometry, sampler, samplerComparison, screenCoordinate, storage, texture, uniform, varying, vec4, wgsl, wgslFn } from 'three/tsl';
+import { SURFACE_WGSL, type AreaLight, type CameraPose, type InstanceSet, type SceneValue, type Shape } from '@genesis/sdk';
 import type { Gpu } from '@genesis/gpu';
 import { LOOKS, surroundingsAt, type FrameView } from './frame.ts';
 import { FILM_WGSL } from './film.wgsl.ts';
@@ -10,6 +10,8 @@ import { mapFlags, mapped, MapStore, type Atlas } from './maps.ts';
 import { MAPS_WGSL } from './maps.wgsl.ts';
 import { unlitOf } from './unlit.ts';
 import { sameSet } from './alike.ts';
+import { brightestSun, hasSun, SHADOW_SIZE, shadowView, SUN_WGSL } from './sunshadow.ts';
+import { Ceiling } from './ceiling.ts';
 import { AROUND_WGSL, SkyPicture, skyTexture } from './skypicture.ts';
 import { CONE_WGSL, DEFAULT_ENVIRONMENT, dissolves, environmentWgsl, hasSoft } from './pathtracer.wgsl.ts';
 
@@ -17,15 +19,17 @@ import { CONE_WGSL, DEFAULT_ENVIRONMENT, dissolves, environmentWgsl, hasSoft } f
  * Real-time preview with Three.js, TSL and WGSL on the device that the path tracer uses.
  *
  * It keeps what makes metal look like metal: the same surface programs, the same anisotropic lobes and mirror images of
- * the real area lights, found analytically. It leaves out what needs rays between objects: shadows, and objects that
- * mirror each other. The surroundings are seen behind everything, as in the tracer. An implicit shape is marched inside its box, with the same function as in the tracer. Traced shapes are not drawn, and
+ * the real area lights, found analytically. It leaves out what needs rays between objects: soft shadows of large lamps, and objects that
+ * mirror each other. The strongest small lamp, such as the sun, throws shadows from a map. The surroundings are seen behind everything, as in the tracer. An implicit shape is marched inside its box, with the same function as in the tracer. Traced shapes are not drawn, and
  * `skipped` names them. `needsTracing` is true for every scene that has one, and whoever shows a picture traces it then.
  */
-const COMMON = /* wgsl */ `
+const commonWgsl = (suns: boolean): string => /* wgsl */ `
 const PI = 3.14159265359;
 fn pow5(x: f32) -> f32 { let y = x * x; return y * y * x; }
 ${FILM_WGSL}
 ${SURFACE_WGSL}
+// Share of the surroundings that gets past walls, from what faces the axes and what looks against them.
+fn open_share(d: vec3f, ahead: vec3f, back: vec3f) -> f32 { return dot(d * d, select(back, ahead, d >= vec3f(0.0))); }
 fn row_vec(m0: vec4f, m1: vec4f, m2: vec4f, v: vec3f) -> vec3f { return vec3f(dot(m0.xyz, v), dot(m1.xyz, v), dot(m2.xyz, v)); }
 // Mirror direction for one of a fixed set of visible normals (Dupuy & Benyoub 2023). A fixed set cannot shimmer.
 fn lobe_dir(wo: vec3f, ax: f32, ay: f32, u: vec2f) -> vec3f {
@@ -49,12 +53,12 @@ fn data_look(look: i32, p: vec3f, n: vec3f, wo: vec3f, base: vec3f, roughness: f
     default: { return (0.35 + 0.65 * saturate(dot(n, wo))) * (0.55 + 0.4 * cos(6.2831853 * (part + vec3f(0.0, 0.33, 0.67)))); }
   }
 }
-${CONE_WGSL}
+${CONE_WGSL}${suns ? SUN_WGSL : ''}
 // Light seen along a cone. c.w packs the spread, and its sign says disc or rectangle. The edges are as soft as the cone is wide.
 fn lights_along(lights: ptr<storage, array<vec4f>, read>, count: i32, p: vec3f, d: vec3f, cone: f32) -> vec3f {
   var sum = vec3f(0.0);
   for (var i = 0; i < count; i++) {
-    let c = lights[i * 4]; let u = lights[i * 4 + 1]; let v = lights[i * 4 + 2]; let e = lights[i * 4 + 3];
+    let c = lights[i * 4]; let u = lights[i * 4 + 1]; let v = lights[i * 4 + 2]; ${suns ? 'var' : 'let'} e = lights[i * 4 + 3];${suns ? '\n    if (sun_apart && sun_small(c.xyz, u, v, p)) { continue; } if (f32(i) == sun_seen.x) { e = vec4f(e.rgb * sun_seen.y, e.w); }' : ''}
     let n = cross(u.xyz, v.xyz);                       // u and v are unit vectors, and n faces the subject
     let facing = -dot(d, n);
     if (facing <= 0.0) { continue; }
@@ -98,6 +102,10 @@ const DRESS = /* wgsl */ `
     if (map.w > 0.0) { s.emission *= map_seen(maps, u32(map.w), uv, dx, dy, true).rgb; }
     if (map.z > 0.0) { s.n = map_turn(s.n, map_frame(s.n, ox, oy, dx, dy), map_seen(maps, u32(map.z), uv, dx, dy, false).xyz, hold.x); s.shade_n = s.n; } }`;
 
+/** Light of the sky and of the ground on a dull surface. One direction alone would jump at the horizon, and every bump of a wall would show that. */
+const ON_WGSL = /* wgsl */ `fn surroundings_on(n: vec3f, a: vec4f, b: vec4f) -> vec3f {
+  let up = normalize(vec3f(n.x, abs(n.y) + 0.35, n.z)); return mix(surroundings_soft(vec3f(up.x, -up.y, up.z), a, b), surroundings_soft(up, a, b), 0.5 + 0.5 * n.y);
+}`;
 /** What lies behind a place of the picture. Surroundings with a soft form are drawn before everything else. */
 const beyond = (soft: boolean): string => (soft ? 'textureLoad(sky_here, vec2i(at_pixel), 0).rgb' : 'surroundings(-wo, env_a, env_b)');
 const behind = (fades: boolean, light: string, soft: boolean): string => (fades ? `mix(${light}, ${beyond(soft)}, clamp(s.sky, 0.0, 1.0))` : light);
@@ -113,9 +121,9 @@ fn raster_behind(at: vec2f, right: vec3f, up: vec3f, ahead: vec3f, env_a: vec4f,
   return vec4f(min(surroundings(normalize(ahead + right * at.x + up * at.y), env_a, env_b), vec3f(200.0)), 1.0);
 }`;
 
-const shade = (finish: string | null, unlit = false, maps = false, soft = false, fades = false, sheet = false, rough = false): string => /* wgsl */ `
+const shade = (finish: string | null, unlit = false, maps = false, soft = false, fades = false, sheet = false, rough = false, suns = false): string => /* wgsl */ `
 fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<storage, array<vec4f>, read>, id: u32, op: vec3f, on: vec3f, eye: vec3f,
-                base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool, view_look: vec2f, part: f32, env_a: vec4f, env_b: vec4f${soft && (fades || sheet) ? ',\n                sky_here: texture_2d<f32>, at_pixel: vec2f' : ''}${soft && !rough && !unlit ? ',\n                sky_around: texture_2d<f32>, sky_smooth: sampler' : ''}${maps ? ',\n                maps: ptr<storage, array<u32>, read>, map: vec4f, hold: vec4f, uv: vec2f' : ''}) -> vec4f {
+                base: vec4f, look: vec4f, film: vec4f, fa: vec4f, fb: vec4f, absorb: vec4f, glow: vec3f, pixel: f32, facing: bool, view_look: vec2f, part: f32, env_a: vec4f, env_b: vec4f, open_to: vec3f, open_from: vec3f${soft && (fades || sheet) ? ',\n                sky_here: texture_2d<f32>, at_pixel: vec2f' : ''}${soft && !rough && !unlit ? ',\n                sky_around: texture_2d<f32>, sky_smooth: sampler' : ''}${suns && !unlit ? ',\n                sun_map: texture_depth_2d, sun_compare: sampler_comparison, sun_to_map: mat4x4f, sun_k: vec4f, sun_which: vec4f' : ''}${maps ? ',\n                maps: ptr<storage, array<u32>, read>, map: vec4f, hold: vec4f, uv: vec2f' : ''}) -> vec4f {
   let m0 = rows[id * 3u]; let m1 = rows[id * 3u + 1u]; let m2 = rows[id * 3u + 2u];
   let h = vec4f(op, 1.0); let p = vec3f(dot(m0, h), dot(m1, h), dot(m2, h));
   let size = max(1e-6, length(vec3f(m0.x, m1.x, m2.x)));
@@ -133,13 +141,15 @@ fn raster_shade(lights: ptr<storage, array<vec4f>, read>, count: i32, rows: ptr<
   t = normalize(t); let b = cross(n, t);
   if (view_look.x > 0.5) { return vec4f(data_look(i32(view_look.x), p, n, wo, s.base, s.roughness, dist / view_look.y, fract(part * 0.7548776662 + f32(id) * 0.61803398875)), 1.0); }
 ${unlit ? `  return vec4f(min(${behind(fades, 's.emission', soft)}, vec3f(200.0)), 1.0);` : /* wgsl */ `  let wl = vec3f(dot(wo, t), dot(wo, b), dot(wo, n));
-  // Widen the lobe where a pixel covers many normals, so that small parts do not sparkle.
+${suns ? `  sun_apart = false; sun_seen = vec2f(-1.0, 1.0);
+  if (sun_which.w >= 0.0) { let g = normalize(row_vec(m0, m1, m2, on)); sun_seen = vec2f(sun_which.w, sun_visible(sun_map, sun_compare, sun_to_map, sun_k, p, select(-g, g, facing), normalize(sun_which.xyz - p))); }
+` : ''}  // Widen the lobe where a pixel covers many normals, so that small parts do not sparkle.
   let bend = min(0.18, 0.5 * dot(fwidth(n), fwidth(n)));
   let alpha = sqrt(s.roughness * s.roughness * s.roughness * s.roughness + bend); let aspect = sqrt(max(0.05, 1.0 - 0.9 * s.anisotropy));
   let ax = clamp(alpha / aspect, 0.002, 1.0); let ay = clamp(alpha * aspect, 0.002, 1.0);
   ${maps ? '' : 'let metal = base.w; '}let f0 = mix(vec3f(pow((look.w - 1.0) / (look.w + 1.0), 2.0)), s.base, metal);
   let taps = select(16, 4, ax < 0.02);
-  var spec = vec3f(0.0);
+  var spec = vec3f(0.0); let day = open_share(n, open_to, open_from);
   for (var i = 0; i < taps; i++) {
     let u = fract(vec2f(0.5) + f32(i + 1) * vec2f(0.7548776662, 0.5698402910));
     let dl = lobe_dir(wl, ax, ay, u);
@@ -150,27 +160,27 @@ ${unlit ? `  return vec4f(min(${behind(fades, 's.emission', soft)}, vec3f(200.0)
     if (s.film > 0.0) { f = film_fresnel(c, s.film, film.y, f0); }
     // Below the horizon a reflection meets other parts, not the studio. They are mostly dark and a little warm.
     let open = smoothstep(-0.35, 0.25, d.y);
-    spec += f * (lights_along(lights, count, p, d, 0.02 + 1.1 * ay) * open + ${rough ? 'surroundings_soft(d, env_a, env_b)' : soft ? 'around(sky_around, sky_smooth, d, ay, env_a, env_b)' : 'surroundings(d, env_a, env_b)'} + mix(vec3f(0.055, 0.047, 0.04), vec3f(0.0), open));
+    spec += f * (lights_along(lights, count, p, d, 0.02 + 1.1 * ay) * open + open_share(d, open_to, open_from) * ${rough ? 'surroundings_soft(d, env_a, env_b)' : soft ? 'around(sky_around, sky_smooth, d, ay, env_a, env_b)' : 'surroundings(d, env_a, env_b)'} + mix(vec3f(0.055, 0.047, 0.04), vec3f(0.0), open));
   }
   spec /= f32(taps);
   var body = vec3f(0.0);
   if (metal < 0.5) {
     if (absorb.w > 0.5) {                               // clear stone: one refraction through, tinted by its depth
       let r = refract(-wo, n, 1.0 / look.w); let depth = size * 1.6 * abs(dot(n, r));
-      let through = lights_along(lights, count, p, r, 0.7) * 0.35 + lights_along(lights, count, p, reflect(r, n), 0.5) * 0.4 + ${soft ? 'around(sky_around, sky_smooth, r, 0.0, env_a, env_b)' : 'surroundings(r, env_a, env_b)'} + 0.12;
+      let through = lights_along(lights, count, p, r, 0.7) * 0.35 + lights_along(lights, count, p, reflect(r, n), 0.5) * 0.4 + open_share(r, open_to, open_from) * (${rough ? 'surroundings_soft(r, env_a, env_b)' : soft ? 'around(sky_around, sky_smooth, r, 0.0, env_a, env_b)' : 'surroundings(r, env_a, env_b)'} + 0.12);
       body = through * exp(-absorb.rgb * depth);
     } else {
-      for (var i = 0; i < 6; i++) {                     // cosine-weighted, wide cones
+${suns ? '      body = 6.0 * sun_light(lights, count, p, n); sun_apart = true;\n' : ''}      for (var i = 0; i < 6; i++) {                     // cosine-weighted, wide cones
         let u = fract(vec2f(0.5) + f32(i + 1) * vec2f(0.7548776662, 0.5698402910)); let r = sqrt(u.x); let a = 2.0 * PI * u.y;
         body += lights_along(lights, count, p, normalize(t * r * cos(a) + b * r * sin(a) + n * sqrt(1.0 - u.x)), 0.45);
       }
-${sheet ? /* wgsl */ `      var far = vec3f(0.0);                              // a thin sheet: light from behind shines through, and its gaps show the surroundings
+${sheet ? /* wgsl */ `      var far = ${suns ? '6.0 * sun_light(lights, count, p, -n)' : 'vec3f(0.0)'};                              // a thin sheet: light from behind shines through, and its gaps show the surroundings
       for (var i = 0; i < 6; i++) {
         let u = fract(vec2f(0.5) + f32(i + 1) * vec2f(0.7548776662, 0.5698402910)); let r = sqrt(u.x); let a = 2.0 * PI * u.y;
         far += lights_along(lights, count, p, normalize(t * r * cos(a) + b * r * sin(a) - n * sqrt(1.0 - u.x)), 0.45);
       }
-      body = mix(s.base * mix(body / 6.0 + surroundings${soft ? '_soft' : ''}(n, env_a, env_b), far / 6.0 + surroundings${soft ? '_soft' : ''}(-n, env_a, env_b), absorb.x), ${beyond(soft)}, absorb.y);
-` : `      body = s.base * (body / 6.0 + surroundings${soft ? '_soft' : ''}(n, env_a, env_b));
+      body = mix(s.base * mix(body / 6.0 + surroundings${soft ? '_on' : ''}(n, env_a, env_b) * day, far / 6.0 + surroundings${soft ? '_on' : ''}(-n, env_a, env_b) * open_share(-n, open_to, open_from), absorb.x), ${beyond(soft)}, absorb.y);
+` : `      body = s.base * (body / 6.0 + surroundings${soft ? '_on' : ''}(n, env_a, env_b) * day);
 `}    }
   }
   return vec4f(min(${behind(fades, 'spec + body + s.emission', soft)}, vec3f(200.0)), 1.0);`}
@@ -226,12 +236,15 @@ interface Stage {
   readonly behind: Mesh;
   /** Surroundings with a soft form, and where the shaders find what lies behind them. */
   readonly sky: SkyPicture | null; readonly here: { value: Texture } | null;
+  /** What stands in the light of a small lamp, or null without one, and how far it lies from the origin at most. */
+  readonly walls: Ceiling; open: { key: string; share: readonly number[] };
+  readonly shadows: Scene | null; readonly reach: number;
   /** Its shaders are compiled. */
   compiled: boolean;
   readonly atlas: Atlas | null; giveBack(): void;
 }
 /** Lamps that move or change colour make a new scene value in every frame. Everything else in it is still the same. */
-const fits = (s: Stage, scene: SceneValue): boolean => s.value === scene || (environmentOf(s.value) === environmentOf(scene) && scene.lights.length * 16 <= s.lights.array.length
+const fits = (s: Stage, scene: SceneValue): boolean => s.value === scene || (environmentOf(s.value) === environmentOf(scene) && (s.shadows !== null || !hasSun(scene)) && scene.lights.length * 16 <= s.lights.array.length
   && s.value.instances.length === scene.instances.length && scene.instances.every((set, i) => sameSet(set, s.value.instances[i])));
 const environmentOf = (scene: SceneValue): string => (scene.environment ?? DEFAULT_ENVIRONMENT).wgsl;
 const setSurroundings = ({ a, b }: Stage['around'], scene: SceneValue, t: number): void => { const [x, y] = surroundingsAt(scene, t); a.value.set(...x); b.value.set(...y); };
@@ -241,6 +254,15 @@ const SAME_POSITION = context({ invariant: true }) as never;
 const FULL = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
 /** Three reads a texture that belongs to the studio, and never destroys it. */
 const lentTexture = (t: GPUTexture): ExternalTexture => { const x = new ExternalTexture(t); x.wrapS = RepeatWrapping; return x; };
+/** Triangles of one kind of object that are drawn a second time for its shadow at most. */
+const MOST_IN_SHADOWS = 9e6;
+/** How far from the origin the objects reach at most. */
+function reachOf(g: BufferGeometry, rows: Float32Array, count: number): number {
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  const { center: c, radius } = g.boundingSphere!; let far = 0;
+  for (let o = 0; o < count * 12; o += 12) far = Math.max(far, Math.hypot(...[0, 4, 8].map((k) => rows[o + k] * c.x + rows[o + k + 1] * c.y + rows[o + k + 2] * c.z + rows[o + k + 3])) + radius * Math.hypot(rows[o], rows[o + 4], rows[o + 8]));
+  return far;
+}
 const KEPT_STAGES = 3, KEPT_SIZES = 3;
 /** A use of Three's internals, for which its version is pinned: the texture behind a target. The other use is in `lend.ts`. */
 interface Native extends ThreeStore { get(t: unknown): { texture: GPUTexture; buffer?: unknown } }
@@ -257,13 +279,18 @@ export class RasterPreview {
   private readonly look = uniform(new Vector2(0, 1));
   /** Axes of the camera, as long as half the picture is wide and high at a distance of 1. */
   private readonly right = uniform(new Vector3()); private readonly up = uniform(new Vector3()); private readonly ahead = uniform(new Vector3());
+  private readonly sunDepth = new DepthTexture(SHADOW_SIZE, SHADOW_SIZE, FloatType); private readonly sunTarget = new RenderTarget(SHADOW_SIZE, SHADOW_SIZE, { count: 0, depthTexture: this.sunDepth });
+  private readonly sunMap = texture(this.sunDepth); private readonly sunTo = uniform(new Matrix4()); private readonly sunNumbers = uniform(new Vector4()); private readonly sunWhich = uniform(new Vector4());
+  private readonly sunClose = new PerspectiveCamera(); private readonly sunFar = new OrthographicCamera();
+  /** Share of the surroundings that gets past the walls, from +x, +y, +z and from -x, -y, -z. */
+  private readonly openTo = uniform(new Vector3(1, 1, 1)); private readonly openFrom = uniform(new Vector3(1, 1, 1));
   /** Differs from mesh to mesh without a pipeline of its own. */
   private readonly part = uniform(0).onObjectUpdate(({ object }) => object?.id ?? 0);
   private readonly geometries = new Map<Shape, BufferGeometry>();
   /** Least recently used first. The studio switches between the open scene and thumbnails all the time. */
   private stages: Stage[] = [];
 
-  private constructor(gpu: Gpu, renderer: WebGPURenderer, maps: MapStore) { this.gpu = gpu; this.maps = maps; this.renderer = renderer; this.camera.matrixAutoUpdate = true; }
+  private constructor(gpu: Gpu, renderer: WebGPURenderer, maps: MapStore) { this.gpu = gpu; this.maps = maps; this.renderer = renderer; this.camera.matrixAutoUpdate = true; this.sunDepth.compareFunction = LessEqualCompare; this.sunDepth.minFilter = this.sunDepth.magFilter = LinearFilter; }
 
   static async create(gpu: Gpu, maps = new MapStore(gpu)): Promise<RasterPreview> {
     const renderer = new WebGPURenderer({ device: gpu.device, canvas: document.createElement('canvas'), antialias: false });
@@ -331,15 +358,15 @@ export class RasterPreview {
     const room = new Float32Array(16 * 2 ** Math.ceil(Math.log2(Math.max(16, scene.lights.length))));
     room.set(packLights(scene.lights));
     const lights = new StorageBufferAttribute(room, 4), count = uniform(scene.lights.length, 'int'), around = { a: uniform(new Vector4()), b: uniform(new Vector4()) };
-    const environment = scene.environment ?? DEFAULT_ENVIRONMENT, soft = hasSoft(environment);
-    const common = wgsl(`${COMMON}\n${environmentWgsl(environment)}${soft ? `${AROUND_WGSL}\nfn around(sky: texture_2d<f32>, smooth_: sampler, d: vec3f, rough: f32, a: vec4f, b: vec4f) -> vec3f { if (rough > 0.1) { return surroundings_soft(d, a, b); } return around_seen(sky, smooth_, d); }` : ''}`);
+    const environment = scene.environment ?? DEFAULT_ENVIRONMENT, soft = hasSoft(environment), suns = hasSun(scene), shadows = suns ? new Scene() : null;
+    const common = wgsl(`${commonWgsl(suns)}\n${environmentWgsl(environment)}${soft ? `${AROUND_WGSL}\n${ON_WGSL}\nfn around(sky: texture_2d<f32>, smooth_: sampler, d: vec3f, rough: f32, a: vec4f, b: vec4f) -> vec3f { if (rough > 0.1) { return surroundings_soft(d, a, b); } return around_seen(sky, smooth_, d); }` : ''}`);
     // A rough thing shows no sharp reflection. Everything else mirrors a picture of the sky, because clouds take seconds to compile, once for each finish.
     const dull = (m: InstanceSet['material']): boolean => soft && !m.openness && m.roughness >= 0.5 && !m.coat, sky = soft ? new SkyPicture(this.gpu, environment, scene.instances.some((s) => !dull(s.material) && !unlitOf(s.material))) : null;
     const here = sky && texture(new ExternalTexture()), aroundNode = sky?.around ? texture(lentTexture(sky.around)) : null, pixelAt = screenCoordinate.xy;
     const behind = new Mesh(FULL, new NodeMaterial());
     behind.material.vertexNode = vec4(positionGeometry.xy as never, 1, 1) as never; behind.material.depthWrite = false; behind.material.side = DoubleSide; behind.frustumCulled = false; behind.renderOrder = 1;
     behind.material.fragmentNode = here ? (wgslFn(BEHIND_DRAWN) as unknown as (...a: unknown[]) => Node)(here, pixelAt, this.look) as never : (wgslFn(BEHIND, [common]) as unknown as (...a: unknown[]) => Node)(varying(positionGeometry.xy as never), this.right, this.up, this.ahead, around.a, around.b, this.look) as never;
-    const stage: Stage = { value: scene, behind, sky, here: here as Stage['here'], compiled: false, scene: new Scene(), sets: [], shapes: new Set(), skipped: [], lights, count, around, atlas, giveBack: () => { lent?.takeBack(); atlas?.release(); } };
+    const stage: Stage & { reach: number } = { value: scene, behind, sky, here: here as Stage['here'], shadows, walls: new Ceiling(scene), open: { key: '', share: [] }, reach: 0, compiled: false, scene: new Scene(), sets: [], shapes: new Set(), skipped: [], lights, count, around, atlas, giveBack: () => { lent?.takeBack(); atlas?.release(); } };
     const lightNode = storage(lights, 'vec4').toReadOnly();
     stage.scene.add(behind);
     const programs = new Map<string, unknown>(), once = (key: string, make: () => unknown): ((...a: unknown[]) => Node) => { if (!programs.has(key)) programs.set(key, make()); return programs.get(key) as (...a: unknown[]) => Node; };
@@ -350,9 +377,10 @@ export class RasterPreview {
       stage.shapes.add(set.shape);
       const data = new Float32Array(set.count * 12);
       set.sample(0, data, 0);
+      stage.reach = Math.max(stage.reach, reachOf(geometry, data, set.count));
       const attribute = new StorageBufferAttribute(data, 4), rows = storage(attribute, 'vec4').toReadOnly();
       const m = set.material, f = m.finish, id = f?.program.id ?? '', unlit = unlitOf(m), flags = mapped(set) ? mapFlags(m, atlas) : 0, sheet = !unlit && sheetOf(m) !== 0, fades = f ? dissolves(f.program) : false, rough = dull(m), key = `${id}${unlit ? ' unlit' : ''}${flags ? ' maps' : ''}${sheet ? ' sheet' : ''}${rough ? ' rough' : ''}`;
-      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0, soft, fades, sheet, rough), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
+      const fn = once(key, () => wgslFn(shade(f ? id : null, unlit, flags !== 0, soft, fades, sheet, rough, suns), [common, ...(flags ? [once('images', () => wgsl(PICTURED)) as never] : []), ...(f ? [wgsl(f.program.wgsl)] : [])]));
       const at = instanceIndex.mul(3), h = vec4(positionGeometry, 1);
       const material = new NodeMaterial();
       let mirrored = false;
@@ -376,7 +404,7 @@ export class RasterPreview {
       material.fragmentNode = fn(
         lightNode, count, rows, row, place, normal, cameraPosition,
         c(m.baseColor, m.metallic), c([m.roughness, m.anisotropy ?? 0, m.coat ?? 0, m.ior ?? 1.5]), c([m.filmThickness ?? 0, m.filmIor ?? 1.5, 0, 0]),
-        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(sheet ? [m.translucency ?? 0, m.openness ?? 0, 0] : (m.absorption ?? [0, 0, 0]), m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, front, this.look, this.part, around.a, around.b, ...(here && (fades || sheet) ? [here, pixelAt] : []), ...(aroundNode && !rough && !unlit ? [aroundNode, sampler(aroundNode)] : []), ...onImages,
+        c(f?.a ?? [0, 0, 0, 0]), c(f?.b ?? [0, 0, 0, 0]), c(sheet ? [m.translucency ?? 0, m.openness ?? 0, 0] : (m.absorption ?? [0, 0, 0]), m.transmission ?? 0), c(m.emission ?? [0, 0, 0]), this.pixel, front, this.look, this.part, around.a, around.b, this.openTo, this.openFrom, ...(here && (fades || sheet) ? [here, pixelAt] : []), ...(aroundNode && !rough && !unlit ? [aroundNode, sampler(aroundNode)] : []), ...(suns && !unlit ? [this.sunMap, samplerComparison(this.sunMap), this.sunTo, this.sunNumbers, this.sunWhich] : []), ...onImages,
       ) as never;
       const mesh = new Mesh(geometry, material);
       mesh.count = set.count; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
@@ -389,6 +417,10 @@ export class RasterPreview {
       const first = new Mesh(geometry, depth);
       first.count = set.count; first.frustumCulled = false; first.matrixAutoUpdate = false; first.renderOrder = -1;
       stage.scene.add(mesh, first);
+      if (shadows && !unlit && !((m.transmission ?? 0) > 0.3) && !((m.openness ?? 0) > 0.3) && set.count * (geometry.index?.count ?? 0) < MOST_IN_SHADOWS) {
+        const cast = new Mesh(geometry, depth);
+        cast.count = set.count; cast.frustumCulled = false; cast.matrixAutoUpdate = false; shadows.add(cast);
+      }
     }
     this.stages.push(stage);
     while (this.stages.length > KEPT_STAGES) this.drop(this.stages[0]);
@@ -409,6 +441,19 @@ export class RasterPreview {
     this.skies.delete(key); this.skies.set(key, sky);
     if (this.skies.size > KEPT_SIZES) { const [old, s] = this.skies.entries().next().value!; s.lent.dispose(); this.gpu.free(s.drawn); this.skies.delete(old); }
     return sky;
+  }
+  /** Draws what the strongest small lamp sees. Without one nothing throws a shadow. */
+  private async castShadows(stage: Stage, pose: CameraPose): Promise<void> {
+    const which = brightestSun(stage.value.lights, pose.target), l = stage.value.lights[which], v = l && shadowView(l, pose, stage.reach + Math.hypot(...pose.target));
+    this.sunWhich.value.w = -1;
+    if (!v || !stage.shadows?.children.length || (!v.parallel && Math.hypot(...v.eye.map((x, i) => x - v.target[i])) < v.half)) return;
+    const c = v.parallel ? this.sunFar : this.sunClose;
+    if (c instanceof OrthographicCamera) { c.left = c.bottom = -v.half; c.right = c.top = v.half; } else c.fov = (Math.atan(v.half / Math.hypot(...v.eye.map((x, i) => x - v.target[i]))) * 360) / Math.PI;
+    c.near = v.near; c.far = v.far; c.position.set(...v.eye); c.up.set(...v.up); c.lookAt(...v.target); c.updateProjectionMatrix(); c.updateMatrixWorld();
+    this.renderer.setRenderTarget(this.sunTarget);
+    if (!stage.compiled) { await this.renderer.compileAsync(stage.shadows, c); this.renderer.setRenderTarget(this.sunTarget); }
+    this.renderer.render(stage.shadows, c);
+    this.sunTo.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); this.sunNumbers.value.set(v.near, v.far, v.half, v.parallel ? v.spread : -v.spread); this.sunWhich.value.set(...l.position, which);
   }
   /** Compiles what takes longest in a scene, while the card is free for others. */
   async compile(scene: SceneValue): Promise<void> { const e = scene.environment ?? DEFAULT_ENVIRONMENT; if (hasSoft(e)) await SkyPicture.compile(this.gpu, e); }
@@ -432,13 +477,17 @@ export class RasterPreview {
     c.matrixWorld.extractBasis(this.right.value, this.up.value, this.ahead.value);
     this.right.value.multiplyScalar(half * c.aspect); this.up.value.multiplyScalar(half); this.ahead.value.negate();
     setSurroundings(stage.around, stage.value, time);
+    const places = [pose.target.map((x, i) => x + 0.12 * (pose.position[i] - x)), pose.target.map((x, i) => (x + pose.position[i]) / 2)], key = places.flat().map((x) => (x / d).toFixed(2)).join();
+    if (stage.open.key !== key) stage.open = { key, share: stage.walls.open(places) };
+    const [px, nx, py, ny, pz, nz] = stage.open.share; this.openTo.value.set(px, py, pz); this.openFrom.value.set(nx, ny, nz);
     const sky = stage.sky && this.skyFor(w, h);
     if (sky) stage.here!.value = sky.lent;
     stage.behind.visible = !transparent;
     this.look.value.set(LOOKS.indexOf(view.look ?? 'picture'), d);
     this.renderer.setClearColor(0x000000, transparent ? 0 : 1);
-    this.renderer.setRenderTarget(target);
     const [a, b] = surroundingsAt(stage.value, time), waits = sky ? stage.sky!.draw(sky.drawn, { right: this.right.value.toArray(), up: this.up.value.toArray(), ahead: this.ahead.value.toArray() }, a, b, patient && (view.look ?? 'picture') === 'picture') : null;
+    if (stage.shadows && (view.look ?? 'picture') === 'picture') await this.castShadows(stage, pose);
+    this.renderer.setRenderTarget(target);
     // All shaders at the same time, and beside the work of the window.
     if (!stage.compiled) { await Promise.all([this.renderer.compileAsync(stage.scene, c), waits]); stage.compiled = true; }
     const better = (await waits)?.better ?? null;
@@ -451,7 +500,7 @@ export class RasterPreview {
     return { better };
   }
 
-  dispose(): void { while (this.stages.length) this.drop(this.stages[0]); for (const g of this.geometries.values()) g.dispose(); for (const t of this.targets.values()) t.dispose(); for (const s of this.skies.values()) { s.lent.dispose(); this.gpu.free(s.drawn); } this.renderer.dispose(); }
+  dispose(): void { while (this.stages.length) this.drop(this.stages[0]); for (const g of this.geometries.values()) g.dispose(); for (const t of this.targets.values()) t.dispose(); for (const s of this.skies.values()) { s.lent.dispose(); this.gpu.free(s.drawn); } this.sunTarget.dispose(); this.sunDepth.dispose(); this.renderer.dispose(); }
 }
 
 function packLights(lights: readonly AreaLight[]): Float32Array {

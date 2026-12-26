@@ -2,8 +2,8 @@ import type { Gpu } from '@genesis/gpu';
 import type { Environment, FourNumbers } from '@genesis/sdk';
 import { environmentWgsl } from './pathtracer.wgsl.ts';
 
-/** Pixels around the horizon in the picture that mirrors read. */
-const AROUND = 2048;
+/** Pixels around the horizon in the picture that mirrors read. Clouds that drift are drawn again for every picture, so theirs is smaller. */
+const AROUND = 2048, AROUND_MOVING = 1024;
 /** Finds the place of a direction in the picture of everything around. */
 export const AROUND_WGSL = /* wgsl */ `
 fn around_seen(sky: texture_2d<f32>, smooth_: sampler, d: vec3f) -> vec3f {
@@ -39,10 +39,11 @@ export class SkyPicture {
   private last = '';
 
   constructor(gpu: Gpu, e: Environment, mirrors: boolean) {
+    const at = (x: Environment['a'], t: number): string => String(typeof x === 'function' ? x(t) : x), moves = [0.37, 1.9].some((t) => at(e.a, t) !== at(e.a, 0) || at(e.b, t) !== at(e.b, 0)), wide = moves ? AROUND_MOVING : AROUND;
     this.gpu = gpu; this.full = SkyPicture.compile(gpu, e); this.plain = () => gpu.compute('plain sky', skyPictureWgsl(e, true));
     this.full.then((p) => { this.there = p; }, () => undefined);   // a fault comes again when it is drawn
     this.numbers = [0, 1].map(() => gpu.buffer('sky numbers', 96, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
-    this.around = mirrors ? skyTexture(gpu, 'sky around', AROUND, AROUND / 2) : null;
+    this.around = mirrors ? skyTexture(gpu, 'sky around', wide, wide / 2) : null;
   }
   static compile(gpu: Gpu, e: Environment): Promise<GPUComputePipeline> { return gpu.compute('sky', skyPictureWgsl(e, false)); }
 

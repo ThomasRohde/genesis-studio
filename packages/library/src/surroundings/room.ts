@@ -15,6 +15,12 @@ fn environment(d: vec3f, a: vec4f, b: vec4f) -> vec3f {
   let light = mix(vec3f(0.16, 0.24, 0.07), vec3f(0.30, 0.36, 0.13), 0.5 + 0.5 * sin(q.x * 5.0 + sin(q.y * 11.0) * 1.3) * cos(q.y * 9.0 + q.x * 3.0));
   let sky = mix(vec3f(1.0, 0.93, 0.82), vec3f(0.62, 0.80, 1.05), smoothstep(0.0, 0.9, q.y));
   return mix(room, a.x * mix(light, sky, smoothstep(-0.03, 0.05, q.y - hills)), smoothstep(-0.12, -0.3, d.x));
+}
+// The same without leaves and hills, for what mirrors nothing.
+fn environment_soft(d: vec3f, a: vec4f, b: vec4f) -> vec3f {
+  let room = b.xyz * a.y * (0.75 + 0.35 * d.y); let q = d.y / max(-d.x, 0.05);
+  let out = mix(vec3f(0.23, 0.30, 0.10), mix(vec3f(1.0, 0.93, 0.82), vec3f(0.62, 0.80, 1.05), smoothstep(0.0, 0.9, q)), smoothstep(-0.35, 0.55, q));
+  return mix(room, a.x * out, smoothstep(-0.2, -0.75, d.x));
 }`;
 
 const TOPS = ['oak', 'walnut', 'pine', 'marble', 'granite', 'concrete', 'white'] as const;

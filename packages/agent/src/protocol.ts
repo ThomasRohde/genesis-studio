@@ -22,7 +22,7 @@ const picture = {
   width: z.number().int().min(16).max(8192).optional().describe('Pixels. Without a size the picture takes its shape from the scene, and with one side the other follows.'),
   height: z.number().int().min(16).max(8192).optional(),
   samples: z.number().int().min(1).max(65536).default(48).describe('Paths per pixel. 32 for a look, 128 for judging, 256 or more for delivery.'),
-  mode: z.enum(['final', 'preview']).default('final').describe('final is path traced. preview is the real-time look: instant, without shadows, inter-reflections, motion blur or depth of field. It cannot show clouds, water, liquids and scenes made mostly of implicit shapes. Those are traced with 24 samples instead, and the result says so.'),
+  mode: z.enum(['final', 'preview']).default('final').describe('final is path traced. preview is the real-time look: instant, with shadows only from the sun or the strongest small lamp, without inter-reflections, motion blur or depth of field. It cannot show clouds, water, liquids and scenes made mostly of implicit shapes. Those are traced with 24 samples instead, and the result says so.'),
   denoise: z.number().min(0).max(4).default(2.5).describe('0 is off. Scenes in fog need 3 to 4.'),
   bounces: z.number().int().min(1).max(32).default(7),
 };

@@ -32,5 +32,6 @@ describe('the sky as a picture', () => {
     await s.draw(out, axes, one, one, true); await s.draw(out, axes, one, one, true); await s.draw(out, axes, two, one, true);
     expect(drawn).toEqual(['full 640', 'full 2048', 'full 640', 'full 640', 'full 2048']);
   });
+  it('draws them smaller when they move', async () => { const { gpu, compiled, drawn, out } = card(); compiled(); await new SkyPicture(gpu, { ...sky, b: (t) => [t, 0, 0, 0] }, true).draw(out, axes, one, one, true); expect(drawn).toEqual(['full 640', 'full 1024']); });
   it('hands on the numbers only to surroundings that take them', () => { expect(skyPictureWgsl(sky, true)).toContain('return environment_soft(d);'); expect(skyPictureWgsl(sky, false)).toContain('surroundings(d, seen.a, seen.b)'); });
 });
