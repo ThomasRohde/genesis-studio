@@ -43,7 +43,7 @@ export function Production({ session }: { session: Session }): JSX.Element {
 
 function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose }): JSX.Element {
   const { s, busy } = d, pending = d.pending, blocked = pending || !!busy || !!f.problems.length;
-  const history = workOf(s).view?.past.filter((p) => p.scene && ownerOf(p.scene) === f.id) ?? [];
+  const history = workOf(s).view?.past.filter((p) => p.productions?.includes(f.id) ?? (p.scene && ownerOf(p.scene) === f.id)) ?? [];
   const [packing, pack] = useState(false);
   const old = ownerOf(s.document.name) === f.id && !d.here;
   const replacement = old && f.scenes.find((x) => s.document.name.startsWith(f.id + '-' + x.id));
@@ -102,7 +102,7 @@ function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose })
             catch { return <small class="error" key={id}>Missing generator · {id}</small>; }
           })}</div>)}
       </details>
-      <details><summary>Agent decisions · {history.length}</summary>{[...history].reverse().map((p) => <p key={p.at}>{p.words ?? 'Scene changes'}<small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} · {f.scenes.find((c) => c.name === p.scene)?.title}</small></p>)}</details>
+      <details><summary>Agent decisions · {history.length}</summary>{[...history].reverse().map((p) => <p key={p.at}>{p.words ?? 'Scene changes'}<small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} · {f.scenes.find((c) => c.name === p.scene)?.title ?? 'Film'}</small></p>)}</details>
     </section>
   </>;
 }

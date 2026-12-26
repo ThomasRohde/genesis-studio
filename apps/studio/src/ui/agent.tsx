@@ -1,6 +1,6 @@
 import { direction } from './direction.ts';
 import { cutting } from './cut.ts';
-import { ownerOf } from '@genesis/agent/film-keys';
+import { aboutScene, ownerOf } from '@genesis/agent/film-keys';
 import { Recording } from './recording.tsx';
 import { draftKey } from './continuity.ts';
 import { MAY } from './access.ts';
@@ -160,7 +160,7 @@ function Access({ s }: { s: Session }): JSX.Element {
 function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
   // A task outlives the studio, and the agent that was to take it does not.
   const program = takesTasks(s) || signsIn(s) ? null : chosenProgram(s);
-  const past = v.past.filter((p) => p.scene === s.document.name);
+  const past = v.past.filter((p) => aboutScene(p, s.document.name));
   return <>
     {v.tasks.length === 0 && <Ideas s={s} w={w} v={v} ideas={past.at(-1)?.verdict === 'kept' ? past.at(-1)!.next ?? [] : []} />}
     {v.tasks.length > 0 && <section><h3>Waiting</h3><ul class="agent-tasks">{v.tasks.map((t) => <li key={t.n}><p><PinOf session={s} pictures={t.pictures} />{t.text}</p>{t.about?.node && <small>About {w.labels(t.about.node) ?? t.about.node}</small>}<ShownPictures session={s} pictures={t.pictures} /><button disabled={w.busy} onClick={() => void w.act('work.drop', { task: t.n })}>Remove</button>{program && <button class="main" disabled={w.busy} title={`${program.name} begins with this task in the open scene`} onClick={() => void startTask(s, t.n)}>Start {program.name}</button>}</li>)}</ul></section>}
@@ -242,6 +242,15 @@ function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; change
   const sound = useRoom(s).view?.began != null;
   const [sure, setSure] = useState(false), review = v.status === 'review', before = s.comparing !== null, code = v.steps.some((x) => x.kind === 'source' && x.state === 'done');
   const d = direction(s), takes = v.steps.some((t) => t.kind === 'file' && t.what === 'take');
+  const made = new Map<string, string>();
+  for (const step of v.steps) if (step.kind === 'file' && step.what === 'film' && step.production) made.set(step.production, step.name);
+  const target = made.size === 1 ? [...made.keys()][0] : undefined;
+  const away = target && ownerOf(s.document.name) !== target;
+  const keepAndOpen = async (id: string): Promise<void> => {
+    if (!await w.act('work.decide', { keep: true })) return;
+    s.views.use('cut'); s.views.show('production');
+    await d.choose(id);
+  };
   const proposals = takes && !v.round?.mixes?.length && v.steps.every((t) => t.kind === 'look' || t.kind === 'file' && t.what === 'take');
   return <section class={`agent-decide${review ? ' review' : ''}`}>
     {sound && <p>Decide on the score separately in Sound edits.</p>}
@@ -251,10 +260,12 @@ function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; change
       <button onClick={() => showRender(s, v.round!.comparison!.original)}>Play original</button>
       <button onClick={() => showRender(s, v.round!.comparison!.path)}>Play new mix</button>
     </p>}
+    {review && !sure && away && <p class="agent-takes">The edit is in {made.get(target)}.
+      <button disabled={w.busy || !!d.busy} onClick={() => void keepAndOpen(target)}>Keep and open film</button></p>}
     {takes && !sure && <p class="agent-takes">Takes are separate. Closing the task leaves them available.
       {d.film?.id === ownerOf(v.round?.scene ?? '') && <button onClick={() => { const c = cutting(s); c.pause(); d.review(c.frame); }}>Compare proposals</button>}</p>}
     {review && !sure && <Ideas s={s} w={w} v={v} ideas={v.next} />}
-    {sure ? <><p>This takes back the scene and mix edits in this task. Your edits stay.</p><p class="actions"><button disabled={w.busy} onClick={() => void w.act('work.decide', { keep: false })}>Take everything back</button><button onClick={() => setSure(false)}>Cancel</button></p></>
+    {sure ? <><p>This takes back the scene, cut and mix edits in this task. Your edits stay.{(made.size > 0 || takes) && ' New films and separate takes stay in Films.'}</p><p class="actions"><button disabled={w.busy} onClick={() => void w.act('work.decide', { keep: false })}>Take everything back</button><button onClick={() => setSure(false)}>Cancel</button></p></>
       : <p class="actions"><button class={review ? 'main' : ''} disabled={w.busy} onClick={() => void w.act('work.decide', { keep: true })}>{!review && !changed ? 'Finish here' : changed && !proposals ? 'Keep' : 'Done'}</button>{changed && !proposals && <button disabled={w.busy} onClick={() => setSure(true)}>Undo all</button>}
         {w.canCompare && w.changed.size > 0 && <button aria-pressed={before} title={code ? 'Shows the settings from before. Changes in code stay visible.' : 'Shows the scene as it was before this round'} onClick={() => w.compare(!before)}>Before</button>}</p>}
   </section>;

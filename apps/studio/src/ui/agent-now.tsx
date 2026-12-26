@@ -30,7 +30,7 @@ export function AgentNow({ session: s, review }: { session: Session; review: boo
   const quiet = live ? Date.now() - live.sign : 0, who = state?.run?.name ?? 'The agent';
   const noteOf = (a: Act): string | undefined => (quiet < QUIET_MS || (a.kind !== 'think' && a.kind !== 'say') ? a.note : `${who} has sent nothing for ${clockOf(quiet)}.${quiet < LONG_MS ? '' : ' It may be writing something long, which comes all at once.'}`);
   // The question at the end says it better.
-  if (!live || (review && now.every((a) => a.kind === 'wait'))) return null;
+  if (!live || (review && now.every((a) => a.kind === 'wait' || a.kind === 'think' || a.kind === 'say'))) return null;
   return <section class="agent-now" aria-label="What the agent does now">
     {done.length > 0 && <ul ref={list} class={all ? 'all' : ''}>{(all ? done : compact.slice(-SHOWN)).map((a) => <Done key={a.n} a={a} />)}</ul>}
     {(done.length > SHOWN || compact.length < done.length) && <button class="link" onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${done.length}`}</button>}
