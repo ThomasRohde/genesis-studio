@@ -27,6 +27,8 @@ class RenderDesk {
   text = ''; limit = PAGE; path: string | null = null; wrong = '';
   /** Why the last press of a button did nothing. It stays until the next one. */
   trouble = '';
+  /** The caller already presents the result, including a deliberate cancellation. */
+  readonly followed = new Set<string>();
   private readonly s: Session;
   private readonly listeners = new Set<() => void>();
   private asked = 0;
@@ -55,6 +57,7 @@ class RenderDesk {
   }
   /** Says that a film ended, but only when the person cannot see it here. */
   private ended(j: Job, bad: Job | undefined): void {
+    if (this.followed.delete(j.id)) return;
     if (j.sequence && bad?.state === 'paused') return;
     if ((j.kind !== 'film' && j.by !== 'person') || this.s.notice || this.s.views.shown.has('renders')) return;
     if (bad) this.s.tell({ text: `${j.title} stopped after ${bad.done} of ${bad.total} frames.`, action: { label: 'See why', run: () => { this.set({ path: null }); this.s.views.show('renders'); } } });
@@ -63,6 +66,12 @@ class RenderDesk {
 }
 const desks = new WeakMap<Session, RenderDesk>();
 const deskOf = (s: Session): RenderDesk => { let d = desks.get(s); if (!d) desks.set(s, (d = new RenderDesk(s))); return d; };
+export function followPreview(s: Session, id: string): void {
+  const ids = deskOf(s).followed;
+  ids.add(id);
+  // A preview can finish before Renders observes it running.
+  if (ids.size > 64) ids.delete(ids.values().next().value!);
+}
 /** Opens the Renders view, at one render when a path is given. */
 export function showRender(s: Session, path: string | null = null): void { deskOf(s).set({ path }); s.views.show('renders'); }
 

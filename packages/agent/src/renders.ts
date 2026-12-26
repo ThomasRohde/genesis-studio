@@ -18,6 +18,8 @@ export interface RenderRecord {
   readonly host: string;
   readonly scene: string; readonly title: string; readonly width: number; readonly height: number; readonly samples: number; readonly mode: 'final' | 'preview';
   readonly sequence?: import('./production-commands.ts').Delivery;
+  /** The successor is durable even if Windows is still holding the old record open. */
+  readonly resumedFrom?: string;
   phase?: Phase; ahead?: number;
   readonly startedAt: number; readonly first?: number; readonly fps?: number; readonly codec?: string; readonly time?: number; readonly shot?: string;
   state: Exclude<RenderState, 'interrupted'>; done: number; total: number; msPerFrame: number; out: string; frames?: string; endedAt?: number; notes: readonly string[]; error?: string; dismissed?: true;
@@ -158,7 +160,8 @@ export class Renders {
     const latest = new Map<string, RenderJob>();
     for (const j of jobs) if (!latest.has(j.out)) latest.set(j.out, j);
     // An agent repeats a picture that failed, so only films and the pictures of a person are worth a word.
-    const stopped = [...latest.values()].filter((j) => !j.dismissed && (j.state === 'paused' || (j.sequence && j.state === 'interrupted') ||
+    const replaced = new Set(jobs.filter((j) => j.resumedFrom).map((j) => `${j.copy}/${j.resumedFrom}`));
+    const stopped = [...latest.values()].filter((j) => !j.dismissed && !replaced.has(`${j.copy}/${j.id}`) && (j.state === 'paused' || (j.sequence && j.state === 'interrupted') ||
       (j.state === 'interrupted' || j.state === 'failed' || j.state === 'cancelled') && (j.kind === 'film' || j.by === 'person') && Date.now() - (j.endedAt ?? j.startedAt) < WEEK));
     if (i.limit === 0) return { running, stopped, items: [], total: 0 };
     const busy = new Set(running.map((j) => j.out)), items = collect(files.filter((f) => !busy.has(f.path)), latest), words = i.text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -177,8 +180,30 @@ export class Renders {
       const file = join(folderOf(this.root), `${j.id}.json`);
       const r = JSON.parse(readFileSync(file, 'utf8')) as RenderRecord;
       return r.id === j.id && r.out === j.out && !!r.sequence && !r.dismissed && r.state !== 'done' &&
-        (r.state !== 'running' || Date.now() - statSync(file).mtimeMs > STALE) && !existsSync(join(this.root, r.out));
+        (r.state !== 'running' || Date.now() - statSync(file).mtimeMs > STALE) && !existsSync(join(this.root, r.out)) &&
+        !this.records(this.root).some((item) => item.resumedFrom === j.id);
     } catch { return false; }
+  }
+  /** Two hosts may both have the same stopped film on screen. Only one can replace it.
+   * The successor points back to its predecessor before we attempt to dismiss the old record. */
+  continueWith<T>(j: RenderJob, start: (id: string) => T): T | undefined {
+    if (!this.canContinue(j)) return;
+    const claim = join(folderOf(this.root), `${j.id}.resuming`);
+    const old = statSync(claim, { throwIfNoEntry: false });
+    if (old && Date.now() - old.mtimeMs > STALE) rmSync(claim, { force: true });
+    try { writeFileSync(claim, '', { flag: 'wx' }); }
+    catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') return; throw e; }
+    try {
+      if (!this.canContinue(j)) return;
+      const next = start(j.id);
+      // A failure here must never hide an already-issued ticket from its caller.
+      const retire = (attempt: number): void => {
+        try { this.dismiss(j); }
+        catch { if (attempt < 40) setTimeout(() => retire(attempt + 1), 50).unref(); }
+      };
+      retire(0);
+      return next;
+    } finally { try { rmSync(claim, { force: true }); } catch { /* A stale claim expires. */ } }
   }
   dismiss(j: RenderJob): void {
     const file = join(folderOf(join(this.root, j.copy)), `${j.id}.json`), r = JSON.parse(readFileSync(file, 'utf8')) as RenderRecord, at = statSync(file).mtime;

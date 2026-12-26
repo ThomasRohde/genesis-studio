@@ -5,7 +5,7 @@ import type { SceneDocument } from '@genesis/sdk';
 import { bringing } from './bring-desk.ts';
 import { direction, trouble, type Direction } from './direction.ts';
 import type { Session } from './session.ts';
-import { showRender } from './renders.tsx';
+import { showRender, followPreview } from './renders.tsx';
 
 interface Status { outputFrames: number; ready: number; total: number; clips: { id: string; frames: number; ready: number }[] }
 interface Job { phase?: string; id: string; state: string; out: string; done: number; total: number; secondsLeft: number; error?: { message: string }[] }
@@ -109,6 +109,7 @@ export class Cutting {
     const { s, film } = this;
     try {
       let job = this.job = await s.call<Job>('sequence.render', { id: this.id, base: film.base, ...options });
+      followPreview(s, job.id);
       while (job.state === 'running') {
         this.tick(); await wait(450);
         job = this.job = await s.call<Job>('job.status', { id: job.id });

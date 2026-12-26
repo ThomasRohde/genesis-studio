@@ -153,7 +153,7 @@ export class WorkDesk {
   private start(): Start { return JSON.parse(readFileSync(join(this.dir, 'before.json'), 'utf8')) as Start; }
   before(): SceneDocument { if (!this.s.round) throw fail('work.before', 'no round of work is open, so there is no "before"'); return this.start().document; }
   /** Refuses while the person has paused the work. */
-  mayChange(): void { this.desk.still?.(); if (this.s.paused !== null) { this.alive(); throw fail('work.paused', `the person paused you at ${clock(this.s.paused)}`, 'wait with work.wait. You may still read, render and answer notes'); } }
+  mayChange(): void { this.desk.still?.(); if (this.s.paused !== null) { this.alive(); throw fail('work.paused', `the person paused you at ${clock(this.s.paused)}`, 'wait with work.wait. You may still read, review a film and answer notes'); } }
 
   // ---------------------------------------------------------------- what an agent does with other commands
   /**

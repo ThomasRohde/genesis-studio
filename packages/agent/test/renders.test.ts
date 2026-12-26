@@ -37,6 +37,45 @@ describe('the record of renders', () => {
     expect((await d.list({ ...all, text: 'h264' })).total).toBe(1);
   });
 
+
+  it('keeps only the substitute job if the old record is busy during dismissal', async () => {
+    const d = new Renders(root, 'dev'), last = d.begin(delivery);
+    last.end('paused');
+    const old = (await d.list(all)).stopped[0];
+    const next = d.begin({ ...delivery, id: '654321abcdef', out: 'out/films/new.mp4', resumedFrom: old.id });
+    next.end('paused');
+    const reload = new Renders(root, 'elsewhere');
+    expect(reload.canContinue(old)).toBe(false);
+    expect((await reload.list(all)).stopped.map((r) => r.id)).toEqual([next.record.id]);
+  });
+
+
+  it('returns the new id on a busy old file and refuses concurrent resumes across hosts', async () => {
+    const d = new Renders(root, 'dev'), second = new Renders(root, 'other');
+    d.begin(delivery).end('paused');
+    const old = (await d.list(all)).stopped[0];
+    const failOnce = vi.spyOn(d, 'dismiss').mockImplementationOnce(() => { throw Error('busy'); });
+    const first = d.continueWith(old, (from) => {
+      expect(second.continueWith(old, () => 'duplicate')).toBeUndefined();
+      const next = d.begin({ ...delivery, id: '123456789ade', out: 'out/films/test2.mp4', resumedFrom: from });
+      next.end('paused');
+      return next.record.id;
+    });
+    expect(first).toBe('123456789ade');
+    expect(second.continueWith(old, () => 'duplicate')).toBeUndefined();
+    await expect.poll(() => failOnce.mock.calls.length).toBe(2);
+    expect((await second.job(old.id))?.dismissed).toBe(true);
+    failOnce.mockRestore();
+  });
+
+  it('can retry a resume that failed before a ticket was issued', async () => {
+    const d = new Renders(root, 'dev');
+    d.begin(delivery).end('paused');
+    const old = (await d.list(all)).stopped[0];
+    expect(() => d.continueWith(old, () => { throw Error('no space'); })).toThrow('no space');
+    expect(d.canContinue(old)).toBe(true);
+    expect(d.continueWith(old, () => 'retried')).toBe('retried');
+  });
   it('never resumes an active or dismissed job', async () => {
     const d = new Renders(root, 'dev'), e = d.begin(delivery);
     try {
