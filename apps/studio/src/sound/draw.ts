@@ -60,6 +60,17 @@ export function layout(net: Network, width: number, height: number): Layout {
   const lines = net.lines.flatMap(([from, to]) => { const a = at.get(from), b = at.get(to); if (!a || !b) return []; const x0 = a.x + bw, y0 = a.y + BOX / 2, x1 = b.x, y1 = b.y + BOX / 2, mid = (x0 + x1) / 2; return [{ from, to, d: `M${f(x0)} ${f(y0)}C${f(mid)} ${f(y0)} ${f(mid)} ${f(y1)} ${f(x1)} ${f(y1)}` }]; });
   return { w, h, bw, bh: BOX, boxes, lines };
 }
+export interface Fitted extends Layout { /** The network is wider, or higher, than the view, so this direction scrolls. */ readonly across: boolean; readonly down: boolean }
+/**
+ * The network in a view of this size, whose scroll bars are `bar` thick. The bars are decided here and never by the browser: measured without them,
+ * a size with half pixels, as on a screen at 150 %, brought them up and took them away again with every picture.
+ */
+export function fit(net: Network, width: number, height: number, bar: number): Fitted {
+  const least = layout(net, 0, 0), w = Math.floor(width), h = Math.floor(height);
+  let across = w < least.w; const down = h - (across ? bar : 0) < least.h; across ||= down && w - bar < least.w;
+  const tall = down || (across && h - bar < least.h);
+  return { ...layout(net, w - (tall ? bar : 0), h - (across ? bar : 0)), across, down: tall };
+}
 /** A line belongs to a sound when both of its ends do. A line between a stream and a sound belongs to that sound alone. */
 export function onPath(net: Network, from: string, to: string, sound: string): boolean {
   const a = net.boxes.find((b) => b.id === from), b = net.boxes.find((x) => x.id === to);

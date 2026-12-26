@@ -5,7 +5,7 @@ import { RATE, type AnyPart, type NetworkBox, type NetworkValue } from '@genesis
 import { useSession } from '../ui/parts.tsx';
 import type { Session } from '../ui/session.ts';
 import { Strip } from '../ui/timeline.tsx';
-import { area, graphOfPart, graphOfStream, graphOfSwell, GRAPH, layout, onPath, since, wave, type Layout } from './draw.ts';
+import { area, graphOfPart, graphOfStream, graphOfSwell, GRAPH, fit, onPath, since, wave, type Fitted } from './draw.ts';
 import { roomOf, type Room } from './room.ts';
 import { amount, difference, digits, dragged, goalText, minutes, named, outcome, QUIET_MS, stepped, timeOf, title } from './words.ts';
 import './sound.css';
@@ -16,10 +16,18 @@ export function useRoom(session: Session): Room {
   useEffect(() => { s.below = (file) => (r.open && file.startsWith(`scenes/sound/${s.document.name}/`) ? <Meaning session={s} /> : null); return r.listen(() => redraw(undefined as never)); }, [s, r]);
   return r;
 }
-function useSize(box: RefObject<HTMLElement | null>): { w: number; h: number } {
-  const [size, set] = useState({ w: 0, h: 0 });
-  useLayoutEffect(() => { const e = box.current!, o = new ResizeObserver(() => { if (e.clientWidth) set((old) => (old.w === e.clientWidth && old.h === e.clientHeight ? old : { w: e.clientWidth, h: e.clientHeight })); }); o.observe(e); return () => o.disconnect(); }, []);
+/** The size of a view with its scroll bars, so that a bar that comes or goes does not change it, and how thick a thin bar is. */
+function useSize(box: RefObject<HTMLElement | null>): { w: number; h: number; bar: number } {
+  const [size, set] = useState({ w: 0, h: 0, bar: 0 });
+  useLayoutEffect(() => {
+    const e = box.current!, o = new ResizeObserver(() => { const r = e.getBoundingClientRect(), w = Math.floor(r.width), h = Math.floor(r.height); if (w) { const bar = barOf(e.ownerDocument); set((old) => (old.w === w && old.h === h && old.bar === bar ? old : { w, h, bar })); } });
+    o.observe(e, { box: 'border-box' }); return () => o.disconnect();
+  }, []);
   return size;
+}
+function barOf(page: Document): number {
+  const e = page.createElement('div'); e.style.cssText = 'position:absolute;visibility:hidden;width:60px;height:60px;overflow:scroll;scrollbar-width:thin';
+  page.body.append(e); const bar = 60 - e.clientWidth; e.remove(); return bar;
 }
 
 // -------------------------------------------------------------------- a number
@@ -54,8 +62,8 @@ function mainOf(r: Room, b: NetworkBox): NetworkValue | null {
 const valuesOf = (b: NetworkBox, of: (v: NetworkValue) => number): Record<string, number> => Object.fromEntries(b.values.map((v) => [v.name, of(v)]));
 
 export function Network({ session }: Props): JSX.Element {
-  const r = useRoom(session), s = r.s, box = useRef<HTMLDivElement>(null), { w, h } = useSize(box), net = r.network, v = r.view;
-  const plan = useMemo<Layout | null>(() => (net && w ? layout(net, w, h) : null), [net, w, h]);
+  const r = useRoom(session), s = r.s, box = useRef<HTMLDivElement>(null), { w, h, bar } = useSize(box), net = r.network, v = r.view;
+  const plan = useMemo<Fitted | null>(() => (net && w ? fit(net, w, h, bar) : null), [net, w, h, bar]);
   const streams = useMemo(() => new Map((net?.boxes ?? []).filter((b) => b.column === 'event').map((b) => { const st = r.stage?.stream(b.id), sw = st ? undefined : r.stage?.value?.(b.id); return [b.id, sw ? { d: graphOfSwell(sw, r.stage!.duration), events: null } : st ? { d: graphOfStream(st, r.stage!.duration), events: st.kind === 'contacts' ? st.events() : null } : null]; })), [net, r.stage]);
   const lamps = useRef(new Map<string, HTMLElement>()), meter = useRef<HTMLElement>(null);
   useEffect(() => s.onTick(() => {
@@ -70,7 +78,7 @@ export function Network({ session }: Props): JSX.Element {
     <div class="sound-head"><p class="says" role="status">{r.problem ? <span class="bad">{r.problem}</span> : working && v.says ? <span class="brass">{title(named(r.boxes, v.part!))}: {v.says}</span> : <span class="quiet">{status.text}</span>}</p>
       {v?.began != null && !r.follow && v.part && <button onClick={() => r.setFollow(true)}>Go to the agent</button>}
       {v?.began != null && <label class="inline"><input type="checkbox" class="switch" checked={r.follow} onChange={(e) => r.setFollow(e.currentTarget.checked)} />Follow the agent</label>}</div>
-    <div class="net" ref={box}>
+    <div class="net" ref={box} style={plan ? { overflowX: plan.across ? 'scroll' : 'hidden', overflowY: plan.down ? 'scroll' : 'hidden' } : {}}>
       {!r.track && <Empty name={s.document.title} scene={s.document.name} />}
       {plan && net && <div class="net-area" style={{ width: `${plan.w}px`, height: `${plan.h}px` }}>
         <svg aria-hidden="true" width={plan.w} height={plan.h}>{plan.lines.map((l) => ({ l, on: r.sound !== null && onPath(net, l.from, l.to, r.sound) })).sort((a, b) => Number(a.on) - Number(b.on)).map(({ l, on }) => <path key={`${l.from} ${l.to}`} class={on ? 'on' : ''} d={l.d} />)}</svg>

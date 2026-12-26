@@ -14,6 +14,8 @@ small, .hint, .summary { color: var(--quiet); font-size: 12px; }
 code { font: 11px/1.4 "Cascadia Mono", Consolas, monospace; }
 button, select, input { font: inherit; color: inherit; }
 button, select { background: var(--raised); border: 0; border-radius: 3px; height: 26px; padding: 0 10px; cursor: pointer; }
+/* The open list takes the background of its select. Without one, Windows draws it white under our light text. */
+option, optgroup { background: var(--raised); } option:not(:disabled), optgroup { color: var(--ink); }
 button:hover:not(:disabled), select:hover { background: #464646; }
 button:disabled { color: #777; cursor: default; }
 button[aria-pressed=true], button[aria-pressed=true]:hover:not(:disabled) { background: #cfcfcf; color: #1a1a1a; }

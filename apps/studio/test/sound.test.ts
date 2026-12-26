@@ -1,6 +1,8 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { defineBody, defineMelody, defineMix, defineRoom, defineSoundtrack, defineStrike, networkOf, SPECS, type Plan, type ValueSpec } from '@genesis/sound';
-import { graphOfPart, layout, onPath, since } from '../src/sound/draw.ts';
+import { fit, graphOfPart, layout, onPath, since } from '../src/sound/draw.ts';
 import { placeIn } from '../src/sound/player.ts';
 import { keyOf, nextRender, type Kept } from '../src/sound/room.ts';
 import { difference, dragged, goalText, named, stepped, title } from '../src/sound/words.ts';
@@ -39,6 +41,22 @@ test('boxes stand in five columns and never on each other, also in a small panel
     expect(new Set(l.boxes.map((b) => b.x)).size).toBe(5);
     for (const a of l.boxes) { expect(a.x + l.bw <= l.w && a.y >= 0 && a.y + l.bh <= l.h).toBe(true); for (const b of l.boxes) if (a !== b && a.x === b.x) expect(Math.abs(a.y - b.y)).toBeGreaterThanOrEqual(l.bh); }
   }
+});
+test('the network comes to rest at every size, also at sizes with half pixels', () => {
+  const least = layout(net, 0, 0), bar = 10;
+  for (const scale of [1, 1.25, 1.5, 1.75, 2]) for (let i = -40; i <= 40; i++) for (const [width, height] of [[least.w + i / scale, 900], [1600, least.h + i / scale], [least.w + i / scale, least.h + i / scale], [least.w + i / scale, least.h + bar]]) {
+    const f = fit(net, width, height, bar), free = { w: width - (f.down ? bar : 0), h: height - (f.across ? bar : 0) };
+    // A bar comes only when something is out of reach, and never when all fits.
+    expect([f.across, f.down]).toEqual([Math.floor(free.w) < least.w, Math.floor(free.h) < least.h]);
+    if (!f.across) expect(f.w).toBeLessThanOrEqual(free.w);
+    if (!f.down) expect(f.h).toBeLessThanOrEqual(free.h);
+  }
+});
+test('an open list can be read: every select and every entry has a background of its own', () => {
+  const src = fileURLToPath(new URL('../src/', import.meta.url)), css = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.css')).map((f) => readFileSync(src + f, 'utf8')).join('\n');
+  expect(css).toMatch(/option, optgroup \{ background: var\(--raised\); \}/);
+  const clear = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(([, who, what]) => /\bselect\b/.test(who.replace(/\/\*[^]*?\*\//g, '')) && /background(-color)?:\s*(none|transparent)/.test(what)).map(([, who]) => who.trim());
+  expect(clear).toEqual([]);
 });
 test('a graph changes with every number that it stands for', () => {
   const base = graphOfPart(plate, plate.values);
