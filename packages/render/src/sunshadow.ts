@@ -52,13 +52,13 @@ fn sun_visible(shadow: texture_depth_2d, compare: sampler_comparison, to_map: ma
   let here = sun_far(q.z, k); let spread = abs(k.w); let steep = min(sqrt(max(0.0, 1.0 - c * c)) / c, 5.0);
   // How far away is what stands before the lamp?
   let look = clamp(spread * 6.0 * k.z, 3.0 * texel, 40.0 * texel); var sum = 0.0; var count = 0.0;
-  for (var i = 0; i < 12; i++) {
-    let r = sqrt((f32(i) + 0.5) / 12.0); let o = r * look * vec2f(cos(f32(i) * 2.3999632), sin(f32(i) * 2.3999632));
+  for (var i = 0; i < 20; i++) {
+    let r = sqrt((f32(i) + 0.5) / 20.0); let o = r * look * vec2f(cos(f32(i) * 2.3999632), sin(f32(i) * 2.3999632));
     let z = sun_far(textureLoad(shadow, clamp(vec2i((at + o / (2.0 * k.z)) * size), vec2i(0), vec2i(i32(size) - 1)), 0), k);
     if (z < here - r * look * steep - texel) { sum += z; count += 1.0; }
   }
-  if (count == 0.0) { return 1.0; }
-  let soft = clamp((here - sum / count) * spread, 1.5 * texel, 40.0 * texel); var seen = 0.0;
+  // Something thin, such as a leaf, can slip through this search. Then the widest edge decides, or it would leave bright spots.
+  let soft = clamp(select(look, (here - sum / max(count, 1.0)) * spread, count > 0.0), 1.5 * texel, 40.0 * texel); var seen = 0.0;
   for (var i = 0; i < 20; i++) {
     let r = sqrt((f32(i) + 0.5) / 20.0); let o = r * soft * vec2f(cos(f32(i) * 2.3999632), sin(f32(i) * 2.3999632)); let z = here - r * soft * steep * 0.7 - texel;
     let d = select((k.y - k.x * k.y / z) / (k.y - k.x), (z - k.x) / (k.y - k.x), k.w >= 0.0);
