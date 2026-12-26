@@ -47,6 +47,9 @@ export const PROMPT = `You work in Genesis Studio through the tools of the MCP s
 6. After work_show, call work_wait again. Answer each note with work_answer. If the answer is "paused", wait with work_wait and change nothing. Leave alone what the person holds.
 7. End when the person has decided and no task has come that is newer than yours, or when work_wait has brought nothing new ten times in a row. Waiting uses up the person's allowance.`;
 
+/** A line for the log. Text that is still being typed comes again when it is finished, and a picture is a file already. Together they were five sixths of the log, which then ended in the middle of a long round. */
+export const forLog = (line: string): string => (line.includes('"content_block_delta"') ? '' : line.replace(/[A-Za-z0-9+/=]{2000,}/g, (x) => `(${x.length} letters of a picture)`));
+
 interface Server { readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> }
 interface Program {
   readonly id: ProgramId; readonly name: string;
@@ -243,7 +246,7 @@ export class Launcher {
     const prompt = this.options.prompt ?? PROMPT;
     if (p.acp) void converse(child, cwd, server, prompt, note, follow, (x) => (x === null ? watch.ready() : watch.starting(x)), pick.model).then((stop) => (stop === 'end_turn' ? finish('ended') : finish('failed', `${p.name} stopped early (${plain(stop)}).`)), (e: Error) => fell(e.message));
     else {
-      createInterface({ input: child.stdout! }).on('line', (line) => { note(line); try { const m = JSON.parse(line) as Record<string, unknown>, f = p.failure?.(m); follow(m); if (f !== undefined) said = f || 'no reason given'; } catch { /* not for us */ } });
+      createInterface({ input: child.stdout! }).on('line', (line) => { const kept = forLog(line); if (kept) note(kept); try { const m = JSON.parse(line) as Record<string, unknown>, f = p.failure?.(m); follow(m); if (f !== undefined) said = f || 'no reason given'; } catch { /* not for us */ } });
       child.stdin!.end(prompt);
     }
     const now = this.state(); this.changed(now); return now;

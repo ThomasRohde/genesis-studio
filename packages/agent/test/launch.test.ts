@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { launchCommands } from '../src/launch-commands.ts';
-import { answer, cleanEnv, find, forStarted, Launcher, programs, reasonOf, WINDOW_NAME, type LaunchState } from '../src/launch.ts';
+import { answer, cleanEnv, find, forLog, forStarted, Launcher, programs, reasonOf, WINDOW_NAME, type LaunchState } from '../src/launch.ts';
 import { commands } from '../src/protocol.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'genesis-launch-test-'));
@@ -172,4 +172,11 @@ describe('a run', () => {
     expect([got[4], got[6]].map((m) => m.result.outcome.optionId)).toEqual(['n', 'y']);
     expect(got[5].params.prompt[0].text).toContain('go on with the task');
   });
+});
+
+it('keeps the whole round in the log: no text that is still being typed, and no pictures', () => {
+  expect(forLog('{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"The l"}}}')).toBe('');
+  expect(forLog(`{"type":"user","note":"3 times slower","data":"${'iVBORw0KGgo'.repeat(400)}=="}`)).toBe('{"type":"user","note":"3 times slower","data":"(4402 letters of a picture)"}');
+  const said = '{"type":"assistant","message":{"content":[{"type":"text","text":"The light turns."}]}}';
+  expect(forLog(said)).toBe(said);
 });
