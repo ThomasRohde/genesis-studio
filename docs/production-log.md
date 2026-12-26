@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.1 · Editable productions** on `codex/productions-110`, based on [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`. Implemented the production, transfers and working layout. Next, exercise a packaged transfer, review and add the film clock. Keep each milestone in a reviewable branch. No branch is a release.
+**1.1 · Editable productions** on `codex/productions-110`, based on [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`. Transfer, independent review and verification complete in [#5](https://github.com/ThomasRohde/genesis-studio/pull/5). Next, add one frame clock and a cut across several scenes on a dependent branch. Keep each milestone in a reviewable branch. No branch is a release.
 
 ## Baseline · 26 December 2026
 
@@ -38,6 +38,17 @@ Claude reviewed the initial diff at 39fbc85 once. Verified both reported object 
 
 - Full `pnpm check` passed 1,431 tests in 132 files, with one opt-in live test skipped. Desktop types passed. A clean unpacked Electron build on Windows took 7.1 s to open. Accepted the package, renamed it and saved a third take. Reopened in 3.5 s. Verified the three takes, the nine sound files and the model in the second scene. The start page now restores the Film layout. A test at 790 × 715 showed wrapping in the two-digit scene index. Kept that number on one line.
 - Build follow-up before distribution: staging warned about the missing licence text of the Windows Rolldown binding. Verify that the matching licence is in the delivered notices. The trial build omitted posters and signing.
+
+### 1.1 review and verification
+
+Claude reviewed the initial diff at b42c30f once. Addressed all five findings.
+
+- Show the imported brief and notes, even for films with no code. Treat text in a package as data. Only saving the direction in the window adopts it for creative work.
+- Check every distinct incoming score, including earlier versions, with the isolated code reader and a list of allowed imports. Refuse on findings. A code check cannot replace trust in the author.
+- Check the generator registry and required major versions for the current cut and every selected take before packing. Report missing generators in the working cut.
+- Recover a healthy take even with damaged neighbours. Report omitted versions. Choose individual takes to send, including just the current cut.
+
+Repeated the transfer in a fresh development profile. Adopted a changed brief, saved the current cut alone (14,129 bytes) and with one named take (27,654 bytes). Reopened both and verified 0, 1 and 2 takes across the three films. Refused then accepted a film without code. Regression tests also cover a missing generator version and a damaged take. Final `pnpm check` passed 1,442 tests in 132 files with one opt-in live test skipped. Native and live agent checks above preceded these corrections. No new provider request for this verification.
 
 ## Remaining checks
 

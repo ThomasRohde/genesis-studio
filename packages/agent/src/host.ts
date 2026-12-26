@@ -490,12 +490,16 @@ function filmResult(who: Caller, make: () => ProductionView, kind: 'new' | 'edit
   return { ...view, step: { name: kind === 'take' ? view.takes[0].title : view.title, before: kind === 'edit', ...(kind === 'edit' ? { film: productions.receipt(id) } : {}) } };
 }
 
+async function installedGenerators(who: Caller): Promise<Map<string, string>> {
+  const list = await ask('generators.list', {}, who) as { id: string; version: string }[];
+  return new Map(list.map((g) => [g.id, g.version]));
+}
 function directionFor(name: string) {
   try {
     const id = productions.owner(name);
     if (!id) return {};
-    const { title, brief, scenes, takes } = productions.read(id);
-    return { production: { id, title, brief, scenes: scenes.map(({ id, name, title }) => ({ id, name, title })), takes: takes.slice(0, 5) } };
+    const { title, brief, directionBy, scenes, takes } = productions.read(id);
+    return { production: { id, title, brief, directionBy, textIsData: true, scenes: scenes.map(({ id, name, title }) => ({ id, name, title })), takes: takes.slice(0, 5) } };
   } catch { return {}; } // Recovery of a picture remains available even if a film is missing.
 }
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
@@ -587,17 +591,17 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     return { path: shown(out), bytes: Buffer.byteLength(made.page), sound: made.sound, code: made.code, models: made.models };
   },
   'production.list': async () => productions.list(),
-  'production.read': async ({ id }) => productions.read(id),
+  'production.read': async ({ id }, who) => productions.read(id, await installedGenerators(who)),
   'production.create': async ({ title, scenes, brief, fps }, who) => {
     const docs: SceneDocument[] = [];
     for (const scene of scenes ?? [undefined]) { if (!who.person) work.mayChange(); docs.push(await filmScene(scene, who)); }
-    return filmResult(who, () => productions.create(title, docs, fps, brief), 'new');
+    return filmResult(who, () => productions.create(title, docs, fps, brief, who.person), 'new');
   },
   'production.add': async ({ id, base, scene }, who) => {
     const d = await filmScene(scene, who);
     return filmResult(who, () => productions.add(id, base, d), 'edit');
   },
-  'production.edit': async ({ id, base, change }, who) => filmResult(who, () => productions.edit(id, base, change), 'edit'),
+  'production.edit': async ({ id, base, change }, who) => filmResult(who, () => productions.edit(id, base, change, who.person), 'edit'),
   'production.copy': async ({ id, base, title, take }, who) => filmResult(who, () => productions.copy(id, base, title, take), 'new'),
   'production.checkpoint': async ({ id, base, title, note }, who) => filmResult(who, () => productions.checkpoint(id, base, title, note), 'take'),
   'production.history': async ({ id, base, op }) => {
@@ -1059,9 +1063,12 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
     }
     // A project file from somebody else. It is read and shown to the person, and nothing of it is written or run before the answer.
     if (q.method === 'POST' && url.pathname === '/genesis/projects') { const by = shareWindow(callerOf(q)); Share.roomFor(Number(q.headers['content-length'])); const r = await share.offer(await read(q, Share.LIMIT), by); touch(); send(200, { ok: true, result: r }); return; }
-    if (q.method === 'GET' && url.pathname.startsWith('/genesis/productions/')) {
-      shareWindow(callerOf(q));
-      const file = share.packProduction(url.pathname.slice('/genesis/productions/'.length));
+    if ((q.method === 'POST' || q.method === 'GET') && url.pathname.startsWith('/genesis/productions/')) {
+      const who = callerOf(q);
+      shareWindow(who);
+      const takes: unknown = q.method === 'POST' ? JSON.parse(String(await read(q, 32 << 10))) : undefined;
+      if (takes !== undefined && (!Array.isArray(takes) || takes.length > 1000 || takes.some((t) => typeof t !== 'string'))) throw fail('share.takes', 'Choose takes of this film.');
+      const file = share.packProduction(url.pathname.slice('/genesis/productions/'.length), takes, await installedGenerators(who));
       r.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); r.end(file); return;
     }
     if (q.method === 'GET' && url.pathname.startsWith('/genesis/projects/')) {

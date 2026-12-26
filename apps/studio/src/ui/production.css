@@ -21,3 +21,7 @@
 .film-question { width:min(390px,80vw); }
 .film-question label { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; margin:0 0 16px; }
 .film-question input,.film-question textarea { min-width:0; width:100%; padding:8px; border:1px solid var(--track); border-radius:3px; background:var(--surround); color:var(--ink); font:inherit; resize:vertical; }
+.film-selection { width:min(430px,80vw); }
+.film-choices { max-height:42vh; overflow-y:auto; margin:12px 0; }
+.film-choices label { display:flex; gap:9px; align-items:center; overflow-wrap:anywhere; padding:6px; }
+.film-choices input { flex:none; }

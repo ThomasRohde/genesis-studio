@@ -16,6 +16,7 @@ export const trouble = (e: unknown): string => toDiagnostics(e).map((d) => [d.me
 export class Direction {
   readonly s: Session;
   films: ProductionInfo[] = [];
+  omitted?: { id: string; titles: string[] };
   film: ProductionView | null = null;
   busy = '';
   error = '';
@@ -69,6 +70,7 @@ export class Direction {
     return this.run('Saving the film…', async () => {
       const data = await s.call<ProductionView>(method, { ...(!whole && film ? { id: film.id, base: film.base } : {}), ...params });
       this.film = data;
+      if (data.skipped?.length) this.omitted = { id: data.id, titles: data.skipped };
       if (reveal) {
         const name = data.scenes[reveal === 'first' ? 0 : data.scenes.length - 1].name;
         if (useOpen && s.document === before) await this.openScene(name);

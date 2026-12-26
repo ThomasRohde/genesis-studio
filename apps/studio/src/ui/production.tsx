@@ -40,17 +40,20 @@ export function Production({ session }: { session: Session }): JSX.Element {
 function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose }): JSX.Element {
   const { s, busy } = d, pending = d.pending, blocked = pending || !!busy || !!f.problems.length;
   const history = workOf(s).view?.past.filter((p) => f.scenes.some((c) => c.name === p.scene)) ?? [];
-  const save = (): void => void d.run('Packing the film…', () => bringing(s).giveFilm(f.id, f.title, f.scenes.length, f.takes.length));
+  const [packing, pack] = useState(false);
   return <>
     <section>
       <h2>{f.title}</h2><small>{f.fps} fps · {f.scenes.length} {f.scenes.length === 1 ? 'scene' : 'scenes'}</small>
+      {f.brief && f.directionBy !== 'person' && <small>{f.directionBy === 'agent' ? 'Agent suggestion' : 'Imported direction'} · Review before using with an agent</small>}
       {f.brief && <p class="direction">{f.brief}</p>}
       <div class="reel-actions">
-        <button disabled={!!busy} onClick={() => ask({ kind: 'brief' })}>{f.brief ? 'Edit direction' : 'Set direction'}</button>
+        <button disabled={!!busy} onClick={() => ask({ kind: 'brief' })}>{!f.brief ? 'Set direction' : f.directionBy === 'person' ? 'Edit direction' : 'Review direction'}</button>
         <button disabled={!!busy} onClick={() => ask({ kind: 'title' })}>Rename</button>
       </div>
       <div class="reel-actions">{(['undo', 'redo'] as const).map((op) => <button key={op} title={f[op]} disabled={!!busy || !f[op]} onClick={() => void d.modify('production.history', { op })}>{op === 'undo' ? 'Undo film edit' : 'Redo'}</button>)}</div>
     </section>
+    {d.omitted?.id === f.id && <p role="status" class="film-dirty">Left unreadable takes out of this copy · {d.omitted.titles.join(', ')}
+      <button onClick={() => { d.omitted = undefined; s.changed(); }}>Dismiss</button></p>}
     {f.problems.map((p, i) => <p role="alert" key={i} class="error">{p}</p>)}
     {pending && <section class="film-dirty"><p>This scene has unsaved edits.</p><button class="main" disabled={!!busy} onClick={() => void d.saveScene()}>Save scene</button></section>}
     <section><div class="reel-actions"><h3>Scenes</h3><button disabled={!!busy || pending} onClick={() => ask({ kind: 'add' })}>Add scene</button></div>
@@ -66,7 +69,8 @@ function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose })
         {t.note && <p>{t.note}</p>}<button disabled={!!busy || pending} onClick={() => ask({ kind: 'copy', take: t })}>Open as a copy</button></div>)}
     </section>
     <section><div class="reel-actions"><button disabled={blocked} onClick={() => ask({ kind: 'copy' })}>Duplicate</button>
-      <button disabled={blocked} onClick={save}>Save film as a file</button></div>
+      <button disabled={blocked} onClick={() => pack(true)}>Save film as a file</button></div>
+      {packing && <Selection d={d} f={f} close={() => pack(false)} />}
       <details><summary>Files and dependencies</summary>
         {f.scenes.map((c) => <div key={c.id}><b>{c.title}</b><small>Scene · {c.name}</small>
           {c.score.map((n) => <small key={n}>Sound · {n}</small>)}
@@ -80,6 +84,27 @@ function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose })
       <details><summary>Agent decisions · {history.length}</summary>{[...history].reverse().map((p) => <p key={p.at}>{p.words ?? 'Scene changes'}<small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} · {f.scenes.find((c) => c.name === p.scene)?.title}</small></p>)}</details>
     </section>
   </>;
+}
+
+function Selection({ d, f, close }: { d: Direction; f: ProductionView; close: () => void }): JSX.Element {
+  const [base] = useState(f.base), all = f.takes.map((t) => t.id);
+  const [selected, set] = useState(all), stale = f.base !== base || d.pending;
+  const save = async (): Promise<void> => {
+    if (stale) return;
+    if (await d.run('Packing the film…', () => bringing(d.s).giveFilm(f.id, f.title, f.scenes.length, selected))) close();
+  };
+  return <Dialog title="What goes with the film?" onClose={close}><div class="film-selection">
+    <p>The current cut always goes along. Leave out any takes you want to keep here.</p>
+    {all.length > 0 && <><div class="reel-actions">
+      <button onClick={() => set(all)}>All takes</button><button onClick={() => set([])}>Current cut only</button>
+    </div><div class="film-choices">{f.takes.map((t) => <label key={t.id}>
+      <input type="checkbox" checked={selected.includes(t.id)} onChange={(e) => set(e.currentTarget.checked ? [...selected, t.id] : selected.filter((id) => id !== t.id))} />
+      {t.title}</label>)}</div></>}
+    {stale && <p class="error">The film changed. Check the latest version first.</p>}
+    {d.error && <p role="alert" class="error">{d.error}</p>}
+    <p class="actions"><button class="main" disabled={!!d.busy || stale} onClick={() => void save()}>{d.busy || 'Review contents'}</button>
+      <button onClick={close}>Cancel</button></p>
+  </div></Dialog>;
 }
 
 function Question({ d, choice: { kind, take }, close }: { d: Direction; choice: Ask; close: () => void }): JSX.Element {
@@ -104,6 +129,7 @@ function Question({ d, choice: { kind, take }, close }: { d: Direction; choice: 
     {(kind === 'start' || kind === 'add') && <label>Copy a scene<select aria-label="Copy a scene" value={source} onChange={(e) => setSource(e.currentTarget.value)}>
       <option value="">Open picture · {s.document.title}</option>{listScenes().filter((x) => !ownerOf(x.name)).map((c) => <option key={c.name} value={c.name}>{c.title}</option>)}
     </select><small>The copy has its own picture and procedural sound.</small></label>}
+    {kind === 'brief' && film?.directionBy !== 'person' && <p>Save only the direction you want the agent to follow on future tasks.</p>}
     {(kind === 'brief' || kind === 'start' || kind === 'take') && <label>{kind === 'take' ? 'What to preserve' : 'Direction'}<textarea rows={5} value={note} autofocus={kind === 'brief'} maxLength={8000} onInput={(e) => setNote(e.currentTarget.value)} /></label>}
     {stale && !busy && <p role="alert" class="error">This film changed while the question was open. Close it and check the new version first.</p>}
     {d.error && <p role="alert" class="error">{d.error}</p>}

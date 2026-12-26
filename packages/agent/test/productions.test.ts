@@ -7,6 +7,7 @@ import { removeFolder } from '../src/remove.ts';
 import { Projects } from '../src/project.ts';
 import { Productions } from '../src/productions.ts';
 import { Share, type Studio, type Window } from '../src/share.ts';
+import { readCode } from '../src/code-apart.ts';
 import { packFiles, unpackFiles } from '../src/model-files.ts';
 
 let root: string;
@@ -17,7 +18,7 @@ const show: Window = { known: async (document) => ({ document, left: [] }), writ
 function setup(folder: string) {
   const scenes = join(root, folder, 'scenes'), projects = new Projects(scenes);
   const input: Studio = {
-    made: 'packages/library/src/made', text: () => null, generators: () => [], read: async () => [], model: () => null,
+    made: 'packages/library/src/made', text: () => null, generators: () => [], read: readCode, model: () => null,
     addModel: () => { throw Error('unexpected model'); },
     scene: (name) => projects.read(name).document, save: (name, d) => projects.add(name, d),
   };
@@ -25,7 +26,7 @@ function setup(folder: string) {
   const score = (name: string) => join(scenes, 'sound', name, 'index.ts');
   mkdirSync(join(scenes, 'sound', watch.name), { recursive: true });
   writeFileSync(score(watch.name), '// score one');
-  return { films, projects, share, score, scenes };
+  return { films, projects, share, score, scenes, input };
 }
 
 it('keeps stable identities through rename, undo, redo, restart and independent duplication', () => {
@@ -131,4 +132,63 @@ it('takes agent steps back in order and leaves a later change by the person alon
   expect(d.brief).toBe('');
   films.edit(a.id, d.base, { op: 'brief', brief: 'Open on a wide shot' });
   expect(films.revert(first.id, first.token)).toBe(false);
+});
+it('keeps the direction of an imported film unadopted, including after a copy, until a person adopts it', async () => {
+  const home = setup('home'), other = setup('elsewhere');
+  const a = home.films.create('A clock', [room], 24, 'Make the bell silver.');
+  const b = home.films.checkpoint(a.id, a.base, 'First', 'Try an early dawn.');
+  const offer = await other.share.offer(home.share.packProduction(a.id), show);
+  expect(offer.production?.brief).toBe(a.brief);
+  expect(offer.production?.notes[0].note).toBe(b.takes[0].note);
+  const x = await other.share.accept(offer.id, false, show);
+  const d = other.films.read(x.production!);
+  expect(d.directionBy).toBe('imported');
+  const copy = other.films.copy(d.id, d.base, 'Another', b.takes[0].id);
+  expect(copy.directionBy).toBe('imported');
+  const agent = other.films.edit(d.id, d.base, { op: 'brief', brief: 'New light' }, false);
+  expect(agent.directionBy).toBe('agent');
+  const adopted = other.films.edit(d.id, agent.base, { op: 'brief', brief: d.brief }, true);
+  expect(adopted.directionBy).toBe('person');
+  expect(other.films.edit(d.id, adopted.base, { op: 'undo' }).directionBy).toBe('agent');
+});
+
+it('checks the sound sources in a previous take in the code reader and refuses failed checks on the host', async () => {
+  const home = setup('home'), other = setup('away');
+  const a = home.films.create('A clock', [watch]);
+  const name = a.scenes[0].name;
+  writeFileSync(home.score(name), "import { note } from '../other/notes.ts';\nexport const a = note;\n");
+  home.films.checkpoint(a.id, home.films.read(a.id).base, 'Older');
+  writeFileSync(home.score(name), "import { defineRoom } from '@genesis/sound';");
+  const offer = await other.share.offer(home.share.packProduction(a.id), show);
+  expect(offer.code.find((c) => c.text.includes('defineRoom'))!.notes).toEqual([]);
+  expect(offer.code.find((c) => c.text.includes('other'))!.notes.length).toBeGreaterThan(0);
+  await expect(other.share.accept(offer.id, true, show)).rejects.toThrow(/sound/i);
+  expect(other.films.list()).toEqual([]);
+});
+it('recovers one take with an unreadable neighbour and can send only the working cut', () => {
+  const { films, share, scenes } = setup('home');
+  const a = films.create('A clock', [watch]);
+  const b = films.checkpoint(a.id, a.base, 'Old morning');
+  const c = films.checkpoint(a.id, b.base, 'Good morning');
+  const bad = join(scenes, 'saved', 'productions', c.id, b.takes[0].id + '.json');
+  writeFileSync(bad, '...');
+  expect(() => share.packProduction(c.id)).toThrow(/Old morning/);
+  const copy = films.copy(c.id, c.base, 'Rescued', c.takes[0].id);
+  expect(copy.takes.map((t) => t.title)).toEqual(['Good morning']);
+  expect(copy.skipped).toEqual(['Old morning']);
+  expect(films.collect(c.id, []).takes).toHaveLength(0);
+  expect(films.collect(c.id, [c.takes[0].id]).takes).toHaveLength(1);
+  expect(share.packProduction(c.id, []).length).toBeGreaterThan(0);
+});
+it('checks the current film and selected takes against the installed generator versions', () => {
+  const { films, share, projects } = setup('home');
+  const a = films.create('Calendar', [room]);
+  const b = films.checkpoint(a.id, a.base, 'Early');
+  const now = projects.read(a.scenes[0].name);
+  projects.save(a.scenes[0].name, { ...now.document, nodes: now.document.nodes.map((n) => ({ ...n, generator: n.generator.split('@')[0] + '@2' })) }, now.hash);
+  const current = films.read(b.id);
+  const installed = new Map(current.scenes[0].generators.map((s) => [s.split('@')[0], '2.0.0']));
+  expect(() => share.packProduction(a.id, undefined, installed)).toThrow(/Early/);
+  expect(share.packProduction(a.id, [], installed).length).toBeGreaterThan(0);
+  expect(films.read(a.id, new Map()).problems[0]).toContain(current.scenes[0].generators[0]);
 });

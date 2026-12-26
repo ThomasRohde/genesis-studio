@@ -7,7 +7,7 @@ import { removeFolder } from './remove.ts';
 import { type Projects } from './project.ts';
 import { Share, type Studio } from './share.ts';
 import {
-  archive, usedModels, filmError as fail, filmId, ledger, locator, ownerOf, still, type Archive, type FilmChange, type FilmCut, type FrozenScene, type Ledger,
+  archive, neededGenerators, usedModels, filmError as fail, filmId, ledger, locator, ownerOf, still, type Archive, type FilmChange, type FilmCut, type FrozenScene, type Ledger,
   type ProductionInfo, type ProductionView, type SceneCard, type SceneLink, type Snapshot, type TakeInfo,
 } from './production.ts';
 
@@ -125,7 +125,12 @@ export class Productions {
     const base = fold([b, scenes.map((s) => [s.picture, s.sound])]);
     return { id, base, ...current, scenes, takes, problems, undo: b.past.at(-1)?.why, redo: b.future.at(-1)?.why };
   }
-  read(id: string): ProductionView { return this.view(this.book(id)); }
+  read(id: string, installed?: ReadonlyMap<string, string>): ProductionView {
+    const view = this.view(this.book(id));
+    if (installed) for (const scene of view.scenes) for (const ref of neededGenerators(scene.generators, installed))
+      view.problems.push(`${scene.title} needs ${ref}. Restore that generator in the Library.`);
+    return view;
+  }
   private checked(id: string, base: string): Ledger {
     const b = this.book(id);
     if (this.view(b).base !== base) throw fail('conflict', 'This film changed since you opened it.', 'Refresh the film and check your edit.');
@@ -139,8 +144,7 @@ export class Productions {
   private readTake(b: Ledger, take: string): Snapshot {
     const info = b.takes.find((x) => x.id === take);
     if (!info) throw fail('take', 'Choose a take of this film.');
-    const saved = fileText(this.path(b.id, info.id + '.json'));
-    try { return still.parse(JSON.parse(saved)); }
+    try { return still.parse(JSON.parse(fileText(this.path(b.id, info.id + '.json')))); }
     catch { throw fail('take', `The copy named ${info.title} could not be read. Restore it from a package.`); }
   }
   /** Every source is new. Roll back only our own newly allocated files if the last publish fails. */
@@ -167,9 +171,9 @@ export class Productions {
       throw e;
     }
   }
-  create(title: string, documents: SceneDocument[], fps?: number, brief = ''): ProductionView {
+  create(title: string, documents: SceneDocument[], fps?: number, brief = '', person = true): ProductionView {
     const fresh = documents.map((d) => this.fresh(d));
-    const cut = { title, fps: fps ?? documents[0]?.fps ?? 24, brief, scenes: fresh.map((s) => s.link) };
+    const cut: FilmCut = { title, directionBy: person ? 'person' : 'agent', fps: fps ?? documents[0]?.fps ?? 24, brief, scenes: fresh.map((s) => s.link) };
     return this.install({ format: 1, current: { cut, sources: fresh.map((s) => s.source) }, takes: [] });
   }
   install(data: Archive): ProductionView {
@@ -183,15 +187,23 @@ export class Productions {
     } catch (e) { removeFolder(dir); throw e; }
     return this.view(book);
   }
-  private frozen(b: Ledger, take?: string): Archive {
-    const current = take ? this.readTake(b, take) : this.snapshot(b);
-    return { format: 1, current, takes: b.takes.map((info) => ({ info, state: this.readTake(b, info.id) })) };
+  collect(id: string, selected?: readonly string[]): Archive {
+    const b = this.book(id), current = this.snapshot(b);
+    const include = selected ? new Set(selected) : undefined;
+    const takes = b.takes.filter((info) => !include || include.has(info.id));
+    if (include && takes.length !== include.size) throw fail('take', 'Refresh the film and choose the takes again.');
+    return { format: 1, current, takes: takes.map((info) => ({ info, state: this.readTake(b, info.id) })) };
   }
-  collect(id: string): Archive { return this.frozen(this.book(id)); }
   copy(id: string, base: string, title: string, take?: string): ProductionView {
-    const pack = this.frozen(this.checked(id, base), take);
-    pack.current.cut.title = title;
-    return this.install(pack);
+    const b = this.checked(id, base), current = take ? this.readTake(b, take) : this.snapshot(b);
+    const skipped: string[] = [], takes: Archive['takes'] = [];
+    for (const info of b.takes) {
+      try { takes.push({ info, state: this.readTake(b, info.id) }); }
+      catch { skipped.push(info.title); }
+    }
+    current.cut.title = title;
+    const view = this.install({ format: 1, current, takes });
+    return skipped.length ? { ...view, skipped } : view;
   }
   checkpoint(id: string, base: string, title: string, note = ''): ProductionView {
     const b = this.checked(id, base), state = this.snapshot(b), info: TakeInfo = { id: idFor('t'), at: Date.now(), title, note };
@@ -224,10 +236,10 @@ export class Productions {
     this.edit(id, this.view(b).base, { op: 'undo' });
     return true;
   }
-  edit(id: string, base: string, change: FilmChange): ProductionView {
+  edit(id: string, base: string, change: FilmChange, person = true): ProductionView {
     const b = this.checked(id, base);
     if (change.op === 'title') return this.changed(b, { ...b.current, title: change.title }, 'Rename the film');
-    if (change.op === 'brief') return this.changed(b, { ...b.current, brief: change.brief }, 'Change the direction');
+    if (change.op === 'brief') return this.changed(b, { ...b.current, brief: change.brief, directionBy: person ? 'person' : 'agent' }, 'Change the direction');
     const undo = change.op === 'undo', from = undo ? b.past : b.future, to = undo ? b.future : b.past;
     const turn = from.pop();
     if (!turn) throw fail('empty', `There is nothing to ${change.op}.`);

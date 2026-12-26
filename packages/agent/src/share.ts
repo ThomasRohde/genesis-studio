@@ -1,5 +1,5 @@
 import { DEVICE, HIDDEN, isShallow, scene } from './scene-data.ts';
-import { archive, usedModels, type Archive, type FrozenScene } from './production.ts';
+import { archive, neededGenerators, usedModels, type Archive, type FrozenScene, type TakeInfo } from './production.ts';
 import type { Productions } from './productions.ts';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
@@ -23,10 +23,10 @@ export interface Code {
   /** Why the studio will not run it: what in it leads out of a picture. */
   readonly notes: readonly string[];
 }
-interface Package { readonly film?: Archive; readonly size: number; readonly document: SceneDocument; readonly models: readonly { readonly id: string; readonly bytes: Uint8Array<ArrayBuffer> }[]; readonly code: readonly Code[] }
+interface Package { readonly film?: Archive; readonly scores?: readonly Code[]; readonly size: number; readonly document: SceneDocument; readonly models: readonly { readonly id: string; readonly bytes: Uint8Array<ArrayBuffer> }[]; readonly code: readonly Code[] }
 /** What is left of a scene in this studio, and the parts that it cannot make. Null when nothing can be shown. */
 export interface Known { readonly document: SceneDocument | null; readonly left: readonly string[] }
-export interface Offer { readonly production?: { scenes: number; takes: number; scores: number }; readonly id: string; readonly title: string; readonly models: number; readonly code: readonly Code[]; readonly without: readonly string[]; readonly opens: boolean }
+export interface Offer { readonly production?: { scenes: number; takes: number; scores: number; brief: string; notes: TakeInfo[] }; readonly id: string; readonly title: string; readonly models: number; readonly code: readonly Code[]; readonly without: readonly string[]; readonly opens: boolean }
 export interface Taken { readonly production?: string; readonly name: string; readonly title: string; readonly left: readonly string[] }
 export interface Studio {
   /** Folder of the generators that people and agents made. */
@@ -53,12 +53,13 @@ const importsOf = (path: string, text: string): string[] => [...text.matchAll(/\
 
 function allSources(film: Archive): FrozenScene[] { return [film.current, ...film.takes.map((t) => t.state)].flatMap((s) => s.sources); }
 /** The person reviews each distinct file, including the code in earlier takes. */
-function scoresOf(film: Archive): Code[] {
-  const unique = new Map<string, Code>();
+function scoresOf(film: Archive): CodeFile[] {
+  const unique = new Map<string, CodeFile>();
   for (const { id, score } of allSources(film)) for (const { file, text } of score) {
     if (Buffer.byteLength(text) > MOST.text) throw damaged('a file of sound code is too large');
-    const digest = createHash('sha256').update(text).digest('hex');
-    unique.set(digest, { path: `Sound/${id}/${digest.slice(0, 8)}/${file}`, text, generators: [], notes: [] });
+    const siblings = score.map((x) => x.file).sort();
+    const digest = createHash('sha256').update(JSON.stringify([file, siblings, text])).digest('hex');
+    unique.set(digest, { path: `Sound/${id}/${digest.slice(0, 8)}/${file}`, text, score: siblings });
   }
   return [...unique.values()];
 }
@@ -80,10 +81,17 @@ export class Share {
     return packFiles([{ name: SCENE, bytes: utf8.encode(JSON.stringify(document)) }, ...[...models].map(([id, bytes]) => ({ name: `models/${id}.model`, bytes })), ...[...code].map(([path, t]) => ({ name: `code/${posix.basename(path)}`, bytes: utf8.encode(t) }))]);
   }
   /** Send all named takes. Render caches and private agent conversations never travel. */
-  packProduction(id: string): Uint8Array<ArrayBuffer> {
+  packProduction(id: string, selected?: readonly string[], installed?: ReadonlyMap<string, string>): Uint8Array<ArrayBuffer> {
     if (!this.films) throw damaged('the studio cannot read a production');
-    const data = this.films.collect(id), utf8 = new TextEncoder(), text = utf8.encode(JSON.stringify(data));
+    const data = this.films.collect(id, selected), utf8 = new TextEncoder(), text = utf8.encode(JSON.stringify(data));
     if (text.length > 64 << 20) throw fail('share.size', 'The film with its takes is larger than 64 MB.', 'Save a shorter selection of takes.');
+    if (installed) for (const { title, sources } of [{ title: 'The current cut', sources: data.current.sources },
+      ...data.takes.map(({ info, state }) => ({ title: info.title, sources: state.sources }))]) {
+      for (const { document } of sources) {
+        const needed = neededGenerators(document.nodes.map((n) => n.generator), installed);
+        if (needed.length) throw fail('share.generator', `${title} needs ${needed[0]} in ${document.title}.`, 'Restore that generator in the Library or leave the take out of this file.');
+      }
+    }
     const code = new Map<string, string>(), models = new Map<string, Uint8Array>();
     for (const { document } of allSources(data)) {
       const parts = this.partsOf(document);
@@ -122,9 +130,9 @@ export class Share {
     this.waiting.delete(id); this.waiting.set(id, { given, until: this.now() + WAITS_MS, busy: false });
     while (this.waiting.size > 1 && (this.waiting.size > MOST.waiting || [...this.waiting.values()].reduce((n, w) => n + w.given.size, 0) > MOST.memory)) this.waiting.delete([...this.waiting].find(([, w]) => !w.busy)?.[0] ?? this.waiting.keys().next().value!);
     if (given.film) {
-      const scores = scoresOf(given.film), code = [...given.code, ...scores];
+      const scores = given.scores ?? [], code = [...given.code, ...scores];
       return { id, title: given.film.current.cut.title, models: given.models.length, code, without: [], opens: code.length === 0,
-        production: { scenes: given.film.current.sources.length, takes: given.film.takes.length, scores: scores.length } };
+        production: { scenes: given.film.current.sources.length, takes: given.film.takes.length, scores: scores.length, brief: given.film.current.cut.brief, notes: given.film.takes.map((t) => t.info) } };
     }
     return { id, title: given.document.title, models: given.models.length, code: given.code, without: known.left, opens: known.document !== null };
   }
@@ -138,7 +146,8 @@ export class Share {
     w.busy = true;
     const { document, models, code: files, film } = w.given, written: { path: string; hash: string }[] = [], undo: (() => void)[] = [];
     try {
-      if (film && !code && (files.length || scoresOf(film).length)) throw fail('share.code', 'Review the code before opening this film.');
+      if (film && !code && (files.length || w.given.scores?.length)) throw fail('share.code', 'Review the code before opening this film.');
+      if (w.given.scores?.some((s) => s.notes.length > 0)) throw fail('share.sound', 'The studio cannot accept this sound code.', 'Read the warnings and ask for a corrected film.');
       if (code) {
         const never = files.find((f) => f.notes.length > 0);
         if (never) throw fail('share.outside', `the studio does not run ${posix.basename(never.path)}, because it leads out of a picture: ${never.notes[0]}`, 'open the project without its code');
@@ -200,7 +209,8 @@ export class Share {
       const result = archive.safeParse(json);
       if (!result.success || !this.films) throw damaged('the production format is newer than this studio or one of its scenes or takes is incomplete');
       film = result.data;
-      scoresOf(film);
+      // The sender cannot assert that any direction came from the receiving person.
+      for (const { cut } of [film.current, ...film.takes.map((t) => t.state)]) cut.directionBy = 'imported';
     }
     const firstScene = film?.current.sources[0].document ?? json;
     if (!isShallow(firstScene)) throw damaged('its scene is nested too deeply');
@@ -228,7 +238,10 @@ export class Share {
       const used = new Set(allSources(film).flatMap((s) => usedModels(s.document)));
       if (used.size !== models.length || models.some((m) => !used.has(m.id))) throw damaged('the models do not match the scenes');
     }
-    return { size: bytes.length, document: parsed.data as unknown as SceneDocument, models, code, ...(film ? { film } : {}) };
+    const scores = film ? scoresOf(film) : [], checked = scores.length ? await this.studio.read(scores) : [];
+    if (checked.length !== scores.length) throw damaged('the sound code could not be checked');
+    const sound = scores.map((s, i): Code => ({ path: s.path, text: s.text, generators: [], notes: checked[i].notes.map((n) => n.message) }));
+    return { size: bytes.length, document: parsed.data as unknown as SceneDocument, models, code, ...(film ? { film, scores: sound } : {}) };
   }
 }
 

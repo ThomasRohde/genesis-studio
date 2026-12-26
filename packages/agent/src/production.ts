@@ -16,7 +16,7 @@ export const filmError = (reason: string, message: string, hint?: string): Genes
 const unique = (items: { id: string }[]): boolean => new Set(items.map((x) => x.id)).size === items.length;
 const link = z.strictObject({ id: sceneId, origin: z.string().max(200).regex(/^[a-z0-9-]+$/), scored: z.boolean() });
 export const filmCut = z.strictObject({
-  title: titleOf, brief: noteOf, fps: z.number().int().min(1).max(120),
+  title: titleOf, brief: noteOf, directionBy: z.enum(['person', 'agent', 'imported']).default('imported'), fps: z.number().int().min(1).max(120),
   scenes: z.array(link).min(1).max(128).refine(unique),
 });
 export type FilmCut = z.infer<typeof filmCut>;
@@ -63,8 +63,15 @@ export interface SceneCard extends SceneLink {
 export interface ProductionInfo { id: string; title: string; at: number; count: number; takes: number; problem?: string }
 export interface ProductionView extends Omit<FilmCut, 'scenes'> {
   id: string; base: string; scenes: SceneCard[]; takes: TakeInfo[]; problems: string[];
-  undo?: string; redo?: string;
+  undo?: string; redo?: string; skipped?: string[];
 }
 export function usedModels(d: SceneDocument): string[] {
   return [...new Set(d.nodes.flatMap((n) => Object.values(n.params ?? {}).filter((v): v is string => typeof v === 'string' && MODEL_ID.test(v))))].sort();
+}
+/** Registry references are either id or id@major, exactly as in the scene SDK. */
+export function neededGenerators(references: readonly string[], installed: ReadonlyMap<string, string>): string[] {
+  return references.filter((ref) => {
+    const [id, major] = ref.split('@'), version = installed.get(id);
+    return !version || (major !== undefined && version.split('.')[0] !== major);
+  });
 }

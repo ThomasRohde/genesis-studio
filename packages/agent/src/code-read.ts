@@ -24,13 +24,23 @@ interface Node { readonly type: string; readonly start: number; readonly [key: s
  * Saved code runs in the studio's own page, so an agent's code may not name what leads out of it. This stops what is written
  * by mistake or on a bad idea. It is no wall against somebody who hides a name on purpose. A name that the file itself declares is its own.
  */
-export function outside(path: string, text: string): Diagnostic[] {
+export function outside(path: string, text: string, score?: readonly string[]): Diagnostic[] {
   const found: { name: string; at: number }[] = [], own = new Set<string>();
   const names = (x: unknown): void => { const n = x as Node | null; if (!n || typeof n !== 'object') return; if (n.type === 'Identifier') own.add(n['name'] as string); else if (n.type === 'ObjectPattern') for (const p of n['properties'] as Node[]) names(p['value'] ?? p['argument']); else if (n.type === 'ArrayPattern') for (const e of n['elements'] as unknown[]) names(e); else if (n.type === 'AssignmentPattern') names(n['left']); else if (n.type === 'RestElement') names(n['argument']); };
   const walk = (x: unknown, parent: Node | null, key: string): void => {
     if (Array.isArray(x)) { for (const y of x) walk(y, parent, key); return; }
     if (typeof x !== 'object' || x === null || typeof (x as Node).type !== 'string') return;
     const n = x as Node;
+    if (score) {
+      // Only a sibling in this exact score or a Studio sound dependency may be loaded.
+      if (['ImportDeclaration', 'ExportAllDeclaration', 'ExportNamedDeclaration'].includes(n.type) && n['source']) {
+        const from = (n['source'] as { value?: string }).value;
+        if (!from || (from !== '@genesis/sound' && from !== '@genesis/sdk' && !score.some((f) => from === './' + f))) {
+          found.push({ name: 'outside import', at: n.start });
+        }
+      }
+      if (n.type === 'TSImportEqualsDeclaration' || n.type === 'MetaProperty') found.push({ name: 'external module access', at: n.start });
+    }
     // Types never run.
     if (n.type.startsWith('TS') && !['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression', 'TSEnumDeclaration', 'TSEnumBody', 'TSEnumMember'].includes(n.type)) return;
     if (n.type === 'VariableDeclarator') names(n['id']);
@@ -45,13 +55,15 @@ export function outside(path: string, text: string): Diagnostic[] {
   };
   // The type checker says it better when the text is no TypeScript.
   let tree: unknown;
-  try { tree = parseAst(text, { lang: 'ts' }); } catch { return []; }
+  try { tree = parseAst(text, { lang: 'ts' }); } catch {
+    return score ? [{ severity: 'error', code: 'sound.syntax', message: 'The sound code cannot be read.', path: `${path}:1:1` }] : [];
+  }
   walk(tree, null, '');
   const starts = [0];
   for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
   let line = 0;
   return found.filter((f) => !own.has(f.name)).sort((a, b) => a.at - b.at).slice(0, MOST_FOUND).map(({ name, at }) => {
     while (line + 1 < starts.length && starts[line + 1] <= at) line++;
-    return { severity: 'error', code: 'source.outside-name', message: `"${name}" has no place in the code of a picture`, path: `${path}:${line + 1}:${at - starts[line] + 1}`, hint: ['Date', 'performance', 'setTimeout', 'setInterval', 'requestAnimationFrame'].includes(name) ? 'motion is a function of the time t that sample gets' : name === 'crypto' ? 'use context.random' : 'a generator makes everything from its parameters' };
+    return { severity: 'error', code: 'source.outside-name', message: score ? `Check “${name}” in this sound file` : `"${name}" has no place in the code of a picture`, path: `${path}:${line + 1}:${at - starts[line] + 1}`, hint: ['Date', 'performance', 'setTimeout', 'setInterval', 'requestAnimationFrame'].includes(name) ? 'motion is a function of the time t that sample gets' : name === 'crypto' ? 'use context.random' : 'a generator makes everything from its parameters' };
   });
 }

@@ -19,7 +19,7 @@ export function BringButton({ session: s, done }: { session: Session; done?: () 
 export function Bringing({ session: s, leave }: { session: Session; leave: BringDesk['leave'] }): JSX.Element | null {
   const d = useBringing(s);
   d.leave = leave;
-  return d.gift ? <Contents key={d.gift.name} d={d} gift={d.gift} /> : d.offer && d.offer.code.length > 0 ? <Question key={d.offer.id} d={d} offer={d.offer} /> : null;
+  return d.gift ? <Contents key={d.gift.name} d={d} gift={d.gift} /> : d.offer?.production && !d.offer.code.length ? <FilmOnly d={d} offer={d.offer} /> : d.offer && d.offer.code.length > 0 ? <Question key={d.offer.id} d={d} offer={d.offer} /> : null;
 }
 
 /** A person who gives a project away should know what goes with it. The names of files can say more than one wants. */
@@ -37,15 +37,34 @@ function Contents({ d, gift }: { d: BringDesk; gift: Gift }): JSX.Element {
   </div></Dialog>;
 }
 
+function FilmText({ offer }: { offer: Offer }): JSX.Element | null {
+  const film = offer.production;
+  if (!film) return null;
+  return <section class="film-text" aria-label="Imported direction and notes" tabIndex={0}>
+    <strong>Imported direction</strong><p>{film.brief || 'No direction yet.'}</p>
+    {film.notes.map((t) => <div key={t.id}><b>{t.title}</b>{t.note && <p>{t.note}</p>}</div>)}
+  </section>;
+}
+function FilmOnly({ d, offer }: { d: BringDesk; offer: Offer }): JSX.Element {
+  return <Dialog title="Bring in a film" onClose={() => d.refuse()}><div class="bring">
+    <p><b>{shortName(offer.title)}</b> includes {offer.production!.scenes} scenes and {offer.production!.takes} named takes.</p>
+    <FilmText offer={offer} />
+    <p class="actions"><button autofocus disabled={!!d.busy} onClick={() => d.refuse()}>Cancel</button>
+      <button class="main" disabled={!!d.busy} onClick={() => void d.accept(false)}>Open a copy</button></p>
+    {d.error && <p class="error" role="alert">{d.error}</p>}
+  </div></Dialog>;
+}
+
 /** Foreign code runs only after this question. The safe answer is the one that Enter gives, and closing the window is a no. */
 function Question({ d, offer }: { d: BringDesk; offer: Offer }): JSX.Element {
   const [open, setOpen] = useState(0), file = offer.code[Math.min(open, offer.code.length - 1)], seen = inSight(file.text), busy = d.busy !== null, never = offer.code.filter((c) => c.notes.length > 0), hidden = offer.code.reduce((n, c) => n + inSight(c.text).hidden + inSight(c.path).hidden, 0);
   return <Dialog title="This project brings its own code" onClose={() => d.refuse()}><div class="bring">
     {offer.production ? <p><b>{shortName(offer.title)}</b> includes {offer.production.scenes} scenes and {offer.production.takes} named takes. Review all the code, including earlier sound versions. Scores run in the sound worker. New generators run in every scene and can change projects and start agents.</p> : <p><b>{shortName(offer.title)}</b> was written by somebody else, and the studio cannot tell whether its code is safe. If you run it, it runs in your studio from now on, with every scene, until you take it out in the Library. It can do there what you can do: read and change your projects, and start agents.</p>}
+    <FilmText offer={offer} />
     <p>Run it only if you trust the person it comes from.</p>
     {!offer.production && <p>{offer.opens ? 'Without the code the project still opens.' : 'Without the code nothing of this project can be shown.'}{offer.opens && offer.without.length > 0 && ` ${offer.without.length === 1 ? 'This part is' : 'These parts are'} then missing: ${listed(offer.without)}.`}</p>}
     <p class="actions">{offer.opens ? <button class="main" autofocus disabled={busy} onClick={() => void d.accept(false)}>Open without the code</button> : <button class="main" autofocus disabled={busy} onClick={() => d.refuse()}>Do not open it</button>}<button disabled={busy || never.length > 0} onClick={() => void d.accept(true)}>{offer.production ? 'Trust the code and open a copy' : 'Run the code and open'}</button></p>
-    {never.length > 0 && <p class="error">The studio will not run this code, because it uses what a picture has no need for. {never.slice(0, 3).map((c) => `${shortName(c.path.split('/').at(-1)!, 40)}, ${shortName(c.notes[0], 120)}.`).join(' ')}</p>}
+    {never.length > 0 && <p class="error">The studio cannot run this code. Ask for a corrected copy. {never.slice(0, 3).map((c) => `${shortName(c.path.split('/').at(-1)!, 40)}, ${shortName(c.notes[0], 120)}.`).join(' ')}</p>}
     {busy && <p role="status">{d.busy === 'trying' ? 'The studio tries each file first. This can take half a minute.' : 'The project opens.'}</p>}
     {d.error && <p class="error" role="alert">{d.error}</p>}
     <h3>{offer.code.length === 1 ? 'The file with code' : `The ${offer.code.length} files with code`}</h3>

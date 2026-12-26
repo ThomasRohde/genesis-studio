@@ -94,3 +94,12 @@ describe('a draft of an agent', () => {
     expect(readSource(FILE).hash).toBe(hash);
   });
 });
+describe('Sound files in an incoming film', () => {
+  const read = (text: string) => outside('score.ts', text, ['voice.ts', 'score.ts']);
+  it('accepts a sibling of this version of the score and the sound engine', () => {
+    expect(read("import { defineStrike } from '@genesis/sound'; export { pulse } from './voice.ts';")).toEqual([]);
+  });
+  it.each(["import 'node:fs';", "export * from '../other/index.ts';", "import './gone.ts';", 'fetch();', 'import(x)', 'import {'])('refuses %s', (text) => {
+    expect(read(text).length).toBeGreaterThan(0);
+  });
+});
