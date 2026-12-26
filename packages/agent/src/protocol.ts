@@ -26,6 +26,9 @@ const picture = {
   denoise: z.number().min(0).max(4).default(2.5).describe('0 is off. Scenes in fog need 3 to 4.'),
   bounces: z.number().int().min(1).max(32).default(7),
 };
+/** Seconds that a look of an agent may draw. New shaders come on top. */
+export const LOOK_SECONDS = { frame: 8, sheet: 12 } as const;
+const within = z.number().min(0).max(3600).optional().describe(`Seconds for the drawing. In a slow scene the picture then gets fewer samples or a smaller size than you asked for, and the answer says so. New shaders come on top, once for each new thing. For an agent, a picture without \`out\` has ${LOOK_SECONDS.frame}, and a sheet ${LOOK_SECONDS.sheet} for all its pictures. 0 draws exactly what you ask for, as a picture with \`out\` always does.`);
 
 const close = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), part: z.number().min(0.02).max(1).default(0.25) }).optional()
   .describe('Looks closely at one part of the picture, with the same camera, light and blur, and draws it as large as a whole picture. x and y are its middle, from the left and from the top, 0 to 1. part is how much of the width it takes: 0.25 shows a quarter.');
@@ -79,11 +82,11 @@ export const commands = {
   },
   'generators.list': { on: 'page', about: 'Every generator with its summary.', input: z.object({ category: z.string().optional() }) },
   'generators.describe': { on: 'page', about: 'Parameters as JSON Schema, ports, notes, cost and examples of one generator.', input: z.object({ id: z.string() }) },
-  'render.frame': { on: 'host', about: 'Path traces one picture and saves it as PNG.', input: z.object({ ...picture, close, depth, transparent, time: z.number().min(0).default(0), out: z.string().optional().describe('PNG path inside the project.') }) },
+  'render.frame': { on: 'host', about: 'Path traces one picture and saves it as PNG.', input: z.object({ ...picture, close, within, depth, transparent, time: z.number().min(0).default(0), out: z.string().optional().describe('PNG path inside the project.') }) },
   'render.sheet': {
     on: 'host', about: 'Contact sheet: one picture per time, shot, variation seed or parameter value.',
     input: z.object({
-      ...picture, close, samples: picture.samples.default(24), time: z.number().min(0).default(0), columns: z.number().int().min(1).max(12).optional(), out: z.string().optional(),
+      ...picture, close, within, samples: picture.samples.default(24), time: z.number().min(0).default(0), columns: z.number().int().min(1).max(12).optional(), out: z.string().optional(),
       times: z.array(z.number()).optional(), shots: z.array(z.string()).optional(),
       variations: z.object({ seeds: z.array(z.number().int()), amount: z.number().min(0).max(1).default(0.25), nodes: z.array(z.string()).optional() }).optional(),
       sweep: z.object({ node: z.string(), param: z.string(), values: z.array(value) }).optional(),
@@ -123,8 +126,8 @@ export type CommandName = keyof typeof commands;
 export type CommandInput<N extends CommandName> = z.output<(typeof commands)[N]['input']>;
 
 /** Page-only call behind every host render. The pixels travel separately over HTTP. */
-export interface PageRender { scene?: string | undefined; /** Used instead of a named scene. */ document?: unknown; edits?: unknown[] | undefined; variation?: { seed: number; amount: number; nodes?: string[] }; shot?: string; time: number; width: number; height: number; samples: number; denoise: number; bounces: number; mode: 'final' | 'preview'; close?: { x: number; y: number; part: number }; depth?: 8 | 16; transparent?: boolean; upload: string }
-export interface PageRenderResult { ms: number; samples: number; note?: string; variedParams?: Record<string, Record<string, unknown>> }
+export interface PageRender { scene?: string | undefined; /** Used instead of a named scene. */ document?: unknown; edits?: unknown[] | undefined; variation?: { seed: number; amount: number; nodes?: string[] }; shot?: string; time: number; width: number; height: number; samples: number; denoise: number; bounces: number; mode: 'final' | 'preview'; close?: { x: number; y: number; part: number }; depth?: 8 | 16; transparent?: boolean; /** Seconds for the drawing. */ within?: number; keepSize?: boolean; upload: string }
+export interface PageRenderResult { ms: number; /** The size that it really has. */ width: number; height: number; samples: number; spent?: { building: number; shaders: number; drawing: number }; note?: string; variedParams?: Record<string, Record<string, unknown>> }
 
 export type { WebPage } from './web-commands.ts';
 export type RpcResult = { readonly ok: true; readonly result: unknown } | { readonly ok: false; readonly diagnostics: readonly { severity: string; code: string; message: string; path?: string; hint?: string; details?: string }[] };

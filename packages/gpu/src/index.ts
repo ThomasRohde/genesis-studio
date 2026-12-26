@@ -45,6 +45,7 @@ export class Gpu {
   readonly errors: Diagnostic[] = [];
   private readonly live = new Map<GPUBuffer | GPUTexture, number>();
   private readonly pipelines = new Map<string, Promise<GPUComputePipeline>>();
+  private readonly building = { count: 0, since: 0, ms: 0 };
 
   private constructor(adapter: GPUAdapter, device: GPUDevice) {
     this.adapter = adapter;
@@ -119,12 +120,15 @@ export class Gpu {
     for (const i of items) if (i) { this.live.delete(i); i.destroy(); }
   }
 
+  /** Time during which at least one compute pipeline was being compiled, in ms. */
+  get compilingMs(): number { const b = this.building; return b.ms + (b.count ? performance.now() - b.since : 0); }
   /** Compiles a compute pipeline once per source. Compiler messages become diagnostics with the offending line. */
   compute(label: string, code: string, layout?: GPUPipelineLayout, entryPoint = 'main'): Promise<GPUComputePipeline> {
     const key = `${entryPoint}\n${code}`;
     let found = this.pipelines.get(key);
     if (!found) {
-      found = this.build(label, code, layout, entryPoint);
+      const b = this.building; if (b.count++ === 0) b.since = performance.now();
+      found = this.build(label, code, layout, entryPoint).finally(() => { if (--b.count === 0) b.ms += performance.now() - b.since; });
       this.pipelines.set(key, found);
       found.catch(() => this.pipelines.delete(key));
     }

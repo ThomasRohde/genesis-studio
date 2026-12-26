@@ -25,7 +25,7 @@ import { webAsk, type WebPage } from './web-commands.ts';
 import { isSketch, serveSketch } from './sketch.ts';
 import { isSoundPath, runSound, SOUND_FOLDER, SoundDesk } from './sound.ts';
 import { bundleTrial, checkSource, listSource, locate, MADE, putAside, readSource, removeMade, stopChecker, writeSource } from './source.ts';
-import { commands, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
+import { commands, LOOK_SECONDS, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 import { Kept } from './kept.ts';
 import { needsOf, Settings } from './settings.ts';
 import type { WindowNews, WindowReport } from './studio-commands.ts';
@@ -195,7 +195,7 @@ async function pixels(given: Omit<PageRender, 'upload'>, who: Caller, part?: (p:
   const upload = randomBytes(16).toString('hex');
   const body = new Promise<Buffer>((r) => uploads.set(upload, r));
   if (part) drawing.set(upload, part);
-  try { const result = (await ask('page.render', { ...request, upload }, who)) as PageRenderResult; return { ...result, rgba: sized(await body, given) }; } finally { uploads.delete(upload); drawing.delete(upload); }
+  try { const result = (await ask('page.render', { ...request, upload }, who)) as PageRenderResult; return { ...result, rgba: sized(await body, { ...given, width: result.width, height: result.height }) }; } finally { uploads.delete(upload); drawing.delete(upload); }
 }
 
 /** A page from before a source change may not know every option. Its picture must not end up in a file as something else. */
@@ -261,6 +261,15 @@ async function sizeOf(i: { scene?: string | undefined; edits?: unknown[] | undef
 }
 const base = (i: (CommandInput<'render.frame'> | CommandInput<'render.sheet'>) & Size): Omit<PageRender, 'upload' | 'time'> =>
   clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode, close: i.close }) as Omit<PageRender, 'upload' | 'time'>;
+
+/** Seconds that a picture may draw, or none when it has to be exactly as asked. */
+const timeFor = (i: { within?: number | undefined; out?: string | undefined; depth?: 8 | 16; transparent?: boolean }, who: Caller, look: number): number => i.within ?? (who.person || i.out !== undefined || i.depth === 16 || i.transparent ? 0 : look);
+interface Drawn { readonly width: number; readonly height: number; readonly samples: number }
+/** What became of a picture that had too little time. */
+const lessThan = (asked: Drawn, got: Drawn, within: number): string | null => (got.width === asked.width && got.samples >= asked.samples ? null
+  : `this scene draws slowly, so the ${within} s for drawing gave ${got.width} x ${got.height} with ${got.samples} samples instead of ${asked.width} x ${asked.height} with ${asked.samples}. Set within to more seconds where you have to judge fine detail`);
+const seconds = (ms: number): number => +(ms / 1000).toFixed(1);
+const spentIn = (all: readonly PageRenderResult[]): object => { const sum = (k: 'building' | 'shaders' | 'drawing'): number => seconds(all.reduce((n, r) => n + (r.spent?.[k] ?? 0), 0)); return all.some((r) => r.spent) ? { spent: { building: sum('building'), shaders: sum('shaders'), drawing: sum('drawing') } } : {}; };
 
 const projects = new Projects(), models = new Models();
 const madeText = (path: string): string | null => { try { return readSource(path).text; } catch (e) { if (codeOf(e) === 'source.missing') return null; throw e; } };
@@ -556,9 +565,10 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const from = await called(given, who), out = inside(given.out ?? `out/frames/${from.scene}-${stamp()}.png`), i = { ...given, ...(await sizeOf(given, 960, who)) };
     const entry = renders.begin({ kind: 'still', by: by(who), ...from, ...sizeAndLook(i), total: 1, time: i.time, ...(i.shot ? { shot: i.shot } : {}), out: shown(out) });
     return recorded(entry, async () => {
-      const r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time }, who, (p) => step(who, 'render.frame', given, percent(p))), screen = toScreen(r.rgba, i.depth);
-      writeFileSync(out, encodePng(i.width, i.height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, out: undefined }) }, { depth: i.depth, alpha: i.transparent }));
-      return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, i.width, i.height, i.transparent ? overBoard(i.width, i.height, screen) : screen, i.transparent), width: i.width, height: i.height, samples: r.samples, seconds: +(r.ms / 1000).toFixed(2), ...(r.note ? { note: r.note } : {}) };
+      const within = timeFor(i, who, LOOK_SECONDS.frame), r = await pixels({ ...base(i), depth: i.depth, transparent: i.transparent, time: i.time, ...(within ? { within } : {}) }, who, (p) => step(who, 'render.frame', given, percent(p))), screen = toScreen(r.rgba, i.depth), { width, height, samples } = r;
+      const note = [r.note, within && i.mode === 'final' ? lessThan(i, r, within) : null].filter(Boolean).join('. ');
+      writeFileSync(out, encodePng(width, height, r.rgba, { Software: 'Genesis Studio', Genesis: JSON.stringify({ ...i, width, height, ...(samples ? { samples } : {}), out: undefined }) }, { depth: i.depth, alpha: i.transparent }));
+      return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, width, height, i.transparent ? overBoard(width, height, screen) : screen, i.transparent), width, height, samples, seconds: +(r.ms / 1000).toFixed(2), ...spentIn([r]), ...(note ? { note } : {}) };
     });
   },
   'render.sheet': async (given, who) => {
@@ -572,13 +582,15 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
       ...(i.sweep?.values ?? []).map((v): Tile => ({ label: `${i.sweep!.param}=${String(v)}`, request: { ...b, edits: [...(i.edits ?? []), { op: 'set-param', node: i.sweep!.node, param: i.sweep!.param, value: v }] } })),
     ];
     if (tiles.length === 0 || tiles.length > 64) throw fail('sheet.size', `a sheet needs 1 to 64 pictures, got ${tiles.length}`, 'give times, shots, variations or sweep');
-    const images: Buffer[] = [], legend: object[] = [], notes = new Set<string>();
+    const images: Buffer[] = [], legend: object[] = [], notes = new Set<string>(), within = timeFor(i, who, LOOK_SECONDS.sheet), drawn: PageRenderResult[] = [];
     const entry = renders.begin({ kind: 'sheet', by: by(who), ...from, ...sizeAndLook(i), total: tiles.length, time: i.time, out: shown(out) });
     return recorded(entry, async () => {
-      for (const t of tiles) { const n = `picture ${images.length + 1} of ${tiles.length}`; step(who, 'render.sheet', given, n); const r = await pixels(t.request, who, (p) => step(who, 'render.sheet', given, `${n}, ${percent(p)}`)); images.push(r.rgba); if (r.note) notes.add(r.note); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); entry.update({ done: images.length }); }
-      const sheet = composeSheet(images, i.width, i.height, i.columns ?? Math.ceil(Math.sqrt(tiles.length)));
+      for (const t of tiles) { const n = `picture ${images.length + 1} of ${tiles.length}`; step(who, 'render.sheet', given, n); const r = await pixels(within ? { ...t.request, within: within / tiles.length, ...(drawn[0] ? { width: drawn[0].width, height: drawn[0].height, keepSize: true } : {}) } : t.request, who, (p) => step(who, 'render.sheet', given, `${n}, ${percent(p)}`)); images.push(r.rgba); drawn.push(r); if (r.note) notes.add(r.note); legend.push({ index: legend.length, label: t.label, ...(r.variedParams ? { params: r.variedParams } : {}) }); entry.update({ done: images.length }); }
+      const { width, height } = drawn[0], least = within && i.mode === 'final' ? lessThan(i, { width, height, samples: Math.min(...drawn.map((r) => r.samples)) }, within) : null;
+      if (least) notes.add(least);
+      const sheet = composeSheet(images, width, height, i.columns ?? Math.ceil(Math.sqrt(tiles.length)));
       writeFileSync(out, encodePng(sheet.width, sheet.height, sheet.rgba, { Software: 'Genesis Studio', Genesis: latin({ ...i, out: undefined, tiles: tiles.map((t) => t.label) }) }));
-      return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, sheet.width, sheet.height, sheet.rgba), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend, ...(notes.size ? { note: [...notes].join('. ') } : {}) };
+      return { path: relative(ROOT, out).replaceAll('\\', '/'), look: lookAt(out, sheet.width, sheet.height, sheet.rgba), width: sheet.width, height: sheet.height, order: 'left to right, top to bottom', tiles: legend, ...spentIn(drawn), ...(notes.size ? { note: [...notes].join('. ') } : {}) };
     });
   },
   'render.video': async (given, who) => {

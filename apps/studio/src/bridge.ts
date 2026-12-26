@@ -178,11 +178,11 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
       const from = pick(i.scene, i.edits, i.document as SceneDocument | undefined);
       const doc = i.variation ? engine.variation(i.variation.seed, i.variation.amount, i.variation.nodes, from) : from;
       let told = performance.now();
-      const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, mode: i.mode, depth: i.depth ?? 8, transparent: i.transparent ?? false, ...(i.shot ? { shot: i.shot } : {}), ...(i.close ? { close: i.close } : {}), onProgress: (n, of) => { if (performance.now() - told >= DRAWN_MS) { told = performance.now(); drawn(i.upload, n / of); } } }, doc);
+      const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, mode: i.mode, depth: i.depth ?? 8, transparent: i.transparent ?? false, ...(i.shot ? { shot: i.shot } : {}), ...(i.close ? { close: i.close } : {}), ...(i.within ? { within: i.within * 1000, keepSize: i.keepSize ?? false } : {}), onProgress: (n, of) => { if (performance.now() - told >= DRAWN_MS) { told = performance.now(); drawn(i.upload, n / of); } } }, doc);
       await deliver(i.upload, f.pixels);
       // A close look at one thing is slower or faster by itself, so it says nothing about the scene.
       const slow = f.drawing && !i.close && !i.variation && !i.edits?.length ? slower.see({ doc, codeOf: (g) => engine.registry.resolve(g), ...f.drawing }) : null, note = [f.note, slow].filter(Boolean).join('. ');
-      return { ms: f.ms, samples: f.samples, ...(note ? { note } : {}), ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };
+      return { ms: f.ms, width: f.width, height: f.height, samples: f.samples, ...(f.spent ? { spent: f.spent } : {}), ...(note ? { note } : {}), ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };
     },
   };
   const run = (method: string, params: never, saw?: string): unknown => {

@@ -3,6 +3,7 @@ import {
 } from '@genesis/sdk';
 import { Gpu } from '@genesis/gpu';
 import { Lane } from './lane.ts';
+import { FEWEST, sizeWithin } from './look.ts';
 import { closeUp, MapStore, needsTracing, notInPreview, PathTracer, PostChain, type Close, type FrameView } from '@genesis/render';
 import type { RasterPreview } from '@genesis/render/raster';
 import { checkLoop, Cooker, type CookedScene, type ModelSource } from './cook.ts';
@@ -26,12 +27,16 @@ export interface RenderOptions {
   readonly depth?: 8 | 16;
   /** Leaves out the surroundings and gives every pixel an alpha. The colour is straight, not multiplied by it. */
   readonly transparent?: boolean;
+  /** Time for the drawing, in ms. A picture that would take longer gets fewer samples, and becomes smaller where they would be too few. Its look then depends on the speed of the card. */
+  readonly within?: number;
+  /** With `within`: keeps the size, however few samples that leaves. */
+  readonly keepSize?: boolean;
   readonly onProgress?: (done: number, total: number) => void;
   /** Return true to stop early. */
   readonly cancelled?: () => boolean;
 }
 /** RGBA in rows. With a depth of 16, every channel takes two bytes, low byte first. */
-export interface RenderedFrame { readonly width: number; readonly height: number; readonly depth: 8 | 16; readonly pixels: Uint8Array<ArrayBuffer>; readonly ms: number; readonly samples: number; /** Time that the tracer drew, without the first sample, during which shaders may still be compiled. */ readonly drawing?: { readonly ms: number; readonly paths: number }; /** Said when the picture was made in another way than asked. */ readonly note?: string }
+export interface RenderedFrame { readonly width: number; readonly height: number; readonly depth: 8 | 16; readonly pixels: Uint8Array<ArrayBuffer>; readonly ms: number; readonly samples: number; /** Where the time went, in ms: the scene, its shaders, and the picture. */ readonly spent?: { readonly building: number; readonly shaders: number; readonly drawing: number }; /** Time that the tracer drew, without the first sample, during which shaders may still be compiled. */ readonly drawing?: { readonly ms: number; readonly paths: number }; /** Said when the picture was made in another way than asked. */ readonly note?: string }
 
 interface Small { readonly time: number; readonly width: number; readonly height: number; readonly shot?: string; readonly traced?: boolean }
 /** For a look at a scene that only the tracer can show. */
@@ -172,10 +177,12 @@ export class Engine {
   render(options: RenderOptions, doc?: SceneDocument): Promise<RenderedFrame> {
     const { time = 0, width, height, samples = 64, denoise = 2.5, depth = 8, transparent = false } = options;
     return this.exclusive(async () => {
-      const began = performance.now();
+      const began = performance.now(), compiled = this.gpu.compilingMs;
       const cooked = await this.cook(time, doc ?? this.document);
       await this.cooker.advance(time);
-      const view = this.view(cooked, { time, width, height, ...(options.shot ? { shot: options.shot } : {}), ...(options.close ? { close: options.close } : {}) });
+      let size = { width, height };
+      const seen = (): FrameView => this.view(cooked, { time, ...size, ...(options.shot ? { shot: options.shot } : {}), ...(options.close ? { close: options.close } : {}) });
+      let view = seen();
       const seed = 1 + Math.round(time * cooked.document.fps);
       const developed = async (): Promise<Uint8Array<ArrayBuffer>> => (depth === 16 ? new Uint8Array(await this.gpu.readBytes(await this.post.finishDeep(view.grade, seed, transparent))) : this.gpu.readRgba8(await this.post.finish(view.grade, seed, transparent)));
       // Clouds, water and other traced shapes have no quick form. Leaving them out would show a different scene, so the picture is traced as the studio window does it.
@@ -187,16 +194,25 @@ export class Engine {
       }
       await this.check(cooked, transparent);
       this.tracer.reset(width, height);
-      const hold = Math.min(8, Math.max(1, Math.floor(rays / 16))); // at least 16 moments of the shutter
-      let from = 0;
+      const { within } = options, hold = within ? 1 : Math.min(8, Math.max(1, Math.floor(rays / 16))); // at least 16 moments of the shutter
+      const building = performance.now() - began - (this.gpu.compilingMs - compiled);
+      let from = 0, end = 0, fitted = options.keepSize ?? false;
       for (let i = 0; i < rays && !options.cancelled?.(); i++) {
-        if (i === 1) from = performance.now();
+        const now = performance.now();
+        if (i === 1) { from = now; if (within) end ||= now + within; }
+        if (within && i > 1) {
+          // The first sample may still compile something, so the second one tells how fast the scene is.
+          const pace = (now - from) / (i - 1), fit = fitted ? size : sizeWithin({ width, height, samples: rays }, pace, within);
+          fitted = true;
+          if (fit.width < size.width) { size = fit; view = seen(); this.tracer.reset(size.width, size.height); i = 0; } else if (i >= FEWEST && now + pace > end) break;
+        }
         await this.tracer.sample(view, { seed, hold, ...(options.maxBounces !== undefined ? { maxBounces: options.maxBounces } : {}) });
-        options.onProgress?.(i + 1, rays);
+        options.onProgress?.(within && i > 1 ? Math.max(i + 1, Math.min(rays, (rays * (performance.now() - end + within)) / within)) : i + 1, rays);
       }
-      const drawing = { ms: performance.now() - from, paths: width * height * (this.tracer.samples - 1) };
-      await this.post.resolve(width, height, this.tracer.accum!, this.tracer.guide!, this.tracer.samples, denoise, transparent, this.tracer.lens);
-      return { width, height, depth, pixels: await developed(), ms: performance.now() - began, samples: this.tracer.samples, ...(from ? { drawing } : {}), ...(traced ? { note: `the quick preview cannot show this scene, so the picture was traced with ${QUICK_SAMPLES} samples, with shadows and reflections` } : {}) };
+      const drawing = { ms: performance.now() - from, paths: size.width * size.height * (this.tracer.samples - 1) };
+      await this.post.resolve(size.width, size.height, this.tracer.accum!, this.tracer.guide!, this.tracer.samples, denoise, transparent, this.tracer.lens);
+      const pixels = await developed(), ms = performance.now() - began, shaders = this.gpu.compilingMs - compiled;
+      return { ...size, depth, pixels, ms, spent: { building, shaders, drawing: Math.max(0, ms - building - shaders) }, samples: this.tracer.samples, ...(from ? { drawing } : {}), ...(traced ? { note: `the quick preview cannot show this scene, so the picture was traced with ${QUICK_SAMPLES} samples, with shadows and reflections` } : {}) };
     });
   }
 

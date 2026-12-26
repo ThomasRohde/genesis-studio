@@ -41,6 +41,7 @@ Perpetual Machine and Emergence also have a vertical version for tall screens.
 - The GPU is a laptop RTX 4060 with 8 GB that other programs also use. Two render-heavy streams at once is a sensible ceiling.
 - Scenes whose subject is an implicit or traced shape play as one traced sample at a lower resolution, at 4 to 19 pictures per second (`../tools/README.md`).
 - The preview has shadows from the sun or from the strongest small lamp, but none from large soft lamps, and no reflections between parts. One clear thing behind another is not seen through both. Under a sky or beside a sea it begins with a simple form, and the clouds and the waves follow.
+- A look of an agent waits for new shaders after each new generator, 15 to 40 s in the scenes measured (`research/05-waiting-for-shaders.md`).
 - The denoiser works on single frames, so low sample counts can shimmer in motion.
 - Glass focuses the light of a `BeamLight`. It only tints the shadows of area lights.
 - Spots and caustics of beams are not seen in mirrors or through glass. Shafts are, inside `beamRegion`.
