@@ -47,6 +47,8 @@ export function locate(path: string, intent: 'read' | 'write'): { full: string; 
   if (!plain(real) || !within(READABLE, real) || (intent === 'write' && !editable(real)) || (exists && !statSync(full).isFile())) throw outside();
   if (intent === 'write' && real === MADE_LIST) throw fail('source.list', `${MADE_LIST} is kept by the studio`, 'write the file of the generator. The list follows');
   if (intent === 'write' && isMade(real) && !/^[a-z][a-z0-9]*(-[a-z0-9]+)*\.ts$/.test(real.slice(MADE.length + 1))) throw fail('source.name', `${real.slice(MADE.length + 1)} is not a name for a file in ${MADE}`, 'small letters, digits and dashes, without folders, such as glass-jellyfish.ts');
+  // Undo removes new files only in this folder, and a shared project takes its code only from there.
+  if (intent === 'write' && !exists && real.startsWith('packages/') && !isMade(real)) throw fail('source.place', `${real} would be a new file outside ${MADE}`, `write it as ${MADE}/${real.split('/').at(-1)}, also when it holds no generator. Files there can import each other`);
   return { full, path: real, exists };
 }
 

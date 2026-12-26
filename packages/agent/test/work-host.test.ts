@@ -109,15 +109,14 @@ describe('an agent works while a person watches', () => {
     expect([await code('a', 'scene.edit', { edits: exposure(1) }), await code('a', 'scene.edit', { edits: [{ op: 'set-grade', value: { contrast: 1.2 } }] })]).toEqual(['work.held', 'accepted']);
   });
   it('takes one step of code back', async () => {
-    const one = await good<{ hash: string }>('a', 'source.write', { path: CODE, text: 'export const a = 1;\n', base: null, why: 'New file' });
-    await good('a', 'source.write', { path: CODE, text: 'export const a = 2;\n', base: one.hash, why: 'Two is better' });
-    await good(w, 'work.revert', { step: 2 });
-    expect(readFileSync(join(box.dir, CODE), 'utf8')).toBe('export const a = 1;\n');
-    expect(await code(w, 'work.revert', { step: 1 })).toBe('source.keep');
-    // A new generator has a folder of its own, and there the file goes again.
+    // A new file goes into the folder for them, because only there the studio takes it away again.
+    expect(await code('a', 'source.write', { path: CODE, text: 'export const a = 1;\n', base: null, why: 'New file' })).toBe('source.place');
     const made = 'packages/library/src/made/work-test.ts', list = (): string => readFileSync(join(box.dir, 'packages/library/src/made/index.ts'), 'utf8');
-    await good('a', 'source.write', { path: made, text: 'export const b = 1;\n', base: null, why: 'New generator' }); expect(list()).toContain('./work-test.ts');
-    await good(w, 'work.revert', { step: 3 });
+    const one = await good<{ hash: string }>('a', 'source.write', { path: made, text: 'export const a = 1;\n', base: null, why: 'New file' }); expect(list()).toContain('./work-test.ts');
+    await good('a', 'source.write', { path: made, text: 'export const a = 2;\n', base: one.hash, why: 'Two is better' });
+    await good(w, 'work.revert', { step: 2 });
+    expect(readFileSync(join(box.dir, made), 'utf8')).toBe('export const a = 1;\n');
+    await good(w, 'work.revert', { step: 1 });
     expect([existsSync(join(box.dir, made)), list().includes('./work-test.ts')]).toEqual([false, false]);
   }); // the type checker reads the whole project first
   it('goes back to the first scene after another one was opened', async () => {

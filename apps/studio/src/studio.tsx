@@ -30,8 +30,8 @@ try {
     stop(); render(null, root);
     showCannot(root, KEEPS_STOPPING, [{ label: 'Start with the test scene', run: () => again(true) }, { label: 'Try my scene again', run: () => again(false) }]);
   }, modelsOf(token));
-  // The host still has the edits of the scene that is left out here, and offers them.
-  if (sessionStorage.getItem(SMALL)) { sessionStorage.removeItem(SMALL); sessionStorage.removeItem('genesis.session'); localStorage.setItem('genesis.scene', 'calibration'); }
+  // The host still has the edits of the scene that is left out here, and offers them to a new window. Under its old name this window would say that nothing is unsaved, and the host would drop them.
+  if (sessionStorage.getItem(SMALL)) { for (const k of [SMALL, 'genesis.session', 'genesis.window']) sessionStorage.removeItem(k); localStorage.setItem('genesis.scene', 'calibration'); }
   const last = localStorage.getItem('genesis.scene');
   engine.open(findScene(listScenes().find((s) => s.name === last)?.name ?? 'perpetual-machine'));
   session = new Session(engine, token);

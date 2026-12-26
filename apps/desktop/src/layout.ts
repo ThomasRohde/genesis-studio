@@ -116,4 +116,4 @@ export function hostEnv(p: Places, app: string, from: NodeJS.ProcessEnv | null):
   return { ...kept, [name]: `${join(p.program, 'ffmpeg')}${process.platform === 'win32' ? ';' : ':'}${withAgents(kept[name] ?? '', kept)}`, ...own };
 }
 /** An app that was started by a tool must not hand the settings of that tool to others. */
-export const cleanOf = (from: NodeJS.ProcessEnv): Record<string, string> => Object.fromEntries(Object.entries(from).filter((x): x is [string, string] => x[1] !== undefined && !/^(GENESIS_|ELECTRON_|NODE_OPTIONS$)/i.test(x[0])));
+export const cleanOf = (from: NodeJS.ProcessEnv): Record<string, string> => Object.fromEntries(Object.entries(from).filter((x): x is [string, string] => x[1] !== undefined && !/^(GENESIS_|ELECTRON_|NODE_OPTIONS$|NODE_ENV$)/i.test(x[0])));

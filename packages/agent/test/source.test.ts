@@ -31,8 +31,8 @@ describe('source files', () => {
     expect(codeOf(() => writeSource(`${folder}/link/new.ts`, '', null))).toBe('source.outside');
   });
   it('are written only over the text that the edit started from', () => {
-    const path = `${folder}/draft.ts`, a = writeSource(path, 'export const a = 1;\n', null);
-    expect(a.hash).toBe(readSource(path).hash);
+    const path = `${folder}/draft.ts`; writeFileSync(join(own, 'draft.ts'), 'export const a = 1;\n');
+    const a = readSource(path);
     expect(codeOf(() => writeSource(path, 'x', null))).toBe('source.conflict');
     expect(codeOf(() => writeSource(path, 'x', hashOf('other')))).toBe('source.conflict');
     expect(codeOf(() => writeSource(path, 'const w = `return p.x * frame.knob;`;', a.hash))).toBe('source.knob');

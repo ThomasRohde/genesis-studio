@@ -45,6 +45,9 @@ describe('the folder for new generators', () => {
     expect(await codesOf(() => writeSource(FILE, draft.replace('made.zz-test-drop', 'implicit.gyroid-orb'), null))).toEqual(['source.id']);
     expect(await codesOf(() => locate(`${MADE}/Big_Name.ts`, 'write'))).toEqual(['source.name']);
     expect(await codesOf(() => locate(`${MADE}/index.ts`, 'write'))).toEqual(['source.list']);
+    // A new file elsewhere could not be undone, and a shared project would come without it.
+    expect(await codesOf(() => locate('packages/library/src/implicit/zz-test-plan.ts', 'write'))).toEqual(['source.place']);
+    expect(locate('packages/library/src/implicit/gyroid.ts', 'write').exists).toBe(true); expect(locate(`${MADE}/zz-test-plan.ts`, 'write').exists).toBe(false);
     expect(await codesOf(() => removeMade('packages/library/src/implicit/gyroid.ts', ''))).toEqual(['source.keep']); expect(await codesOf(() => putAside('packages/library/src/implicit/gyroid.ts', true))).toEqual(['source.keep']);
   });
   it('is bundled with a draft that is not on disk', async () => {

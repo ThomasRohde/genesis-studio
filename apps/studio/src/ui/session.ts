@@ -249,7 +249,7 @@ export class Session {
   async offerKept(): Promise<void> {
     type Info = { id: string; title: string; at: string; from: string };
     const lost = (await this.call<Info[]>('scene.kept', {}).catch(() => [])).filter((k) => k.from === 'window')[0];
-    if (!lost || this.unsaved || this.notice) return;
+    if (!lost || this.unsaved || (this.notice && !this.notice.stays)) return;
     const when = new Date(lost.at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
     this.tell({ text: `"${lost.title}" from ${when} has edits that were not saved.`, action: { label: 'Open it', run: () => {
       if (this.unsaved) { this.tell({ text: 'Save this scene first. The other one waits.' }); return; }

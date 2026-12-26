@@ -4,7 +4,7 @@ For agents. `source.guide` gives you this page. A generator is one TypeScript fi
 
 ## The way
 1. Look at one that is near to your idea: `source.list` names the file of each generator, `source.read` gives its text.
-2. Write `packages/library/src/made/<name>.ts` with `source.write` and `base: null`. The library lists every generator in that folder by itself, so touch no other file for a new one. Say in `why` what it makes, for a person who does not read code.
+2. Write `packages/library/src/made/<name>.ts` with `source.write` and `base: null`. The library lists every generator in that folder by itself, so touch no other file for a new one. A file that several of yours share, such as a common plan or clock, goes into the same folder. Say in `why` what it makes, for a person who does not read code.
 3. `source.write` checks the types, runs the code in a sandbox and compiles its shaders. If anything is wrong, nothing is written and you get each problem with its line. Correct it and send the whole text again.
 4. Put it into the scene with `scene.edit`: `add-node`, then `set-output` with the outputs that are there already and yours. Do both in one call.
 5. Render a frame and look. Then change the parameters, or the code: `source.read` gives the hash that `base` needs.
