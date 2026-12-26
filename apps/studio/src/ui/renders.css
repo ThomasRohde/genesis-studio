@@ -4,7 +4,7 @@
 .renders { padding-bottom: 14px; } .renders section { padding: 0 12px; } .renders h3 { margin: 12px 0 6px; } .renders > .error, .render-body > .error { color: var(--alarm); padding: 12px; }
 .renders .empty, .render-detail .empty { padding: 18px 12px; }
 .renders-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.renders-bar input { flex: 1 1 140px; max-width: 320px; } .renders-kinds { display: flex; flex-wrap: wrap; gap: 1px; } .render-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.renders-bar input { flex: 1 1 140px; max-width: 320px; } .renders-kinds { display: flex; flex-wrap: wrap; gap: 1px; } .renders-kinds button { white-space: nowrap; } .render-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thumb { display: grid; place-items: center; background: #0f0f0f; aspect-ratio: 16 / 9; overflow: hidden; position: relative; color: var(--quiet); } .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; } .thumb img:not([src]) { visibility: hidden; }
 .thumb.moving::after { content: ""; position: absolute; left: 8px; bottom: 8px; border: solid transparent; border-width: 5px 0 5px 9px; border-left-color: #fff; filter: drop-shadow(0 0 2px #000); }
 .jobs li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); } .jobs li:first-child { border-top: 0; padding-top: 0; }
