@@ -128,7 +128,7 @@ export interface Mix {
 }
 
 export const badge = (label: string): string =>
-  "drawtext=text='" + label + "':fontsize=max(10\\,h/38):fontcolor=white:box=1:boxcolor=black@0.8:boxborderw=3:x=6:y=h-th-6";
+  "drawtext=text='" + label + "':fontsize=max(10\\,h/38):fontcolor=white:box=1:boxcolor=black:boxborderw=3:x=6:y=h-th-6";
 
 export function mark(file: string): string | undefined {
   try {

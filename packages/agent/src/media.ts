@@ -6,6 +6,7 @@ import { constants, setPriority } from 'node:os';
 import { extname, join, relative, isAbsolute } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { GenesisError } from '@genesis/sdk';
+import { withoutPaths } from './film.ts';
 import { sameSecret } from './windows.ts';
 
 /**
@@ -21,10 +22,10 @@ const fail = (code: string, message: string, hint?: string): GenesisError => new
 function quietly(exe: string, args: readonly string[], heard?: (text: string) => void): Promise<Buffer> {
   return new Promise((ok, no) => {
     const p = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }), parts: Buffer[] = [];
-    p.stderr.resume();
+    let errors = '';
     try { if (p.pid) setPriority(p.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* it ended already */ }
-    p.stdout.on('data', (d: Buffer) => { if (heard) heard(String(d)); else parts.push(d); });
-    p.on('error', no); p.on('close', (code) => (code === 0 ? ok(Buffer.concat(parts)) : no(fail('ffmpeg.failed', `${exe} ended with ${code}`))));
+    p.stdout.on('data', (d: Buffer) => { if (heard) heard(String(d)); else parts.push(d); }); p.stderr.on('data', (d: Buffer) => { errors += String(d); });
+    p.on('error', no); p.on('close', (code) => (code === 0 ? ok(Buffer.concat(parts)) : no(fail('ffmpeg.failed', withoutPaths(errors, args) || `${exe} ended with ${code}`))));
   });
 }
 

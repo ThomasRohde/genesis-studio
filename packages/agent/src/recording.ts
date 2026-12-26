@@ -42,12 +42,12 @@ export function folder(root: string, name: string): string {
 
 export const digest = (data: Buffer | string): string => createHash('sha256').update(data).digest('hex');
 export function approved(root: string, name: string) {
-  if (!/^[a-z0-9][a-z0-9._-]{0,100}\.wav$/i.test(name)) throw new Error('Choose an approved WAV.');
+  if (!/^[a-z0-9][a-z0-9._-]{0,100}\.wav$/i.test(name)) throw new Error('Choose a WAV that sound_takes lists.');
   const file = join(folder(root, 'takes'), name);
   const receipt = file + '.json';
   if (![file, receipt].every((p) => lstatSync(p).isFile()) || lstatSync(file).size > 116000000) throw new Error('Invalid recording.');
   const data = readFileSync(file), { kind, hash } = JSON.parse(readFileSync(receipt, 'utf8'));
-  if ((kind !== 'Imported' && kind !== 'Generated') || digest(data) !== hash) throw new Error('Recording changed. Approve a new copy.');
+  if ((kind !== 'Imported' && kind !== 'Generated') || digest(data) !== hash) throw new Error('This recording changed after it came in. Import it again.');
   return { data, kind: String(kind), hash: String(hash) };
 }
 
@@ -79,12 +79,24 @@ export async function collect(root: string, links: Resource[], signal: AbortSign
 }
 
 type Brief = { description: string; seconds: number };
+/** What the window shows about recordings: a question when the person wants to decide about each one, otherwise what is being made. */
 export class Approvals {
+  private readonly making = new Set<{ window: string | undefined; request: Brief & { id: string } }>();
   private pending?: { window: string; request: Brief & { id: string }; finish: (allow: boolean) => void } | undefined;
-  view(window: string) { return this.pending?.window === window ? this.pending.request : null; }
+  view(window: string) {
+    if (this.pending?.window === window) return { ...this.pending.request, asks: true };
+    const now = [...this.making].filter((x) => x.window === undefined || x.window === window).at(-1);
+    return now ? { ...now.request, asks: false } : null;
+  }
+  /** Shows a recording that is being made. Call the result when it is over. */
+  tell(window: string | undefined, brief: Brief, changed: () => void): () => void {
+    const entry = { window, request: { ...brief, id: randomUUID() } };
+    this.making.add(entry); changed();
+    return () => { this.making.delete(entry); changed(); };
+  }
   decide(window: string, id: string, allow: boolean) {
-    if (this.view(window)?.id !== id) throw new Error('No matching request in this window.');
-    this.pending!.finish(allow);
+    if (this.pending?.window !== window || this.pending.request.id !== id) throw new Error('No matching request in this window.');
+    this.pending.finish(allow);
     return { allow };
   }
   ask(window: string, brief: Brief, signal: AbortSignal, changed: () => void): Promise<void> {
@@ -96,7 +108,7 @@ export class Approvals {
         signal.removeEventListener('abort', cancel);
         this.pending = undefined;
         changed();
-        if (allow) resolve(); else reject(new Error('Recording not approved. Do not retry.'));
+        if (allow) resolve(); else reject(new Error('The person refused this recording. Go on without it.'));
       };
       this.pending = { window, request: { ...brief, id: randomUUID() }, finish };
       signal.addEventListener('abort', cancel, { once: true });

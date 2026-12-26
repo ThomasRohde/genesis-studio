@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { Audition } from '../src/audition.ts';
 import { Media } from '../src/media.ts';
-import { run } from '../src/film.ts';
+import { run, withoutPaths } from '../src/film.ts';
 import { programs } from '../src/launch.ts';
 import { soundCommands as c } from '../src/sound-commands.ts';
 import { needsOf } from '../src/settings.ts';
@@ -82,7 +82,11 @@ it('keeps silent films usable and omits local paths from FFmpeg errors', async (
   expect(preview.jpeg).toBeTruthy();
   expect(preview.wav).toBeUndefined();
   expect((await remix({ path: silent, take })).recording).toBe('Imported audio');
-  await expect(run('ffmpeg', ['-v', 'error', '-i', join(dir, 'missing.wav')])).rejects.toThrow(/^\[ffmpeg\.failed\] Media processing failed \(exit -?\d+\)\.$/);
+  const said = await run('ffmpeg', ['-v', 'error', '-i', join(dir, 'missing.wav')]).then(() => '', (e: Error) => e.message);
+  // The reason stays, and the folders go, because they hold the name of the user.
+  expect(said).toMatch(/missing\.wav.*No such file/s);
+  expect(said).not.toContain(dir); expect(said.toLowerCase()).not.toContain(basename(homedir()).toLowerCase());
+  expect(withoutPaths(`cannot open ${homedir().toUpperCase()}/x.wav`, [])).toBe('');
 });
 
 it('carries the recording through a second export and saves the recipe', async () => {

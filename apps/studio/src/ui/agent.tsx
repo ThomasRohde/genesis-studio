@@ -203,7 +203,7 @@ function Composer({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Elemen
   </form>;
 }
 
-type Pending = { id: string; description: string; seconds: number };
+type Pending = { id: string; description: string; seconds: number; /** False while it is being made. */ asks: boolean };
 function Recording({ session: s }: { session: Session }) {
   const [request, set] = useState<Pending | null>(null), [file, choose] = useState<File | null>(null);
   const [message, say] = useState(''), [busy, wait] = useState(false), [url, preview] = useState('');
@@ -240,13 +240,13 @@ function Recording({ session: s }: { session: Session }) {
     } catch { say('Import failed. Choose a WAV up to 116 MB.'); } finally { wait(false); }
   };
   return <section class="recording-approval">
-    {request && <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><b>Requested recording ({request.seconds} s)</b><br />{request.description}</p>}
-    <label class="inline native-sound"><input type="checkbox" checked={false} disabled={!request || busy} onChange={() => void decide(true)} />
-      Send this text to OpenAI to generate one recording. This can use up your account’s allowance.</label>
-    {request && <button disabled={busy} onClick={() => void decide(false)}>Refuse recording</button>}
+    {request && <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><b>{request.asks ? 'Requested recording' : 'Generating a recording'} ({request.seconds} s)</b><br />{request.description}</p>}
+    {request && !request.asks && <p>This text went to OpenAI. It uses the allowance of your account.</p>}
+    {request?.asks && <><p>If you approve, the studio sends this text to OpenAI once and gets one recording. This can use up the allowance of your account.</p>
+      <p class="actions"><button class="main" disabled={busy} onClick={() => void decide(true)}>Approve this recording</button><button disabled={busy} onClick={() => void decide(false)}>Refuse</button></p></>}
     <details><summary>Import a WAV</summary>
       <input type="file" accept=".wav" disabled={busy} onChange={(e) => { choose(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = ''; }} />
-      {file && <><p>{file.name}</p><audio src={url} controls /><button disabled={busy || file.size > 116000000} onClick={() => void upload()}>Approve and import this recording</button></>}
+      {file && <><p>{file.name}</p><audio src={url} controls /><button disabled={busy || file.size > 116000000} onClick={() => void upload()}>Import this recording</button></>}
     </details>
     {message && <small role="status">{message}</small>}
   </section>;

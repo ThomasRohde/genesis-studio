@@ -129,6 +129,15 @@ if (process.argv[2] === 'sound') {
     });
     expect((await upload({ 'x-genesis-agent': 'a' })).ok).toBe(false);
     const { result: { take } } = await (await upload({ 'x-genesis-window': w.ticket })).json();
+    // An agent brings in a WAV of the project itself, but nothing from outside and nothing that is no WAV.
+    writeFileSync(join(box.dir, 'out/own.wav'), 'RIFF0000WAVE'); writeFileSync(join(box.dir, 'out/false.wav'), 'something');
+    const own = (await good<{ take: string }>('a', 'sound.import', { path: 'out/own.wav' })).take;
+    expect((await good<{ takes: string[] }>('a', 'sound.takes')).takes).toContain(own);
+    expect(await code('a', 'sound.import', { path: '../own.wav' })).toBe('path.outside');
+    expect((await call('a', 'sound.import', { path: 'out/false.wav' })).ok).toBe(false);
+    await good(w, 'settings.set', { agents: { bring: false } });
+    expect(await code('a', 'sound.import', { path: 'out/own.wav' })).toBe('agent.permission');
+    await good(w, 'settings.set', { agents: { bring: true } });
     const path = 'out/untouched.mp4', film = join(box.dir, path);
     writeFileSync(film, 'original');
     await good('a', 'work.begin', { words: 'Keep this mix' });
@@ -148,7 +157,7 @@ if (process.argv[2] === 'sound') {
     for (const file of [changed, kept]) { rmSync(file); rmSync(file + '.mix.json'); }
   });
 
-  it.runIf(process.env['GENESIS_LIVE_CODEX'] !== '1')('requires a new Studio decision per recording and stops an unfinished mix', async () => {
+  it.runIf(process.env['GENESIS_LIVE_CODEX'] !== '1')('generates without a question by default, asks when the person wants it, and stops an unfinished mix', async () => {
     type Status = { run: import('../src/launch.ts').Run };
     const { agent } = (await good<Status>(w, 'agent.start', { program: 'codex' })).run;
     const brief = { description: 'A quiet pulse', seconds: 2 };
@@ -164,9 +173,17 @@ if (process.argv[2] === 'sound') {
     };
     try {
       await good(agent, 'work.begin', { words: 'Compare audio' });
-      await good(w, 'settings.set', { agents: { change: false } });
-      expect((await call(agent, 'sound.store', brief)).ok).toBe(false);
-      await good(w, 'settings.set', { agents: { change: true } });
+      // Nothing is asked by default. The switch takes it away, and the choice "ask me" brings the question.
+      expect(await good(agent, 'settings.get')).toMatchObject({ ask: false, agents: { record: true, bring: true, review: true } });
+      const free = await good<{ take: string }>(agent, 'sound.store', brief);
+      expect(free.take).toBe('music-2s-123456789abc.wav');
+      expect(await pending()).toBeNull();
+      for (const x of [free.take, free.take + '.json']) rmSync(join(box.dir, 'out/sound/takes', x));
+      rmSync(bin('calls'));
+      await good(w, 'settings.set', { agents: { record: false } });
+      expect(await code(agent, 'sound.store', brief)).toBe('agent.permission');
+      await good(w, 'settings.set', { agents: { record: true }, ask: true });
+      expect(await code(agent, 'settings.set', { ask: false })).toBe('command.person');
       const refused = call(agent, 'sound.store', brief);
       await decide(false);
       expect((await refused).ok).toBe(false);

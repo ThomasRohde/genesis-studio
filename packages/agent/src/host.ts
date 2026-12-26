@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -318,7 +318,7 @@ async function withNews(method: string, result: unknown, who: Caller): Promise<u
 const approvals = new Approvals();
 const audioJobs = new Map<AbortController, string>();
 function cancelAudio(agent?: string): void {
-  for (const [job, owner] of audioJobs) if (!agent || owner === agent) job.abort();
+  for (const [job, owner] of audioJobs) if (!agent || owner === agent) job.abort(fail('sound.stopped', 'this was stopped before it was ready, so no file was saved'));
 }
 
 const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); }, {
@@ -421,7 +421,7 @@ async function audioJob<T>(method: 'sound.store' | 'sound.remix', who: Caller,
     signal.throwIfAborted();
     work.mayChange();
     if (!who.person) settings.check(needsOf(method, {}));
-    if (round?.at !== work.view().round?.at) throw new Error('The round changed.');
+    if (round?.at !== work.view().round?.at) throw fail('sound.stopped', 'the round ended before this was ready, so no file was saved');
   };
   check();
   audioJobs.set(job, who.person ? '' : who.agent);
@@ -458,7 +458,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     try { return plain(await ask('page.measure', clean({ scene, document, edits, ...how }), who), ROOT, [token]); } finally { windows.tell('measuring', 0); }
   },
   'settings.get': async () => settings.view(),
-  'settings.set': async ({ agents, updates }) => settings.set(agents ?? {}, updates),
+  'settings.set': async ({ agents, updates, ask }) => settings.set(agents ?? {}, updates, ask),
   'host.stop': async ({ force }, who) => {
     if (windows.size > 0 && !force && !who.person) throw fail('host.in-use', `${windows.size === 1 ? 'a studio window is' : `${windows.size} studio windows are`} open, and a person may be working there`, 'close the window first, or add --force. Unsaved edits are kept and offered in the next window');
     setTimeout(shutdown, 100); return { stopping: true };
@@ -533,15 +533,32 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.approve': async ({ id, allow }, who) => approvals.decide(studioId(who), id, allow),
   'sound.store': async (brief, who) => audioJob('sound.store', who, async (signal, check) => {
     const window = work.place?.window ?? await windowId(who);
-    if (!window || !windows.byId(window)) throw new Error('Open the Agent view in Studio to approve this recording.');
+    const changed = (): void => windows.tell('recording', null);
     check();
-    await approvals.ask(window, brief, signal, () => windows.tell('recording', null));
-    check();
-    const links = await generate(launcher.codexFile(), brief.description, brief.seconds, signal);
-    check();
-    try { return await collect(ROOT, links, signal, check); }
-    catch { check(); throw new Error('Could not save this recording. Do not retry generation.'); }
+    if (settings.view().ask) {
+      if (!window || !windows.byId(window)) throw fail('sound.ask', 'the person wants to decide about each recording, and no studio window is open', 'open one with studio.open, or go on without the recording');
+      await approvals.ask(window, brief, signal, changed);
+      check();
+    }
+    // The window says what goes out for as long as it takes.
+    const done = approvals.tell(window ?? undefined, brief, changed);
+    try {
+      const links = await generate(launcher.codexFile(), brief.description, brief.seconds, signal);
+      check();
+      try { return await collect(ROOT, links, signal, check); }
+      catch { check(); throw fail('sound.save', 'the recording was generated but could not be saved'); }
+    } finally { done(); }
   }),
+  'sound.import': async ({ path }, who) => {
+    if (!who.person) work.mayChange();
+    const full = inside(path);
+    if (!existsSync(full) || !statSync(full).isFile()) throw fail('sound.missing', `there is no file ${path}`);
+    // A link in the project must not bring in a file from somewhere else.
+    const real = relative(realpathSync(ROOT), realpathSync(full));
+    if (real.startsWith('..') || isAbsolute(real)) throw fail('path.outside', `${path} leads out of the project`);
+    if (statSync(full).size > 116_000_000) throw fail('sound.large', `${path} is larger than 116 MB`);
+    return saveTake(ROOT, readFileSync(full));
+  },
   'sound.remix': async (i, who) => audioJob('sound.remix', who, (signal, check) => {
     const round = work.view().round;
     return audition.remix(i, signal, check, (mix) => {
@@ -683,7 +700,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
       if (track === undefined) continue;
       const full = inside(track), receipt = join(STATE_DIR, 'procedural-' + digest(full));
       if (existsSync(receipt) && readFileSync(receipt, 'utf8') === digest(readFileSync(full))) continue;
-      if (dirname(full) !== folder(ROOT, 'takes')) throw new Error('Use sound.render or approve this WAV in the Agent view first.');
+      if (dirname(full) !== folder(ROOT, 'takes')) throw fail('reel.sound', `the studio does not know where ${shown(full)} comes from, so it cannot say in the film whether it is a recording`, 'render the sound of a scene again with sound.render, or bring the WAV in with sound.import and use the recording it gives');
       kinds.add(approved(ROOT, basename(full)).kind);
     }
     const recording = kinds.size === 2 ? 'Imported and generated audio' : kinds.size ? [...kinds][0] + ' audio' : undefined;
