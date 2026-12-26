@@ -91,7 +91,7 @@ export function guidance(view: SettingsView): string {
 type Request = { id: string; method: string; permissions: string[]; input: unknown };
 /** A decision resolves only the suspended invocation. No reusable grant is issued. */
 export class Questions {
-  private waiting = new Map<string, { window: string; agent: string; request: Request; finish: (allow: boolean) => void }>();
+  private waiting = new Map<string, { window: string; agent: string; request: Request; off: Permission[]; finish: (allow: boolean | 'settings') => void }>();
   list(window: string) {
     return [...this.waiting.values()].filter((q) => q.window === window).map((q) => q.request);
   }
@@ -101,6 +101,11 @@ export class Questions {
     q.finish(allow);
     return { allow };
   }
+  enabled(window: string, view: SettingsView) {
+    for (const q of this.waiting.values()) {
+      if (q.window === window && !view.problem && q.off.every((p) => view.agents[p])) q.finish('settings');
+    }
+  }
   cancel(agent?: string) {
     for (const q of this.waiting.values()) if (!agent || q.agent === agent) q.finish(false);
   }
@@ -108,15 +113,15 @@ export class Questions {
     signal.throwIfAborted();
     if (this.waiting.size >= 8) throw new Error('Finish the pending permission requests first.');
     const id = randomUUID(), request = { id, method, input, permissions: off.map((p) => PERMISSIONS[p]) };
-    return new Promise<boolean>((resolve) => {
+    return new Promise<boolean | 'settings'>((resolve) => {
       const cancel = () => finish(false);
-      const finish = (allow: boolean) => {
+      const finish = (allow: boolean | 'settings') => {
         signal.removeEventListener('abort', cancel);
         this.waiting.delete(id);
         changed();
         resolve(allow);
       };
-      this.waiting.set(id, { window, agent, request, finish });
+      this.waiting.set(id, { window, agent, request, off, finish });
       signal.addEventListener('abort', cancel, { once: true });
       changed();
     });

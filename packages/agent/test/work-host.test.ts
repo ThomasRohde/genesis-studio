@@ -247,6 +247,8 @@ if (process.argv[2] === 'sound') {
       expect(await code(agent, 'settings.answer', { id, allow: true })).toBe('command.person');
       const other = await window();
       try { expect((await call(other, 'settings.answer', { id, allow: true })).ok).toBe(false); } finally { other.ws.close(); }
+      await new Promise<void>((done) => { w.ws.once('close', () => done()); w.ws.close(); });
+      w = await window(w.id, w.engine, w.view);
       await good(w, 'settings.answer', { id, allow: true });
       expect((await first).ok).toBe(true);
       expect(light()).toBe(0.5);
@@ -254,6 +256,10 @@ if (process.argv[2] === 'sound') {
       const second = ask();
       await good(w, 'settings.answer', { id: await wait(), allow: false });
       expect((await second).ok).toBe(false);
+      const persistent = ask(); await wait();
+      await good(w, 'settings.set', { agents: { change: true } });
+      expect((await persistent).ok).toBe(true);
+      await good(w, 'settings.set', { agents: { change: false } });
       const third = ask(); await wait();
       await good(w, 'work.pause', { on: true });
       expect((await third).ok).toBe(false);

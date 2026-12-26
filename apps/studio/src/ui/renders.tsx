@@ -226,7 +226,8 @@ function Player({ session: s, open, time }: { session: Session; open: Opened; ti
   const video = useRef<HTMLVideoElement>(null), box = useRef<HTMLDivElement>(null), slider = useRef<HTMLInputElement>(null), readout = useRef<HTMLOutputElement>(null);
   const [src, setSrc] = useState(open.playable ? open.address : ''), [state, setState] = useState(open.playable ? '' : 'copy'), [playing, setPlaying] = useState(false), [loop, setLoop] = useState(true), [quiet, setQuiet] = useState(false), [speed, setSpeed] = useState(1);
   const fps = open.fps ?? 24, seconds = open.seconds!, frames = Math.max(1, Math.round(seconds * fps));
-  const pair = workOf(s).round?.comparison;
+  const [pair, setPair] = useState(workOf(s).round?.comparison);
+  const removed = useRef(new Set<string>());
   const other = pair?.original === open.path ? pair.path : open.original ?? (pair?.path === open.path ? pair.original : undefined);
   const [selected, select] = useState(open), [loading, load] = useState(false);
   const resume = useRef<{ at: number; playing: boolean } | null>(null);
@@ -236,9 +237,10 @@ function Player({ session: s, open, time }: { session: Session; open: Opened; ti
     try {
       const next = path === open.path ? open : await s.call<Opened>('renders.open', { path });
       const v = video.current;
-      if (!v || gone.current) return;
-      resume.current = { at: v.currentTime, playing: !v.paused };
-      v.pause();
+      if (gone.current || removed.current.has(path)) return;
+      if (v && v.readyState > 0) resume.current = { at: v.currentTime, playing: !v.paused };
+      else resume.current ??= { at: time.current, playing: false };
+      v?.pause();
       copied.current = false;
       select(next);
       setDone(0);
@@ -247,6 +249,17 @@ function Player({ session: s, open, time }: { session: Session; open: Opened; ti
     } catch { s.tell({ text: 'Could not open the other film.' }); }
     finally { load(false); }
   };
+  useEffect(() => s.onHost((event, data) => {
+    if (event !== 'mixRemoved') return;
+    const mix = data as { path: string; original: string };
+    removed.current.add(mix.path);
+    if (mix.path === open.path) {
+      deskOf(s).set({ path: mix.original });
+    } else if (mix.path === pair?.path) {
+      setPair(undefined);
+      if (selected.path === mix.path) void switchTo(open.path);
+    }
+  }), [selected, pair, loading]);
   const restore = () => {
     const v = video.current, target = resume.current;
     if (!v || !target) return;

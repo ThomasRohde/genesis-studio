@@ -354,6 +354,7 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
   changed: () => windows.tell('work', null),
   removeMix: async (mix) => {
     const removed = await removeMix(ROOT, mix);
+    if (removed) windows.tell('mixRemoved', { path: mix.path, original: mix.original });
     renders.forget(); windows.tell('renders', null);
     return removed;
   },
@@ -463,7 +464,11 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'settings.get': async () => settings.view(),
   'settings.pending': async (_, who) => questions.list(studioId(who)),
   'settings.answer': async ({ id, allow }, who) => questions.answer(studioId(who), id, allow),
-  'settings.set': async ({ agents, updates, ask }) => settings.set(agents ?? {}, updates, ask),
+  'settings.set': async ({ agents, updates, ask }, who) => {
+    const window = studioId(who), view = settings.set(agents ?? {}, updates, ask);
+    questions.enabled(window, view);
+    return view;
+  },
   'host.stop': async ({ force }, who) => {
     if (windows.size > 0 && !force && !who.person) throw fail('host.in-use', `${windows.size === 1 ? 'a studio window is' : `${windows.size} studio windows are`} open, and a person may be working there`, 'close the window first, or add --force. Unsaved edits are kept and offered in the next window');
     setTimeout(shutdown, 100); return { stopping: true };
@@ -847,10 +852,10 @@ async function obey(method: string, params: unknown, who: Caller): Promise<RpcRe
           const signal = AbortSignal.any([AbortSignal.timeout(120000), ...(who.signal ? [who.signal] : [])]);
           const allow = await questions.ask(window, who.agent, method, parsed.data, off, signal, () => windows.tell('permission', null));
           still();
-          if (!allow || signal.aborted || work.view().round?.at !== round?.at || windows.seatOf(who.agent) !== seat || settings.view().problem)
+          if (!allow || signal.aborted || work.view().round?.at !== round?.at || windows.seatOf(who.agent) !== windows.byId(window) || !windows.byId(window) || settings.view().problem)
             throw fail('agent.declined', 'Permission not granted. Continue without this action.');
           work.mayChange();
-          who.once = off;
+          if (allow === true) who.once = off;
         }
       }
       settings.check(needs.filter((p) => !who.once?.includes(p)));
