@@ -38,14 +38,14 @@ dialog:has(.agent-code, .agent-large) { width: fit-content; }
 .agent-note { background: #323232; margin: 0 -12px; padding-left: 58px !important; padding-right: 12px !important; } .agent-note time { left: 12px; } .agent-note p { white-space: pre-line; }
 .agent-note blockquote { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--track); }
 .agent-yours { margin-top: 14px; } .agent-yours ul { margin-top: 4px; }
-.agent-yours li, .agent-tasks li { display: flex; align-items: center; gap: 8px; padding: 4px 0; } .agent-yours li span, .agent-tasks li p { flex: 1; } .agent-yours li small { display: block; }
+.agent-yours li, .agent-tasks li { display: flex; align-items: center; gap: 8px; padding: 4px 0; } .agent-yours li span, .agent-tasks li p { flex: 1; } .agent-yours li small { display: block; } .agent-tasks li { flex-wrap: wrap; } .agent-tasks li p { flex: 1 1 130px; } .agent-tasks li button { flex: none; white-space: nowrap; }
 .agent-past li { padding: 5px 0; } .agent-past p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .agent-past small { display: block; }
 .agent-message { padding: 8px 12px; color: var(--alarm); }
 .agent-decide { padding: 10px 12px; border-top: 1px solid var(--line); } .agent-decide > p:first-child:not(.actions) { margin-bottom: 8px; max-height: 30vh; overflow-y: auto; white-space: pre-line; } .agent-decide .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .agent-decide.review { background: #343434; }
 .agent-composer { padding: 10px 12px 12px; border-top: 1px solid var(--line); } .agent-composer textarea { display: block; width: 100%; height: auto; min-height: 58px; resize: vertical; padding: 6px 8px; }
-.agent-composer > p button { flex: none; white-space: nowrap; } .agent-composer > p .inline { overflow: hidden; }
-.agent-composer > p { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; } .agent-composer .inline { margin: 0; min-width: 0; }
+.agent-composer > p button { flex: none; white-space: nowrap; } .agent-composer > p .inline { flex: 1 1 110px; overflow: hidden; }
+.agent-composer > p { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; } .agent-composer .inline { margin: 0; min-width: 0; }
 .agent-lamp { display: flex; align-items: center; gap: 8px; } .agent-lamp[aria-pressed=true] .lamp.on {  background: #1a1a1a; }
 .agent-view > .sound-agent { flex: 1; min-height: 0; }
 .agent-start { padding: 10px 12px 0; border-top: 1px solid var(--line); } .agent-start + .agent-composer { border-top: 0; }
