@@ -55,7 +55,7 @@ export function Strip({ session: s, view = 'film' }: { session: Session; view?: 
     const known = (): boolean => { const k = strips.get(key, made); if (k) { k.forEach(put); setSays(null); } return k !== null; };
     // The large picture comes first. Then it keeps still while the strip fills: it would take every turn on the card, and one tracer serves both.
     const turn = async (): Promise<boolean> => {
-      while (live && (s.playing || s.waiting || !s.views.shown.has(view) || ((traced ? s.look === 'picture' : s.onlyTraced) && s.readout.samples < Math.min(QUICK_SAMPLES, s.mostSamples)))) { s.stripping = false; await wait(400); }
+      while (live && (s.playing || s.waiting || s.calm || !s.views.shown.has(view) || ((traced ? s.look === 'picture' : s.onlyTraced) && s.readout.samples < Math.min(QUICK_SAMPLES, s.mostSamples)))) { s.stripping = false; await wait(400); }
       s.stripping = live;
       return live;
     };

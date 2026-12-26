@@ -40,6 +40,9 @@ export interface Project { readonly name: string; readonly hash: string }
 interface Kept { document: SceneDocument | null; /** The document has no edits. */ whole: boolean; scene: string; project: Project | null; clean: SceneDocument | null; time: number; selected: string | null; look: Look; refine: boolean; format: string }
 const KEPT = 'genesis.session', LOST = 'genesis.lost';
 
+/** Pictures a second, pixels across, and the time that one picture may take, as pictures a second. Together about a fifth of the card. */
+const CALM = { fps: 12, width: 960, pace: 60 } as const;
+
 const LOOKED = 'The agent took the picture in the window.';
 /** State of one studio window: what is selected, where time stands, and the loop that draws. The scene itself lives in the engine. */
 export class Session {
@@ -543,12 +546,15 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     p.draw(3); p.end();
     device.queue.submit([e.finish()]);
   }
+  /** Behind the start page the scene is only an ornament, and somebody may leave that page open all day. It gets few and small pictures, and none get finer at rest. */
+  calm = false;
   private async loop(): Promise<void> {
     while (this.alive) {
+      if (this.calm) await new Promise((r) => setTimeout(r, Math.max(0, 1000 / CALM.fps - 8 - (performance.now() - this.last))));
       // A heavy picture that has just missed the screen would wait up to 17 ms for the next one, so it goes on at once.
-      const now = this.playing && performance.now() - this.last > 20 && !document.hidden ? await soon() : await new Promise<number>((r) => requestAnimationFrame(r));
+      const now = this.playing && !this.calm && performance.now() - this.last > 20 && !document.hidden ? await soon() : await new Promise<number>((r) => requestAnimationFrame(r));
       // A simulation that takes longer than the time it simulates cannot catch up. The scene then plays slower, one frame for each picture.
-      const dt = Math.min(this.heavy && this.playing ? this.frameStep : 0.1, (now - this.last) / 1000), since = (now - this.last) / 1000;
+      const dt = Math.min(this.heavy && this.playing ? this.frameStep : this.calm ? 0.2 : 0.1, (now - this.last) / 1000), since = (now - this.last) / 1000;
       this.last = now;
       if (this.playing) this.time = Math.max(0, this.clock?.(dt) ?? this.time + dt) % this.document.duration;
       if (this.free && this.held.size) {
@@ -594,7 +600,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       return;
     }
     // A multiple of 8 fits the compute workgroups. The picture keeps its size while it plays, and the other looks get smaller when they are slow.
-    const drawsPicture = (this.look === 'picture' || (this.overlay?.programs && !TRACED_LOOKS.includes(this.look))) && !this.overlay?.shown, most = LIVE_QUALITIES[this.quality].width;
+    const drawsPicture = (this.look === 'picture' || (this.overlay?.programs && !TRACED_LOOKS.includes(this.look))) && !this.overlay?.shown, most = this.calm ? CALM.width : LIVE_QUALITIES[this.quality].width;
     const scale = Math.min(devicePixelRatio, most / Math.max(1, c.clientWidth)) * (this.playing && !drawsPicture ? this.speed : 1), w = Math.max(64, Math.round((c.clientWidth * scale) / 8) * 8), h = Math.max(64, Math.round((c.clientHeight * scale) / 8) * 8);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const time = this.playing ? this.time : this.snapped, began = performance.now();
@@ -617,7 +623,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     if (look !== 'picture' && (this.tracedOnly || overlay?.programs)) { if (await this.drawGuides(view, cooked, key.replace(`|${look}|`, '|'), fresh)) { this.drawn = key; this.arrived(plain); cost('trace'); } return; }
     if (look === 'picture') {
       // The quick preview knows no knob, so a number that is being dragged is always traced.
-      const r = await this.picture.draw(cooked, view, { playing: this.playing, moved: fresh, began, fps: this.document.fps, quality: this.quality, refine: this.refine, mostSamples: this.mostSamples, adapt: this.smooth, busy: this.stripping || performance.now() < this.quietUntil, ...(overlay?.programs ? { knob } : {}) });
+      const r = await this.picture.draw(cooked, view, { playing: this.playing, moved: fresh, began, fps: this.calm ? CALM.pace : this.document.fps, quality: this.quality, refine: this.refine && !this.calm, mostSamples: this.mostSamples, adapt: this.smooth, busy: this.stripping || performance.now() < this.quietUntil, ...(overlay?.programs ? { knob } : {}) });
       if (r.texture) { this.present(r.texture); this.arrived(plain); }
       this.drawn = key; this.speed = r.scale;
       if (!r.texture && r.samples === this.readout.samples) { if (this.readout.refining !== r.more || this.readout.preparing !== r.preparing) this.readout = { ...this.readout, refining: r.more, preparing: r.preparing }; return; }

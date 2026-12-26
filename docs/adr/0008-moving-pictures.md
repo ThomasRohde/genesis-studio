@@ -19,6 +19,7 @@ A scene that plays used to show either one path per pixel, which is a storm of d
 | 11 | The tree over moving parts keeps its order for eight pictures, and only its bounds follow | Thousands of parts took 14 ms of the processor for each picture | Rays need slightly longer in a tree that is a little old |
 | 12 | A scene falls back to the raster preview only in its first seconds, and only if the preview shows much the same | A jump between two looks while a scene plays is worse than a slow picture | A slow card shows some scenes below their speed |
 | 13 | Films do not use any of this | A film must not depend on what was drawn before it. The kernel of a film has the same text as before | Two kernels for a scene that is played and rendered |
+| 14 | Behind the start page the scene gets 12 pictures a second of 960 pixels, with a budget of a sixtieth of a second each. It rests when the window is not in front, when it is out of view, and 40 seconds after the last touch. The film strip waits until the page is closed, and after each small picture of a scene the card rests five times as long as it worked | The page may stay open all day. It took a laptop card from 67 to 78 °C in 25 seconds, and nobody had asked for anything yet | The scene moves less smoothly there than in the studio, and new small pictures come later |
 
 ## What this does not do
 

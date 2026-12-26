@@ -25,6 +25,12 @@ export const agentText = (host: string): string => inApp(host) ? 'I have Genesis
 
 /** Longest time that the simulation of one card may run. The picture then shows how far it came. */
 const RUN_MS = 20_000;
+/** After each piece of work the card rests five times as long. The small pictures are in no hurry, and a row of them made a laptop card hot. */
+const cool = async (s: Session, began: number): Promise<void> => {
+  await s.engine.gpu.device.queue.onSubmittedWorkDone();
+  await new Promise((r) => setTimeout(r, Math.min(10_000, 30 + 5 * (performance.now() - began))));
+  while (document.hidden) await new Promise((r) => setTimeout(r, 1000));
+};
 /** One after the other, and only while the page is open. A simulation has to run first, so those come last. */
 async function draw(s: Session, cards: readonly Card[], live: () => boolean, put: (id: string, url: string) => void): Promise<void> {
   const canvas = document.createElement('canvas'), missing: { card: Card; of: string; d: SceneDocument; runs: boolean }[] = [];
@@ -35,17 +41,19 @@ async function draw(s: Session, cards: readonly Card[], live: () => boolean, put
   }
   for (const { card, of, d, runs } of missing.sort((a, b) => Number(a.runs) - Number(b.runs))) {
     if (!live()) return;
+    let began = performance.now();
     try {
-      const size = posterSize(d), end = posterTime(d), until = performance.now() + RUN_MS;
+      const size = posterSize(d), end = posterTime(d), until = performance.now() + 6 * RUN_MS;
       let time = runs ? 0 : end;
-      if (runs) do { time = Math.min(end, time + 0.25); await s.engine.runAside(d, time); if (!live()) return; } while (time < end && performance.now() < until);
+      if (runs) do { time = Math.min(end, time + 0.25); const at = performance.now(); await s.engine.runAside(d, time); await cool(s, at); if (!live()) return; } while (time < end && performance.now() < until);
+      began = performance.now();
       const px = await s.engine.thumbnail({ time, ...size }, d);
       Object.assign(canvas, size);
       canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), size.width, size.height), 0, 0);
       const url = canvas.toDataURL('image/webp', 0.85);
       keepPoster(localStorage, card.id, { of, url }); put(card.id, url);
     } catch (e) { console.warn(`no picture of ${card.name}`, e); }
-    await new Promise((r) => setTimeout(r, 30));
+    await cool(s, began);
   }
 }
 
