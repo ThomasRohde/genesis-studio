@@ -27,6 +27,7 @@ import { Projects } from './project.ts';
 import { Share, type Known, type Window as ShareWindow } from './share.ts';
 import { webPage } from './web.ts';
 import { webAsk, type WebPage } from './web-commands.ts';
+import { loadLink, Shown } from './shown.ts';
 import { isSketch, serveSketch } from './sketch.ts';
 import { isSoundPath, runSound, SOUND_FOLDER, SoundDesk } from './sound.ts';
 import { bundleTrial, checkSource, listSource, locate, MADE, putAside, readSource, removeMade, stopChecker, writeSource } from './source.ts';
@@ -98,6 +99,8 @@ const windows = new Windows<WebSocket>();
 type Caller = CallerOf<WebSocket> & { readonly signal?: AbortSignal };
 /** Copies of unsaved scenes, also of windows that are gone. */
 const kept = new Kept(join(STATE_DIR, 'kept'));
+/** Keeps a scene that makes room for another one in the window of a person. */
+const beside = (x: Start): { id: string; title: string } => ({ id: kept.putStart(`yours-${randomBytes(4).toString('hex')}`, x), title: x.document.title });
 /** The scene that each agent has open in the render page. A page that starts again gets it back, without its steps. */
 const desks = new Map<string, { document: SceneDocument; unsaved: boolean }>();
 /** Agents whose scene a render page has. */
@@ -190,7 +193,7 @@ async function send(ws: WebSocket, method: string, params: unknown, who: Caller)
     known.add(agent);
   }
   // The work of a person is safe on the disk before another scene takes its place in their window.
-  const opens = agent !== null && inWindow && (method === 'scene.open' || method === 'scene.create'), before = opens ? ((await askWindow(ws, 'page.standing', {})) as Start) : null, copy = before?.unsaved ? kept.putStart(`yours-${randomBytes(4).toString('hex')}`, before) : null;
+  const opens = agent !== null && inWindow && (method === 'scene.open' || method === 'scene.create'), before = opens ? ((await askWindow(ws, 'page.standing', {})) as Start) : null, copy = before?.unsaved ? beside(before).id : null;
   const result = await new Promise<unknown>((ok, no) => { pending.set(id, { ws, agent, resolve: ok, reject: no }); ws.send(JSON.stringify({ id, method, params, notes })); }).catch((e: unknown) => { if (copy) kept.drop(copy); throw e; });
   // A scene that made room for another one had unsaved edits of this agent.
   const { replaced, others, ...rest } = (result ?? {}) as { replaced?: SceneDocument; others?: boolean; opened?: string };
@@ -368,6 +371,7 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
   tried: async (w, edits) => (await askWindow(await windowOf(w), 'page.document', { edits })) as SceneDocument,
   edit: async (w, edits, label, author) => { await askWindow(await windowOf(w), 'page.edit', { edits, label, author }); },
   open: async (w, start) => { await askWindow(await windowOf(w), 'page.restore', start); },
+  keep: async (w) => beside((await askWindow(await windowOf(w), 'page.standing', {})) as Start), kept: (id) => kept.start(id),
   changed: () => windows.tell('work', null),
   removeMix: async (mix) => {
     const removed = await removeMix(ROOT, mix);
@@ -378,6 +382,21 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
 }, ROOT);
 /** One pause for everything, whichever panel it was pressed in. Only commands of a person come here. */
 const pauseAll = (on: boolean): void => { if (on) cancelAudio(); work.pause(on); sound.pauseAll(on); };
+/** Pictures of the person, and what each agent was given of them. One that starts again has another name, so it gets them again. */
+const pictures = new Shown(join(STATE_DIR, 'work', 'shown')), given = new Map<string, Set<string>>();
+const named = (): ReadonlySet<string> => new Set(work.pictures.map((p) => p.id));
+/** Runs what ends some words of the person, and removes the pictures that went with them. */
+async function letGo<T>(go: () => T | Promise<T>): Promise<T> { const before = named(); try { return await go(); } finally { pictures.sweep(named(), before); } }
+/** Pictures that go to an agent with an answer. The MCP server puts the files in as images. */
+const toLookAt = (ids: readonly string[]): { show: { picture: string; file: string }[] } => ({ show: ids.flatMap((id) => { const f = pictures.find(id); return f ? [{ picture: id, file: f.file }] : []; }) });
+/** Words must not name a picture that is gone. */
+const there = <T extends { readonly id: string }>(shown: readonly T[] | undefined): readonly T[] | undefined => { if (shown?.some((p) => !pictures.find(p.id))) throw fail('shown.gone', 'a picture beside your words is gone', 'remove it and add it again'); return shown; };
+function showing<T extends object>(who: Caller, r: T): T {
+  const agent = agentOf(who), seen = given.get(agent) ?? new Set<string>(), fresh = work.toSee.map((p) => p.id).filter((id) => !seen.has(id));
+  if (!fresh.length) return r;
+  given.set(agent, new Set([...seen, ...fresh]));
+  return { ...r, ...toLookAt(fresh) };
+}
 const agentOf = (who: Caller): string => { if (who.person) throw fail('command.agent', 'this is for the agent. The studio window has its own way to say it'); work.heard(who.agent); return who.agent; };
 const windowId = async (who: Caller): Promise<string | null> => { const w = await windows.place(who, false); return w && windows.idOf(w); };
 /** When the window of the round was first found missing. A reload takes less than this. */
@@ -612,24 +631,25 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (!at) return view;
     try { const { scene, title, time, shot, playing, selected, camera, views } = await soon<WindowReport>(at, 'page.look', {}, who, GLANCE_MS); return { ...view, sees: { scene, title, time, shot, playing, selected, camera, views: views.inFront } }; } catch { return view; }
   },
-  'work.wait': async ({ since, seconds }, who) => { agentOf(who); return work.wait(since, seconds, who.signal); },
-  'work.begin': async (i, who) => { agentOf(who); const r = await work.begin(i, await windowId(who)); saw.set(agentOf(who), r.scene); return r; },
+  'work.wait': async ({ since, seconds }, who) => { agentOf(who); return showing(who, await work.wait(since, seconds, who.signal)); },
+  'work.begin': async (i, who) => { agentOf(who); const at = await windowId(who), r = await letGo(() => work.begin(i, at)); saw.set(agentOf(who), r.scene); return showing(who, r); },
+  'work.picture': async ({ picture }) => { const p = work.pictures.find((x) => x.id === picture); if (!p || !pictures.find(picture)) throw fail('work.picture', `there is no picture ${picture}`, 'work.state lists those that belong to the work now'); return { ...p, ...toLookAt([picture]) }; },
   'work.say': async (i, who) => { agentOf(who); return work.say(clean(i) as typeof i); },
   'work.answer': async ({ note, text }, who) => { agentOf(who); return work.answer(note, text); },
   'work.reject': async ({ step, why }, who) => work.takeBack(step, agentOf(who), why),
   'work.show': async ({ says, next }, who) => { agentOf(who); return work.show(says, next); },
-  'work.ask': async ({ text, about }) => work.ask(text, about),
-  'work.drop': async ({ task }) => work.drop(task),
-  'work.note': async ({ text, about }) => work.note(text, about),
+  'work.ask': async ({ text, about, pictures: shown }) => work.ask(text, about, there(shown)),
+  'work.drop': async ({ task }) => letGo(() => work.drop(task)),
+  'work.note': async ({ text, about, pictures: shown }) => work.note(text, about, there(shown)),
   'work.pause': async ({ on }) => { pauseAll(on); return { paused: on }; },
-  'work.mine': async ({ places, settled }, who) => { await goOn(who, false); return work.mine(places, settled, (await windowId(who)) ?? ''); },
+  'work.mine': async ({ places, settled, scene }, who) => { await goOn(who, false); return work.mine(places, settled, (await windowId(who)) ?? '', scene); },
   'work.release': async ({ place }) => work.release(place),
   'work.revert': async ({ step }, who) => { await goOn(who); return work.takeBack(step, 'you'); },
-  'work.decide': async ({ keep }, who) => { cancelAudio(); if (!keep) await goOn(who); return work.decide(keep); },
+  'work.decide': async ({ keep }, who) => { cancelAudio(); if (!keep) await goOn(who); return letGo(() => work.decide(keep)); },
   'work.swap': async ({ id }, who) => work.swap(id, (await windowId(who)) ?? '', async () => {
-    const to = kept.start(id), at = who.person ? who.window : null, now = (await askWindow(at!, 'page.standing', {})) as Start, copy = kept.putStart(`yours-${randomBytes(4).toString('hex')}`, now);
+    const to = kept.start(id), at = who.person ? who.window : null, now = (await askWindow(at!, 'page.standing', {})) as Start, { id: copy, title } = beside(now);
     try { await askWindow(at!, 'page.restore', to); } catch (e) { kept.drop(copy); throw e; }
-    kept.drop(id); return { now: { id: copy, title: now.document.title }, shows: to.document };
+    kept.drop(id); return { now: { id: copy, title }, shows: to.document };
   }),
   'work.before': async () => work.before(),
   'work.code': async ({ step }) => work.code(step),
@@ -919,6 +939,14 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
       const model = models.read(url.pathname.slice(16));
       if (!model) { send(404, { error: 'the project has no such model' }); return; }
       r.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); r.end(model); return;
+    }
+    // Pictures that the person shows to an agent. Only a window brings them in or loads one from the web.
+    if (url.pathname.startsWith('/genesis/shown')) {
+      if (!callerOf(q).person) throw fail('command.person', 'only the person at the studio window shows a picture');
+      if (q.method === 'POST' && url.pathname === '/genesis/shown') { const r = pictures.add(await read(q, Shown.LIMIT)); pictures.sweep(named()); send(200, { ok: true, result: r }); return; }
+      const found = q.method === 'POST' && url.pathname === '/genesis/shown/link' ? { bytes: await loadLink(String(await read(q, 8 << 10))), type: 'application/octet-stream' } : q.method === 'GET' ? pictures.read(url.pathname.slice(15)) : null;
+      if (!found) { send(404, { error: 'this picture is gone' }); return; }
+      r.writeHead(200, { 'content-type': found.type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); r.end(found.bytes); return;
     }
     // A project file from somebody else. It is read and shown to the person, and nothing of it is written or run before the answer.
     if (q.method === 'POST' && url.pathname === '/genesis/projects') { const by = shareWindow(callerOf(q)); Share.roomFor(Number(q.headers['content-length'])); const r = await share.offer(await read(q, Share.LIMIT), by); touch(); send(200, { ok: true, result: r }); return; }

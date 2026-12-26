@@ -18,7 +18,7 @@ export const FREE: readonly string[] = [
   'source.list', 'source.read', 'source.check', 'source.trial', 'source.guide', 'scene.guide', 'generators.list', 'generators.describe',
   // Words, waiting, and taking back what the agent did itself.
   'sound.list', 'sound.state', 'sound.begin', 'sound.work', 'sound.undo', 'sound.measure', 'sound.render', 'sound.listen', 'sound.wait', 'sound.answer',
-  'work.state', 'work.wait', 'work.begin', 'work.say', 'work.answer', 'work.reject', 'work.show',
+  'work.state', 'work.wait', 'work.begin', 'work.picture', 'work.say', 'work.answer', 'work.reject', 'work.show',
 ];
 /** What a call needs. A few depend on what is asked for. */
 export function needsOf(method: string, input: unknown): readonly Permission[] {

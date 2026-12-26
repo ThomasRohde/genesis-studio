@@ -8,6 +8,7 @@ import { workOf } from './work.ts';
 import { ago, clock, frameAt, left, size, timeOf } from './renders-text.ts';
 import { openOrSay } from './open-or-say.ts';
 import type { Session } from './session.ts';
+import { showingOf } from './showing.ts';
 import './renders.css';
 
 type Job = RenderJob & { thumb?: string };
@@ -186,6 +187,12 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
     const when = (start ?? 0) + (film ? time.current : 0), run = (): void => { void openOrSay(s, scene!, known?.title ?? scene!).then((ok) => { if (ok) { s.seek(when); s.views.show('picture'); } }); };
     if (s.document.name === scene) { s.set({ playing: false }); s.seek(when); s.views.show('picture'); } else if (s.unsaved) setNote({ text: `${s.document.title} has changes that are not saved. Opening another scene drops them.`, go: run }); else run();
   };
+  const point = (): void => {
+    const now = box.current!.querySelector<HTMLVideoElement | HTMLImageElement>(film ? 'video' : '.still img');
+    if (!now || (film && (now as HTMLVideoElement).readyState < 2)) { setNote({ text: 'The picture is not there yet. Try it again in a moment.' }); return; }
+    const shot = open?.made?.shot;
+    void showingOf(s).point(now, { from: 'render', name: path.slice(-300), ...(scene ? { scene } : {}), ...(start !== undefined ? { time: Math.max(0, +(start + (film ? time.current : 0)).toFixed(4)) } : {}), ...(shot ? { shot } : {}) });
+  };
   const copy = (): void => { void navigator.clipboard.writeText(path).then(() => setNote({ text: 'The path is in the clipboard.' }), () => setNote({ text: 'The browser did not allow a copy.' })); };
   return <div class="render-detail" ref={box} tabIndex={-1} onKeyDown={keys}>
     <div class="renders-bar"><button onClick={() => d.set({ path: null })} title="Escape">All renders</button><b class="render-name">{item?.name ?? path.slice(path.lastIndexOf('/') + 1)}</b>
@@ -193,7 +200,7 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
     <div class="render-body">
       {wrong ? <p class="error" role="alert">{wrong}</p> : !open ? <p class="hint empty">Opening</p> : film ? <Player session={s} open={open} time={time} /> : <Still open={open} />}
       <aside>
-        <p class="actions">{known && start !== undefined && <button onClick={visit}>{film ? 'Go to this moment in the scene' : 'Go to this moment'}</button>}<button onClick={() => void s.call('renders.reveal', { path }).catch((e: unknown) => setNote({ text: said(e) }))}>Show in folder</button><button onClick={copy}>Copy path</button>{film && <button title="Prepare an editable task for an agent with audio input" onClick={review}>Improve soundtrack</button>}</p>
+        <p class="actions">{known && start !== undefined && <button onClick={visit}>{film ? 'Go to this moment in the scene' : 'Go to this moment'}</button>}<button onClick={() => void s.call('renders.reveal', { path }).catch((e: unknown) => setNote({ text: said(e) }))}>Show in folder</button><button onClick={copy}>Copy path</button>{film && <button title="Prepare an editable task for an agent with audio input" onClick={review}>Improve soundtrack</button>}{open && s.token && <button title={film ? 'The agent gets the picture that the film shows now. You can draw on it' : 'The agent gets this picture. You can draw on it'} onClick={point}>Show it to the agent</button>}</p>
         {note && <p class="render-note" role="status">{note.text}{note.go && <button onClick={() => { setNote(null); note.go!(); }}>Drop the changes and go there</button>}</p>}
         {open && <dl>
           {open.recording && <><dt>Recording</dt><dd>{open.recording}</dd></>}

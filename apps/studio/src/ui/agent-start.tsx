@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Choice, LaunchState, Models } from '@genesis/agent/launch';
 import type { WorkView } from '@genesis/agent/work';
 import type { Live } from '@genesis/agent/work-live';
+import type { Picture } from '@genesis/agent/work';
 import type { Session } from './session.ts';
 import { workOf } from './work.ts';
 import { spent, statusOf, type Status } from './work-words.ts';
@@ -99,7 +100,7 @@ export async function startChosen(s: Session): Promise<string | null> {
  * Gives words to the chosen agent as a task, on an empty stage or in the open scene, and shows its work. Null means that it
  * has the task. Otherwise the answer says why not, for a person. The caller asks about unsaved changes first.
  */
-export async function giveTask(s: Session, words: string, scene: 'new' | 'open'): Promise<string | null> {
+export async function giveTask(s: Session, words: string, scene: 'new' | 'open', pictures: readonly Picture[] = []): Promise<string | null> {
   const w = workOf(s), text = words.trim(), d = deskOf(s);
   if (text.length < 3) return 'Write a few words about what you want.';
   if (text.length > 2000) return `Your text has ${text.length} characters, and an agent takes at most 2000.`;
@@ -112,7 +113,7 @@ export async function giveTask(s: Session, words: string, scene: 'new' | 'open')
   if (w.round) return 'The last work of an agent waits for you. Keep it or undo it in the Agent view first.';
   if (scene === 'new') s.blank();
   s.views.show('agent');
-  if (!await w.act('work.ask', { text, about: { scene: s.document.name } })) return w.message ?? 'The studio did not take the task.';
+  if (!await w.act('work.ask', { text, about: { scene: s.document.name }, ...(pictures.length ? { pictures } : {}) })) return w.message ?? 'The studio did not take the task.';
   if (run?.state === 'running' && p) {
     // It can also have ended while the task was on its way.
     if (d.state.run?.state === 'ended') return startChosen(s);
@@ -126,7 +127,7 @@ export function takesTasks(s: Session): boolean { const state = deskOf(s).state?
 export async function startTask(s: Session, n: number): Promise<void> {
   const w = workOf(s), tasks = w.view?.tasks ?? [], t = tasks.find((x) => x.n === n);
   if (!t || takesTasks(s)) return;
-  if (t !== tasks.at(-1) && !(await w.act('work.ask', { text: t.text, about: t.about }) && await w.act('work.drop', { task: n }))) return;
+  if (t !== tasks.at(-1) && !(await w.act('work.ask', { text: t.text, about: t.about, ...(t.pictures ? { pictures: t.pictures } : {}) }) && await w.act('work.drop', { task: n }))) return;
   await startChosen(s);
 }
 /** When the started agent gave its last sign, or 0. Its signs come far more often than its commands. */

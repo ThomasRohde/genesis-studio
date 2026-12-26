@@ -6,12 +6,15 @@ import { GenesisError, toDiagnostics, type SceneDocument, type SceneEdit } from 
 import { removeFolder } from './remove.ts';
 import { hashOf, readSource, writeSource } from './source.ts';
 import { backEdits, changesOf, overtaken, placeName, type Change } from './work-changes.ts';
-import type { aboutSchema } from './work-commands.ts';
+import type { aboutSchema, pictureSchema } from './work-commands.ts';
 
 /** What the Agent view shows, and the rules between a person and an agent. The open scene is the truth about the picture. This is the truth about the work. */
 export type About = z.output<typeof aboutSchema>;
-export interface Task { readonly n: number; readonly at: number; readonly text: string; readonly about: About | null }
-export interface Note { readonly n: number; readonly at: number; readonly text: string; readonly about: About | null; answer?: string; /** The agent has been given it. */ read: boolean }
+/** What the person shows with some words. The file lies with `Shown`. */
+export type Picture = z.output<typeof pictureSchema>;
+interface Showing { readonly pictures?: readonly Picture[] }
+export interface Task extends Showing { readonly n: number; readonly at: number; readonly text: string; readonly about: About | null }
+export interface Note extends Showing { readonly n: number; readonly at: number; readonly text: string; readonly about: About | null; answer?: string; /** The agent has been given it. */ read: boolean }
 export interface Held { /** For a person, such as "Key light, power". */ readonly name: string; now: string; readonly at: number }
 interface Base { readonly n: number; readonly at: number; readonly why: string; /** Id of the agent, when it gave one. */ readonly agent: string | null }
 /** `rejected` by the agent itself, `undone` by the person. */
@@ -37,8 +40,8 @@ export interface Start { readonly document: SceneDocument; readonly project: Pro
 export interface ProjectRef { readonly name: string; readonly hash: string }
 export interface WorkState {
   tasks: Task[]; status: 'idle' | 'working' | 'review'; paused: number | null; says: string | null; /** Ideas of the agent for what the person could ask next. */ next: readonly string[]; focus: Focus | null; /** Since the last step. */ draft: Draft | null;
-  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; readonly about?: About; readonly comparison?: Mix; readonly mixes?: Mix[]; scene: string; /** Id of the window it happens in. */ window: string; /** The person brought the scene from before the round back into the window. */ back?: boolean } | null;
-  steps: Step[]; notes: Note[]; held: Record<string, Held>; past: Past[];
+  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; readonly about?: About; readonly pictures?: readonly Picture[]; readonly comparison?: Mix; readonly mixes?: Mix[]; scene: string; /** Id of the window it happens in. */ window: string; /** The person brought the scene from before the round back into the window. */ back?: boolean; /** That paused the agent, and not a press on Pause. It ends with the reason for it. */ halted?: boolean } | null;
+  steps: Step[]; notes: Note[]; held: Record<string, Held>; /** What the person holds in scenes that are not in the window now, by the name of the scene. */ away?: Record<string, Record<string, Held>>; past: Past[];
   /** Counts tasks and notes, so that a number never means two things. */
   count: number;
   seen: number | null;
@@ -52,6 +55,10 @@ export interface WorkView extends WorkState { /** Agents that wait for the perso
 /** The studio windows, by their ids. A call waits a moment for a window that reloads, and fails when it is closed. */
 export interface Desk {
   removeMix?: (mix: Mix) => Promise<boolean>;
+  /** Writes a copy of the scene in a window, so that it can come back. */
+  keep?(window: string): Promise<{ id: string; title: string }>;
+  /** A scene that waits beside a window. */
+  kept?(id: string): Start;
   /** The open scene, and the project on disk behind it. */
   scene(window: string): Promise<Start>;
   /** The open scene with these edits, checked but not applied. */
@@ -72,6 +79,8 @@ const labelsOf = (...docs: readonly SceneDocument[]) => (id: string): string | u
 const aboutText = (a: About | null): string => { if (!a) return ''; const at = [a.node && (a.param ? `${a.node}.${a.param}` : a.node), a.file, a.time !== undefined && `${+a.time.toFixed(2)} s`, a.shot && `shot ${a.shot}`].filter(Boolean); return at.length ? ` (about ${at.join(', ')} in ${a.scene})` : ''; };
 /** Commands that add a file to the project, whichever window the agent works in. */
 export const FILES: Readonly<Record<string, FileStep['what']>> = { 'scene.save': 'project', 'project.save': 'project', 'model.bring': 'model', 'sound.import': 'recording' };
+const picturesText = (p: Showing['pictures']): string => (p?.length ? ` (with ${p.length === 1 ? 'a picture' : `${p.length} pictures`})` : '');
+const withPictures = (p: Showing['pictures']): Showing => (p?.length ? { pictures: p } : {});
 /** Commands that change the scene or the code. Everything else an agent may do during a pause. */
 const CHANGES = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'scene.open', 'scene.create', 'source.write', ...Object.keys(FILES)]);
 const LOOKS: Readonly<Record<string, LookStep['what']>> = { 'render.frame': 'frame', 'render.sheet': 'sheet', 'render.video': 'film', 'studio.look': 'window' };
@@ -121,6 +130,10 @@ export class WorkDesk {
     this.s.round = { ...this.s.round, comparison: mix, mixes: [...(this.s.round.mixes ?? []), mix] };
     this.save();
   }
+  /** Every picture that some words still name. */
+  get pictures(): readonly Picture[] { const { s } = this; return [...s.tasks, ...s.notes, ...(s.round ? [s.round] : [])].flatMap((x: Showing) => x.pictures ?? []); }
+  /** Those that belong to the work at hand, so an agent has to see them before it goes on. */
+  get toSee(): readonly Picture[] { const { s } = this; return [...(s.round?.pictures ?? []), ...s.notes.filter((n) => n.answer === undefined).flatMap((n) => n.pictures ?? [])]; }
   get open(): boolean { return this.s.round !== null; }
   private start(): Start { return JSON.parse(readFileSync(join(this.dir, 'before.json'), 'utf8')) as Start; }
   before(): SceneDocument { if (!this.s.round) throw fail('work.before', 'no round of work is open, so there is no "before"'); return this.start().document; }
@@ -211,14 +224,18 @@ export class WorkDesk {
     return r;
   }
   private async opened(window: string, agent: string | null, go: () => Promise<unknown>): Promise<unknown> {
-    const held = Object.values(this.s.held)[0];
-    if (held) throw fail('work.held', `the person holds "${held.name}" in the open scene, so another scene cannot take its place`, 'ask the person with work.show, or finish the work in this scene');
     const start = await this.desk.scene(window), result = await go(), { document: d } = await this.desk.scene(window);
     this.ensure(window, start);
-    this.s.round!.scene = d.name; delete this.s.round!.back;
+    this.nowIn(start.document.name, d.name); delete this.s.round!.back;
     const { kept } = (result ?? {}) as { kept?: string }, aside: Aside | undefined = kept?.startsWith('yours-') ? { id: kept, title: start.document.title, whose: 'person' } : undefined;
     this.add({ ...this.next('', agent), kind: 'scene', scene: d.name, title: d.title, ...(aside ? { aside } : {}) });
     return result;
+  }
+  /** What the person holds belongs to a scene, so it goes and comes back with it. */
+  private nowIn(from: string, to: string): void {
+    const { s } = this;
+    s.round!.scene = to;
+    if (from !== to) { s.away = { ...s.away, [from]: s.held }; s.held = s.away[to] ?? {}; }
   }
   private looked(what: LookStep['what'], p: Record<string, unknown>, r: Record<string, unknown>, agent: string | null): void {
     // Outside a round a render is no part of any work. The Renders view shows it.
@@ -247,13 +264,13 @@ export class WorkDesk {
   private textOf(hash: string): string { return readFileSync(join(this.dir, 'texts', `${hash}.ts.txt`), 'utf8'); }
 
   // ---------------------------------------------------------------- the agent
-  private openRound(words: string | null, task: number | null, window: string, start: Start, about?: About | null): void {
+  private openRound(words: string | null, task: number | null, window: string, start: Start, about?: About | null, pictures?: Showing['pictures']): void {
     const { s } = this;
     mkdirSync(this.dir, { recursive: true });
     // The pictures of the round before are no longer shown anywhere.
     removeFolder(join(this.dir, 'looks'));
     writeFileSync(join(this.dir, 'before.json'), JSON.stringify(start));
-    Object.assign(s, { round: { at: Date.now(), words, task, ...(about ? { about } : {}), scene: start.document.name, window }, status: 'working', says: null, next: [], focus: null, draft: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), held: {} });
+    Object.assign(s, { round: { at: Date.now(), words, task, ...(about ? { about } : {}), ...withPictures(pictures), scene: start.document.name, window }, status: 'working', says: null, next: [], focus: null, draft: null, steps: [], notes: s.notes.filter((n) => n.answer === undefined), held: {}, away: {} });
     this.alive();
   }
   /** The window of the round and its scene, or nothing when no round is open. */
@@ -270,16 +287,16 @@ export class WorkDesk {
       if (s.round) {
         const words = task?.text ?? i.words!;
         // Steps came first and the reason afterwards. The round gets its words now.
-        if (s.round.words === null) { s.round = { ...s.round, words, task: task?.n ?? null, ...(task?.about ? { about: task.about } : {}) }; if (task) s.tasks = s.tasks.filter((t) => t !== task); this.alive(); this.save(); return this.brief(); }
+        if (s.round.words === null) { s.round = { ...s.round, words, task: task?.n ?? null, ...(task?.about ? { about: task.about } : {}), ...withPictures(task?.pictures) }; if (task) s.tasks = s.tasks.filter((t) => t !== task); this.alive(); this.save(); return this.brief(); }
         throw fail('work.open', `a round is open already: "${s.round.words}"`, s.status === 'review' ? 'the person has not decided about it yet. Wait with work.wait' : 'go on with it, and ask for the decision with work.show');
       }
-      this.openRound(task?.text ?? i.words!, task?.n ?? null, window, await this.desk.scene(window), task?.about);
+      this.openRound(task?.text ?? i.words!, task?.n ?? null, window, await this.desk.scene(window), task?.about, task?.pictures);
       if (task) s.tasks = s.tasks.filter((t) => t !== task);
       this.save();
       return { ...this.brief(), ...(task?.about ? { about: task.about } : {}) };
     });
   }
-  private brief(): { words: string | null; scene: string; news: number } { return { words: this.s.round!.words, scene: this.s.round!.scene, news: this.s.news }; }
+  private brief(): Showing & { words: string | null; scene: string; news: number } { const { words, scene, pictures } = this.s.round!; return { words, scene, news: this.s.news, ...withPictures(pictures) }; }
   private needRound(): void { if (!this.s.round) throw fail('work.round', 'no round of work is open', 'start one with work.begin'); }
   say(i: { says: string } & Omit<Focus, 'at'>): object {
     const { s } = this, { says, ...at } = i;
@@ -326,15 +343,15 @@ export class WorkDesk {
     return {
       ...(s.round ? { round: s.round } : {}),
       news: s.news, happened: s.last.filter((x) => x.n > since).map((x) => x.what), status: s.status, paused: s.paused !== null,
-      tasks: s.tasks.map(({ n, text, about }) => ({ task: n, text, ...(about ? { about } : {}) })),
-      held: Object.entries(s.held).map(([place, h]) => ({ place, name: h.name, now: h.now })), openNotes: s.notes.filter((n) => n.answer === undefined).map(({ n, text, about }) => ({ note: n, text, ...(about ? { about } : {}) })),
+      tasks: s.tasks.map(({ n, text, about, pictures }) => ({ task: n, text, ...(about ? { about } : {}), ...withPictures(pictures) })),
+      held: Object.entries(s.held).map(([place, h]) => ({ place, name: h.name, now: h.now })), openNotes: s.notes.filter((n) => n.answer === undefined).map(({ n, text, about, pictures }) => ({ note: n, text, ...(about ? { about } : {}), ...withPictures(pictures) })),
     };
   }
 
   // ---------------------------------------------------------------- the person
-  ask(text: string, about: About | null): object {
-    const task: Task = { n: ++this.s.count, at: Date.now(), text, about };
-    this.s.tasks.push(task); this.tell(`Task ${task.n}: ${text}${aboutText(about)}`);
+  ask(text: string, about: About | null, pictures?: Showing['pictures']): object {
+    const task: Task = { n: ++this.s.count, at: Date.now(), text, about, ...withPictures(pictures) };
+    this.s.tasks.push(task); this.tell(`Task ${task.n}: ${text}${aboutText(about)}${picturesText(pictures)}`);
     return task;
   }
   drop(n: number): object {
@@ -342,12 +359,12 @@ export class WorkDesk {
     this.s.tasks = this.s.tasks.filter((t) => t.n !== n); this.tell(`The person withdrew task ${n}.`);
     return { dropped: n };
   }
-  note(text: string, about: About | null): object {
-    const note: Note = { n: ++this.s.count, at: Date.now(), text, about, read: false };
+  note(text: string, about: About | null, pictures?: Showing['pictures']): object {
+    const note: Note = { n: ++this.s.count, at: Date.now(), text, about, read: false, ...withPictures(pictures) };
     this.s.notes.push(note);
     // An answer to "look at this" is a wish for more.
     if (this.s.status === 'review') this.s.status = 'working';
-    this.tell(`Note ${note.n}: ${text}${aboutText(about)}`);
+    this.tell(`Note ${note.n}: ${text}${aboutText(about)}${picturesText(pictures)}`);
     return note;
   }
   /** Changes the scene in the window for the one that waits beside it. `go` does it and says what waits now. The agent stops when the person has their own scene again, so that it does not work on in the wrong one. */
@@ -357,22 +374,27 @@ export class WorkDesk {
       const other: Aside = { ...now, whose: whose === 'person' ? 'agent' : 'person' };
       if (step) step.aside = other; if (past) past.aside = other;
       if (s.round && s.round.window === window) {
-        s.round.scene = shows.name; s.round.back = whose === 'person' && shows.name === this.start().document.name;
-        if (whose === 'person' && s.paused === null) s.paused = Date.now();
-        this.tell(whose === 'person' ? `The person brought their own scene "${shows.title}" back into the window and paused you. Your scene waits beside it.` : `The person put your scene "${shows.title}" back into the window.`);
+        this.nowIn(s.round.scene, shows.name); s.round.back = whose === 'person' && shows.name === this.start().document.name;
+        if (whose === 'person' && s.paused === null) { s.paused = Date.now(); s.round.halted = true; }
+        if (whose === 'agent') this.goOn();
+        this.tell(whose === 'person' ? `The person brought their own scene "${shows.title}" back into the window and paused you. Your scene waits beside it.` : `The person put your scene "${shows.title}" back into the window.${s.paused === null ? ' You may go on.' : ''}`);
       } else this.save();
       return { shows: shows.name, aside: other };
     });
   }
+  private goOn(): void { const { s } = this; if (s.round?.halted) { s.paused = null; delete s.round.halted; } }
   pause(on: boolean): object {
     const { s } = this;
+    if (s.round) delete s.round.halted;
     if ((s.paused !== null) !== on) { s.paused = on ? Date.now() : null; this.tell(on ? 'The person paused you.' : 'The person lets you go on.'); }
     return { paused: on };
   }
-  mine(places: readonly { place: string; name: string; now: string }[], settled: boolean, window: string): object {
+  mine(places: readonly { place: string; name: string; now: string }[], settled: boolean, window: string, scene?: string): object {
     const { s } = this;
     if (s.round?.window !== window) return { held: 0 };
-    for (const { place, name, now } of places) s.held[place] = { name, now, at: s.held[place]?.at ?? Date.now() };
+    // The agent may have opened another scene while the hand was still on this one.
+    const held = scene === undefined || scene === s.round.scene ? s.held : ((s.away ??= {})[scene] ??= {});
+    for (const { place, name, now } of places) held[place] = { name, now, at: held[place]?.at ?? Date.now() };
     if (settled) for (const { place, name, now } of places) this.tell(`The person changed "${name}"${now ? ` (${now})` : ''}. It is theirs now, so leave it alone.`, place); else this.save();
     return { held: Object.keys(s.held).length };
   }
@@ -416,11 +438,20 @@ export class WorkDesk {
     return this.inLane(async () => {
       const { s } = this;
       this.needRound();
-      const left: string[] = [];
+      const left: string[] = [], asides = s.steps.flatMap((x) => (x.kind === 'scene' && x.aside ? [x.aside] : []));
+      let aside = asides.findLast((a) => keep || a.whose === 'agent');
       if (!keep) {
-        const { window } = s.round!, start = this.start(), { document: d } = await this.desk.scene(window);
-        if (s.steps.some((x) => x.kind === 'scene') && !s.round!.back) await this.desk.open(window, start);
-        else {
+        const { window } = s.round!, start = this.start(), first = s.steps.find((x): x is SceneStep => x.kind === 'scene');
+        let { document: d } = await this.desk.scene(window), whole = false;
+        if (first && !s.round!.back) {
+          // What the person did in the scene that goes away now stays beside the window too.
+          if (Object.keys(s.held).length) aside = this.desk.keep ? { ...(await this.desk.keep(window)), whose: 'person' } : undefined;
+          // They may have changed their own scene after the round began. The copy that made room for the other one has it all.
+          const own = first.aside?.whose === 'person' ? this.desk.kept?.(first.aside.id) : undefined;
+          await this.desk.open(window, own ?? start); this.nowIn(s.round!.scene, start.document.name);
+          if (own) d = own.document; else whole = true;
+        }
+        if (!whole) {
           const mine = (c: Change): boolean => s.held[c.place] !== undefined || (c.was === null && Object.keys(s.held).some((k) => k.startsWith(`${c.place}.`)));
           const edits = backEdits(changesOf(start.document, d).filter((c) => !mine(c)));
           if (edits.length) await this.desk.edit(window, edits, 'Take back the work of the agent', 'you');
@@ -439,9 +470,10 @@ export class WorkDesk {
           left.push(mix.path);
         }
       }
-      const { round } = s, aside = s.steps.findLast((x): x is SceneStep => x.kind === 'scene' && x.aside !== undefined)?.aside;
-      s.past = [...s.past, { ...(aside && (keep || aside.whose === 'agent') ? { aside } : {}), at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
-      Object.assign(s, { round: null, status: 'idle', says: null, next: [], focus: null, draft: null, held: {}, steps: [] });
+      this.goOn();
+      const { round } = s;
+      s.past = [...s.past, { ...(aside ? { aside } : {}), at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
+      Object.assign(s, { round: null, status: 'idle', says: null, next: [], focus: null, draft: null, held: {}, away: {}, steps: [] });
       this.tell(keep ? 'The person kept the round. It is finished.' : 'The person took the whole round back. It is finished.');
       return { verdict: keep ? 'kept' : 'undone', left: [...new Set(left)] };
     });

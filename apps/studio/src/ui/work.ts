@@ -96,6 +96,7 @@ export class Work {
   private changedByPerson(before: SceneDocument, after: SceneDocument): void {
     if (this.s.comparing) this.compare(false);
     if (!this.round) return;
+    if (this.mineIn !== after.name) { void this.send(true); this.mineIn = after.name; }
     const changes = changesOf(before, after), fresh = changes.some((c) => !this.view!.held[c.place] && !this.mine.has(c.place));
     // Before the round counts as "was", so that a long drag reads as one change.
     const start = new Map(this.start ? changesOf(this.start.document, after).map((c) => [c.place, c]) : []);
@@ -104,11 +105,14 @@ export class Work {
     if (fresh) void this.send(false);
     clearTimeout(this.settling); this.settling = window.setTimeout(() => { void this.send(true); }, SETTLE_MS);
   }
+  /** The scene of these changes. An agent may open another one before the words go out. */
+  private mineIn = '';
   private async send(settled: boolean): Promise<void> {
+    const scene = this.mineIn;
     const places = [...this.mine.values()].slice(0, 500);
     if (!places.length) return;
     if (settled) this.mine.clear();
-    try { await this.s.call('work.mine', { places, settled }); } catch (e) { this.message = `The agent does not know yet that this is yours: ${said(e)}`; this.s.changed(); }
+    try { await this.s.call('work.mine', { places, settled, scene }); } catch (e) { this.message = `The agent does not know yet that this is yours: ${said(e)}`; this.s.changed(); }
   }
 
   // ---------------------------------------------------------------- before and now

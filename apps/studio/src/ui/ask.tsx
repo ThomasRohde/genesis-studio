@@ -5,6 +5,8 @@ import { AgentChoice, chosenProgram, giveTask, takesTasks, useDesk } from './age
 import { IDEAS, ideasFrom, type Idea } from './ideas.ts';
 import type { ParamValue } from '@genesis/sdk';
 import type { Session } from './session.ts';
+import { showingOf, wordsFor } from './showing.ts';
+import { AddPictures } from './showing.tsx';
 import { adding } from './wiring.ts';
 import { workOf } from './work.ts';
 import './ask.css';
@@ -29,11 +31,13 @@ export function Ask({ session: s, scene, leave, onStart, large }: { session: Ses
   const w = workOf(s), { round } = w, chosen = chosenProgram(s), none = noAgent(s) && !(w.view?.listening);
   const setWords = (x: string): void => { write(x); sessionStorage.setItem(WORDS, x); };
   useEffect(() => { if (large) field.current?.focus(); }, [large, none]);
-  const give = (text: string, own: boolean): void => {
-    if (busy || text.trim().length < 3) return;
+  const shown = showingOf(s), pictures = shown.list;
+  const give = (said: string, own: boolean): void => {
+    const mine = own ? pictures : [], text = wordsFor(said, mine);
+    if (busy || shown.busy || text.length < 3) return;
     leave(() => {
       setBusy(true); setWrong('');
-      void giveTask(s, text.trim(), scene).then((no) => { if (no === null) { if (own) setWords(''); onStart(); } else setWrong(no); }, (e: Error) => setWrong(e.message)).finally(() => setBusy(false));
+      void giveTask(s, text, scene, mine).then((no) => { if (no === null) { if (own) { setWords(''); shown.sent(mine); } onStart(); } else setWrong(no); }, (e: Error) => setWrong(e.message)).finally(() => setBusy(false));
     });
   };
   const next = (): void => { const to = (at + SHOWN) % IDEAS.length; setAt(to); sessionStorage.setItem(AT, String(to)); };
@@ -50,7 +54,8 @@ export function Ask({ session: s, scene, leave, onStart, large }: { session: Ses
     {title}
     <textarea ref={field} autofocus={large} class="text" rows={large ? 3 : 1} maxLength={2000} aria-label="What do you want to make?" placeholder={large ? 'Describe it as you would to a friend. An agent builds it here, and you watch.' : 'An agent builds it here, and you watch'} value={words} disabled={busy}
       onInput={(e) => setWords(e.currentTarget.value)} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); give(words, true); } }} />
-    <div class="wish-row"><AgentChoice session={s} /><button class="main" type="submit" disabled={busy || words.trim().length < 3}>{busy ? 'Starting' : 'Make it'}</button></div>
+    <AddPictures session={s} />
+    <div class="wish-row"><AgentChoice session={s} /><button class="main" type="submit" disabled={busy || shown.busy || wordsFor(words, pictures).length < 3}>{busy ? 'Starting' : 'Make it'}</button></div>
     {wrong && <p class="error" role="alert">{wrong}</p>}
     <div class="wish-ideas"><p>{chosen ? `Or let ${chosen.name} begin with one of these` : 'Or begin with one of these'}</p>
       <ul>{ideasFrom(at, SHOWN).map((x: Idea) => <li key={x.short}><button type="button" disabled={busy} title={`${chosen ? `Starts ${chosen.name} at once` : 'The task'}: ${x.words}`} onClick={() => give(x.words, false)}>{x.short}</button></li>)}</ul>

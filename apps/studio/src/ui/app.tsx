@@ -10,6 +10,7 @@ import { formatsFor } from './format.ts';
 import { MenuBar } from './menu-bar.tsx';
 import { showRender } from './renders.tsx';
 import type { Session } from './session.ts';
+import { watchPaste } from './showing.tsx';
 import { ProjectDialogs, saveOr, type Ask } from './projects.tsx';
 import { Transport } from './transport.tsx';
 import { startsHere, Welcome } from './welcome.tsx';
@@ -44,7 +45,7 @@ export function App({ session }: Props): JSX.Element {
     w.addEventListener('keydown', keys); w.addEventListener('keyup', up); w.addEventListener('blur', blur); w.document.addEventListener('fullscreenchange', left);
     return () => { w.removeEventListener('keydown', keys); w.removeEventListener('keyup', up); w.removeEventListener('blur', blur); w.document.removeEventListener('fullscreenchange', left); };
   }, [s]);
-  useEffect(() => listen(window), [listen]); useEffect(() => watchDrops(document, s), [s]);
+  useEffect(() => listen(window), [listen]); useEffect(() => watchDrops(document, s), [s]); useEffect(() => watchPaste(document, s), [s]);
   const leave = (then: () => void): void => { if (s.unsaved) setAsk({ what: 'leave', then }); else then(); };
   return <div class="studio">
     <Bar session={s} onExport={() => setExporting(true)} ask={setAsk} leave={leave} onStart={() => setStart(true)} />

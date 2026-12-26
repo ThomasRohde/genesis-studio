@@ -36,7 +36,7 @@ const isMove = (n: SceneNode | undefined): n is SceneNode => n?.generator.split(
 const nodeIn = (d: SceneDocument, id: string): SceneNode | undefined => d.nodes.find((n) => n.id === id);
 const inputOf = (n: SceneNode, name: string): NodeRef | null => { const r = n.inputs?.[name]; return !r ? null : Array.isArray(r) ? (r as NodeRef[])[0] ?? null : (r as NodeRef); };
 /** The `scene.move` nodes behind an output, the last one first, and what they move. */
-function chainOf(d: SceneDocument, out: NodeRef): { source: NodeRef; moves: readonly SceneNode[] } {
+export function chainOf(d: SceneDocument, out: NodeRef): { source: NodeRef; moves: readonly SceneNode[] } {
   const moves: SceneNode[] = [];
   for (let r = out; ;) {
     const n = nodeIn(d, r.node), next = isMove(n) && !moves.includes(n) ? inputOf(n, 'scene') : null;

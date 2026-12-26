@@ -120,7 +120,6 @@ describe('the rules between a person and an agent, for the picture', () => {
     expect(await code(edit([{ op: 'update-node', node: 'gear', value: { params: { width: 5 } } }]))).toBe('work.held');
     expect(await code(edit([{ op: 'remove-node', node: 'gear' }]))).toBe('work.held');
     expect(await code(edit([{ op: 'set-param', node: 'gear', param: 'width', value: 5 }]))).toBe('accepted');
-    expect(await code(agent('scene.open', { scene: 'other' }))).toBe('work.held');
     expect((await desk.wait(0, 0) as { happened: string[] }).happened.at(-1)).toContain('Gear, teeth');
     await desk.decide(false);
     expect([setting('gear', 'teeth'), setting('gear', 'width'), open.grade.bloom]).toEqual([50, 3, 0.04]);

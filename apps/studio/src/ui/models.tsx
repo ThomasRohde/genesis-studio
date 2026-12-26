@@ -1,3 +1,4 @@
+import { picturesIn, showingOf } from './showing.ts';
 import type { JSX } from 'preact';
 import { useEffect, useReducer, useRef } from 'preact/hooks';
 import { bringing } from './bring-desk.ts';
@@ -32,8 +33,15 @@ export function Models({ session: s, find, portrait }: Props & { find: string; p
 }
 
 /** Lies over the picture while a file is held above it. */
-export function ModelDrop({ session: s }: Props): JSX.Element { const box = useRef<HTMLDivElement>(null); useEffect(() => watchDrops(box.current?.ownerDocument, s)); return <div ref={box} class="models-drop" aria-hidden="true"><p>Drop a model to add it to the scene, or a project to open it</p></div>; }
+export function ModelDrop({ session: s }: Props): JSX.Element { const box = useRef<HTMLDivElement>(null); useEffect(() => watchDrops(box.current?.ownerDocument, s)); return <div ref={box} class="models-drop" aria-hidden="true"><p>Drop a model to add it to the scene, a project to open it, or a picture to show it to the agent</p></div>; }
 
+/** Pictures alone are for the agent. Beside a model they are its images. */
+function showsAgent(s: Session, at: Element, given: readonly File[]): boolean {
+  const all = picturesIn(given), d = showingOf(s), forWords = at.matches('.agent-view, dialog.welcome');
+  if (!s.token || all.length === 0 || (all.length < given.length && !at.matches('.agent-view'))) return at.matches('.agent-view');
+  void d.take(all, 'file'); if (!forWords) d.open();
+  return true;
+}
 const watched = new WeakSet<Document>();
 /** A file that is dropped beside the picture must not make the browser leave the studio and open it. */
 export function watchDrops(doc: Document | undefined, s: Session): void {
@@ -41,8 +49,8 @@ export function watchDrops(doc: Document | undefined, s: Session): void {
   watched.add(doc);
   let over: Element | null = null;
   const mark = (at: Element | null): void => { if (at !== over) { over?.classList.remove('models-over'); at?.classList.add('models-over'); over = at; } };
-  const placeOf = (e: DragEvent): Element | null => (e.target as Element | null)?.closest?.('.stage, .library, dialog.welcome') ?? null, files = (e: DragEvent): boolean => e.dataTransfer?.types.includes('Files') ?? false;
+  const placeOf = (e: DragEvent): Element | null => (e.target as Element | null)?.closest?.('.stage, .library, .agent-view, dialog.welcome') ?? null, files = (e: DragEvent): boolean => e.dataTransfer?.types.includes('Files') ?? false;
   doc.addEventListener('dragover', (e) => { if (!files(e)) return; e.preventDefault(); e.stopPropagation(); const at = placeOf(e); e.dataTransfer!.dropEffect = at ? 'copy' : 'none'; mark(at); }, true);
   doc.addEventListener('dragleave', (e) => { if (e.relatedTarget === null) mark(null); }, true);
-  doc.addEventListener('drop', (e) => { if (!files(e)) return; e.preventDefault(); e.stopPropagation(); const at = placeOf(e), given = [...e.dataTransfer!.files]; mark(null); if (at && given.some((f) => isProjectFile(f.name))) void bringing(s).bringIn(given); else if (at) void modelsIn(s).bringIn(given, at.matches('.stage')); }, true);
+  doc.addEventListener('drop', (e) => { if (!files(e)) return; e.preventDefault(); e.stopPropagation(); const at = placeOf(e), given = [...e.dataTransfer!.files]; mark(null); if (at && showsAgent(s, at, given)) return; if (at && given.some((f) => isProjectFile(f.name))) void bringing(s).bringIn(given); else if (at) void modelsIn(s).bringIn(given, at.matches('.stage')); }, true);
 }

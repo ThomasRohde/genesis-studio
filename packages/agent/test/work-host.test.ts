@@ -10,6 +10,7 @@ import { createExecutor, type StudioView } from '../../../apps/studio/src/bridge
 import { findScene } from '../../../apps/studio/src/scenes.ts';
 import { sandbox } from '../../../tools/lab.ts';
 import { WindowLog } from '../../../apps/studio/src/ui/report.ts';
+import { encodePng } from '../src/png.ts';
 import type { WindowNews, WindowReport } from '../src/protocol.ts';
 import type { ProjectRef, Start, WorkView } from '../src/work.ts';
 
@@ -355,6 +356,27 @@ if (process.argv[2] === 'sound') {
     expect([light(), (await state()).past.at(-1)?.verdict]).toEqual([before, 'undone']);
     expect(w.engine.timeline.entries.at(-1)?.author).toBe('you');
   });
+  it('gives the pictures of a person to each agent once, and to one that starts again', async () => {
+    const bytes = encodePng(2, 2, new Uint8Array(16).fill(90)), by = (who: string | Page): Record<string, string> => ({ authorization: `Bearer ${at.token}`, ...(typeof who === 'string' ? { 'x-genesis-agent': who } : { 'x-genesis-window': who.ticket }) });
+    const add = async (who: string | Page): Promise<{ ok: boolean; result: { id: string } }> => (await (await fetch(`http://127.0.0.1:${at.port}/genesis/shown`, { method: 'POST', headers: by(who), body: new Uint8Array(bytes) })).json()) as never;
+    expect((await add('a')).ok).toBe(false);
+    const one = (await add(w)).result.id, two = (await add(w)).result.id, mark = { kind: 'arrow', at: [0.1, 0.1, 0.5, 0.5], on: [{ node: 'ring', label: 'Ring' }] };
+    type Given = { show?: { picture: string; file: string }[]; pictures?: { id: string; marks?: object[] }[]; tasks: { task: number; pictures?: object[] }[] };
+    expect(await code(w, 'work.ask', { text: 'Make this gold', about: null, pictures: [{ id: '0123456789abcdef', from: 'paste' }] })).toBe('shown.gone');
+    const { n } = await good<{ n: number }>(w, 'work.ask', { text: 'Make this gold', about: null, pictures: [{ id: one, from: 'studio', time: 1, marks: [mark] }] });
+    await good('a', 'scene.use', { window: w.id });
+    const waiting = await good<Given>('a', 'work.wait', { seconds: 0 }); expect(waiting.show).toBeUndefined(); expect(waiting.tasks[0].pictures).toHaveLength(1);
+    const begun = await good<Given>('a', 'work.begin', { task: n });
+    expect(begun.show!.map((x) => x.picture)).toEqual([one]); expect(readFileSync(begun.show![0].file)).toEqual(bytes); expect(begun.pictures![0].marks).toEqual([mark]);
+    expect((await good<Given>('a', 'work.wait', { seconds: 0 })).show).toBeUndefined();
+    await good(w, 'work.note', { text: 'And this', about: null, pictures: [{ id: two, from: 'paste' }] });
+    expect((await good<Given>('a', 'work.wait', { seconds: 0 })).show!.map((x) => x.picture)).toEqual([two]);
+    expect((await good<Given>('again', 'work.wait', { seconds: 0 })).show!.map((x) => x.picture)).toEqual([one, two]);
+    expect((await good<Given>('a', 'work.picture', { picture: one })).show).toHaveLength(1);
+    // With the decision they go, from the list and from the disk.
+    await good(w, 'work.decide', { keep: true });
+    expect(existsSync(begun.show![0].file)).toBe(false); expect(await code('a', 'work.picture', { picture: one })).toBe('work.picture');
+  });
   it('stops at a pause, for every agent in a window, and only a person can lift it', async () => {
     await good('a', 'scene.get'); await good(w, 'work.pause', { on: true });
     expect([await code('a', 'scene.edit', { edits: exposure(1) }), await code('b', 'scene.edit', { edits: exposure(1) }), await code('a', 'source.write', { path: CODE, text: 'export {};\n', base: null })]).toEqual(['work.paused', 'work.paused', 'work.paused']);
@@ -394,10 +416,18 @@ if (process.argv[2] === 'sound') {
     await good(w, 'work.swap', { id: (await aside())!.id });
     expect(open()).toEqual(['calibration', 0.77, true]); expect(await aside()).toMatchObject({ whose: 'agent' }); expect(await code('u1', 'scene.edit', { edits: exposure(0.1) })).toBe('work.paused');
     await good(w, 'work.swap', { id: (await aside())!.id }); expect(open().slice(0, 2)).toEqual(['perpetual-machine', 0.2]);
-    await good(w, 'work.swap', { id: (await aside())!.id }); await good(w, 'work.pause', { on: false });
+    await good(w, 'work.swap', { id: (await aside())!.id });
     // What the person did after that stays, also when the round goes.
     w.engine.edit([{ op: 'set-grade', value: { contrast: 1.2 } }], 'you'); await good(w, 'work.mine', { places: [{ place: '~grade.contrast', name: 'Contrast', now: '1.2' }], settled: true });
     await good(w, 'work.decide', { keep: false }); expect(open()).toEqual(['calibration', 0.77, true]); expect(w.engine.document.grade.contrast).toBe(1.2);
+    // A change of the person in the middle of a round stays as well, and it stays theirs.
+    await w.view.open('calibration'); await good('u1', 'work.begin', { words: 'Another scene' }); await good('u1', 'scene.edit', { edits: exposure(0.3) });
+    w.engine.edit([{ op: 'set-grade', value: { contrast: 1.3 } }], 'you'); await good(w, 'work.mine', { places: [{ place: '~grade.contrast', name: 'Contrast', now: '1.3' }], settled: true });
+    await good('u1', 'scene.open', { scene: 'perpetual-machine' });
+    await good(w, 'work.mine', { places: [{ place: '~grade.bloom', name: 'Bloom', now: '1' }], settled: true, scene: 'calibration' }); expect((await state()).held).toEqual({});
+    await good(w, 'work.swap', { id: (await aside())!.id }); expect(Object.keys((await state()).held)).toEqual(['~grade.contrast', '~grade.bloom']);
+    await good(w, 'work.swap', { id: (await aside())!.id });
+    await good(w, 'work.decide', { keep: false }); expect([open()[0], w.engine.document.grade.contrast, light() === 0.3]).toEqual(['calibration', 1.3, false]);
     // Kept work leaves the button in the list of earlier work.
     await start(); await good(w, 'work.decide', { keep: true });
     const last = (await state()).past.at(-1)!; expect(last.aside).toMatchObject({ whose: 'person' }); await good(w, 'work.swap', { id: last.aside!.id }); expect(open()).toEqual(['calibration', 0.77, true]);
