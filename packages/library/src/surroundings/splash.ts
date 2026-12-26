@@ -39,7 +39,9 @@ fn splash_thick(v: vec3f, now: splash_Now, a: vec4f, b: vec4f, octaves: i32) -> 
   // First the water, then the fine spray, which falls slower, so it hangs above the rest. One place for each call: a shader with more of them takes seconds longer to build.
   for (var part = 0; part < select(1, 2, b.z > 0.0); part++) {
     let m = v - select(vec3f(0.0), vec3f(-0.05, 0.45 * now.shift.y / now.size, 0.0), part == 1); if (m.y < 0.0) { continue; }
-    let e = splash_form(m, a, b); let soft = (1.0 - smoothstep(0.55, 1.35, e.x)) * exp(-0.09 * e.y * e.y);
+    let e = splash_form(m, a, b); let wall = abs(vec3f(v.x * ${(1 / ACROSS).toPrecision(8)}, m.y * ${(1 / UP).toPrecision(8)}, v.z / a.w));
+    // The spray is gone before it reaches a wall of the box, or it would end in a straight edge.
+    let soft = (1.0 - smoothstep(0.55, 1.35, e.x)) * exp(-0.09 * e.y * e.y) * smoothstep(1.0, 0.55, wall.x) * smoothstep(1.0, 0.8, wall.y) * smoothstep(1.0, 0.8, wall.z);
     if (select(e.x >= 1.0 || abs(e.y) >= 1.5, soft < 0.03, part == 1)) { continue; }
     var n = 0.0; var w = 0.52; var u = select(vec3f(e.z * 15.0, m.y * 3.4 + b.y, m.x * 13.0), vec3f(e.z * 9.0, m.y * 6.0 + b.y, m.x * 9.0), part == 1);
     for (var k = 0; k < select(octaves, 2, part == 1); k++) { let x = splash_noise(u); n += select(w * (1.0 - 2.0 * abs(x)), 2.5 * w * x, part == 1); u = splash_turn(u) * 2.15 + 9.7; w *= 0.62; }
