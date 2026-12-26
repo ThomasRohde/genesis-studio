@@ -14,7 +14,7 @@ export function left(seconds: number): string {
   const h = Math.floor(m / 60), rest = Math.round((m % 60) / 5) * 5;
   return `about ${rest === 60 ? h + 1 : h} h${rest > 0 && rest < 60 ? ` ${rest} min` : ''} left`;
 }
-export const size = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`);
+export const size = (bytes: number): string => (bytes === 0 ? '0 B' : bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`);
 export const timeOf = (s: number): string => (s >= 90 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${+s.toFixed(2)} s`);
 /** Fixed width, so that a running readout does not shake. */
 export const clock = (s: number): string => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}`;

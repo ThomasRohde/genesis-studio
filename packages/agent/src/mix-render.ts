@@ -31,7 +31,7 @@ async function play(root: string, scene: FrozenScene, signal: AbortSignal): Prom
   } finally { removeFolder(dir); }
 }
 /** Sound has its own cache. A new gain or an edit on the timeline needs no new simulation. */
-function identity(root: string): string {
+export function soundIdentity(root: string): string {
   const sound = join(root, 'packages/sound/src');
   return fold([readFileSync(join(root, 'packages/agent/src/sound-worker.ts'), 'utf8'),
     ...readdirSync(sound).filter((f) => f.endsWith('.ts')).sort().map((f) => [f, readFileSync(join(sound, f), 'utf8')])]);
@@ -65,7 +65,7 @@ export async function makeMix(root: string, material: Material, engine: string, 
   const { mix, timing, fps } = material.view, { total } = timing;
   const wanted = soundtrack(material).filter((l) => solo ? l.id === solo : !l.mute && l.at < total);
   if (solo && !wanted.length) throw filmError('solo', 'Choose a track of this film.');
-  const cache = folder(root, 'scratch'), sources = new Map(material.saved.sources.map((v) => [v.id, v])), sound = identity(root);
+  const cache = folder(root, 'scratch'), sources = new Map(material.saved.sources.map((v) => [v.id, v])), sound = soundIdentity(root);
   room(cache, frameSample(total, fps));
   const release: (() => void)[] = [];
   const scratch = mkdtempSync(join(cache, 'mix-')), files = new Map<string, string>(), active: Input[] = [], placed: Placed[] = [];

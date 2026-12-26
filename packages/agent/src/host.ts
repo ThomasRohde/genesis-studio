@@ -1,7 +1,10 @@
 import type { Trial } from './alternatives.ts';
 import { forgetAuditions } from './mix-cache.ts';
 import { auditionMix, makeMix, soundtrack } from './mix-render.ts';
-import { DeliveryQueue } from './queue.ts';
+import { allowance, DeliveryQueue } from './queue.ts';
+import { frameStorage } from './storage.ts';
+import { fetchAudio } from './mix-assets.ts';
+import { checkManifest, cueText, inputsOf } from './manifest.ts';
 import { assemble, prepare, restoreCut, saveCut, validateCut, usedFrames, type Prepared } from './sequence-render.ts';
 import { deliver, type Delivery } from './production-commands.ts';
 import { Productions } from './productions.ts';
@@ -867,15 +870,48 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
       return recording ? { ...item, recording } : item;
     }) };
     return who.person ? withPictures(l) : l; },
+  'renders.storage': async (_, who) => storage(who),
+  'renders.clear': async (request, who) => storage(who, request),
+  'renders.verify': async ({ path }, who) => {
+    const full = media.locate(path), signal = who.signal ?? new AbortController().signal;
+    const result = await checkManifest(full, signal);
+    if (result.status !== 'verified') return result;
+    const job = await renders.of(path);
+    if (!job?.sequence || job.copy) return result;
+    signal.throwIfAborted();
+    try { result.canCopy = inputsOf(localCut(job)).digest === result.input; }
+    catch { result.canCopy = false; }
+    try {
+      const { id } = job.sequence, { base } = productions.read(id);
+      const current = planSequence({ ...job.sequence, id, base, take: undefined });
+      if (!result.canCopy) for (const { source } of current.view.mix.tracks)
+        if ('take' in source) fetchAudio(ROOT, source);
+      result.saved = inputsOf(current).digest === result.input ? 'same' : 'different';
+    } catch { result.saved = 'missing'; }
+    return result;
+  },
+  'renders.recover': async ({ path, input }, who) => {
+    media.locate(path);
+    const job = await renders.of(path);
+    if (!job) throw fail('film.missing', 'Open the original editable production file.');
+    const cut = localCut(job);
+    if (inputsOf(cut).digest !== input) throw fail('film.changed', 'Check this film again before opening its saved cut.');
+    const current = cut.material.saved;
+    // The movie and its public sidecar never supply code or files. Only Studio's own job can be copied.
+    delete current.cut.chosen;
+    current.cut.title = `${current.cut.title.slice(0, 100)} · Export copy`;
+    return filmResult(who, () => productions.install({ format: 1, current, takes: [] }), 'new');
+  },
   'renders.open': async ({ path }) => {
     const full = media.locate(path), film = extname(path).toLowerCase() !== '.png', frames = join(ROOT, Film.folder(path), 'film.json');
     // Another format of the same film spares the wait for a copy.
     const plays = playsHere(path) ? path : ['.mp4', '.webm'].map((x) => path.slice(0, -extname(path).length) + x).find((p) => film && existsSync(join(ROOT, p)));
     const plan = film && existsSync(frames) ? (JSON.parse(readFileSync(frames, 'utf8')) as { plan: FilmPlan }).plan : null, from = plan ? ((await renders.of(path))?.first ?? 0) / plan.fps : 0;
     const cuts = plan?.document.shots.map((s) => ({ label: s.label ?? s.id, at: s.start - from })) ?? [];
-    if (!plan && film && existsSync(full + '.cues.json')) {
+    const manifest = !!film && existsSync(full + '.cues.json');
+    if (!plan && manifest) {
       try {
-        const { cues, fps } = JSON.parse(readFileSync(full + '.cues.json', 'utf8'));
+        const { cues, fps } = JSON.parse(cueText(full) ?? '{}');
         if (Array.isArray(cues) && Number.isFinite(fps) && fps > 0) for (const c of cues.slice(0, 512)) {
           if (typeof c?.label === 'string' && Number.isSafeInteger(c.at)) cuts.push({ label: c.label, at: c.at / fps });
         }
@@ -888,7 +924,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
         if (typeof source === 'string' && source.startsWith('out/') && media.locate(source) !== full) original = source;
       } catch { /* Missing originals do not prevent playback. */ }
     }
-    return { path, original, address: media.address('file', plays ?? path), playable: !film || plays !== undefined, recording: mark(full), ...(await media.info(path)), ...(plan ? { scene: plan.document.name } : {}), cuts, made: film ? null : madeWith(full) };
+    return { path, original, manifest, address: media.address('file', plays ?? path), playable: !film || plays !== undefined, recording: mark(full), ...(await media.info(path)), ...(plan ? { scene: plan.document.name } : {}), cuts, made: film ? null : madeWith(full) };
   },
   'renders.play': async ({ path }) => { const done = await media.copy(path); return { done, ...(done === 1 ? { address: media.address('copy', path) } : {}) }; },
   'renders.reveal': async ({ path }) => { reveal(media.locate(path)); return { shown: path }; },
@@ -1057,6 +1093,43 @@ function continueSequence(j: RenderJob, who: Caller): object {
   if (!next) throw fail('job.continued', 'This film has been resumed or removed from the list.');
   return next;
 }
+let clearing = false;
+async function storage(who: Caller, request?: { stamp: string; final: boolean }) {
+  if (clearing) throw fail('film.storage', 'Wait for Studio to finish clearing the cached pictures.');
+  if (request) clearing = true;
+  try {
+    const known = new Map<string, string[]>();
+    const keep = (): Set<string> => {
+      const jobs = renders.jobs([], []), keys = new Set<string>();
+      const replaced = new Set(jobs.map((j) => j.resumedFrom));
+      for (const j of jobs) {
+        if (!j.sequence || j.dismissed || j.state === 'done' || replaced.has(j.id)) continue;
+        if (j.state === 'running') throw fail('film.inuse', 'Check storage after the current queue has finished or paused.');
+        if ((j.state === 'cancelled' || j.state === 'failed') && Date.now() - (j.endedAt ?? j.startedAt) >= 7 * 86400000) continue;
+        if (!known.has(j.id)) {
+          try {
+            const saved = restoreCut(ROOT, j.id, deliver.parse(j.sequence), productions, engineForFilm());
+            known.set(j.id, [...saved.groups.keys()]);
+          } catch {
+            throw fail('film.cache', `Studio could not identify the pictures for “${j.title}”. Restore the original sources or take the stopped job off the list before clearing pictures.`);
+          }
+        }
+        for (const key of known.get(j.id)!) keys.add(key);
+      }
+      return keys;
+    };
+    return await frameStorage(ROOT, keep, who.signal ?? new AbortController().signal, request);
+  } finally {
+    if (request) { clearing = false; windows.tell('storage', null); }
+  }
+}
+
+function localCut(j: RenderJob): Prepared {
+  if (j.copy || !j.sequence || j.state !== 'done') throw fail('film.missing', 'The original completed export is missing.');
+  const prepared = restoreCut(ROOT, j.id, deliver.parse(j.sequence), productions, engineForFilm());
+  for (const { source } of prepared.view.mix.tracks) if ('take' in source) fetchAudio(ROOT, source);
+  return prepared;
+}
 const engineForFilm = (): string => FROZEN ? frozenSource : sourceHash(ROOT, true);
 const space = (bytes: number) => `${(bytes / 2 ** 30).toFixed(2)} GB`;
 function checkSpace({ storage: s }: Prepared['status']): void {
@@ -1065,6 +1138,7 @@ function checkSpace({ storage: s }: Prepared['status']): void {
 }
 
 function startSequence(prepared: Prepared, who: Caller, resumedFrom?: string): object {
+  if (clearing) throw fail('film.storage', 'Wait for Studio to finish clearing the cached pictures.');
   if (shutting) throw fail('job.quitting', 'Studio is closing. Open it again to export this film.');
   const { status, view, options } = prepared, { width, height, total, outputFrames } = status;
   checkSpace(status);
@@ -1128,8 +1202,11 @@ async function deliverCut(job: Job, prepared: Prepared, signal: AbortSignal, che
     for (const g of groups.values()) {
       const film = Film.open(g.dir, g.plan);
       films.set(g.key, film);
+      const damaged = await film.inspectCache(signal);
+      if (damaged.length) notes.push(`${g.plan.shot} · damaged source frames to draw again if used: ${spans(damaged)}`);
       for (const { from, end } of usedFrames(g.clips)) have += film.finished(from, end).length;
     }
+    checkSpace({ ...status, storage: allowance({ ...status, ready: have }, options, prepared.status.storage.free) });
     const room = films.values().next().value!.room(status.total - have);
     notes.push(`${have} of ${status.total} source frames ready.`, `Frames need up to ${room.needed}. ${room.free} free.`);
     job.done = job.reused = have;
@@ -1368,7 +1445,7 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
     if (q.method === 'POST' && url.pathname === '/genesis/rpc' && q.headers['content-type'] === 'application/json') {
       const { method, params, interactive } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown; interactive?: boolean };
       const caller = callerOf(q);
-      if (interactive === true || method === 'work.wait' || method === 'mix.render' || method === 'sound.store' || method === 'sound.remix') {
+      if (interactive === true || method === 'renders.storage' || method === 'renders.clear' || method === 'renders.verify' || method === 'work.wait' || method === 'mix.render' || method === 'sound.store' || method === 'sound.remix') {
         const controller = new AbortController();
         r.once('close', () => controller.abort());
         if (r.destroyed) return;

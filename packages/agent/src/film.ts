@@ -2,11 +2,11 @@ import { pipeline } from 'node:stream/promises';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from 'node:fs';
-import { open, rename } from 'node:fs/promises';
+import { lstat, open, readFile, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, join, relative } from 'node:path';
 import { GenesisError, type SceneDocument } from '@genesis/sdk';
-import { bytesPerPixel, packPng, type Layout } from './png.ts';
+import { bytesPerPixel, intactFrame, packPng, type Layout } from './png.ts';
 
 /**
  * A film on disk: one picture per finished frame and a film.json that says what they show. The video file is made from
@@ -79,6 +79,7 @@ export class Film {
   private readonly runs: FilmRun[];
   private readonly beat: NodeJS.Timeout;
   private readonly writing = new Set<Promise<void>>();
+  private readonly damaged = new Set<number>();
   private broken: unknown = null;
 
   private constructor(dir: string, plan: FilmPlan, runs: FilmRun[]) {
@@ -102,8 +103,9 @@ export class Film {
       runs = before.runs;
     } else if (existsSync(dir) && readdirSync(dir).length) throw fail('film.folder', `${dir} is not empty and holds no ${MANIFEST}`, 'give another --out');
     mkdirSync(dir, { recursive: true });
-    if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < LOCK_STALE) throw fail('film.busy', `another job writes to ${dir}`, 'wait for it or cancel it. After a crash the folder is free again within 30 s');
-    rmSync(lock, { force: true });
+    const previous = statSync(lock, { throwIfNoEntry: false });
+    if (previous && Date.now() - previous.mtimeMs < LOCK_STALE) throw fail('film.busy', `another job writes to ${dir}`, 'wait for it or cancel it. After a crash the folder is free again within 30 s');
+    if (previous) rmSync(lock, { force: true });
     try { closeSync(openSync(lock, 'wx')); } catch { throw fail('film.busy', `another job has just started to write to ${dir}`); }
     for (const f of readdirSync(dir)) if (f.endsWith('.part')) rmSync(join(dir, f)); // half a frame from a crash
     const film = new Film(dir, plan, runs);
@@ -124,8 +126,27 @@ export class Film {
   }
 
   path(frame: number): string { return join(this.dir, nameOf(frame)); }
+  /** Inspect a production shot once, under the writer lock. The fast list and live progress
+   * do not read several gigabytes. Only a complete replacement overwrites a damaged frame. */
+  async inspectCache(signal: AbortSignal): Promise<number[]> {
+    signal.throwIfAborted();
+    const { width, height, depth = 8 } = this.plan;
+    const limit = Math.ceil((width * 3 * (depth / 8) + 1) * height * 1.02) + 1024;
+    for (const f of readdirSync(this.dir)) {
+      if (!/^f\d{6}\.png$/.test(f)) continue;
+      signal.throwIfAborted();
+      const path = join(this.dir, f), stat = await lstat(path);
+      if (!stat.isFile() || stat.nlink !== 1) throw fail('film.link', 'A cached picture is linked. Choose a new size or move the link out of the cache.');
+      const frame = Number(f.slice(1, 7));
+      if (stat.size > limit || !intactFrame(await readFile(path, { signal }), width, height, depth)) this.damaged.add(frame);
+      else this.damaged.delete(frame);
+    }
+    return [...this.damaged];
+  }
+
   /** A file counts only when it is whole: right size in its head, and the end marker of a PNG in its tail. */
   has(frame: number): boolean {
+    if (this.damaged.has(frame)) return false;
     let fd: number;
     try { fd = openSync(this.path(frame), 'r'); } catch { return false; }
     try {
@@ -158,6 +179,7 @@ export class Film {
       const png = await packPng(width, height, rgba, layoutOf(this.plan)), part = `${path}.part`, file = await open(part, 'w');
       try { await file.writeFile(png); await file.sync(); } finally { await file.close(); }
       await rename(part, path);
+      this.damaged.delete(frame);
     })().catch((e: unknown) => { this.broken ??= e; }).finally(() => { this.writing.delete(job); });
     this.writing.add(job);
     if (this.writing.size >= 4) await Promise.race(this.writing);

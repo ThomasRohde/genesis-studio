@@ -55,6 +55,14 @@ describe('what agents may do', () => {
     // Whatever replaces something of the person needs a switch.
     expect(Object.entries(commands).filter(([n, c]) => 'destroys' in c && needsOf(n, {}).length === 0)).toEqual([]);
   });
+  it('reserves cache management and recovery of a cut for a studio window', () => {
+    for (const op of ['renders.storage', 'renders.clear', 'renders.recover'] as const) {
+      expect(commands[op].by).toBe('person');
+      expect(FREE).not.toContain(op);
+    }
+    expect(commands['renders.clear'].destroys).toBe(true);
+    expect(needsOf('renders.clear', {})).toContain('film');
+  });
   it('asks for more when the call does more', () => {
     expect([needsOf('studio.look', {}), needsOf('studio.look', { picture: true }), needsOf('scene.use', {}), needsOf('scene.use', { bring: true })]).toEqual([['look'], ['look', 'picture'], [], ['change']]);
   });

@@ -1,9 +1,10 @@
 import type { JSX } from 'preact';
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
-import type { MediaInfo, RenderItem, RenderJob } from '@genesis/agent';
+import type { FrameStorage, MediaInfo, RenderItem, RenderJob, Verification } from '@genesis/agent';
 import { toDiagnostics } from '@genesis/sdk';
 import { listScenes } from '../scenes.ts';
-import { useSession } from './parts.tsx';
+import { Dialog, useSession } from './parts.tsx';
+import { direction } from './direction.ts';
 import { workOf } from './work.ts';
 import { ago, clock, frameAt, left, size, timeOf } from './renders-text.ts';
 import { openOrSay } from './open-or-say.ts';
@@ -14,7 +15,7 @@ import './renders.css';
 type Job = RenderJob & { thumb?: string; local?: boolean };
 type Item = RenderItem & { thumb: string; recording?: string };
 interface List { running: Job[]; stopped: Job[]; items: Item[]; total: number }
-interface Opened extends MediaInfo { original?: string; path: string; address: string; playable: boolean; cuts: { label: string; at: number }[]; scene?: string; made: { scene?: string; time?: number; shot?: string; samples?: number; tiles?: string[] } | null }
+interface Opened extends MediaInfo { manifest?: boolean; original?: string; path: string; address: string; playable: boolean; cuts: { label: string; at: number }[]; scene?: string; made: { scene?: string; time?: number; shot?: string; samples?: number; tiles?: string[] } | null }
 const KINDS = { all: 'All', film: 'Films', still: 'Pictures', sheet: 'Contact sheets' } as const;
 type Kind = keyof typeof KINDS;
 const said = (e: unknown): string => toDiagnostics(e).map((d) => [d.message, d.hint].filter(Boolean).map((t) => `${t![0].toUpperCase()}${t!.slice(1)}`).join('. ')).join(' ');
@@ -81,6 +82,7 @@ const label = (item: RenderItem): string => (item.delivery && item.title) || ite
 const KIND: Record<RenderItem['kind'], string> = { still: 'Picture', sheet: 'Contact sheet', film: 'Film', reel: 'Reel' };
 
 export function Renders({ session }: { session: Session }): JSX.Element {
+  const [storage, manage] = useState(false);
   const s = useSession(session), d = deskOf(s), [, tick] = useReducer((n: number) => n + 1, 0), shown = s.views.shown.has('renders'), busy = (d.list?.running.length ?? 0) > 0;
   useEffect(() => d.subscribe(() => tick(undefined as never)), [d]);
   useEffect(() => s.onHost((event) => { if (event === 'renders' || event === 'ready') void d.load(s.views.shown.has('renders')); }), [s]);
@@ -95,8 +97,10 @@ export function Renders({ session }: { session: Session }): JSX.Element {
     <div class="renders-bar">
       <span class="renders-kinds" role="group" aria-label="Kind">{(Object.keys(KINDS) as Kind[]).map((k) => <button key={k} aria-pressed={d.kind === k} onClick={() => d.set({ kind: k })}>{KINDS[k]}</button>)}</span>
       <input class="text" type="search" placeholder="Search by name or folder" aria-label="Search renders" value={d.text} onInput={(e) => d.set({ text: e.currentTarget.value })} />
+      <button onClick={() => manage(true)}>Storage</button>
       <small role="status">{l ? `${l.total} ${l.total === 1 ? 'render' : 'renders'}` : ''}</small>
     </div>
+    {storage && <Storage session={s} close={() => manage(false)} />}
     {(d.wrong || d.trouble) && <p class="error" role="alert">{d.wrong || d.trouble}</p>}
     {l && l.running.length > 0 && <section aria-label="Running"><h3>Render queue</h3><ul class="jobs">{l.running.map((j) => <Running key={j.id} session={s} desk={d} job={j} />)}</ul></section>}
     {l && l.stopped.length > 0 && <Stopped session={s} desk={d} jobs={l.stopped} />}
@@ -189,6 +193,101 @@ function Stopped({ session: s, desk: d, jobs }: { session: Session; desk: Render
 }
 
 // -------------------------------------------------------------------- one render
+function Storage({ session: s, close }: { session: Session; close: () => void }): JSX.Element {
+  const [plan, show] = useState<FrameStorage>(), [removed, report] = useState<number>(), [error, fail] = useState('');
+  const [final, include] = useState(false), [confirm, ask] = useState(false), [busy, set] = useState('');
+  const pending = useRef<AbortController | null>(null);
+  const measure = async (stamp?: string) => {
+    const controller = new AbortController(), { signal } = controller;
+    pending.current = controller; ask(false); fail(''); show(undefined); report(undefined);
+    try {
+      if (stamp) {
+        set('Clearing cached pictures…');
+        const result = await s.call<FrameStorage>('renders.clear', { stamp, final }, signal);
+        if (!signal.aborted) report(result.removed);
+        include(false);
+      }
+      set('Counting cached pictures…');
+      const result = await s.call<FrameStorage>('renders.storage', {}, signal);
+      if (!signal.aborted) show(result);
+    } catch (e) {
+      fail(signal.aborted ? 'Stopped. Check the remaining pictures before continuing.' : said(e));
+    } finally { pending.current = null; set(''); }
+  };
+  useEffect(() => { void measure(); return () => pending.current?.abort(); }, []);
+  const amount = plan ? plan.preview + (final ? plan.final : 0) : 0;
+  return <Dialog title="Picture storage" onClose={close}>
+    <div class="frame-storage">
+      <p>These are working pictures Studio can draw again. Films, scores, recordings and unfinished jobs stay.</p>
+      <div role="status">{busy}{removed !== undefined && <p>Removed {size(removed)} of cached pictures.</p>}</div>
+      {busy && <button onClick={() => pending.current?.abort()}>Stop</button>}
+      {error && <><p class="error" role="alert">{error}</p><button onClick={() => void measure()}>Check again</button></>}
+      {plan && <>
+        <dl><dt>Free on drive</dt><dd>{size(plan.free)}</dd>
+          <dt>Preview pictures</dt><dd>{size(plan.preview)}</dd>
+          <dt>Final pictures</dt><dd>{size(plan.final)}</dd>
+        </dl>
+        {plan.final > 0 && <label><input type="checkbox" checked={final} disabled={confirm} onChange={(e) => include(e.currentTarget.checked)} /> Also clear final pictures</label>}
+        {confirm ? <>
+          <p>Clearing {size(amount)} may make your next export {final ? 'much ' : ''}slower.</p>
+          <p class="actions"><button onClick={() => ask(false)}>Keep pictures</button>
+            <button onClick={() => void measure(plan.stamp)}>Clear {size(amount)}</button></p>
+        </> : amount > 0 ? <button onClick={() => ask(true)}>Clear cached pictures…</button> : <p>No preview pictures to clear.</p>}
+      </>}
+    </div>
+  </Dialog>;
+}
+
+function Verify({ session: s, path }: { session: Session; path: string }): JSX.Element {
+  const [proof, set] = useState<Verification>(), [error, fail] = useState(''), [busy, wait] = useState(false);
+  const pending = useRef<AbortController | null>(null), box = useRef<HTMLElement>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => { if (proof) box.current?.scrollIntoView({ block: 'nearest' }); }, [proof]);
+  useEffect(() => s.onHost((what) => { if (what === 'production') set(undefined); }), [s]);
+  const verify = async () => {
+    const controller = new AbortController();
+    pending.current = controller; set(undefined); fail(''); wait(true);
+    try {
+      const result = await s.call<Verification>('renders.verify', { path }, controller.signal);
+      if (!controller.signal.aborted) set(result);
+    } catch (e) { if (!controller.signal.aborted) fail(said(e)); }
+    finally { pending.current = null; wait(false); }
+  };
+  const recover = async (input: string) => {
+    fail(''); wait(true);
+    try {
+      const copy = await s.call<{ id: string }>('renders.recover', { path, input });
+      s.views.show('production'); s.views.show('sequence');
+      await direction(s).choose(copy.id);
+      s.tell({ text: 'Saved this cut as a separate film in Production.', brief: true });
+    } catch (e) { fail(said(e)); }
+    finally { wait(false); }
+  };
+  return <section class="verification" ref={box}>
+    <h3>Delivery manifest</h3>
+    <p class="actions">{busy && pending.current ? <button onClick={() => pending.current?.abort()}>Stop checking</button> :
+      <button disabled={busy} onClick={() => void verify()}>{proof ? 'Check again' : 'Verify film'}</button>}</p>
+    <div role="status">
+      {busy && (pending.current ? 'Checking the file and its sources…' : 'Opening an editable copy…')}
+      {proof?.status === 'legacy' && 'This earlier export has no checksums. It can still play.'}
+      {proof?.status === 'verified' && <>
+        <p><b>File matches manifest</b> · Studio {proof.version}</p>
+        <details><summary>Format and checksum</summary>
+          <p>{proof.picture} · {proof.space ?? 'SDR'} · {proof.audio ?? 'silent'}</p>
+          <code>SHA-256 {proof.sha256}</code>
+        </details>
+        <p>{proof.saved === 'same' ? 'The saved production matches this cut.' :
+          proof.saved === 'different' ? 'The saved production differs from this cut.' : 'The original production could not be compared here.'}</p>
+        {proof.canCopy ? <button title="Reopen the original picture, timing and soundtrack in a separate production." disabled={busy} onClick={() => void recover(proof.input)}>Open cut as a copy</button> :
+          <p>Open the original .genesis file for an editable copy.</p>}
+      </>}
+    </div>
+    {(error || proof?.status === 'changed' || proof?.status === 'invalid') && <p class="error" role="alert">
+      {error || (proof?.status === 'changed' ? 'The file differs from its manifest. Check the original before sharing.' : 'The manifest is damaged. Check the original export.')}
+    </p>}
+  </section>;
+}
+
 function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderDesk; path: string }): JSX.Element {
   const [open, setOpen] = useState<Opened | null>(null), [wrong, setWrong] = useState(''), [note, setNote] = useState<{ text: string; go?: () => void } | null>(null), box = useRef<HTMLDivElement>(null), time = useRef(0);
   const items = d.list?.items ?? [], at = items.findIndex((x) => x.files.some((f) => f.path === path)), item = at < 0 ? undefined : items[at], film = open !== null && open.seconds !== null;
@@ -232,7 +331,7 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
         {note && <p class="render-note" role="status">{note.text}{note.go && <button onClick={() => { setNote(null); note.go!(); }}>Drop the changes and go there</button>}</p>}
         {open && <dl>
           {open.recording && <><dt>Recording</dt><dd>{open.recording}</dd></>}
-          {scene && <><dt>Scene</dt><dd>{known?.title ?? item?.title ?? scene}</dd></>}
+          {scene && <><dt>{item?.delivery ? 'Film' : 'Scene'}</dt><dd>{known?.title ?? item?.title ?? scene}</dd></>}
           {!film && start !== undefined && !open.made?.tiles && <><dt>Moment</dt><dd>{timeOf(start)}</dd></>}
           {open.made?.shot && <><dt>Shot</dt><dd>{open.made.shot}</dd></>}
           <dt>Size</dt><dd>{open.width} × {open.height}</dd>
@@ -241,6 +340,7 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
           {item && <><dt>Made</dt><dd>{new Date(item.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</dd></>}
           {item?.by && <><dt>Started by</dt><dd>{who(item.by)}</dd></>}
         </dl>}
+        {film && open?.manifest && <Verify session={s} path={path} />}
         {item && <><h3>{item.files.length > 1 ? 'Files' : 'File'}</h3><ul class="files-of">{item.files.map((f) => <li key={f.path}><span>{f.path}</span><small>{size(f.bytes)}</small></li>)}</ul></>}
         {open?.made?.tiles && <><h3>Pictures, left to right</h3><ol class="tiles">{open.made.tiles.map((t, i) => <li key={i}>{t}</li>)}</ol></>}
       </aside>

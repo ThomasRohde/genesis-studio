@@ -15,6 +15,7 @@ A film stays editable from the first idea to a second cut on another computer. O
 | 1.4 | Direct an agent and choose parts of its takes | Three alternatives, synchronized review, a decision that survives restart, pause, takeover and a live in-app run |
 | 1.5 | Finish a long film in several sessions | Queue different formats, interrupt, relaunch and verify the exported frames |
 | 1.5.1 | Check and move the work | Inspect a manifest, recover bad frames, manage space and transfer a real production |
+| 1.5.2 | Compose a continuous score across scene changes | Edit the notes of a film track, audition it, reopen it and hear the same entrances in a transferred film |
 | 2.0.0 | Start from an idea or an example, finish unaided, revise with an agent and deliver another cut | Clean and upgraded desktop, visual and audible review of the entire flagship, passing tests and a local release candidate |
 
 **The Clockwork Universe** is the running production test. Follow the transmission of one pulse from a small movement to a vast orrery. Let the sound anticipate the next space. Let the final motion settle before the music ends. Use original generators and the Studio film workflow. Existing flagships remain intact. Record what the production reveals and fix the app first.
