@@ -499,7 +499,8 @@ async function audioJob<T>(method: 'sound.store' | 'sound.remix' | 'sound.review
   const check = (): void => {
     still();
     signal.throwIfAborted();
-    if (!who.person || method !== 'mix.render') work.mayChange();
+    // A look changes nothing, so it stays possible while the person has paused the work.
+    if (method !== 'sound.review' && (!who.person || method !== 'mix.render')) work.mayChange();
     if (!who.person) settings.check(needsOf(method, {}).filter((p) => !who.once?.includes(p)));
     if ((!who.person || method !== 'mix.render') && round?.at !== work.view().round?.at) throw fail('sound.stopped', 'the round ended before this was ready, so no file was saved');
   };

@@ -409,13 +409,16 @@ if (process.argv[2] === 'sound') {
       await good(run.agent, 'work.begin', { words: 'Review a film' });
       await good(run.agent, 'sound.review', { path, seconds: 2 });
       expect((await state()).round?.reviews?.[0]).toMatchObject({ frames: true, seconds: 2, soundSeconds: 0.5, audio: false, levels: true });
+      await good(w, 'work.pause', { on: true });
+      expect(await code(run.agent, 'sound.review', { path, seconds: 2 })).toBe('accepted');
+      await good(w, 'work.pause', { on: false });
       writeFileSync(bin('waitReview'), 'hold');
       const pending = code(run.agent, 'sound.review', { path, seconds: 2 });
       await expect.poll(() => existsSync(bin('atReview')), { timeout: 5000 }).toBe(true);
       await good(w, 'settings.set', { agents: { review: false } });
       rmSync(bin('waitReview'));
       expect(await pending).toBe('agent.permission');
-      expect((await state()).round?.reviews).toHaveLength(1);
+      expect((await state()).round?.reviews).toHaveLength(2);
     } finally {
       rmSync(bin('waitReview'), { force: true }); rmSync(bin('atReview'), { force: true });
       await good(w, 'settings.set', { agents: { review: true } });
