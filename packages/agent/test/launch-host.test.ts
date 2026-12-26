@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -51,7 +52,7 @@ describe('who may start an agent', () => {
     expect(result).toMatchObject({ run: null, programs: [{ id: 'claude', installed: false }, { id: 'codex', installed: false }, { id: 'antigravity', installed: false }] });
     expect(events).toEqual([]);
   });
-  it('takes a model only with the token, and never a path to one', async () => {
+  it('takes a model only with the token, and never a path outside the project', async () => {
     const c = cube(), body = packFiles([{ name: 'cube.glb', bytes: glb(c.json, c.bin) }]), send = async (headers: Record<string, string>): Promise<{ status: number; id?: string }> => { const r = await fetch(`${url()}/genesis/models`, { method: 'POST', headers, body }), m = (await r.json()) as { result?: { id: string } }; return { status: r.status, ...(m.result ? { id: m.result.id } : {}) }; };
     const get = async (id: string, headers = token()): Promise<number> => (await fetch(`${url()}/genesis/models/${id}`, { headers })).status;
     expect((await send({})).status).toBe(401); expect((await send({ ...token(), origin: 'https://example.com' })).status).toBe(403);
@@ -59,7 +60,19 @@ describe('who may start an agent', () => {
     expect(status).toBe(200); expect(id).toMatch(/^cube-[0-9a-f]{12}$/);
     expect([await get(id!), await get(id!, {}), await get('cube-0123456789ab'), await get('..%2f..%2fpackage.json')]).toEqual([200, 401, 404, 404]);
     expect((await post('model.list', { ...token(), 'x-genesis-agent': 'one' })).result).toMatchObject({ models: [{ id, triangles: 12 }] });
-    // An agent has no way to name a file, and cannot take a model away.
+    // An agent imports only what lies in the project folder, through no link that leads out, and cannot take a model away.
+    const bring = (path: unknown) => post('model.bring', { ...token(), 'x-genesis-agent': 'one' }, { path }), own = cube();
+    mkdirSync(join(box.dir, 'incoming')); writeFileSync(join(box.dir, 'incoming/stone.glb'), glb(own.json, own.bin)); writeFileSync(join(box.dir, 'incoming/secret.txt'), 'x');
+    const brought = await bring('incoming/stone.glb');
+    expect(brought.result).toMatchObject({ title: 'Stone', triangles: 12 }); expect(brought.result).not.toHaveProperty('step');
+    // A folder of its own behind the link, so that nothing else can be lost if the copy is emptied through it.
+    const strange = mkdtempSync(join(tmpdir(), 'genesis-model-')); writeFileSync(join(strange, 'x.glb'), glb(own.json, own.bin));
+    symlinkSync(strange, join(box.dir, 'incoming/away'), 'junction');
+    expect((await bring('incoming/away/x.glb')).code).toBe('path.outside');
+    expect((await bring(join(strange, 'x.glb'))).code).toBe('path.outside');
+    unlinkSync(join(box.dir, 'incoming/away')); rmSync(strange, { recursive: true });
+    expect((await bring('incoming/secret.txt')).code).toBe('path.kind');
+    expect((await bring(['incoming/stone.glb', '../x.png'])).code).toBe('path.outside');
     expect((await post('model.import', { ...token(), 'x-genesis-agent': 'one' }, { file: 'C:/x.glb' })).code).toBe('command.person');
     expect((await post('model.import', { ...token(), 'x-genesis-window': ticket }, { file: 'C:/x.glb' })).code).toBe('command.terminal');
     expect((await post('model.remove', { ...token(), 'x-genesis-agent': 'one' }, { id })).code).toBe('command.person');
@@ -78,8 +91,8 @@ describe('who may start an agent', () => {
     };
     const [usual, started] = await Promise.all([tools({}), tools({ GENESIS_STARTED: '1' })]);
     const left = usual.filter((t) => !started.includes(t)).sort();
-    expect(left).toEqual(['host_stop', 'job_cancel', 'project_remove', 'project_save', 'studio_open']);
+    expect(left).toEqual(['host_stop', 'job_cancel', 'project_remove', 'studio_open']);
     expect(started.some((t) => t.startsWith('agent_'))).toBe(false);
-    expect(started.filter((t) => t.startsWith('model_'))).toEqual(['model_list']);
+    expect(started.filter((t) => t.startsWith('model_'))).toEqual(['model_list', 'model_bring']);
   });
 });

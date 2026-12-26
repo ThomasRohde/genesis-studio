@@ -108,6 +108,7 @@ const SHOWN = 4;
 function StepRow({ s, w, x }: { s: Session; w: Work; x: Step }): JSX.Element {
   if (x.kind === 'look') return <LookRow s={s} w={w} x={x} />;
   if (x.kind === 'scene') return <li class="agent-step"><time>{timeOf(x.at)}</time><p>Opened {x.title}</p></li>;
+  if (x.kind === 'file') return <li class="agent-step"><time>{timeOf(x.at)}</time><p>{x.what === 'project' ? 'Saved the project' : x.what === 'model' ? 'Imported the 3D model' : 'Imported the recording'} {x.name}</p><small>{x.what === 'project' && x.before ? 'The version before it is kept. ' : ''}It stays when you undo the round.</small></li>;
   return x.kind === 'edit' ? <EditRow s={s} w={w} x={x} /> : <SourceRow s={s} w={w} x={x} />;
 }
 function EditRow({ s, w, x }: { s: Session; w: Work; x: EditStep }): JSX.Element {

@@ -9,7 +9,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import { build, createServer as createVite, type Plugin } from 'vite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument } from '@genesis/sdk';
-import { call, FROZEN, readState, ROOT, STATE_DIR, STATE_FILE, type HostState } from './client.ts';
+import { call, FROZEN, readState, ROOT, STATE_DIR, STATE_FILE, withSecond, type HostState } from './client.ts';
 import { assertCodec, type Codec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
 import { readCode } from './code-apart.ts';
 import { guide, sceneGuide, writeTried, type Pages } from './drafts.ts';
@@ -18,6 +18,7 @@ import { generate } from './sound-provider.ts';
 import { Audition, mark, removeMix } from './audition.ts';
 import { Launcher } from './launch.ts';
 import { madeWith, Media, reveal } from './media.ts';
+import { packFiles } from './model-files.ts';
 import { Models } from './models.ts';
 import { makeReel, readReel } from './reel.ts';
 import { playsHere, Renders, type RenderEntry, type RenderItem, type RenderJob } from './renders.ts';
@@ -34,7 +35,7 @@ import { Kept } from './kept.ts';
 import { needsOf, Settings } from './settings.ts';
 import type { WindowNews, WindowReport } from './studio-commands.ts';
 import { plain } from './words.ts';
-import { WorkDesk, type Start } from './work.ts';
+import { FILES, WorkDesk, type Start } from './work.ts';
 import { sameSecret, Windows, type Caller as CallerOf, type WindowState } from './windows.ts';
 
 /**
@@ -246,6 +247,16 @@ const inside = (path: string): string => {
   mkdirSync(dirname(full), { recursive: true });
   return full;
 };
+/** A file of the project that an agent names, so that the studio reads it. */
+const own = (path: string, kinds: RegExp, what: string): string => {
+  const full = resolve(ROOT, path), outside = (x: string): boolean => x.startsWith('..') || isAbsolute(x);
+  if (outside(relative(ROOT, full))) throw fail('path.outside', `${path} is outside the project`, 'the person can bring it in at the studio window');
+  if (!kinds.test(full) || /[:\0]/.test(relative(ROOT, full))) throw fail('path.kind', `${path} is not ${what}`);
+  if (!existsSync(full) || !statSync(full).isFile()) throw fail('path.missing', `the project has no file ${path}`);
+  // A link in the project must not lead to a file from somewhere else.
+  if (outside(relative(realpathSync(ROOT), realpathSync(full)))) throw fail('path.outside', `${path} leads out of the project`);
+  return full;
+};
 const shown = (path: string): string => relative(ROOT, path).replaceAll('\\', '/');
 /** A picture small enough for an agent to look at. Large renders get a reduced copy next to the host's state, and `copy` asks for one anyway. */
 const lookAt = (path: string, width: number, height: number, rgba: Uint8Array, copy = false): string => {
@@ -316,6 +327,8 @@ async function withNews(method: string, result: unknown, who: Caller): Promise<u
   try { const news = await soon<WindowNews>(at, 'page.news', {}, who, GLANCE_MS); return news.said.length || news.problems.length ? { ...result, window: news } : result; } catch { return result; }
 }
 const approvals = new Approvals();
+/** Fingerprints of the sound that the code of a scene made, for every host of the project. A film with it needs no mark. */
+const OWN_SOUND = join(dirname(STATE_DIR), 'own-sound');
 const audioJobs = new Map<AbortController, string>();
 function cancelAudio(agent?: string): void {
   for (const [job, owner] of audioJobs) if (!agent || owner === agent) job.abort(fail('sound.stopped', 'this was stopped before it was ready, so no file was saved'));
@@ -488,9 +501,9 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'agent.stop': async () => launcher.stop(),
   'scene.save': async ({ name }, who) => {
-    const made = projects.save(name, (await ask('page.saving', {}, who)) as SceneDocument);
+    const before = projects.has(name), made = projects.save(name, (await ask('page.saving', {}, who)) as SceneDocument);
     await ask('page.saved', { name, hash: made.hash }, who);
-    return { path: made.path };
+    return { path: made.path, step: { name, before } };
   },
   'web.save': async ({ scene, time }, who) => {
     const document = (await ask('page.document', clean({ scene }), who)) as SceneDocument, size = fitSize(document.aspect, 640);
@@ -501,7 +514,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     return { path: shown(out), bytes: Buffer.byteLength(made.page), sound: made.sound, code: made.code, models: made.models };
   },
   'project.list': async () => projects.list(),
-  'project.save': async ({ name, document, base }) => projects.save(name, document as unknown as SceneDocument, base),
+  'project.save': async ({ name, document, base }) => { const before = projects.has(name); return { ...projects.save(name, document as unknown as SceneDocument, base), step: { name, before } }; },
   'project.versions': async ({ name }) => projects.versions(name),
   'project.read': async ({ name, version }) => projects.read(name, version),
   'project.remove': async ({ name }) => projects.remove(name),
@@ -551,13 +564,9 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   }),
   'sound.import': async ({ path }, who) => {
     if (!who.person) work.mayChange();
-    const full = inside(path);
-    if (!existsSync(full) || !statSync(full).isFile()) throw fail('sound.missing', `there is no file ${path}`);
-    // A link in the project must not bring in a file from somewhere else.
-    const real = relative(realpathSync(ROOT), realpathSync(full));
-    if (real.startsWith('..') || isAbsolute(real)) throw fail('path.outside', `${path} leads out of the project`);
+    const full = own(path, /\.wav$/i, 'a WAV');
     if (statSync(full).size > 116_000_000) throw fail('sound.large', `${path} is larger than 116 MB`);
-    return saveTake(ROOT, readFileSync(full));
+    return { ...saveTake(ROOT, readFileSync(full)), step: { name: basename(full), before: false } };
   },
   'sound.remix': async (i, who) => audioJob('sound.remix', who, (signal, check) => {
     const round = work.view().round;
@@ -577,7 +586,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.render': async ({ scene, sound: only, before, film, out }) => {
     const full = inside(out ?? `out/sound/${film ?? scene}-${stamp()}.wav`), wav = await sound.render(scene, only, before, film);
     writeFileSync(full, wav);
-    writeFileSync(join(STATE_DIR, 'procedural-' + digest(full)), digest(wav));
+    mkdirSync(OWN_SOUND, { recursive: true }); writeFileSync(join(OWN_SOUND, digest(wav)), '');
     return { path: shown(full), bytes: wav.length };
   },
   'sound.listen': async ({ scene, says }) => sound.listen(scene, says),
@@ -698,8 +707,8 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const kinds = new Set<string>();
     for (const track of [i.sound ?? reel.sound, ...clips.map((c) => c.sound)]) {
       if (track === undefined) continue;
-      const full = inside(track), receipt = join(STATE_DIR, 'procedural-' + digest(full));
-      if (existsSync(receipt) && readFileSync(receipt, 'utf8') === digest(readFileSync(full))) continue;
+      const full = inside(track);
+      if (existsSync(full) && existsSync(join(OWN_SOUND, digest(readFileSync(full))))) continue;
       if (dirname(full) !== folder(ROOT, 'takes')) throw fail('reel.sound', `the studio does not know where ${shown(full)} comes from, so it cannot say in the film whether it is a recording`, 'render the sound of a scene again with sound.render, or bring the WAV in with sound.import and use the recording it gives');
       kinds.add(approved(ROOT, basename(full)).kind);
     }
@@ -711,6 +720,14 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'model.list': async () => models.list(),
   'model.remove': async ({ id, anyway }) => { const r = models.remove(id, anyway); windows.tell('models', null); return r; },
+  'model.bring': async ({ path }, who) => {
+    if (!who.person) work.mayChange();
+    const files = withSecond((Array.isArray(path) ? path : [path]).map((p) => resolve(ROOT, p))).map((p) => own(p, /\.(glb|gltf|obj|stl|bin|mtl|png|jpe?g|webp)$/i, 'a file of a 3D model'));
+    Models.roomFor(files.reduce((n, f) => n + statSync(f).size, 0));
+    const r = await models.add(packFiles(files.map((f) => ({ name: basename(f), bytes: readFileSync(f) }))));
+    windows.tell('models', null);
+    return { ...r, step: { name: r.title, before: r.known } };
+  },
   'model.import': async () => { throw fail('command.terminal', 'a model file comes in through the window or the command line, which read it with the rights of the person', 'genesis model.import --file <path>'); },
   'job.status': async ({ id }) => report(jobOf(id)),
   'job.cancel': async ({ id }) => { jobOf(id).stop = true; return report(jobOf(id)); },
@@ -827,6 +844,7 @@ async function obey(method: string, params: unknown, who: Caller): Promise<RpcRe
     const go = async (): Promise<unknown> => { still(); return spec.on === 'host' ? (handlers as Record<string, (i: unknown, who: Caller) => Promise<unknown>>)[method](parsed.data, who) : ask(method, parsed.data, who); };
     // What an agent does in a window goes over the desk, which holds it back during a pause and writes it down.
     const result = who.person || !work.minds(method) ? await go() : await work.around(method, parsed.data as Record<string, unknown>, who.agent, await windowId(who), go);
+    if (Object.hasOwn(FILES, method)) delete (result as { step?: unknown }).step; // only for the round
     return { ok: true, result: await withNews(method, result, who) };
   } catch (e) { return { ok: false, diagnostics: toDiagnostics(e) }; }
 }
@@ -884,7 +902,7 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
       send(200, { ok: true, result: saveTake(ROOT, data) });
       return;
     }
-    if (q.method === 'POST' && url.pathname === '/genesis/models') { if (!callerOf(q).person) settings.check(['change']); Models.roomFor(Number(q.headers['content-length'])); const r = await models.add(await read(q, Models.LIMIT)); windows.tell('models', null); touch(); send(200, { ok: true, result: r }); return; }
+    if (q.method === 'POST' && url.pathname === '/genesis/models') { if (!callerOf(q).person) settings.check(needsOf('model.bring', {})); Models.roomFor(Number(q.headers['content-length'])); const r = await models.add(await read(q, Models.LIMIT)); windows.tell('models', null); touch(); send(200, { ok: true, result: r }); return; }
     if (q.method === 'GET' && url.pathname.startsWith('/genesis/models/')) {
       const model = models.read(url.pathname.slice(16));
       if (!model) { send(404, { error: 'the project has no such model' }); return; }

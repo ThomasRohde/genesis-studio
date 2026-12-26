@@ -28,6 +28,7 @@ export class Projects {
       .map((name) => ({ name, title: Projects.title(this.file(name)), savedAt: statSync(this.file(name)).mtime.toISOString(), versions: this.stamps(name).length }))
       .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
   }
+  has(name: string): boolean { return existsSync(this.file(name)); }
   /** `base` is the hash that the project had when it was opened, null for a new project, undefined to save in any case. */
   save(name: string, document: SceneDocument, base?: string | null): { name: string; hash: string; path: string } {
     const file = this.file(name);

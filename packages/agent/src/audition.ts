@@ -61,6 +61,13 @@ export class Audition {
     });
   }
 
+  /** A mix is called after its film, such as `emergence-mix-2.mp4`. A mix of a mix gets the next number. */
+  private nameFor(film: string): string {
+    const stem = basename(film, extname(film)).replace(/-mix-\d+$/, '').replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'film', there = new Set(readdirSync(this.folder('versions')).map((f) => f.toLowerCase()));
+    let n = 1;
+    while (['', '.wav', '.mix.json'].some((end) => there.has(`${stem}-mix-${n}.mp4${end}`.toLowerCase()))) n++;
+    return `${stem}-mix-${n}.mp4`;
+  }
   /** A separate film for comparison. No source file or previously rendered mix is replaced. */
   async remix(i: Request<'sound.remix'>, signal?: AbortSignal, check = () => {}, publish: (mix: Mix) => void = () => {}) {
     const file = this.media.locate(i.path), info = await this.media.info(i.path);
@@ -71,8 +78,7 @@ export class Audition {
     return this.source(i, async (source, kind) => {
       signal?.throwIfAborted();
       if (!info.sound && (!source || i.originalDb !== undefined)) throw new Error('This film has no audio. Choose a scene or take without originalDb.');
-      const id = randomUUID(), out = join(this.folder('versions'), id + '.mp4');
-      const temp = join(this.folder('scratch'), id + '.part');
+      const temp = join(this.folder('scratch'), randomUUID() + '.part');
       const previous = info.recording ?? mark(file);
       const recording = kind && previous && previous !== kind + ' audio' ? 'Imported and generated audio' : kind ? kind + ' audio' : previous;
       const video = recording && recording !== previous ? ['-vf', badge(recording), '-c:v', 'libx264', '-crf', '16'] : ['-c:v', 'copy'];
@@ -93,11 +99,12 @@ export class Audition {
         await run('ffmpeg', [...format, '-n', ...safe, '-i', file, ...safe, '-i', audio,
           '-map', '0:v:0', '-map', '1:a:0', ...video, ...(recording ? ['-metadata', 'comment=' + recording] : []),
           '-c:a', 'copy', '-movflags', '+faststart', '-f', 'mp4', temp], signal);
-        const path = 'out/sound/versions/' + basename(out);
-        const layers = source ? [{ file: i.take ? 'out/sound/takes/' + i.take : path + '.wav', hash: await hashFile(source) }] : [];
+        const hash = await hashFile(temp), heard = source && await hashFile(source);
+        // No await from here to the publication, so nobody else takes the name.
+        const out = join(this.folder('versions'), this.nameFor(i.path)), path = 'out/sound/versions/' + basename(out);
+        const layers = heard ? [{ file: i.take ? 'out/sound/takes/' + i.take : path + '.wav', hash: heard }] : [];
         const recipe = JSON.stringify({ ...i, source: i.path, layers, recording, duration }, null, 2);
-        const mix = { original: i.path, path, duration, recording, hash: await hashFile(temp), recipe: digest(recipe), snapshot: i.scene ? layers[0].hash : undefined };
-        // No await from validation through publication and registration in the round.
+        const mix = { original: i.path, path, duration, recording, hash, recipe: digest(recipe), snapshot: i.scene ? layers[0].hash : undefined };
         signal?.throwIfAborted();
         check();
         if (source && i.scene) { linkSync(source, out + '.wav'); made.push(out + '.wav'); }
@@ -146,7 +153,7 @@ async function hashFile(path: string) {
 }
 
 export async function removeMix(root: string, mix: Mix): Promise<boolean> {
-  if (!/^out\/sound\/versions\/[a-f0-9-]{36}\.mp4$/.test(mix.path) || mix.path === mix.original) return false;
+  if (!/^out\/sound\/versions\/[A-Za-z0-9-]{1,80}\.mp4$/.test(mix.path) || mix.path === mix.original) return false;
   const file = join(folder(root, 'versions'), basename(mix.path));
   const files = new Map([[file, mix.hash], [file + '.mix.json', mix.recipe]]);
   if (mix.snapshot) files.set(file + '.wav', mix.snapshot);

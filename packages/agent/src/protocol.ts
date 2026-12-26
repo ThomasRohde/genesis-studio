@@ -61,7 +61,7 @@ export const commands = {
   'scene.save': { on: 'host', about: 'Saves the open scene as JSON under scenes/saved. An earlier file of that name is kept as a version.', input: z.object({ name: z.string().regex(/^[a-z0-9-]+$/) }) },
   'project.list': { on: 'host', about: 'Saved scenes, newest first, with the number of earlier versions.', input: z.object({}) },
   'project.save': {
-    on: 'host', about: 'Saves a scene document as a project. The text it replaces is kept as a version.', destroys: true,
+    on: 'host', about: 'Saves a scene document as a project. The text it replaces is kept as a version. For the open scene use scene.save.', destroys: true,
     input: z.object({ name: projectName, document: z.record(z.string(), z.unknown()), base: z.string().nullable().describe('Hash that the project had when you read it. Null for a new project. A project that changed since is not overwritten.') }),
   },
   'project.versions': { on: 'host', about: 'Earlier versions of a project, newest first.', input: z.object({ name: projectName }) },

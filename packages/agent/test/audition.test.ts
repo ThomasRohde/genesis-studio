@@ -95,8 +95,10 @@ it('carries the recording through a second export and saves the recipe', async (
   expect(JSON.parse(readFileSync(join(dir, first.path + '.mix.json'), 'utf8'))).toMatchObject({
     ...options, source: path, recording: 'Imported audio', layers: [{ file: 'out/sound/takes/' + take }],
   });
+  expect(first.path).toMatch(/versions\/fixture-mix-\d+\.mp4$/); // named after its film
   rmSync(join(dir, first.path + '.mix.json'));
   const next = await remix({ path: first.path, gainDb: -1 });
+  expect(next.path).toMatch(/versions\/fixture-mix-\d+\.mp4$/); expect(next.path).not.toBe(first.path);
   expect((await new Media(dir).info(next.path)).recording).toBe('Imported audio');
   expect(JSON.parse(readFileSync(join(dir, next.path + '.mix.json'), 'utf8')).recording).toBe('Imported audio');
 });

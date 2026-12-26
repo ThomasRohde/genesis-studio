@@ -84,11 +84,14 @@ async function post(state: HostState, path: string, type: string, body: string |
   });
   return JSON.parse(text) as RpcResult;
 }
+/** The usual second file of a model has the same name and lies next to it. */
+export function withSecond(paths: readonly string[]): string[] {
+  const [one] = paths, second = one === undefined ? undefined : { '.gltf': '.bin', '.obj': '.mtl' }[extname(one).toLowerCase()], beside = second && one.slice(0, -extname(one).length) + second;
+  return paths.length === 1 && beside && existsSync(beside) ? [one, beside] : [...paths];
+}
 /** Reads the files of a model here, with the rights of the one who types the command, and gives their bytes to the host. */
 export async function sendModel(state: HostState, given: unknown): Promise<RpcResult> {
-  const paths = (Array.isArray(given) ? given : [given]).filter((x): x is string => typeof x === 'string' && x !== 'true').map((x) => resolve(x));
+  const paths = withSecond((Array.isArray(given) ? given : [given]).filter((x): x is string => typeof x === 'string' && x !== 'true').map((x) => resolve(x)));
   if (paths.length === 0) throw new Error('give the file of the model: genesis model.import --file <path>. For several files: --file \'["a.gltf","a.bin"]\'');
-  // The usual second file has the same name and lies next to it.
-  if (paths.length === 1) { const second = { '.gltf': '.bin', '.obj': '.mtl' }[extname(paths[0]).toLowerCase()], beside = second && paths[0].slice(0, -extname(paths[0]).length) + second; if (beside && existsSync(beside)) paths.push(beside); }
   return post(state, '/genesis/models', 'application/octet-stream', packFiles(paths.map((p) => ({ name: basename(p), bytes: readFileSync(p) }))));
 }

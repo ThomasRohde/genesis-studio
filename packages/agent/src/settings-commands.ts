@@ -4,7 +4,7 @@ import * as z from 'zod';
 export const PERMISSIONS = {
   look: 'See what the window shows', review: 'Send up to 10 seconds of sound and 12 film frames per review to the agent', picture: 'Take the picture in the window', show: 'Open views', measure: 'Measure the speed',
   change: 'Change scenes and sound', code: 'Write code', film: 'Render films',
-  bring: 'Import audio from the project folder', record: 'Generate recordings with a sound model',
+  bring: 'Import audio and 3D models', record: 'Generate recordings with a sound model',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export type Permissions = Readonly<Record<Permission, boolean>>;

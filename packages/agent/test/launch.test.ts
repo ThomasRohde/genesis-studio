@@ -78,8 +78,8 @@ describe('what may be started', () => {
   });
   it('gives a started agent the commands with an undo in the studio, and no other that a client would ask about', () => {
     const given = Object.entries(commands).filter(([n, c]) => forStarted(n, c)).map(([n]) => n);
-    expect(given).toEqual(expect.arrayContaining(['scene.edit', 'render.frame', 'source.read', 'source.guide', 'source.write', 'sound.write']));
-    for (const no of ['host.stop', 'job.cancel', 'studio.open', 'project.save', 'project.remove', 'sound.pause']) expect(given).not.toContain(no);
+    expect(given).toEqual(expect.arrayContaining(['scene.edit', 'render.frame', 'source.read', 'source.guide', 'source.write', 'sound.write', 'project.save', 'scene.save', 'model.bring', 'sound.import']));
+    for (const no of ['host.stop', 'job.cancel', 'studio.open', 'project.remove', 'model.remove', 'model.import', 'sound.pause']) expect(given).not.toContain(no);
   });
   it('does not hand over the session, the keys or the address of another agent', () => {
     const env = cleanEnv({ Path: 'p', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's', ANTHROPIC_BASE_URL: 'u', OPENAI_API_KEY: 'k', GEMINI_API_KEY: 'k', GENESIS_HOST: 'h', CODEX_HOME: 'c', CLAUDE_CONFIG_DIR: 'd' });

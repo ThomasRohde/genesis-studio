@@ -21,7 +21,7 @@ const MAY: readonly (readonly [Permission, string, string])[] = [
   ['change', 'Change scenes and sound', 'Also open and save them. You can take each step back.'],
   ['code', 'Write code', 'New generators, shaders and sound code. Each file is tried before it is written.'],
   ['film', 'Render films', 'A film can keep the graphics card busy for a long time.'],
-  ['bring', 'Import audio', 'WAV files from the project folder. A film says when a recording is in it.'],
+  ['bring', 'Import audio and 3D models', 'Files that lie in the project folder. A film says when a recording is in it.'],
   ['record', 'Generate recordings', 'Sends a text to OpenAI through your Codex account and uses its allowance. A film says when a recording is in it.'],
 ];
 

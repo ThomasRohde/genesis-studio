@@ -23,7 +23,9 @@ export interface SourceStep extends Base { readonly kind: 'source'; readonly pat
 /** Another scene took the place of the one before. It can be taken back only with the whole round. */
 export interface SceneStep extends Base { readonly kind: 'scene'; readonly scene: string; readonly title: string }
 export interface LookStep extends Base { readonly kind: 'look'; readonly what: 'frame' | 'sheet' | 'film' | 'window'; readonly path: string; readonly width: number; readonly height: number; readonly time?: number; readonly shot?: string; /** A small copy is kept. */ readonly copy: boolean }
-export type Step = EditStep | SourceStep | SceneStep | LookStep;
+/** A file that the agent added to the project. It stays when the round is taken back, because nothing else was lost by it. */
+export interface FileStep extends Base { readonly kind: 'file'; readonly what: 'project' | 'model' | 'recording'; readonly name: string; /** Something was there before, and is kept. */ readonly before: boolean }
+export type Step = EditStep | SourceStep | SceneStep | LookStep | FileStep;
 export interface Focus { readonly at: number; readonly node?: string; readonly time?: number; readonly shot?: string; readonly file?: string }
 /** Code that did not pass its trial, so nothing was written. */
 export interface Draft { readonly at: number; readonly path: string; readonly tries: number; /** What was wrong, for a person who wants to know. */ readonly problem: string }
@@ -66,8 +68,10 @@ const fail = (code: string, message: string, hint?: string, path?: string): Gene
 const clock = (t: number): string => new Date(t).toTimeString().slice(0, 5);
 const labelsOf = (...docs: readonly SceneDocument[]) => (id: string): string | undefined => { for (const d of docs) { const n = d.nodes.find((x) => x.id === id); if (n) return n.label ?? n.id; } return undefined; };
 const aboutText = (a: About | null): string => { if (!a) return ''; const at = [a.node && (a.param ? `${a.node}.${a.param}` : a.node), a.file, a.time !== undefined && `${+a.time.toFixed(2)} s`, a.shot && `shot ${a.shot}`].filter(Boolean); return at.length ? ` (about ${at.join(', ')} in ${a.scene})` : ''; };
+/** Commands that add a file to the project, whichever window the agent works in. */
+export const FILES: Readonly<Record<string, FileStep['what']>> = { 'scene.save': 'project', 'project.save': 'project', 'model.bring': 'model', 'sound.import': 'recording' };
 /** Commands that change the scene or the code. Everything else an agent may do during a pause. */
-const CHANGES = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'scene.open', 'scene.create', 'scene.save', 'source.write']);
+const CHANGES = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'scene.open', 'scene.create', 'source.write', ...Object.keys(FILES)]);
 const LOOKS: Readonly<Record<string, LookStep['what']>> = { 'render.frame': 'frame', 'render.sheet': 'sheet', 'render.video': 'film', 'studio.look': 'window' };
 /** Code of the refusal when a draft does not work. */
 const TRIAL = 'source.trial';
@@ -138,9 +142,14 @@ export class WorkDesk {
       this.mayChange();
       // Files belong to the project and not to a window, so the open round has every change of code.
       if (method === 'source.write') return this.wrote(window, params as { path: string; base: string | null; why?: string }, agent, go);
+      if (FILES[method]) {
+        const r = (await go()) as { step?: { name: string; before: boolean } };
+        // A file alone opens no round, and does not end a review.
+        if (r.step && this.s.round?.window === window) { this.s.steps.push({ ...this.next('', agent), kind: 'file', what: FILES[method], ...r.step }); this.alive(); this.save(); }
+        return r;
+      }
       // One round at a time. Work in another window stands in the history of that window.
       if (this.s.round && this.s.round.window !== window) return go();
-      if (method === 'scene.save') return go();
       if (method === 'scene.open' || method === 'scene.create') return this.opened(window, agent, go);
       const start = await this.desk.scene(window), { document: before } = start;
       if (method === 'scene.edit') {

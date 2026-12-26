@@ -231,6 +231,26 @@ if (process.argv[2] === 'sound') {
     }
   });
 
+  it('shows what an agent saves as a step, keeps the version before, and leaves it there after Undo', async () => {
+    await good('a', 'work.begin', { words: 'Save it' });
+    await good('a', 'scene.edit', { edits: exposure(0.7) });
+    const saved = await good('a', 'scene.save', { name: 'by-an-agent' });
+    expect(saved).toEqual({ path: 'scenes/saved/by-an-agent.scene.json' });
+    const { document, hash } = await good<{ document: SceneDocument; hash: string }>('a', 'project.read', { name: 'by-an-agent' });
+    expect(await code('a', 'project.save', { name: 'by-an-agent', document, base: null })).toBe('project.conflict');
+    await good('a', 'work.show', { says: 'Saved.' });
+    await good('a', 'project.save', { name: 'by-an-agent', document: { ...document, title: 'Second' }, base: hash });
+    const v = await state();
+    expect(v.status).toBe('review'); // a save alone does not take the question away
+    expect(v.steps.filter((x) => x.kind === 'file')).toMatchObject([{ what: 'project', name: 'by-an-agent', before: false }, { what: 'project', name: 'by-an-agent', before: true }]);
+    expect(await good<unknown[]>('a', 'project.versions', { name: 'by-an-agent' })).toHaveLength(1);
+    await good(w, 'work.pause', { on: true });
+    expect(await code('a', 'project.save', { name: 'new-one', document, base: null })).toBe('work.paused');
+    await good(w, 'work.pause', { on: false });
+    await good(w, 'work.decide', { keep: false });
+    expect(existsSync(join(box.dir, 'scenes/saved/by-an-agent.scene.json'))).toBe(true);
+  });
+
   it('drops just the disconnected listener without waiting for a timeout', async () => {
     const controller = new AbortController();
     const pending = fetch('http://127.0.0.1:' + at.port + '/genesis/rpc', {
@@ -432,6 +452,8 @@ if (process.argv[2] === 'sound') {
       expect([await code('s', 'scene.get'), await code(w, 'scene.edit', { edits: exposure(0.1) })]).toEqual(['accepted', 'accepted']);
       expect(w.events).toContain('settings');
       await allow({ change: true }); expect([await code('s', 'scene.edit', { edits: exposure(0.2) }), await code('s', 'studio.look')]).toEqual(['accepted', 'agent.permission']);
+      await allow({ bring: false }); expect(await code('s', 'model.bring', { path: 'x.glb' })).toBe('agent.permission');
+      await allow({ bring: true }); expect(await code('s', 'model.bring', { path: 'x.glb' })).toBe('path.missing');
       await allow({ look: true, picture: false }); expect([await code('s', 'studio.look'), await code('s', 'studio.look', { picture: true })]).toEqual(['accepted', 'agent.permission']);
     });
     it('gains nothing from a damaged file, and has no way to write it', async () => {

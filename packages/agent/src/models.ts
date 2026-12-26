@@ -8,14 +8,14 @@ import { closedOff, ROOT } from './client.ts';
 import { unpackFiles } from './model-files.ts';
 
 /**
- * Models that a person brought in. Each is one file under models/, in the studio's own format, named after its title and its
+ * Models that came in from files. Each is one file under models/, in the studio's own format, named after its title and its
  * content, so a scene that names it always shows the same shape. The files belong to the project and go to Git with the scenes.
  */
 export interface ModelEntry extends ModelInfo { readonly id: string; readonly bytes: number; readonly addedAt: string; /** Saved scenes and scenes in source that show it. */ readonly scenes: readonly string[] }
 export interface ModelList { readonly models: readonly ModelEntry[]; /** Files in the folder that cannot be read. */ readonly broken: readonly { readonly id: string; readonly why: string }[]; readonly how: string }
 const fail = (code: string, message: string, hint?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(hint ? { hint } : {}) });
 const hashOf = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex').slice(0, 12);
-const HOW = 'Use one with scene.edit: {"op":"add-node","value":{"id":"model","generator":"model.imported","params":{"model":"<id>","size":100}}}, then add {"node":"model","output":"scene"} to the output with set-output. Only the person can bring in another model, in the Library view of the studio window.';
+const HOW = 'Use one with scene.edit: {"op":"add-node","value":{"id":"model","generator":"model.imported","params":{"model":"<id>","size":100}}}, then add {"node":"model","output":"scene"} to the output with set-output. model.bring imports a file that lies in the project folder. The person can also bring one in, in the Library view of the studio window.';
 const LIMIT_MS = 120_000, END = '.model';
 
 export class Models {

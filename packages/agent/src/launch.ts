@@ -33,8 +33,8 @@ export interface Choice { readonly model?: string | undefined; readonly effort?:
 
 /** They end the work of somebody else, or open a window that nobody asked for. */
 const NOT_ALONE = new Set(['host.stop', 'job.cancel', 'studio.open']);
-/** They replace code, but the person sees each change as a step and can take it back, and a draft that does not work is never written. */
-const WITH_UNDO = new Set(['source.write', 'sound.write']);
+/** They replace a text, but the person sees each change as a step, and the text before it is kept. A draft of code that does not work is never written. */
+const WITH_UNDO = new Set(['source.write', 'sound.write', 'project.save']);
 /** Whether a started agent gets a command. It gets no other that a client asks a person about first, because nobody is there to answer. */
 export const forStarted = (name: string, spec: object): boolean => !('by' in spec) && (!('destroys' in spec) || WITH_UNDO.has(name)) && !NOT_ALONE.has(name);
 

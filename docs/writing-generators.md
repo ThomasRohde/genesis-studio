@@ -54,7 +54,7 @@ export const rippledDrop = defineGenerator({
 - Y is up, and the floor of the studio lights is at y = 0. Colour is linear. Look at `metresPerUnit` and at the size of the things in the open scene before you choose a size.
 - Numbers that change belong in `a` and `b` of a finish, a medium, an implicit shape or the surroundings, never in the WGSL text. New text means a new shader, and building one for each picture makes the preview stutter and films slow.
 - Every loop in WGSL needs a fixed limit. A shader that takes more than two seconds stops the graphics card for everybody.
-- Import only from `@genesis/…` packages and from files of the library. No pictures, models or data from elsewhere. Models that the person brought in are the one exception: `model.list` names them, and the generator `model.imported` shows them.
+- Import only from `@genesis/…` packages and from files of the library. No pictures, models or data from elsewhere. The models of the project are the one exception: `model.list` names them, and the generator `model.imported` shows them.
 
 ## Where to read on
 | For | Read |
