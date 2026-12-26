@@ -47,7 +47,8 @@ export async function checkWindow(): Promise<Report> {
     let page = await enter(status.studio), began = performance.now();
     const cards = await page.locator('.welcome .cards li').count(), pictures = page.locator('.welcome .cards img');
     const took: string[] = [];
-    for (const end = Date.now() + 240_000; Date.now() < end && took.length < cards; await page.waitForTimeout(250)) {
+    // The installed program brings these pictures. Without them the page draws each one, with breaks for the graphics card: up to two minutes for a scene with a simulation.
+    for (const end = Date.now() + 720_000; Date.now() < end && took.length < cards; await page.waitForTimeout(250)) {
       const there = await page.locator('.welcome .cards li:has(img) b').allTextContents(), at = ((performance.now() - began) / 1000).toFixed(0);
       for (const name of there) if (!took.some((x) => x.startsWith(`${name} `))) took.push(`${name} ${at} s`);
     }

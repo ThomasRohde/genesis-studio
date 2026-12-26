@@ -87,15 +87,16 @@ export async function checkHost(): Promise<Report> {
       if (ok) r.notes.push(`  it took ${tries} ${tries === 1 ? 'try' : 'tries'}`);
     }
 
-    // MCP offers every command.
+    // MCP offers an agent every command, but none of those that only a person may use, in the window or in a terminal.
     const mcp = spawn(process.execPath, [join(box.dir, 'packages/agent/src/mcp.ts')], { cwd: box.dir, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     try {
       const answers = createInterface({ input: mcp.stdout })[Symbol.asyncIterator](), send = (m: object): void => { mcp.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`); };
       send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'quality', version: '1' } } }); await answers.next();
       send({ method: 'notifications/initialized' }); send({ id: 2, method: 'tools/list', params: {} });
       const tools = (JSON.parse(String((await answers.next()).value)) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name);
-      const missing = Object.keys(commands).filter((c) => !tools.includes(c.replaceAll('.', '_')));
-      expect(`MCP lists ${tools.length} tools`, tools.length > 0 && missing.length === 0, `missing ${missing.join(', ')}`);
+      const names = Object.entries(commands).map(([c, x]) => ({ tool: c.replaceAll('.', '_'), person: 'by' in x }));
+      const missing = names.filter((c) => !c.person && !tools.includes(c.tool)), given = names.filter((c) => c.person && tools.includes(c.tool)), said = (x: typeof names): string => x.map((c) => c.tool).join(', ') || 'none';
+      expect(`MCP lists ${tools.length} tools, and none that only a person may use`, tools.length > 0 && missing.length + given.length === 0, `missing ${said(missing)}, given too much ${said(given)}`);
     } finally { mcp.kill(); }
 
     // A library file that does not compile when the page starts. This needs a host that follows its files, unlike the frozen one.
