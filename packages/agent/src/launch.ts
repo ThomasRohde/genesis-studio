@@ -284,7 +284,7 @@ async function converse(child: ChildProcess, cwd: string, server: Server, prompt
     else { const w = waiting.get(m.id); waiting.delete(m.id); if (m.error) w?.no(new Error(String(m.error.data?.message ?? m.error.message))); else w?.yes(m.result); }
   });
   starts('waits until the program answers');
-  await ask('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: NAME, version: '0.1.0' } });
+  await ask('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: NAME, version: '1.0.0' } });
   starts('connects it to the studio');
   const s = await ask('session/new', { cwd, mcpServers: [{ name: WINDOW_NAME, command: server.command, args: server.args, env: Object.entries(server.env).map(([name, value]) => ({ name, value })) }] });
   // The person may have chosen a mode that allows more for work in a terminal.
