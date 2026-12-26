@@ -15,6 +15,10 @@ Open a film in **Renders** and choose **Improve soundtrack**. Studio prepares an
 
 Agents may review films by default. To stop that, switch off **App settings → Send sound and film frames to the agent**. The switch is independent of window pictures. Each request can share up to ten seconds and twelve frames.
 
+**Listen with …** selects an available Codex model that explicitly advertises audio. With its usual model or an unconfirmed input, Studio shares measured levels only for the sound. Screenshots and timed pictures can help with rhythm and motion, but they say nothing about how an instrument sounds. When the model advertises text alone the film review omits the pictures too.
+
+Open **Review material** in the task or in **Earlier work** to check which interval was returned, whether pictures went with it, and whether the agent received samples or measurements. The measurements describe a 24 kHz mono excerpt before playback, so they can differ from stereo export metering. The record tells you what Studio supplied. Check the reply for what the agent actually saw or heard.
+
 If the scene has code in `scenes/sound`, edit that code and listen to the result in Sound. Decide on those changes there. A comparison mix is for a film without sound code or for extra layers.
 
 For a new instrumental or effect, ask for a take. The agent writes a text, and the studio sends it to OpenAI through your signed-in Codex account. Each attempt uses the allowance of that account, even one that fails. The Agent view shows the text while the recording is being made. This is on by default. Switch it off with **App settings → Generate recordings**, or choose **Ask me before each recording** to approve or refuse each text first. Stopping cannot recall a request already sent. Codex runs without direct Sound access. Studio uses a separate local Codex app-server for the approved call and result lookup. Availability depends on your installed version and account.

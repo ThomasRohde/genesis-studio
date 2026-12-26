@@ -69,6 +69,19 @@ describe('the rules between a person and an agent, for the picture', () => {
   const code = async (p: Promise<unknown>): Promise<string> => { try { await p; return 'accepted'; } catch (e) { return e instanceof GenesisError ? e.diagnostics[0].code : String(e); } };
   const setting = (node: string, param: string): unknown => open.nodes.find((n) => n.id === node)?.params?.[param];
   const states = (): string[] => desk.view().steps.map((x) => (x.kind === 'edit' ? x.state : x.kind));
+  it('captures the review context across a restart and ignores a result from a closed task', async () => {
+    await begin();
+    const at = desk.view().round!.at;
+    const receipt = { program: 'Codex', source: 'film.mp4', frames: true, audio: false, levels: true, start: 4, seconds: 2, at: Date.now() };
+    desk.shared(at, receipt);
+    expect(make().view().round?.reviews).toEqual([receipt]);
+    await desk.decide(true);
+    desk.shared(at, receipt);
+    const history = make().view('desk');
+    expect(history.round).toBeNull();
+    expect(history.past.at(-1)?.reviews).toEqual([receipt]);
+    expect(make().view('another').past).toHaveLength(0);
+  });
   const begin = (words = 'Make it calmer'): Promise<object> => desk.begin({ words }, 'w1');
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'genesis-work-')); open = scene(); labels = []; project = null; desk = make(); });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));

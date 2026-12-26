@@ -67,3 +67,25 @@ dialog:has(.agent-code, .agent-large) { width: fit-content; }
 .agent-access { display: grid; gap: 6px; justify-items: start; }
 .agent-access p { margin: 0; overflow-wrap: anywhere; }
 .agent-view > .sound-agent { min-height: 0; flex: 1 1 auto; }
+.agent-choice .input-summary { display:flex; flex-wrap:wrap; gap:4px; flex-basis:100%; font-size:12px; color:var(--quiet); margin:0; }
+.agent-choice .input-summary .link { height:auto; white-space:normal; text-align:left; }
+.agent-shared, .agent-return { padding:9px; margin:9px 0; border:1px solid var(--track); border-radius:4px; }
+.agent-shared p, .agent-return p { font-size:13px; overflow-wrap:anywhere; margin:5px 0; }
+.agent-shared summary { cursor:pointer; }
+.agent-return button, .agent-takes button { margin-top:5px; }
+.agent-shared small, .agent-return small { display:block; font-size:12px; color:var(--quiet); }
+.agent-takes { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
+/* A long answer, the material and the decision share a single scroll area. */
+.agent-view { overflow-y:auto; container-type:size; }
+.agent-log { flex:1 0 136px; }
+.agent-log > .agent-decide { margin:8px -12px -16px; }
+.agent-log .agent-decide > .actions:last-child { padding-top:8px; }
+.agent-head, .agent-start, .agent-write, .agent-reply { flex:none; }
+.agent-reply { margin:8px 12px; }
+.agent-write .agent-composer { border:0; }
+.agent-view:has(.agent-reply[aria-expanded=false]) .agent-choice:has(button[aria-expanded=false]) .input-summary { display:none; }
+@container (height < 540px) {
+  .agent-composer textarea { min-height:38px; height:42px; }
+  .agent-composer > p { margin:4px 0; }
+  .agent-start, .agent-composer { padding-top:6px; }
+}
