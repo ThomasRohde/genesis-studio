@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { open, rename } from 'node:fs/promises';
-import { extname, join, relative } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, extname, isAbsolute, join, relative } from 'node:path';
 import { GenesisError, type SceneDocument } from '@genesis/sdk';
 import { bytesPerPixel, packPng, type Layout } from './png.ts';
 
@@ -196,12 +197,31 @@ export function reasons(before: FilmMachine | undefined, now: FilmMachine, simul
   return simulated ? 'code, browser and driver are the same, so the simulation does not replay exactly' : 'code, browser and driver are the same, so the scene or the renderer depends on something that is not in the document';
 }
 
-export const run = (exe: string, args: readonly string[]): Promise<Buffer> => new Promise((ok, no) => {
+export const run = (exe: string, args: readonly string[], signal?: AbortSignal): Promise<Buffer> => new Promise((ok, no) => {
   const p = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }), parts: Buffer[] = [];
+  // Wait for close before the caller removes a partially written movie on Windows.
+  const cancel = (): void => { p.kill('SIGKILL'); };
+  signal?.addEventListener('abort', cancel, { once: true });
+  if (signal?.aborted) cancel();
+  p.stdout.on('data', (d: Buffer) => parts.push(d));
   let errors = '';
-  p.stdout.on('data', (d: Buffer) => parts.push(d)); p.stderr.on('data', (d: Buffer) => { errors += String(d); });
-  p.on('error', no); p.on('close', (code) => (code === 0 ? ok(Buffer.concat(parts)) : no(fail('ffmpeg.failed', errors.trim() || `${exe} ended with ${code}`))));
+  p.stderr.on('data', (d: Buffer) => { errors += String(d); });
+  p.on('error', () => no(fail('ffmpeg.failed', 'Cannot run the media program.')));
+  p.on('close', (code) => {
+    signal?.removeEventListener('abort', cancel);
+    if (signal?.aborted) no(signal.reason);
+    else if (code === 0) ok(Buffer.concat(parts));
+    else no(fail('ffmpeg.failed', withoutPaths(errors, args) || 'Media processing failed (exit ' + code + ').'));
+  });
 });
+/** What a media program complains about, for a person and for an agent. Files keep only their names, because a full path holds the name of the user. */
+export function withoutPaths(errors: string, args: readonly string[]): string {
+  let text = errors.trim();
+  for (const full of args.filter((x) => isAbsolute(x)).sort((a, b) => b.length - a.length)) text = text.replaceAll(full, basename(full));
+  for (const folder of [process.cwd(), homedir()]) for (const x of [folder, folder.replaceAll('\\', '/')]) text = text.replaceAll(x, '…');
+  // Something else still names the user, such as a path in another spelling. Then the text stays here.
+  return text.toLowerCase().includes(basename(homedir()).toLowerCase()) ? '' : text.slice(0, 600);
+}
 
 export type Codec = 'h264' | 'h265' | 'prores' | 'ffv1' | 'vp9';
 export const EXTENSION: Record<Codec, string> = { h264: 'mp4', h265: 'mp4', prores: 'mov', ffv1: 'mkv', vp9: 'webm' };

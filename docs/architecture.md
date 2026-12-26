@@ -114,7 +114,7 @@ The decisions are in [ADR 0007](adr/0007-agents-look-into-the-studio.md).
 ### App settings
 The view App settings (`ui/app-settings.tsx`) has the settings of the app itself. What agents may do is in `.genesis/settings.json` and holds for every window and host of the project. The desktop app reads from the same file whether it may search for updates once a day. That is only on or off: where an update comes from and which key it needs stand in the program. The rest, such as how long a resting picture is refined, is kept in the browser (`ui/prefs.ts`).
 
-- Everything is allowed until the person switches it off. `needsOf` in `settings.ts` says which switch a command needs, and a test fails when a new command has no decision.
+- Everything is allowed until the person switches it off, also importing audio and generating it with a sound model. One choice is off at first: that the person decides about each generated recording. `needsOf` in `settings.ts` says which switch a command needs, and a test fails when a new command has no decision.
 - The host checks it in `run()` for every caller without the ticket of a window, so also for MCP and the command line. The refusal is `agent.permission`.
 - A file that is missing allows everything. A damaged one never does: the last good settings hold, or nothing is allowed when there are none, and the view says so.
 - Code from somebody else's project still runs only after a yes, and web sites still cannot reach the host. No switch changes that.

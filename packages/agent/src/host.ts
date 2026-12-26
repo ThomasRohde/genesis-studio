@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -13,6 +13,9 @@ import { call, FROZEN, readState, ROOT, STATE_DIR, STATE_FILE, type HostState } 
 import { assertCodec, type Codec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
 import { readCode } from './code-apart.ts';
 import { guide, sceneGuide, writeTried, type Pages } from './drafts.ts';
+import { Approvals, approved, collect, digest, folder, saveTake } from './recording.ts';
+import { generate } from './sound-provider.ts';
+import { Audition, mark, removeMix } from './audition.ts';
 import { Launcher } from './launch.ts';
 import { madeWith, Media, reveal } from './media.ts';
 import { Models } from './models.ts';
@@ -312,7 +315,14 @@ async function withNews(method: string, result: unknown, who: Caller): Promise<u
   if (!at || result === null || typeof result !== 'object' || Array.isArray(result)) return result;
   try { const news = await soon<WindowNews>(at, 'page.news', {}, who, GLANCE_MS); return news.said.length || news.problems.length ? { ...result, window: news } : result; } catch { return result; }
 }
+const approvals = new Approvals();
+const audioJobs = new Map<AbortController, string>();
+function cancelAudio(agent?: string): void {
+  for (const [job, owner] of audioJobs) if (!agent || owner === agent) job.abort(fail('sound.stopped', 'this was stopped before it was ready, so no file was saved'));
+}
+
 const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); }, {
+  ended: cancelAudio,
   live: (l) => windows.tell('live', l),
   // Tests name the only folders to look in, so that they never find the agents of the person.
   ...(process.env['GENESIS_AGENT_PATH'] === undefined ? {} : { path: process.env['GENESIS_AGENT_PATH'] }),
@@ -339,10 +349,15 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
   edit: async (w, edits, label, author) => { await askWindow(await windowOf(w), 'page.edit', { edits, label, author }); },
   open: async (w, start) => { await askWindow(await windowOf(w), 'page.restore', start); },
   changed: () => windows.tell('work', null),
+  removeMix: async (mix) => {
+    const removed = await removeMix(ROOT, mix);
+    renders.forget(); windows.tell('renders', null);
+    return removed;
+  },
   remove: removeMade,
 }, ROOT);
 /** One pause for everything, whichever panel it was pressed in. Only commands of a person come here. */
-const pauseAll = (on: boolean): void => { work.pause(on); sound.pauseAll(on); };
+const pauseAll = (on: boolean): void => { if (on) cancelAudio(); work.pause(on); sound.pauseAll(on); };
 const agentOf = (who: Caller): string => { if (who.person) throw fail('command.agent', 'this is for the agent. The studio window has its own way to say it'); work.heard(who.agent); return who.agent; };
 const windowId = async (who: Caller): Promise<string | null> => { const w = await windows.place(who, false); return w && windows.idOf(w); };
 /** When the window of the round was first found missing. A reload takes less than this. */
@@ -391,6 +406,29 @@ const pagesOf = (who: Caller): Pages => ({
   // An agent without an open scene has nothing that could break.
   errors: async () => { try { return ((await ask('scene.validate', {}, who)) as { diagnostics: Diagnostic[] }).diagnostics.filter((d) => d.severity === 'error'); } catch (e) { return toDiagnostics(e).filter((d) => d.code !== 'scene.none'); } },
 });
+function studioId(who: Caller) {
+  const id = who.person && windows.idOf(who.window);
+  if (!id) throw fail('command.person', 'Only a connected Studio window can approve a recording.');
+  return id;
+}
+
+async function audioJob<T>(method: 'sound.store' | 'sound.remix', who: Caller,
+  perform: (signal: AbortSignal, check: () => void) => Promise<T>): Promise<T> {
+  const job = new AbortController(), round = work.view().round;
+  const signal = AbortSignal.any([job.signal, ...(who.signal ? [who.signal] : []), AbortSignal.timeout(15 * 60_000)]);
+  const check = (): void => {
+    still();
+    signal.throwIfAborted();
+    work.mayChange();
+    if (!who.person) settings.check(needsOf(method, {}));
+    if (round?.at !== work.view().round?.at) throw fail('sound.stopped', 'the round ended before this was ready, so no file was saved');
+  };
+  check();
+  audioJobs.set(job, who.person ? '' : who.agent);
+  try { return await perform(signal, check); } finally { audioJobs.delete(job); }
+}
+
+const audition = new Audition(ROOT, media, (scene, part, film) => sound.render(scene, part, false, film));
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
   'host.status': async () => ({ name: process.env['GENESIS_HOST'] ?? 'dev', origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: windows.size > 0, windows: windows.list(), jobs: [...jobs.values()].map(report) }),
   'studio.open': async () => { spawn(browser(), [`--app=${origin}/#${token}`, '--start-maximized'], { detached: true, stdio: 'ignore' }).unref(); return { opened: `${origin}/` }; },
@@ -420,7 +458,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     try { return plain(await ask('page.measure', clean({ scene, document, edits, ...how }), who), ROOT, [token]); } finally { windows.tell('measuring', 0); }
   },
   'settings.get': async () => settings.view(),
-  'settings.set': async ({ agents, updates }) => settings.set(agents ?? {}, updates),
+  'settings.set': async ({ agents, updates, ask }) => settings.set(agents ?? {}, updates, ask),
   'host.stop': async ({ force }, who) => {
     if (windows.size > 0 && !force && !who.person) throw fail('host.in-use', `${windows.size === 1 ? 'a studio window is' : `${windows.size} studio windows are`} open, and a person may be working there`, 'close the window first, or add --force. Unsaved edits are kept and offered in the next window');
     setTimeout(shutdown, 100); return { stopping: true };
@@ -489,6 +527,45 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (!person) throw fail('source.sound', `${at} is sound code, and a person may have paused the work or hold a value in it`, 'an agent uses sound.write. In the studio, wait until the window is connected again and save once more. The text in the editor is still there');
     return sound.saved(at, text, base);
   },
+  'sound.review': async (i) => audition.review(i),
+  'sound.takes': async () => ({ takes: audition.takes() }),
+  'sound.pending': async (_, who) => approvals.view(studioId(who)),
+  'sound.approve': async ({ id, allow }, who) => approvals.decide(studioId(who), id, allow),
+  'sound.store': async (brief, who) => audioJob('sound.store', who, async (signal, check) => {
+    const window = work.place?.window ?? await windowId(who);
+    const changed = (): void => windows.tell('recording', null);
+    check();
+    if (settings.view().ask) {
+      if (!window || !windows.byId(window)) throw fail('sound.ask', 'the person wants to decide about each recording, and no studio window is open', 'open one with studio.open, or go on without the recording');
+      await approvals.ask(window, brief, signal, changed);
+      check();
+    }
+    // The window says what goes out for as long as it takes.
+    const done = approvals.tell(window ?? undefined, brief, changed);
+    try {
+      const links = await generate(launcher.codexFile(), brief.description, brief.seconds, signal);
+      check();
+      try { return await collect(ROOT, links, signal, check); }
+      catch { check(); throw fail('sound.save', 'the recording was generated but could not be saved'); }
+    } finally { done(); }
+  }),
+  'sound.import': async ({ path }, who) => {
+    if (!who.person) work.mayChange();
+    const full = inside(path);
+    if (!existsSync(full) || !statSync(full).isFile()) throw fail('sound.missing', `there is no file ${path}`);
+    // A link in the project must not bring in a file from somewhere else.
+    const real = relative(realpathSync(ROOT), realpathSync(full));
+    if (real.startsWith('..') || isAbsolute(real)) throw fail('path.outside', `${path} leads out of the project`);
+    if (statSync(full).size > 116_000_000) throw fail('sound.large', `${path} is larger than 116 MB`);
+    return saveTake(ROOT, readFileSync(full));
+  },
+  'sound.remix': async (i, who) => audioJob('sound.remix', who, (signal, check) => {
+    const round = work.view().round;
+    return audition.remix(i, signal, check, (mix) => {
+      if (round) work.comparison(round.at, mix);
+      renders.forget(); windows.tell('renders', null);
+    });
+  }),
   'sound.list': async () => sound.list(),
   'sound.state': async ({ scene }) => sound.view(scene),
   'sound.begin': async ({ scene, task, goal }, who) => { if (!who.person && sound.free(scene)) work.mayChange(); return sound.begin(scene, task, goal); },
@@ -500,6 +577,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.render': async ({ scene, sound: only, before, film, out }) => {
     const full = inside(out ?? `out/sound/${film ?? scene}-${stamp()}.wav`), wav = await sound.render(scene, only, before, film);
     writeFileSync(full, wav);
+    writeFileSync(join(STATE_DIR, 'procedural-' + digest(full)), digest(wav));
     return { path: shown(full), bytes: wav.length };
   },
   'sound.listen': async ({ scene, says }) => sound.listen(scene, says),
@@ -531,18 +609,23 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'work.mine': async ({ places, settled }, who) => { await goOn(who, false); return work.mine(places, settled, (await windowId(who)) ?? ''); },
   'work.release': async ({ place }) => work.release(place),
   'work.revert': async ({ step }, who) => { await goOn(who); return work.takeBack(step, 'you'); },
-  'work.decide': async ({ keep }, who) => { if (!keep) await goOn(who); return work.decide(keep); },
+  'work.decide': async ({ keep }, who) => { cancelAudio(); if (!keep) await goOn(who); return work.decide(keep); },
   'work.before': async () => work.before(),
   'work.code': async ({ step }) => work.code(step),
   'work.look': async ({ step }) => work.look(step),
-  'renders.list': async (i, who) => { const l = await renders.list(i); return who.person ? withPictures(l) : l; },
+  'renders.list': async (i, who) => { const list = await renders.list(i);
+    const l = { ...list, items: list.items.map((item) => {
+      const recording = item.kind === 'film' || item.kind === 'reel' ? mark(join(ROOT, item.files[0].path)) : undefined;
+      return recording ? { ...item, recording } : item;
+    }) };
+    return who.person ? withPictures(l) : l; },
   'renders.open': async ({ path }) => {
     const full = media.locate(path), film = extname(path).toLowerCase() !== '.png', frames = join(ROOT, Film.folder(path), 'film.json');
     // Another format of the same film spares the wait for a copy.
     const plays = playsHere(path) ? path : ['.mp4', '.webm'].map((x) => path.slice(0, -extname(path).length) + x).find((p) => film && existsSync(join(ROOT, p)));
     const plan = film && existsSync(frames) ? (JSON.parse(readFileSync(frames, 'utf8')) as { plan: FilmPlan }).plan : null, from = plan ? ((await renders.of(path))?.first ?? 0) / plan.fps : 0;
     const cuts = plan?.document.shots.map((s) => ({ label: s.label ?? s.id, at: s.start - from })) ?? [];
-    return { path, address: media.address('file', plays ?? path), playable: !film || plays !== undefined, ...(await media.info(path)), ...(plan ? { scene: plan.document.name } : {}), cuts, made: film ? null : madeWith(full) };
+    return { path, address: media.address('file', plays ?? path), playable: !film || plays !== undefined, recording: mark(full), ...(await media.info(path)), ...(plan ? { scene: plan.document.name } : {}), cuts, made: film ? null : madeWith(full) };
   },
   'renders.play': async ({ path }) => { const done = await media.copy(path); return { done, ...(done === 1 ? { address: media.address('copy', path) } : {}) }; },
   'renders.reveal': async ({ path }) => { reveal(media.locate(path)); return { shown: path }; },
@@ -612,8 +695,17 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'film.reel': async (i, who) => {
     const file = `reels/${i.name}.reel.json`, reel = readReel(join(ROOT, file)), clips = i.draft ? reel.clips.filter((c) => existsSync(resolve(ROOT, c.film))) : reel.clips;
     if (clips.length === 0) throw fail('reel.empty', `none of the films of ${file} is there yet`);
+    const kinds = new Set<string>();
+    for (const track of [i.sound ?? reel.sound, ...clips.map((c) => c.sound)]) {
+      if (track === undefined) continue;
+      const full = inside(track), receipt = join(STATE_DIR, 'procedural-' + digest(full));
+      if (existsSync(receipt) && readFileSync(receipt, 'utf8') === digest(readFileSync(full))) continue;
+      if (dirname(full) !== folder(ROOT, 'takes')) throw fail('reel.sound', `the studio does not know where ${shown(full)} comes from, so it cannot say in the film whether it is a recording`, 'render the sound of a scene again with sound.render, or bring the WAV in with sound.import and use the recording it gives');
+      kinds.add(approved(ROOT, basename(full)).kind);
+    }
+    const recording = kinds.size === 2 ? 'Imported and generated audio' : kinds.size ? [...kinds][0] + ' audio' : undefined;
     const out = inside(i.out ?? `out/reels/${i.name}.${EXTENSION[i.codec]}`), entry = renders.begin({ kind: 'reel', by: by(who), scene: i.name, title: i.name, width: 0, height: 0, samples: 0, mode: 'final', codec: i.codec, total: 1, out: shown(out) });
-    const made = await recorded(entry, async () => ({ ...(await makeReel({ ...reel, clips, ...(i.sound === undefined ? {} : { sound: i.sound }) }, i.codec, out, ROOT)), path: shown(out) }));
+    const made = await recorded(entry, async () => ({ ...(await makeReel({ ...reel, clips, ...(i.sound === undefined ? {} : { sound: i.sound }) }, i.codec, out, ROOT, recording)), path: shown(out) }));
     const left = reel.clips.filter((c) => !clips.includes(c)).map((c) => `left out, because its film is not there yet: ${c.film}`);
     return { ...made, out: shown(made.out), cues: shown(made.cues), notes: [...left, ...made.notes] };
   },
@@ -784,6 +876,14 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
       deliver(body); send(200, { ok: true }); return;
     }
     // The bytes of a model, never a path to one, so the host reads no file for anybody.
+    if (q.method === 'POST' && url.pathname === '/genesis/recording') {
+      const who = callerOf(q);
+      studioId(who);
+      const data = await read(q, 116000000);
+      studioId(who);
+      send(200, { ok: true, result: saveTake(ROOT, data) });
+      return;
+    }
     if (q.method === 'POST' && url.pathname === '/genesis/models') { if (!callerOf(q).person) settings.check(['change']); Models.roomFor(Number(q.headers['content-length'])); const r = await models.add(await read(q, Models.LIMIT)); windows.tell('models', null); touch(); send(200, { ok: true, result: r }); return; }
     if (q.method === 'GET' && url.pathname.startsWith('/genesis/models/')) {
       const model = models.read(url.pathname.slice(16));
@@ -805,7 +905,7 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
     if (q.method === 'POST' && url.pathname === '/genesis/rpc' && q.headers['content-type'] === 'application/json') {
       const { method, params } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown };
       const caller = callerOf(q);
-      if (method === 'work.wait') {
+      if (method === 'work.wait' || method === 'sound.store' || method === 'sound.remix') {
         const controller = new AbortController();
         r.once('close', () => controller.abort());
         if (r.destroyed) return;

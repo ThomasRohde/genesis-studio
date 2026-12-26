@@ -1,3 +1,4 @@
+import type { Mix } from './audition.ts';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type * as z from 'zod';
@@ -26,13 +27,13 @@ export type Step = EditStep | SourceStep | SceneStep | LookStep;
 export interface Focus { readonly at: number; readonly node?: string; readonly time?: number; readonly shot?: string; readonly file?: string }
 /** Code that did not pass its trial, so nothing was written. */
 export interface Draft { readonly at: number; readonly path: string; readonly tries: number; /** What was wrong, for a person who wants to know. */ readonly problem: string }
-export interface Past { readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
+export interface Past { readonly recordings?: string[]; readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
 /** The scene in a window, such as when a round began. */
 export interface Start { readonly document: SceneDocument; readonly project: ProjectRef | null; /** The scene as it was opened or last saved, when that is another one. */ readonly clean: SceneDocument | null; readonly unsaved: boolean }
 export interface ProjectRef { readonly name: string; readonly hash: string }
 export interface WorkState {
   tasks: Task[]; status: 'idle' | 'working' | 'review'; paused: number | null; says: string | null; /** Ideas of the agent for what the person could ask next. */ next: readonly string[]; focus: Focus | null; /** Since the last step. */ draft: Draft | null;
-  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; readonly about?: About; scene: string; /** Id of the window it happens in. */ window: string } | null;
+  round: { readonly at: number; /** Null when an agent changed the scene without saying why it came. */ readonly words: string | null; readonly task: number | null; readonly about?: About; readonly comparison?: Mix; readonly mixes?: Mix[]; scene: string; /** Id of the window it happens in. */ window: string } | null;
   steps: Step[]; notes: Note[]; held: Record<string, Held>; past: Past[];
   /** Counts tasks and notes, so that a number never means two things. */
   count: number;
@@ -46,6 +47,7 @@ export interface WorkView extends WorkState { /** Agents that wait for the perso
 
 /** The studio windows, by their ids. A call waits a moment for a window that reloads, and fails when it is closed. */
 export interface Desk {
+  removeMix?: (mix: Mix) => Promise<boolean>;
   /** The open scene, and the project on disk behind it. */
   scene(window: string): Promise<Start>;
   /** The open scene with these edits, checked but not applied. */
@@ -107,6 +109,12 @@ export class WorkDesk {
   /** An agent called. Its name stands in the view. */
   heard(agent: string): void { this.s.agent = agent; this.alive(); }
   view(): WorkView { return { ...this.s, listening: this.waiting.size }; }
+  /** Offer both films to the person who requested the mix, even after a reload. */
+  comparison(at: number, mix: Mix): void {
+    if (this.s.round?.at !== at) return;
+    this.s.round = { ...this.s.round, comparison: mix, mixes: [...(this.s.round.mixes ?? []), mix] };
+    this.save();
+  }
   get open(): boolean { return this.s.round !== null; }
   private start(): Start { return JSON.parse(readFileSync(join(this.dir, 'before.json'), 'utf8')) as Start; }
   before(): SceneDocument { if (!this.s.round) throw fail('work.before', 'no round of work is open, so there is no "before"'); return this.start().document; }
@@ -400,9 +408,13 @@ export class WorkDesk {
           if (x.before === null) this.desk.remove!(x.path, now.hash); else writeSource(x.path, this.textOf(x.before), now.hash);
           x.state = 'undone';
         } catch { left.push(x.path); }
+        for (const mix of [...(s.round!.mixes ?? [])].reverse()) {
+          try { if (await this.desk.removeMix?.(mix)) continue; } catch { /* missing, locked or changed */ }
+          left.push(mix.path);
+        }
       }
       const { round } = s;
-      s.past = [...s.past, { at: Date.now(), words: round!.words, verdict: keep ? 'kept' as const : 'undone' as const, steps: s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
+      s.past = [...s.past, { at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
       Object.assign(s, { round: null, status: 'idle', says: null, next: [], focus: null, draft: null, held: {}, steps: [] });
       this.tell(keep ? 'The person kept the round. It is finished.' : 'The person took the whole round back. It is finished.');
       return { verdict: keep ? 'kept' : 'undone', left: [...new Set(left)] };

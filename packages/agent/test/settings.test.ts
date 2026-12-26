@@ -15,7 +15,7 @@ describe('what agents may do', () => {
 
   it('is everything while there is no file', () => {
     const s = open();
-    expect(s.view()).toEqual({ agents: Object.fromEntries(Object.keys(PERMISSIONS).map((p) => [p, true])), updates: true, problem: null });
+    expect(s.view()).toEqual({ agents: Object.fromEntries(Object.keys(PERMISSIONS).map((p) => [p, true])), updates: true, ask: false, problem: null });
   });
   it('keeps a choice for the next start, and a switch that the file does not know is on', () => {
     open().set({ code: false });

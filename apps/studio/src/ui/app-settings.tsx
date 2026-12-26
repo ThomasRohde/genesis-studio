@@ -14,12 +14,15 @@ import './app-settings.css';
 /** Names and explanations for a person. The host has the short names, which an agent reads when something is off. */
 const MAY: readonly (readonly [Permission, string, string])[] = [
   ['look', 'See what the window shows', 'Open views, time, shot, selection, speed, and the messages you see.'],
+  ['review', 'Send sound and film frames to the agent', 'Each review can send up to 10 seconds of audio and 12 frames. The agent can request more intervals.'],
   ['picture', 'Take the picture in the window', 'The picture only, never the rest of the window. You are told each time.'],
   ['show', 'Open views', 'It never closes or moves a view, and opens nothing while you type.'],
   ['measure', 'Measure the speed', 'Plays the scene for some seconds in the background. This uses the graphics card.'],
   ['change', 'Change scenes and sound', 'Also open and save them. You can take each step back.'],
   ['code', 'Write code', 'New generators, shaders and sound code. Each file is tried before it is written.'],
   ['film', 'Render films', 'A film can keep the graphics card busy for a long time.'],
+  ['bring', 'Import audio', 'WAV files from the project folder. A film says when a recording is in it.'],
+  ['record', 'Generate recordings', 'Sends a text to OpenAI through your Codex account and uses its allowance. A film says when a recording is in it.'],
 ];
 
 const QUALITY: Readonly<Record<LiveQuality, string>> = { light: 'Light', balanced: 'Balanced', full: 'Full' };
@@ -46,13 +49,14 @@ export function AppSettings({ session }: { session: Session }): JSX.Element {
     s.call<{ name?: string }>('host.status', {}).then((r) => setApp(inApp(r.name ?? '')), () => undefined);
     return s.onHost((event, data) => { if (event === 'settings') setHost(data as SettingsView); else if (event === 'ready') ask(); });
   }, [s]);
-  const choose = async (change: { agents?: Partial<Record<Permission, boolean>>; updates?: boolean }): Promise<void> => { setBusy(true); try { setHost(await s.call<SettingsView>('settings.set', change)); setWrong(''); } catch (e) { say(e); } finally { setBusy(false); } };
+  const choose = async (change: { agents?: Partial<Record<Permission, boolean>>; updates?: boolean; ask?: boolean }): Promise<void> => { setBusy(true); try { setHost(await s.call<SettingsView>('settings.set', change)); setWrong(''); } catch (e) { say(e); } finally { setBusy(false); } };
   const all = host && MAY.every(([p]) => host.agents[p]);
   return <div class="app-settings">
     <section aria-label="Agents"><h3>What agents may do</h3>
       {host?.problem && <p class="error" role="alert">{host.problem}</p>}
       {wrong && <p class="error" role="alert">{wrong}</p>}
       {host && MAY.map(([p, name, note]) => <Switch key={p} on={host.agents[p]} name={name} note={note} disabled={busy || (p === 'picture' && !host.agents.look)} set={(on) => void choose({ agents: { [p]: on } })} />)}
+      {host && <Switch on={host.ask} name="Ask me before each recording" note="The Agent view shows the text and the length first, and you approve or refuse." disabled={busy || !host.agents.record} set={(ask) => void choose({ ask })} />}
       {host && (!all || host.problem) && <p><button disabled={busy} onClick={() => void choose({ agents: Object.fromEntries(MAY.map(([p]) => [p, true])) })}>Allow everything</button></p>}
       <p class="hint">This holds for what an agent does through the studio, in every window. An agent that you started in a terminal, with rights to your files, can still change the project folder, and these settings too.</p>
       <p class="hint">Two rules always hold: code from somebody else's project runs only after your yes, and web sites cannot reach the studio.</p>

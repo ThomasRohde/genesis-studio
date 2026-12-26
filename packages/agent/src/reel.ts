@@ -2,6 +2,7 @@ import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync }
 import { extname, isAbsolute, join, resolve } from 'node:path';
 import * as z from 'zod';
 import { GenesisError } from '@genesis/sdk';
+import { badge } from './audition.ts';
 import { encoder, run, type Codec } from './film.ts';
 
 /**
@@ -77,7 +78,7 @@ export function problemsOf(r: Reel, sources: readonly (Source | null)[], missing
 }
 
 /** The arguments of the one ffmpeg run that cuts, scales, joins and encodes. */
-export function reelArguments(r: Reel, sources: readonly Source[], path: (p: string) => string, codec: Codec, isFolder: (p: string) => boolean): string[] {
+export function reelArguments(r: Reel, sources: readonly Source[], path: (p: string) => string, codec: Codec, isFolder: (p: string) => boolean, recording?: string): string[] {
   const inputs: string[] = [], graph: string[] = [], total = r.clips.reduce((n, _, i) => n + span(r, i).count, 0), seconds = total / r.fps, sounding = r.sound !== undefined || r.clips.some((c) => c.sound !== undefined);
   let next = 0;
   r.clips.forEach((c, i) => {
@@ -96,7 +97,7 @@ export function reelArguments(r: Reel, sources: readonly Source[], path: (p: str
   });
   const fades = [r.fadeIn > 0 ? `fade=t=in:d=${r.fadeIn}` : '', r.fadeOut > 0 ? `fade=t=out:st=${Math.max(0, seconds - r.fadeOut).toFixed(4)}:d=${r.fadeOut}` : ''].filter(Boolean), { filter, options } = encoder(codec, 16, false);
   graph.push(`${r.clips.map((_, i) => `[v${i}]${sounding ? `[a${i}]` : ''}`).join('')}concat=n=${r.clips.length}:v=1:a=${sounding ? 1 : 0}[joined]${sounding ? '[clips]' : ''}`);
-  graph.push(`[joined]${[...fades, ...(filter ? [filter] : [])].join(',') || 'null'}[picture]`);
+  graph.push(`[joined]${[...fades, ...(recording ? [badge(recording)] : []), ...(filter ? [filter] : [])].join(',') || 'null'}[picture]`);
   if (sounding) {
     const last = `afade=t=out:st=${Math.max(0, seconds - Math.max(0.01, r.fadeOut)).toFixed(4)}:d=${Math.max(0.01, r.fadeOut)}`;
     if (r.sound !== undefined) {
@@ -110,7 +111,7 @@ export function reelArguments(r: Reel, sources: readonly Source[], path: (p: str
 
 export interface ReelReport { readonly out: string; readonly cues: string; readonly seconds: number; readonly clips: number; readonly sound: boolean; readonly notes: readonly string[] }
 /** Cuts the reel. Next to the video it leaves `<name>.cues.json`, which says where every cut lies. */
-export async function makeReel(r: Reel, codec: Codec, out: string, root: string): Promise<ReelReport> {
+export async function makeReel(r: Reel, codec: Codec, out: string, root: string, recording?: string): Promise<ReelReport> {
   const path = (p: string): string => (isAbsolute(p) ? p : resolve(root, p)), there = (p: string): boolean => existsSync(path(p)), folder = (p: string): boolean => statSync(p).isDirectory();
   const sources: (Source | null)[] = await Promise.all(r.clips.map(async (c) => (there(c.film) ? probe(path(c.film), r) : null)));
   const wrong = problemsOf(r, sources, (p) => !there(p));
@@ -122,7 +123,7 @@ export async function makeReel(r: Reel, codec: Codec, out: string, root: string)
   if (wrong.length) throw new GenesisError(wrong.map((message) => ({ severity: 'error' as const, code: 'reel.clip', message })));
   const found = sources as Source[], notes = r.clips.flatMap((c, i) => (found[i].width < r.width ? [`clip ${i + 1} (${c.scene ?? c.film}) is enlarged ${(r.width / found[i].width).toFixed(2)} times`] : []));
   const ext = extname(out), stem = out.slice(0, out.length - ext.length), part = `${stem}.part${ext}`, cues = cuesOf(r), cueFile = `${stem}.cues.json`;
-  try { await run('ffmpeg', [...reelArguments(r, found, path, codec, folder), part]); renameSync(part, out); } finally { rmSync(part, { force: true }); }
-  writeFileSync(cueFile, `${JSON.stringify({ title: r.title, fps: r.fps, seconds: cues.at(-1)!.until, cues }, null, 2)}\n`);
+  try { await run('ffmpeg', [...reelArguments(r, found, path, codec, folder, recording), ...(recording ? ['-metadata', 'comment=' + recording] : []), part]); renameSync(part, out); } finally { rmSync(part, { force: true }); }
+  writeFileSync(cueFile, `${JSON.stringify({ recording, title: r.title, fps: r.fps, seconds: cues.at(-1)!.until, cues }, null, 2)}\n`);
   return { out, cues: cueFile, seconds: cues.at(-1)!.until, clips: r.clips.length, sound: r.sound !== undefined || r.clips.some((c) => c.sound !== undefined), notes };
 }

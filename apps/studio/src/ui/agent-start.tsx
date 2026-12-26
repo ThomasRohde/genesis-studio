@@ -174,9 +174,10 @@ export function AgentChoice({ session: s }: { session: Session }) {
       <option value={MYSELF}>I start it myself</option>
     </select>
     {id && !works && <button type="button" aria-expanded={open} title="Choose the model and how long it thinks" onClick={() => { setOpen(!open); }}>{said || 'Model'}</button>}
+
     {id && !works && open && <div class="how">
       {offer === undefined ? <p class="hint" role="status">Asking {NAMES[id]} which models it has</p> : typeof offer === 'string' ? <p class="hint" role="alert">{offer}</p> : <>
-        <label>Model<select aria-label="Model" value={how.model ?? ''} onChange={(e) => set({ model: e.currentTarget.value || undefined })}><option value="">Its usual one</option>{how.model && !kept && <option disabled value={how.model}>{how.model} (unavailable)</option>}{offer.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+        <label>Model<select aria-label="Model" value={how.model ?? ''} onChange={(e) => set({ model: e.currentTarget.value || undefined })}><option value="">Its usual one</option>{how.model && !kept && <option disabled value={how.model}>{how.model} (unavailable)</option>}{offer.models.map((m) => <option key={m.id} value={m.id}>{m.name}{m.audio ? ' · Audio input' : ''}</option>)}</select></label>
         {offer.efforts.length > 0 && <label>Effort<select aria-label="Effort" title="More effort takes longer and uses more of your allowance" value={how.effort ?? ''} onChange={(e) => set({ effort: (e.currentTarget.value || undefined) as Choice['effort'] })}><option value="">Its usual one</option>{offer.efforts.map((x) => <option key={x} value={x}>{EFFORT[x]}</option>)}</select></label>}
       </>}
     </div>}
