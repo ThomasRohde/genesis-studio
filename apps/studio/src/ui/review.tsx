@@ -71,12 +71,11 @@ function Picture({ v, clock, body, area, mark, active }: {
   </article>;
 }
 
-function Replies({ thread: t, d }: { thread: Thread; d: Direction }): JSX.Element {
-  const [text, say] = useState('');
+function Replies({ thread: t, d, text, say }: { thread: Thread; d: Direction; text: string; say: (s: string) => void }): JSX.Element {
   return <div class="review-posts">
     {t.posts.map((p, i) => <p key={i}><small>{author(p.by)} · {new Date(p.at).toLocaleString()}</small>{p.text}</p>)}
     <div class="review-bar">
-      {!t.closed && <><input aria-label="Reply" value={text} placeholder="Write a reply" maxLength={1800} onInput={(e) => say(e.currentTarget.value)} />
+      {!t.closed && <><input aria-label="Reply" disabled={!!d.busy} value={text} placeholder="Write a reply" maxLength={1800} onInput={(e) => say(e.currentTarget.value)} />
         <button disabled={!!d.busy || !text.trim()} onClick={async () => { if (await d.modify('production.note', { note: { op: 'reply', thread: t.id, text } })) say(''); }}>Reply</button></>}
       <button disabled={!!d.busy} onClick={() => void d.modify('production.decide', { decision: { op: t.closed ? 'reopen' : 'resolve', thread: t.id } })}>{t.closed ? 'Reopen' : 'Resolve'}</button>
     </div>
@@ -87,13 +86,14 @@ export function ReviewRoom({ d, f, start, close }: { d: Direction; f: Production
   const [, update] = useState(0);
   const [clock] = useState(() => new ReviewClock(d.s, start.at, f.fps, () => update((n) => n + 1)));
   const [comments, talk] = useState(start.note), [selected, select] = useState<string[]>(() => start.take ? [start.take] :
-    f.takes.filter((t) => !f.review.declined.includes(t.id)).slice(0, 3).map((t) => t.id));
+    f.takes.filter((t) => !f.review.declined.includes(t.id)).sort((a, b) => Number(!!a.automatic) - Number(!!b.automatic)).slice(0, 3).map((t) => t.id));
   const [before, showBefore] = useState(selected.length < 3);
   const [comparisons, compare] = useState<Comparison[]>([]), [current, original] = useState<Comparison['scenes']>([]);
   const [error, fail] = useState(''), [pending, wait] = useState(false), [why, explain] = useState('');
   const [picks, choose] = useState<Record<string, string>>({}), [thread, focus] = useState('');
   const [target, point] = useState(start.take ?? ''), [draft, write] = useState(''), [node, object] = useState('');
   const [area, draw] = useState<Area>(), [pinnedAt, pin] = useState(start.at);
+  const [drafts, reply] = useState<Record<string, string>>({});
   const [savedContent, reset] = useState(f.content);
   const visible = selected.filter((key) => f.takes.some((t) => t.id === key));
   const keys = visible.join('/');
@@ -101,7 +101,7 @@ export function ReviewRoom({ d, f, start, close }: { d: Direction; f: Production
   useEffect(() => {
     let live = true;
     if (f.content !== savedContent) {
-      clock.cancel(); clock.urls.clear(); reset(f.content); choose({}); draw(undefined); focus('');
+      clock.cancel(); clock.urls.clear(); reset(f.content); choose({}); draw(undefined); object('');
     }
     const load = async () => {
       wait(true); fail('');
@@ -229,7 +229,7 @@ export function ReviewRoom({ d, f, start, close }: { d: Direction; f: Production
                 <small>{t.closed ? 'Resolved · ' : ''}{about} · {t.now === null ? 'Out of cut' : timecode(t.now, f.fps)} · {a.shot}{a.node ? ' · ' + a.node : ''}{a.area ? ' · Area' : ''}{t.changed ? ' · Picture changed since this comment' : ''}</small>
                 <span>{t.posts[0].text}</span>
               </button>
-              {thread === t.id && <Replies thread={t} d={d} />}
+              {thread === t.id && <Replies thread={t} d={d} text={drafts[t.id] ?? ''} say={(s) => reply((prev) => ({ ...prev, [t.id]: s }))} />}
             </div>;
           })}
         </div>

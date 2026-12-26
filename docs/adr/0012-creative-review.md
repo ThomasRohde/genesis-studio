@@ -20,3 +20,8 @@ Keep discussions and decisions outside the undo cursor. A thread anchors a shot,
 - A proposal cannot splice two incompatible edits. Rejected takes stay available. Recovering a whole earlier production as a copy still works.
 - Export of discussions and decisions is opt-in. Exclude threads and decisions for omitted takes. Imported authorship is always marked. Review prose never grants a permission.
 - During comparison the longest preview supplies time, one version supplies sound, and pausing aligns the videos to one frame. A still is a source picture. Motion previews include transitions and the mix.
+## Leaving an edition
+
+Switching scene files first protects a distinct saved cut as a recovery take. The digest includes the picture and score on disk. A matching readable take can serve the same purpose. This covers Undo, Redo and clearing a redo branch. The host checks both picture and score destinations immediately before a write. Another window may keep editing its copy and save under a separate name. An open score round must finish before the scene is exchanged.
+
+Studio cooks proposed and combined pictures with a separate cooker. This checks generator constraints, such as a path with repeated neighbouring points, that the type checks alone cannot detect. A trial at scene start does not replace reviewing the moving result.

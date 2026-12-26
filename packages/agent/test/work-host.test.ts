@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createLibrary } from '@genesis/library';
-import { Engine } from '@genesis/runtime';
+import { Cooker, Engine } from '@genesis/runtime';
 import { toDiagnostics, type SceneDocument, type SceneEdit } from '@genesis/sdk';
 import { createExecutor, type StudioView } from '../../../apps/studio/src/bridge.ts';
 import { findScene } from '../../../apps/studio/src/scenes.ts';
@@ -15,7 +15,7 @@ import type { WindowNews, WindowReport } from '../src/protocol.ts';
 import type { ProjectRef, Start, WorkView } from '../src/work.ts';
 
 const library = createLibrary();
-const engineOf = (): Engine => Object.assign(Object.create(Engine.prototype) as Engine, { registry: library, history: null, listeners: new Set(), lane: Promise.resolve() });
+const engineOf = (): Engine => Object.assign(Object.create(Engine.prototype) as Engine, { registry: library, newCooker: () => new Cooker(library), history: null, listeners: new Set(), lane: { run: (f: () => Promise<unknown>) => f() } });
 /** What Session does for agents, without its canvas. */
 class View implements StudioView {
   clean: SceneDocument | null = null; project: ProjectRef | null = null; problems = [];
@@ -543,6 +543,23 @@ if (process.argv[2] === 'sound') {
     const selected = await good<Film>(w, 'production.adopt', select);
     expect(selected.scenes[0].name).not.toBe(name);
     expect(selected.review.decisions).toHaveLength(1);
+    const old = await good<{ hash: string; document: SceneDocument }>(w, 'project.read', { name });
+    const data = { document: { ...old.document, title: 'From another window' }, base: old.hash, name };
+    expect(await code(w, 'project.save', data)).toBe('production.edition');
+    expect(await code('b', 'scene.save', { name })).toBe('production.edition');
+    expect(await code(w, 'sound.compose', { scene: name, instrument: 'glass', why: 'Old bell' })).toBe('production.edition');
+    expect(await good(w, 'project.read', { name })).toEqual(old);
+    expect(await code(w, 'project.save', { ...data, name: 'other-version', base: null })).toBe('accepted');
+  });
+  it('refuses a broken camera path before a take is saved', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    const a = await good<Film>(w, 'production.create', { title: 'Transit', scenes: ['calibration'] });
+    const picture = [{ scene: a.scenes[0].id, edits: [
+      { op: 'add-node', value: { id: 'rail', generator: 'camera.path@1', params: { count: 3, p1: [1, 0, 0], p2: [2, 0, 0], p3: [2, 0, 0], closed: false } } },
+      { op: 'set-shots', value: [{ id: 'main', camera: { node: 'rail', output: 'camera' }, start: 0, end: 4 }] },
+    ] }];
+    expect(await code(w, 'production.propose', { id: a.id, base: a.base, title: 'Slide', note: 'Frame', picture })).toBe('camera.path-points');
+    expect((await good<Film>(w, 'production.read', { id: a.id })).takes).toHaveLength(0);
   });
   it('gates film sound, respects Pause, and undoes a mix edit through the picture round', async () => {
     type Film = import('../src/production.ts').ProductionView;

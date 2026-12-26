@@ -61,7 +61,7 @@ export const filmCut = z.strictObject({
 });
 export type FilmCut = z.infer<typeof filmCut>;
 export type SceneLink = z.infer<typeof link>;
-export const takeInfo = z.strictObject({ id: takeId, title: titleOf, note: noteOf, at: time, from: takeId.optional(), by: by.optional(), digest: revision.optional() });
+export const takeInfo = z.strictObject({ id: takeId, title: titleOf, note: noteOf, at: time, from: takeId.optional(), by: by.optional(), automatic: z.boolean().optional(), digest: revision.optional() });
 export type TakeInfo = z.infer<typeof takeInfo>;
 const history = z.strictObject({ token: z.string().regex(/^[0-9a-f]{24}$/), why: titleOf, cut: filmCut });
 export const ledger = z.strictObject({

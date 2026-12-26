@@ -44,6 +44,8 @@ function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose })
   const { s, busy } = d, pending = d.pending, blocked = pending || !!busy || !!f.problems.length;
   const history = workOf(s).view?.past.filter((p) => p.scene && ownerOf(p.scene) === f.id) ?? [];
   const [packing, pack] = useState(false);
+  const old = ownerOf(s.document.name) === f.id && !d.here;
+  const replacement = old && f.scenes.find((x) => s.document.name.startsWith(f.id + '-' + x.id));
   return <>
     <section>
       <h2>{f.title}</h2><small>{f.fps} fps · {f.scenes.length} {f.scenes.length === 1 ? 'scene' : 'scenes'}</small>
@@ -59,6 +61,8 @@ function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose })
       </div>
       <div class="reel-actions">{(['undo', 'redo'] as const).map((op) => <button key={op} title={f[op]} disabled={!!busy || pending || !f[op]} onClick={() => void d.modify('production.history', { op })}>{op === 'undo' ? 'Undo film edit' : 'Redo'}</button>)}</div>
     </section>
+    {old && <section class="film-dirty" role="status"><p>The film has moved on. This picture is an earlier version. Use File → Save a copy to keep separate changes.</p>
+      {replacement && <button class="main" disabled={!!busy} onClick={() => d.open(replacement.name)}>Open current version</button>}</section>}
     {d.omitted?.id === f.id && <p role="status" class="film-dirty">Left unreadable takes out of this copy · {d.omitted.titles.join(', ')}
       <button onClick={() => { d.omitted = undefined; s.changed(); }}>Dismiss</button></p>}
     {f.problems.map((p, i) => <p role="alert" key={i} class="error">{p}</p>)}
@@ -81,7 +85,7 @@ function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose })
           {d.choices.map((p) => <small key={p.key}>{p.title} · {p.label}</small>)}</div>)}</details>}
       {!f.takes.length && <p class="hint">Save today’s cut and sound before trying a new direction.</p>}
        {f.takes.map((t) => <div key={t.id} class="film-take"><b>{t.title}</b>
-        <small>{f.review.declined.includes(t.id) ? 'Set aside' : t.by === 'agent' ? 'Agent take' : t.by === 'imported' ? 'Imported' : 'Saved take'}{t.from && ' · From ' + (f.takes.find((v) => v.id === t.from)?.title ?? 'earlier take')}</small><small>{new Date(t.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</small>
+        <small>{f.review.declined.includes(t.id) ? 'Set aside' : t.by === 'agent' ? 'Agent take' : t.by === 'imported' ? 'Imported' : t.automatic ? 'Recovery take' : 'Saved take'}{t.from && ' · From ' + (f.takes.find((v) => v.id === t.from)?.title ?? 'earlier take')}</small><small>{new Date(t.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</small>
         {t.note && <p>{t.note}</p>}<div class="reel-actions"><button disabled={blocked} onClick={() => { const c = cutting(s); c.pause(); d.review(c.frame, t.id); }}>Compare</button><button disabled={!!busy || pending} onClick={() => ask({ kind: 'copy', take: t })}>Open as a copy</button></div></div>)}
     </section>
     <section><div class="reel-actions"><button disabled={blocked} onClick={() => ask({ kind: 'copy' })}>Duplicate</button>

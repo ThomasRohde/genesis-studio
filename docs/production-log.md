@@ -6,7 +6,7 @@
 
 **1.4 · Direct and compare** on `codex/alternatives-140`. [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`, [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff`, [#6](https://github.com/ThomasRohde/genesis-studio/pull/6) at `fdf3be3` and [#7](https://github.com/ThomasRohde/genesis-studio/pull/7) at `df7f19c` have each had one review and a full check. All await the owner. The new branch starts from #7.
 
-Next, review the comparison changes. Then exercise provider discovery, interruption and continuation before the render queue.
+Next, exercise provider discovery, interruption and continuation before the render queue. [#8](https://github.com/ThomasRohde/genesis-studio/pull/8) has had its one independent review at `f1a18a0`.
 
 ## Flagship sketch
 
@@ -104,6 +104,16 @@ A test of two angles through a held tone showed a zero sample. Same-scene hard c
 
 - Clean unpacked 1.4.0 Windows build without start-page posters. Transferred the four takes with one thread and one decision. Confirmed imported attribution, the five settings and the rejected take. Cancelled a preview and found zero published films. Rendered 72 frames of the combination at 736 × 414 and checked movement and sound. An annotated region on an earlier framing could point at another object after adoption. A later fix hides it on a changed picture, with a regression covering Undo. Final development `pnpm check` passed 1,498 tests in 138 files, one optional test skipped. Did not repeat the live provider session on that last change.
 - In the flagship, aimed the start of the pullback at the gear train and tracked the centre of the room as it came into view. Resized the orbiting moon to match the apparent size of the sun for a camera inside the sphere. The new view makes the passage across the sun legible.
+
+### Review corrections
+
+Reproduced stale edition writes and a hidden score after undo followed by another film edit. Check the destination just before picture or score writes. At a switch, protect a distinct outgoing version with a recovery take. A clean window can open the current version. An unsaved picture remains available for Save a copy. Copying a film with a lost take now also filters the related comments and choices.
+
+In two Studio windows, kept an orbit in one while typing a reply in the other. The draft survived. Saving to the older version was refused. An unrelated reply during a three-way preview no longer broke the following renders. Saved a new scene title, undid the version change, renamed the film and verified the newer title in a recovery take. A regression also checks the changed score.
+
+The first eclipse comparison uncovered repeated points in all three camera paths. Proposals now cook the picture before saving. In the actual production the same invalid path returned `camera.path-points` and left the revision unchanged. A valid alternative succeeded. Selected the annular eclipse at frame 96 of the six-second study.
+
+Post-review `pnpm check` passed 1,501 tests in 138 files, with one optional live test skipped. Verified the corrections in the development build. The next unpacked build will include these corrections.
 
 ## Remaining checks
 

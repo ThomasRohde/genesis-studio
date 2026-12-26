@@ -4,7 +4,7 @@ import { auditionMix, makeMix, soundtrack } from './mix-render.ts';
 import { assemble, prepare, restoreCut, saveCut, validateCut, usedFrames, type Prepared } from './sequence-render.ts';
 import { deliver, type Delivery } from './production-commands.ts';
 import { Productions } from './productions.ts';
-import { packageChoice, type ProductionView } from './production.ts';
+import { ownerOf, packageChoice, type ProductionView } from './production.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -324,7 +324,10 @@ const localFiles: ShareStudio = {
   made: MADE, text: madeText, generators: () => listSource().flatMap((f) => f.generators.map((id) => ({ id, path: f.path }))), read: readCode,
   model: (id) => models.read(id), addModel: (id, bytes) => models.keep(id, bytes), scene: (name) => projects.read(name).document, save: (wanted, document) => projects.add(wanted, document),
 };
-const productions = new Productions(join(ROOT, 'scenes'), projects, localFiles), share = new Share(localFiles, Date.now, productions);
+function leavingEdition(scene: string): void {
+  if (sound.hasRound(scene)) throw fail('sound.open', 'Finish the sound edit on this scene before switching versions.');
+}
+const productions = new Productions(join(ROOT, 'scenes'), projects, localFiles, leavingEdition), share = new Share(localFiles, Date.now, productions);
 const shareWindow = (who: Caller): ShareWindow => {
   if (!who.person) throw fail('command.person', 'only the person at the studio window brings in a project');
   return { known: async (document, except) => (await askWindow(who.window, 'page.known', { document, except })) as Known, write: (path, text) => writeTried(path, text, null, pagesOf(who)), takeBack: removeMade };
@@ -380,7 +383,7 @@ const acting = new AsyncLocalStorage<Caller>();
 /** Refuses a started agent whose run is over. A command can wait in a queue for a while, so this is asked again at the moment of each change. */
 const still = (): void => { const who = acting.getStore(); if (who && !who.person) launcher.still(who.agent); };
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
-  still,
+  still, writable: (name) => productions.writable(name),
   saved: (name) => projects.has(name) ? projects.read(name).document : undefined,
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
   open: async () => { const w = windows.front; return w ? ((await askWindow(w, 'scene.get', {})) as SceneDocument) : null; },
@@ -400,7 +403,7 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
   keep: async (w) => beside((await askWindow(await windowOf(w), 'page.standing', {})) as Start), kept: (id) => kept.start(id),
   changed: () => windows.tell('work', null),
   revertScore: (scene, hash) => {
-    if (!sound.canReset(scene) || productions.scoreNeeded(scene) || !uncompose(ROOT, scene, hash)) return false;
+    if ((ownerOf(scene) && !productions.owner(scene)) || !sound.canReset(scene) || productions.scoreNeeded(scene) || !uncompose(ROOT, scene, hash)) return false;
     productions.setScored(scene, false);
     windows.tell('sound', scene);
     return true;
@@ -522,7 +525,7 @@ async function installedGenerators(who: Caller): Promise<Map<string, string>> {
 function trialFor(who: Caller): Trial {
   return async (document, edits) => {
     if (!who.person) work.mayChange();
-    return await ask('page.document', { document, edits }, who) as SceneDocument;
+    return await ask('page.document', { document, edits, cook: true }, who) as SceneDocument;
   };
 }
 function directionFor(name: string) {
@@ -610,7 +613,11 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'agent.stop': async () => launcher.stop(),
   'scene.save': async ({ name }, who) => {
-    const before = projects.has(name), d = (await ask('page.saving', {}, who)) as SceneDocument, made = projects.save(name, d);
+    const d = (await ask('page.saving', {}, who)) as SceneDocument;
+    productions.writable(name);
+    const before = projects.has(name), made = projects.save(name, d);
+    const owner = ownerOf(name);
+    if (owner) windows.tell('production', owner);
     await ask('page.saved', { name, hash: made.hash }, who);
     return { path: made.path, step: { name, before } };
   },
@@ -673,7 +680,10 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'project.list': async () => projects.list(),
   'project.save': async ({ name, document, base }, who) => {
+    productions.writable(name);
     const before = projects.has(name), d = document as unknown as SceneDocument, result = projects.save(name, d, base);
+    const owner = ownerOf(name);
+    if (owner) windows.tell('production', owner);
     if (who.person) work.followSave(windows.idOf(who.window), d.name, name);
     return { ...result, step: { name, before } };
   },
@@ -681,6 +691,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'project.read': async ({ name, version }) => projects.read(name, version),
   'project.score': async ({ name, from, base }) => {
     await sound.checkScore(from, projects.read(name).document);
+    productions.writable(name);
     projects.attach(name, from, base);
     productions.setScored(name, true);
     windows.tell('sound', name);
@@ -754,6 +765,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (!who.person) work.mayChange();
     if (!projects.has(scene)) throw fail('sound.project', 'Save the scene first, then start a score.');
     if (!sound.canReset(scene)) throw fail('sound.busy', 'Finish the previous sound edit first.');
+    productions.writable(scene);
     const hash = compose(ROOT, i);
     try { productions.setScored(scene, true); } catch (e) { uncompose(ROOT, scene, hash); throw e; }
     windows.tell('sound', scene);

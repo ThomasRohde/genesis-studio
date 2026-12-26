@@ -52,6 +52,7 @@ export interface Tools {
   /** The scene that is open in the studio, if a window is open. */
   open(): Promise<SceneDocument | null>;
   /** A saved copy need not be open, and has no scene module. */
+  writable?(name: string): void;
   saved?(name: string): SceneDocument | undefined;
   changed(scene: string): void;
   /** Throws when the agent that asks has no more say, because the person stopped it. */
@@ -203,6 +204,7 @@ export class SoundDesk {
   async begin(scene: string, task: string, goal?: Goal): Promise<object> {
     const report = await this.measure(scene);
     return this.inLane(() => {
+      this.tools.writable?.(scene);
       const s = this.state(scene);
       if (s.paused !== null) this.mayChange({ ...s, round: s.round ?? { at: 0, files: {}, known: {}, measured: null } });
       if (s.round) throw fail('sound.open', `a round is open already: "${s.task}"`, 'go on with it, or ask the person to decide with sound.listen');
@@ -250,6 +252,7 @@ export class SoundDesk {
       this.mayChange(s);
       const texts = this.texts(scene), next = this.guardHeld(s, real, text);
       old = texts[real] ?? null;
+      this.tools.writable?.(scene);
       const r = writeSource(real, text, base);
       s.round!.known[real] = r.hash;
       if (old !== null) this.keepText(old);
@@ -290,6 +293,7 @@ export class SoundDesk {
     return next;
   }
   private put(s: SoundState, p: Place, to: number): void {
+    this.tools.writable?.(s.scene);
     const now = readSource(p.path), r = writeSource(p.path, replaceValue(now.text, p, to), now.hash);
     if (s.round) s.round.known[p.path] = r.hash;
   }
@@ -303,6 +307,7 @@ export class SoundDesk {
       const now = readSource(step.path);
       if (now.hash !== step.file.after) throw fail('sound.later', `${step.path} is not what step ${step.n} wrote`, later, step.path);
       if (step.file.before === null) throw fail('sound.new-file', `step ${step.n} made the file ${step.path}`, 'only "undo all" can remove its use. The file itself stays');
+      this.tools.writable?.(s.scene);
       const r = writeSource(step.path, this.textOf(step.file.before), now.hash);
       if (s.round) s.round.known[step.path] = r.hash;
     }
@@ -364,6 +369,7 @@ export class SoundDesk {
   pauseAll(on: boolean): void { for (const { scene } of this.list()) { const s = this.state(scene); if (on ? s.round !== null : s.paused !== null) this.pause(scene, on); } }
   /** False while this scene has a pause of its own. */
   free(scene: string): boolean { return this.state(scene).paused === null; }
+  hasRound(scene: string): boolean { return !!this.state(scene).round; }
   canReset(scene: string): boolean {
     const s = this.state(scene);
     return !s.round && !s.paused && !Object.keys(s.held).length;
@@ -410,6 +416,7 @@ export class SoundDesk {
       const s = this.state(scene);
       if (!s.round) throw fail('sound.round', 'no round of work is open');
       if (!keep) {
+        this.tools.writable?.(scene);
         const now = this.texts(scene), { files, known } = s.round, strange = Object.keys(now).filter((p) => known[p] !== hashOf(now[p]));
         if (strange.length) throw fail('sound.outside', `${strange.join(', ')} changed outside this round, and "undo all" would lose that`, 'take single steps back, or keep the round');
         for (const [path, text] of Object.entries(files)) if (now[path] !== text) { if (now[path] !== undefined) this.keepText(now[path]); known[path] = writeSource(path, text, now[path] === undefined ? null : hashOf(now[path])).hash; }
@@ -425,7 +432,9 @@ export class SoundDesk {
   /** A person saves a sound file in the editor. The numbers they changed are theirs from now on. */
   saved(path: string, text: string, base: string | null): Promise<{ path: string; hash: string }> {
     return this.inLane(() => {
-      const scene = path.slice(SOUND_FOLDER.length + 1).split('/')[0], old = base === null ? '' : readSource(path).text, r = writeSource(path, text, base);
+      const scene = path.slice(SOUND_FOLDER.length + 1).split('/')[0];
+      this.tools.writable?.(scene);
+      const old = base === null ? '' : readSource(path).text, r = writeSource(path, text, base);
       if (!existsSync(join(ROOT, SOUND_FOLDER, scene, 'index.ts'))) return r;
       const s = this.state(scene), read = (t: string): readonly Place[] => { try { return findValues(path, t).values; } catch { return []; } }, before = read(old);
       if (s.round) s.round.known[path] = r.hash;

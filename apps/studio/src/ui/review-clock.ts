@@ -86,7 +86,10 @@ export class ReviewClock {
       for (const [index, take] of keys.entries()) {
         if (this.urls.has(take)) continue;
         this.busy = `Preview ${index + 1} of ${keys.length}`; this.tick();
-        let job = await s.call<Job>('sequence.render', { id: f.id, base: f.base, take: take || undefined, width: 640 });
+        const latest = await s.call<ProductionView>('production.read', { id: f.id });
+        if (n !== this.generation) return;
+        if (latest.content !== f.content) throw Error('The film changed. Refresh the comparison to preview the new cut.');
+        let job = await s.call<Job>('sequence.render', { id: f.id, base: latest.base, take: take || undefined, width: 640 });
         if (n !== this.generation) { if (job.state === 'running') await s.call('job.cancel', { id: job.id }); return; }
         this.job = job.id;
         while (job.state === 'running' && n === this.generation) {

@@ -48,7 +48,7 @@ export class Direction {
   }
   async refresh(id?: string): Promise<void> {
     if (!this.s.token) return;
-    const n = ++this.refreshes;
+    const n = ++this.refreshes, previous = this.here;
     try {
       const films = await this.s.call<ProductionInfo[]>('production.list', {});
       if (n !== this.refreshes) return;
@@ -56,6 +56,8 @@ export class Direction {
       const result = id ? await this.s.call<ProductionView>('production.read', { id }) : null;
       if (n !== this.refreshes) return;
       this.film = result; this.error = '';
+      if (previous && result?.id === ownerOf(this.s.document.name) && previous.name === this.s.document.name && !this.here)
+        this.s.tell({ text: 'The film now uses a different scene version. Your picture stays open. Use File → Save a copy or open the current version in Films.', stays: true });
     } catch (e) { if (n === this.refreshes) this.error = trouble(e); }
     this.s.changed();
   }

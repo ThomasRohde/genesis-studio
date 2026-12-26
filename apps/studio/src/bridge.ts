@@ -150,7 +150,18 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
     /** The host writes the file between these two. Edits made meanwhile are not in it and stay unsaved. */
     'page.saving': () => (saving = engine.document),
     'page.saved': ({ name, hash }: { name: string; hash: string }) => { if (saving) { if (view) view.saved(saving, name, hash); else clean = saving; } return {}; },
-    'page.document': ({ scene, edits, document }: { scene?: string; edits?: unknown[]; document?: SceneDocument }) => pick(scene, edits, document),
+    'page.document': async ({ scene, edits, document, cook }: { scene?: string; edits?: unknown[]; document?: SceneDocument; cook?: boolean }) => {
+      const proposed = pick(scene, edits, document);
+      if (cook) await engine.exclusive(async () => {
+        const trial = engine.newCooker();
+        try {
+          const { diagnostics } = await trial.cook(proposed);
+          const errors = diagnostics.filter((d) => d.severity === 'error');
+          if (errors.length) throw new GenesisError(errors);
+        } finally { trial.dispose(); }
+      });
+      return proposed;
+    },
     /** These three serve the desk of the agent's work in a studio window. */
     'page.standing': (): Start => ({ document: engine.document, project: view?.project ?? null, clean: view?.unsaved ? view.clean : null, unsaved: view?.unsaved ?? false }),
     'page.edit': ({ edits, label, author }: { edits: SceneEdit[]; label: string; author: string }) => { engine.edit(plainEdits(edits), author, label); return {}; },

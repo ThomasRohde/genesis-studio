@@ -46,7 +46,9 @@ export class Productions {
   private readonly root: string;
   private readonly projects: Projects;
   private readonly share: Share;
-  constructor(scenes: string, projects: Projects, studio: Studio) {
+  private readonly leaving: (name: string) => void;
+  constructor(scenes: string, projects: Projects, studio: Studio, leaving: (name: string) => void = () => {}) {
+    this.leaving = leaving;
     this.root = scenes; this.projects = projects; this.share = new Share(studio);
   }
   private home(create = false): string {
@@ -83,6 +85,11 @@ export class Productions {
     if (!id) return null;
     const book = this.book(id);
     return book.current.scenes.some((link) => locator(id, link.id, link.edition) === name) ? id : null;
+  }
+  /** Checked at the write, after any asynchronous work. The previous edition remains readable. */
+  writable(name: string): void {
+    if (ownerOf(name) && !this.owner(name))
+      throw fail('edition', 'The film now uses a different version of this scene.', 'Save a copy to keep your work, or open the current version in Films.');
   }
   protects(name: string): boolean {
     const id = ownerOf(name);
@@ -231,20 +238,23 @@ export class Productions {
     const include = selected ? new Set(selected) : undefined;
     const takes = b.takes.filter((info) => !include || include.has(info.id));
     if (include && takes.length !== include.size) throw fail('take', 'Refresh the film and choose the takes again.');
-    const review = notes && b.review ? {
-      threads: b.review.threads.filter((t) => !t.anchor.take || !include || include.has(t.anchor.take)),
-      decisions: b.review.decisions.filter((d) => !include || d.choices.every((p) => include.has(p.take))),
-      declined: b.review.declined.filter((k) => !include || include.has(k)),
+    return this.gather(current, takes.map((info) => ({ info, state: this.readTake(b, info.id) })), notes ? b.review : undefined);
+  }
+  private gather(current: Snapshot, takes: Archive['takes'], history?: Review): Archive {
+    const include = new Set(takes.map((t) => t.info.id));
+    const review = history ? {
+      threads: history.threads.filter((t) => !t.anchor.take || include.has(t.anchor.take)),
+      decisions: history.decisions.filter((d) => d.choices.every((p) => include.has(p.take))),
+      declined: history.declined.filter((k) => include.has(k)),
     } : undefined;
-    const clean = (s: Snapshot) => {
-      if (!review?.decisions.some((d) => d.id === s.cut.chosen)) delete s.cut.chosen;
-      return s;
-    };
+    const clean = (s: Snapshot) => { if (!review?.decisions.some((d) => d.id === s.cut.chosen)) delete s.cut.chosen; };
     clean(current);
-    return { format: 1, current, review, takes: takes.map((info) => {
-      const state = clean(this.readTake(b, info.id));
-      return { info: { ...info, digest: fold(state), from: info.from && include && !include.has(info.from) ? undefined : info.from }, state };
-    }) };
+    for (const { info, state } of takes) {
+      clean(state);
+      if (info.from && !include.has(info.from)) delete info.from;
+      info.digest = fold(state);
+    }
+    return { format: 1, current, review, takes };
   }
   copy(id: string, base: string, title: string, take?: string): ProductionView {
     const b = this.checked(id, base), current = take ? this.readTake(b, take) : this.snapshot(b);
@@ -254,7 +264,7 @@ export class Productions {
       catch { skipped.push(info.title); }
     }
     current.cut.title = title;
-    const view = this.install({ format: 1, current, takes, review: b.review });
+    const view = this.install(this.gather(current, takes, b.review));
     return skipped.length ? { ...view, skipped } : view;
   }
   checkpoint(id: string, base: string, title: string, note = '', by: 'agent' | 'person' = 'person'): ProductionView {
@@ -332,9 +342,33 @@ export class Productions {
     }
     return this.reviewed(b, review);
   }
+  /**
+   * Once a scene leaves the cut no more saves can target it. Capture the latest saved work at that
+   * boundary, before a later edit can clear Redo or evict the earlier files from the history.
+   */
+  private switchTo(b: Ledger, next: Ledger): void {
+    const leaving = b.current.scenes.filter((s) => !next.current.scenes.some((n) => n.id === s.id && n.edition === s.edition));
+    const file = this.path(b.id);
+    if (!leaving.length) { publish(file, next); return; }
+    for (const s of leaving) this.leaving(locator(b.id, s.id, s.edition));
+    const state = this.snapshot(b), digest = fold(state);
+    if (b.takes.some((t) => {
+      if (t.digest !== digest) return false;
+      try { this.readTake(b, t.id); return true; } catch { return false; }
+    })) { publish(file, next); return; }
+    if (next.takes.length >= 1000) throw fail('takes', 'There is no room for a recovery take.', 'Save a file with fewer takes and open it as a new film.');
+    const title = state.sources.find((s) => s.id === leaving[0].id)!.document.title;
+    const id = idFor('t'), path = this.path(b.id, id + '.json');
+    if (existsSync(path)) throw fail('take', 'Try that change again.');
+    next.takes.unshift({ id, at: Date.now(), title: ('Before switching · ' + title).slice(0, 155).trim(), automatic: true, digest,
+      note: 'Studio saved the previous picture, score and cut together. Open as a copy to continue from here.' });
+    const checked = ledger.parse(next);
+    publish(path, state);
+    try { publish(file, checked); } catch (e) { rmSync(path, { force: true }); throw e; }
+  }
   private changed(b: Ledger, current: FilmCut, why: string, added: FrozenScene[] = []): ProductionView {
     const next = ledger.parse({ ...b, serial: b.serial + 1, current, past: [...b.past, { why, token: randomBytes(12).toString('hex'), cut: b.current }].slice(-64), future: [] });
-    this.writeScenes(b.id, added, current, () => publish(this.path(b.id), next));
+    this.writeScenes(b.id, added, current, () => this.switchTo(b, next));
     return this.view(next);
   }
   add(id: string, base: string, d: SceneDocument): ProductionView {
@@ -394,8 +428,8 @@ export class Productions {
     const turn = from.pop();
     if (!turn) throw fail('empty', `There is nothing to ${change.op}.`);
     to.push({ ...turn, cut: b.current });
-    b.current = turn.cut; b.serial++;
-    publish(this.path(id), b);
-    return this.view(b);
+    const next = { ...b, current: turn.cut, serial: b.serial + 1 };
+    this.switchTo(b, next);
+    return this.view(next);
   }
 }

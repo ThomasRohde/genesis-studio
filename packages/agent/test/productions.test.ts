@@ -430,3 +430,37 @@ it('marks a comment on an earlier picture without losing the original area on un
   f = films.edit(f.id, f.base, { op: 'undo' });
   expect(f.comments[0]).toMatchObject({ now: 9, changed: false, anchor: { area } });
 });
+it('keeps later work reachable after undoing an adoption and clearing redo', async () => {
+  const { films, projects, score } = setup('later');
+  let f = films.create('A light', [watch]);
+  const scene = f.scenes[0].id;
+  f = await films.propose(f.id, f.base, { title: 'Lamp', note: 'Intensity', picture: [{ scene, edits: [
+    { op: 'set-grade', value: { exposure: 2 } },
+  ] }] }, 'agent', trial);
+  f = await films.adopt(f.id, f.base, [{ take: f.takes[0].id, key: scene + '/~grade.exposure' }], 'Glow', trial);
+  const name = f.scenes[0].name, d = projects.read(name).document;
+  projects.save(name, { ...d, title: 'New room' });
+  writeFileSync(score(name), '// quiet sound');
+  f = films.edit(f.id, films.read(f.id).base, { op: 'undo' });
+  f = films.edit(f.id, f.base, { op: 'title', title: 'New cut' });
+  expect(f.redo).toBeUndefined();
+  const saved = f.takes.find((t) => t.automatic);
+  expect(saved).toBeDefined();
+  const kept = films.copy(f.id, f.base, 'Music returned', saved!.id);
+  expect(kept.scenes[0].title).toBe('New room');
+  expect(readFileSync(score(kept.scenes[0].name), 'utf8')).toBe('// quiet sound');
+});
+it('drops decisions and discussions for unavailable takes when rescuing a copy', async () => {
+  const { films, scenes } = setup('lost');
+  let f = films.create('Shadow', [room]);
+  f = films.sequence(f.id, f.base, [{ op: 'insert', scene: f.scenes[0].id, shot: 'main', frames: 22 }]);
+  f = await films.propose(f.id, f.base, { title: 'Short', note: 'Faster', cut: [{ op: 'update', clip: f.timing.clips[0].id, frames: 17 }] }, 'agent', trial);
+  const take = f.takes[0].id;
+  f = films.note(f.id, f.base, { op: 'comment', text: 'At the cut', take, frame: 15 }, 'agent');
+  f = await films.adopt(f.id, f.base, [{ take, key: 'sequence' }], 'Faster', trial);
+  f = films.decision(f.id, f.base, { op: 'decline', take });
+  writeFileSync(join(scenes, 'saved', 'productions', f.id, take + '.json'), 'lost');
+  const copy = films.copy(f.id, f.base, 'Recovered');
+  expect(copy.chosen).toBeUndefined();
+  expect(copy.review).toEqual({ declined: [], threads: [], decisions: [] });
+});
