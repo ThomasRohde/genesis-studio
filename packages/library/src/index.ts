@@ -32,6 +32,7 @@ import { curtain } from './interior/curtain.ts';
 import { quietRoom } from './interior/quiet-room.ts';
 import { wallGenerator } from './interior/wall.ts';
 
+export * from './nature.ts';
 export * from './surface/finishes.ts';
 export * from './surface/metals.ts';
 export * from './surface/natural.ts';

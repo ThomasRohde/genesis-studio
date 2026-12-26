@@ -65,6 +65,7 @@ export const rippledDrop = defineGenerator({
 | Meshes: `lathe`, `tube`, `extrude`, `MeshBuilder`, `mergeMeshes` | `packages/geometry/src/mesh.ts` |
 | Many copies of one shape: `fixed` and `moving` | `packages/library/src/instances.ts` |
 | Wood, stone, paper, cloth, leaf, wax and more, as functions: `stock.oak()` | `packages/library/src/surface/stock.ts` |
+| Many things that are not all alike and not evenly spaced: `individuals`, `crowd`, `unevenWgsl` | `packages/library/src/nature.ts` |
 | Metals, and finishes for materials in WGSL | `packages/library/src/surface/` |
 | A finish may read and write | `SURFACE_WGSL` in `packages/sdk/src/values.ts` |
 | Simulations on the graphics card | `packages/simulation/src/` |
