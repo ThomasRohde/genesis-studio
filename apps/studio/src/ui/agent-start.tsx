@@ -11,13 +11,13 @@ type ProgramId = LaunchState['programs'][number]['id'];
 const KEPT = 'genesis.agent', HOW = 'genesis.agent.how', MYSELF = 'myself';
 const NAMES: Readonly<Record<ProgramId, string>> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 
-interface Desk { state: LaunchState | null; problem: string | null; readonly tell: Set<() => void>; /** Asks again and again whether the person has signed in. */ signing: { readonly id: ProgramId; readonly timer: number } | null; /** The task that went to a run already at work, which can end without seeing it. */ given: { readonly agent: string; readonly text: string } | null }
+interface Desk { nativeSound: boolean; state: LaunchState | null; problem: string | null; readonly tell: Set<() => void>; /** Asks again and again whether the person has signed in. */ signing: { readonly id: ProgramId; readonly timer: number } | null; /** The task that went to a run already at work, which can end without seeing it. */ given: { readonly agent: string; readonly text: string } | null }
 const desks = new WeakMap<Session, Desk>();
 /** One for each window. The view can close and open again while an agent works. */
 function deskOf(s: Session): Desk {
   const had = desks.get(s);
   if (had) return had;
-  const d: Desk = { state: null, problem: null, tell: new Set(), signing: null, given: null };
+  const d: Desk = { nativeSound: false, state: null, problem: null, tell: new Set(), signing: null, given: null };
   desks.set(s, d);
   const take = (state: LaunchState): void => {
     d.state = state; for (const f of d.tell) f(); s.changed();
@@ -90,7 +90,9 @@ export async function startChosen(s: Session): Promise<string | null> {
   if (d.state?.run?.state === 'stopping') return 'The previous agent is still stopping.';
   if (!p || d.state?.run?.state === 'running') return null;
   d.problem = null;
-  try { d.state = await s.call<LaunchState>('agent.start', { program: p.id, ...howAll()[p.id] }); } catch (e) { d.problem = e instanceof Error ? e.message : String(e); }
+  const nativeSound = p.id === 'codex' && d.nativeSound;
+  d.nativeSound = false;
+  try { d.state = await s.call<LaunchState>('agent.start', { program: p.id, ...howAll()[p.id], nativeSound }); } catch (e) { d.problem = e instanceof Error ? e.message : String(e); }
   for (const f of d.tell) f();
   s.changed();
   return d.problem;
@@ -169,14 +171,15 @@ export function AgentChoice({ session: s }: { session: Session }) {
   const set = (next: Choice): void => { const all = { ...howAll(), [id!]: JSON.parse(JSON.stringify({ ...how, ...next })) as Choice }; localStorage.setItem(HOW, JSON.stringify(all)); again(); };
   const kept = typeof offer === 'object' ? offer.models.find((m) => m.id === how.model)?.name : undefined, said = [kept ?? how.model, how.effort && EFFORT[how.effort]].filter(Boolean).join(', ');
   return <div class="agent-choice">
-    <select aria-label="Agent that gets the task" value={works ? run.program : id ?? MYSELF} disabled={works} onChange={(e) => { localStorage.setItem(KEPT, e.currentTarget.value); again(); }}>
+    <select aria-label="Agent that gets the task" value={works ? run.program : id ?? MYSELF} disabled={works} onChange={(e) => { localStorage.setItem(KEPT, e.currentTarget.value); d.nativeSound = false; again(); }}>
       {programs.map((p) => <option key={p.id} value={p.id} disabled={!p.installed} title={p.why}>{p.installed ? p.name : `${p.name} (not installed)`}</option>)}
       <option value={MYSELF}>I start it myself</option>
     </select>
     {id && !works && <button type="button" aria-expanded={open} title="Choose the model and how long it thinks" onClick={() => { setOpen(!open); }}>{said || 'Model'}</button>}
+    {id === 'codex' && !works && <label class="inline native-sound"><input type="checkbox" checked={d.nativeSound} onChange={(e) => { d.nativeSound = e.currentTarget.checked; again(); }} />Allow Sound generation for this run</label>}
     {id && !works && open && <div class="how">
       {offer === undefined ? <p class="hint" role="status">Asking {NAMES[id]} which models it has</p> : typeof offer === 'string' ? <p class="hint" role="alert">{offer}</p> : <>
-        <label>Model<select aria-label="Model" value={how.model ?? ''} onChange={(e) => set({ model: e.currentTarget.value || undefined })}><option value="">Its usual one</option>{how.model && !kept && <option disabled value={how.model}>{how.model} (unavailable)</option>}{offer.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+        <label>Model<select aria-label="Model" value={how.model ?? ''} onChange={(e) => set({ model: e.currentTarget.value || undefined })}><option value="">Its usual one</option>{how.model && !kept && <option disabled value={how.model}>{how.model} (unavailable)</option>}{offer.models.map((m) => <option key={m.id} value={m.id}>{m.name}{m.audio ? ' · Audio input' : ''}</option>)}</select></label>
         {offer.efforts.length > 0 && <label>Effort<select aria-label="Effort" title="More effort takes longer and uses more of your allowance" value={how.effort ?? ''} onChange={(e) => set({ effort: (e.currentTarget.value || undefined) as Choice['effort'] })}><option value="">Its usual one</option>{offer.efforts.map((x) => <option key={x} value={x}>{EFFORT[x]}</option>)}</select></label>}
       </>}
     </div>}

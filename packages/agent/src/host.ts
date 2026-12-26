@@ -13,6 +13,7 @@ import { call, FROZEN, readState, ROOT, STATE_DIR, STATE_FILE, type HostState } 
 import { assertCodec, type Codec, encodeFilm, EXTENSION, Film, reasons, sourceHash, spans, type FilmMachine, type FilmPlan, type FilmRun, fitSize } from './film.ts';
 import { readCode } from './code-apart.ts';
 import { guide, sceneGuide, writeTried, type Pages } from './drafts.ts';
+import { Audition } from './audition.ts';
 import { Launcher } from './launch.ts';
 import { madeWith, Media, reveal } from './media.ts';
 import { Models } from './models.ts';
@@ -391,6 +392,7 @@ const pagesOf = (who: Caller): Pages => ({
   // An agent without an open scene has nothing that could break.
   errors: async () => { try { return ((await ask('scene.validate', {}, who)) as { diagnostics: Diagnostic[] }).diagnostics.filter((d) => d.severity === 'error'); } catch (e) { return toDiagnostics(e).filter((d) => d.code !== 'scene.none'); } },
 });
+const audition = new Audition(ROOT, media, (scene, part, film) => sound.render(scene, part, false, film));
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
   'host.status': async () => ({ name: process.env['GENESIS_HOST'] ?? 'dev', origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: windows.size > 0, windows: windows.list(), jobs: [...jobs.values()].map(report) }),
   'studio.open': async () => { spawn(browser(), [`--app=${origin}/#${token}`, '--start-maximized'], { detached: true, stdio: 'ignore' }).unref(); return { opened: `${origin}/` }; },
@@ -440,8 +442,8 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'agent.look': async () => launcher.look(),
   'agent.signed': async ({ program }) => ({ signed: await launcher.signed(program) }),
   'agent.models': async ({ program }) => launcher.models(program),
-  'agent.start': async ({ program, model, effort }, who) => {
-    const s = launcher.start(program, { model, effort });
+  'agent.start': async ({ program, model, effort, nativeSound }, who) => {
+    const s = launcher.start(program, { model, effort, nativeSound: program === 'codex' && nativeSound === true });
     // The type checker takes a while to begin, so it is ready before the agent sends its first code.
     void checkSource(WARM, readSource(WARM).text).catch(() => undefined);
     // It works in the window where the person pressed the button, whichever is in front when it makes its first call.
@@ -488,6 +490,17 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     }
     if (!person) throw fail('source.sound', `${at} is sound code, and a person may have paused the work or hold a value in it`, 'an agent uses sound.write. In the studio, wait until the window is connected again and save once more. The text in the editor is still there');
     return sound.saved(at, text, base);
+  },
+  'sound.review': async (i) => audition.review(i),
+  'sound.takes': async () => ({ takes: audition.takes() }),
+  'sound.remix': async (i) => {
+    work.mayChange();
+    const round = work.view().round;
+    const result = await audition.remix(i);
+    still();
+    if (round) work.comparison(round.at, result.original, result.path);
+    renders.forget(); windows.tell('renders', null);
+    return result;
   },
   'sound.list': async () => sound.list(),
   'sound.state': async ({ scene }) => sound.view(scene),

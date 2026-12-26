@@ -17,6 +17,7 @@
 .agent-now pre .comment { color: #7d7d7d; font-style: italic; } .agent-now pre .string { color: #a9a9a9; } .agent-now pre .keyword { color: #fff; font-weight: 700; }
 .agent-now figcaption { padding-top: 4px; color: var(--quiet); font-size: 12px; } .caret { display: inline-block; width: 6px; height: 1.1em; vertical-align: text-bottom; background: var(--ink); animation: beat 1s steps(2) infinite; }
 .agent-ideas h3 { margin-bottom: 4px; } .agent-ideas button { display: block; width: 100%; height: auto; min-height: 28px; margin-bottom: 4px; padding: 5px 10px; text-align: left; white-space: normal; } .agent-decide .agent-ideas { margin: 4px 0 10px; }
+.agent-choice .native-sound { flex: 0 0 100%; flex-direction: row; align-items: center; gap: 5px; }
 .agent-choice { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; } .agent-choice > select { flex: 1; min-width: 110px; } .agent-choice .how { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 8px; } .agent-choice label { flex: 1; min-width: 84px; display: flex; flex-direction: column; gap: 2px; color: var(--quiet); font-size: 12px; }
 .agent-kind { display: flex; gap: 6px; padding: 8px 12px 0; } .agent-kind button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .agent-head { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 8px 12px; } .agent-head p { flex: 1; display: flex; align-items: center; gap: 8px; }

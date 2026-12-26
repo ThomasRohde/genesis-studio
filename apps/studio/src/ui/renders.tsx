@@ -4,6 +4,7 @@ import type { MediaInfo, RenderItem, RenderJob } from '@genesis/agent';
 import { toDiagnostics } from '@genesis/sdk';
 import { listScenes } from '../scenes.ts';
 import { useSession } from './parts.tsx';
+import { workOf } from './work.ts';
 import { ago, clock, frameAt, left, size, timeOf } from './renders-text.ts';
 import { openOrSay } from './open-or-say.ts';
 import type { Session } from './session.ts';
@@ -163,6 +164,16 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
   const [open, setOpen] = useState<Opened | null>(null), [wrong, setWrong] = useState(''), [note, setNote] = useState<{ text: string; go?: () => void } | null>(null), box = useRef<HTMLDivElement>(null), time = useRef(0);
   const items = d.list?.items ?? [], at = items.findIndex((x) => x.files.some((f) => f.path === path)), item = at < 0 ? undefined : items[at], film = open !== null && open.seconds !== null;
   useEffect(() => { let live = true; s.call<Opened>('renders.open', { path }).then((o) => { if (live) setOpen(o); }, (e: unknown) => { if (live) setWrong(said(e)); }); box.current?.focus({ preventScroll: true }); return () => { live = false; }; }, []);
+  const review = (): void => {
+    const key = 'genesis.agent.words';
+    if (workOf(s).round || sessionStorage.getItem(key)?.trim()) {
+      setNote({ text: 'Finish the current task or draft in Agent first.' }); return;
+    }
+    const task = 'Watch and listen to ' + JSON.stringify(path) + '. Improve the soundtrack to suit the motion. Compare the full result with the original and tell me what changed.';
+    sessionStorage.setItem(key, task);
+    s.views.show('agent');
+    window.dispatchEvent(new Event('genesis-audition'));
+  };
   const go = (n: number): void => { const next = items[at + n]; if (at >= 0 && next) d.set({ path: next.files[0].path }); };
   /** Keys belong to this render while it has the focus, and not to the scene in the picture. */
   const keys = (e: KeyboardEvent): void => {
@@ -182,7 +193,7 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
     <div class="render-body">
       {wrong ? <p class="error" role="alert">{wrong}</p> : !open ? <p class="hint empty">Opening</p> : film ? <Player session={s} open={open} time={time} /> : <Still open={open} />}
       <aside>
-        <p class="actions">{known && start !== undefined && <button onClick={visit}>{film ? 'Go to this moment in the scene' : 'Go to this moment'}</button>}<button onClick={() => void s.call('renders.reveal', { path }).catch((e: unknown) => setNote({ text: said(e) }))}>Show in folder</button><button onClick={copy}>Copy path</button></p>
+        <p class="actions">{known && start !== undefined && <button onClick={visit}>{film ? 'Go to this moment in the scene' : 'Go to this moment'}</button>}<button onClick={() => void s.call('renders.reveal', { path }).catch((e: unknown) => setNote({ text: said(e) }))}>Show in folder</button><button onClick={copy}>Copy path</button>{film && <button title="Prepare an editable task for an agent with audio input" onClick={review}>Improve soundtrack</button>}</p>
         {note && <p class="render-note" role="status">{note.text}{note.go && <button onClick={() => { setNote(null); note.go!(); }}>Drop the changes and go there</button>}</p>}
         {open && <dl>
           {scene && <><dt>Scene</dt><dd>{known?.title ?? item?.title ?? scene}</dd></>}
