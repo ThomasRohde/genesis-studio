@@ -182,11 +182,13 @@ export class WorkDesk {
         this.ensure(window, start);
         const current = (await this.desk.scene(window)).document;
         this.edited(before, current, why ?? label ?? '', agent);
-        if (before.name !== current.name) { this.nowIn(before.name, current.name); this.save(); }
+        this.followSave(window, before.name, current.name);
         return result;
       }
       const result = await go();
-      this.stepped((await this.desk.scene(window)).document);
+      const current = (await this.desk.scene(window)).document;
+      this.stepped(current);
+      this.followSave(window, before.name, current.name);
       this.alive(); this.save();
       return result;
     });
@@ -201,7 +203,7 @@ export class WorkDesk {
   /** Whether the steps of the open round are shown in this window. */
   shownIn(window: string | null): boolean { return window !== null && this.s.round?.window === window; }
   minds(method: string): boolean { return CHANGES.has(method) || LOOKS[method] !== undefined; }
-  /** Save As continues the same task and protections. Opening another scene does neither. */
+  /** Save As and a new name continue the same task and protections, also when the name goes back. Opening another scene does neither. */
   followSave(window: string | null, from: string, to: string): void {
     const { round } = this.s;
     if (round && round.window === window && from === round.scene && from !== to) {
@@ -441,6 +443,7 @@ export class WorkDesk {
         const edits = backEdits(x.changes);
         if (by !== 'you') this.guard(changesOf(d, await this.desk.tried(window, edits)), d);
         await this.desk.edit(window, edits, `Take back: ${x.why || `step ${n}`}`.slice(0, 120), by);
+        this.followSave(window, d.name, (await this.desk.scene(window)).document.name);
       } else {
         const now = readSource(x.path);
         if (now.hash !== x.after) throw fail('work.later', `${x.generators?.length ? `the code of "${x.generators.map((g) => g.title).join(', ')}"` : x.path} changed again after step ${n}`, later, x.path);

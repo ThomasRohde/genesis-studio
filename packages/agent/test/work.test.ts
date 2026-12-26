@@ -168,6 +168,25 @@ describe('the rules between a person and an agent, for the picture', () => {
     await desk.decide(false);
     expect([setting('gear', 'teeth'), open.grade.bloom]).toEqual([44, 0.8]);
   });
+  it('a new name keeps the task and what the person holds, also when the name goes back', async () => {
+    const rename = (name: string): Promise<unknown> => edit([{ op: 'set-scene', value: { name } }], 'A better name');
+    await begin(); await teeth(30);
+    desk.mine([{ place: 'gear.width', name: 'Gear, width', now: '3 to 6' }], true, 'w1');
+    const wide = (): Promise<unknown> => edit([{ op: 'set-param', node: 'gear', param: 'width', value: 9 }]);
+    await rename('calm');
+    expect(desk.view().round?.scene).toBe('calm');
+    expect(await code(wide())).toBe('work.held');
+    await desk.takeBack(2, 'you');
+    expect([open.name, desk.view().round?.scene]).toEqual(['desk', 'desk']);
+    expect(await code(wide())).toBe('work.held');
+    expect(await code(teeth(31))).toBe('accepted');
+    await rename('calm');
+    await agent('scene.undo', {}, () => { open = { ...open, name: 'desk' }; });
+    expect(await code(teeth(32))).toBe('accepted');
+    await rename('calm');
+    expect(await code(desk.decide(false))).toBe('accepted');
+    expect([open.name, setting('gear', 'teeth')]).toEqual(['desk', 24]);
+  });
   it('what the person changed is theirs until they release it, and survives "undo all"', async () => {
     await begin(); await edit([{ op: 'set-grade', value: { bloom: 0.3 } }]);
     open = after(open, [{ op: 'set-param', node: 'gear', param: 'teeth', value: 50 }]);
