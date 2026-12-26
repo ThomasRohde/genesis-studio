@@ -6,7 +6,7 @@
 
 **1.4.1 · Collaboration and handoff** on `codex/collaborators-141`. [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`, [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff`, [#6](https://github.com/ThomasRohde/genesis-studio/pull/6) at `fdf3be3`, [#7](https://github.com/ThomasRohde/genesis-studio/pull/7) at `df7f19c` and [#8](https://github.com/ThomasRohde/genesis-studio/pull/8) at `e291274` have each had one review and a full check. All await the owner.
 
-Prepare the handoff change for one review. Next, exercise overlapping exports against one shot cache, stop the host mid-frame and verify delivery in a fresh window.
+The handoff review is complete. Simultaneous H.264 and H.265 exports of 60 frames currently hit `film.busy` on the shared shot. Next, queue these jobs, stop the host mid-frame and verify delivery in a fresh window.
 
 ## Flagship sketch
 
@@ -126,6 +126,10 @@ The current model list governs timed review. A receipt records the material retu
 - Paused, continued and stopped Codex after it proposed a 16-frame hold. Restarted the host and window, added a note and resumed with Claude. It recovered the detail, answered and closed for review with one 76-frame proposal. The working 60-frame cut stayed unchanged.
 - Windows unpacked build in a clean profile. Imported a project with four takes and one decision, selected an advertised listening model and toggled film review off and back on. Verified the input summary followed the permission. Checked the panel at 1440 × 940 and 1152 × 720. The smaller layout still takes a scroll to reach Send.
 - No paid generation. No claims for account tiers, models or formats outside the cases above. The unpacked build skips posters. Final installer and complete distribution notices remain open.
+
+One Claude review of [#9](https://github.com/ThomasRohde/genesis-studio/pull/9) at `082c784` found four issues. Reproduced all four. Corrected draft focus when an answer arrives, immediate cancellation of discovery, a second task arriving while launching and receipts when a soundtrack ends first. In a development window, typed through an answer and confirmed that the same field retained focus and the whole sentence. A delayed fake program verified cancellation, both queued tasks, the different picture and sound durations and revoking review access during extraction. Aligned the stop wait in the test with the existing Windows program tests after the shorter wait expired under load. Final `pnpm check` passed 1,509 tests in 138 files, with the optional live test skipped. Live provider and unpacked checks above preceded the corrections.
+
+Film progress. Chose the eclipse camera and the gradual stop in separate decisions. The new carillon solves a pendulum at 720 steps per second and reports both impact time and incoming speed. Checked both impacts and the wide shot, then corrected the scale location and the arc of the close camera.
 
 ## Remaining checks
 

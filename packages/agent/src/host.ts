@@ -538,10 +538,20 @@ function directionFor(name: string) {
   } catch { return {}; } // Recovery of a picture remains available even if a film is missing.
 }
 // Model discovery can outlive a cancel, a decision, or the task that requested it.
-let launchRequest = 0;
-const taskNow = (): string => {
-  const { round, status, tasks, paused } = work.view();
-  return JSON.stringify([round?.at, round?.scene, status, tasks.at(-1)?.n, paused]);
+let launching: AbortController | null = null;
+const beforeLaunch = async (program: Parameters<Launcher['inputs']>[0], model?: string) => {
+  if (launching) throw fail('agent.starting', 'Another agent is starting. The task is still in the queue.');
+  const { round, status, tasks, paused } = work.view(), asked = round ? undefined : tasks.at(-1)?.n;
+  const at = round?.at, scene = round?.scene;
+  const request = launching = new AbortController();
+  try {
+    const inputs = await launcher.inputs(program, model, request.signal);
+    const now = work.view();
+    if (request.signal.aborted || now.status !== status || now.round?.at !== at || now.round?.scene !== scene ||
+        now.paused !== paused || (asked !== undefined && !now.tasks.some((t) => t.n === asked)))
+      throw fail('agent.cancelled', 'Start cancelled. Check the current task before starting again.');
+    return inputs;
+  } finally { launching = null; }
 };
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
   'host.status': async () => ({ name: process.env['GENESIS_HOST'] ?? 'dev', origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: windows.size > 0, windows: windows.list(), jobs: [...jobs.values()].map(report) }),
@@ -610,9 +620,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'agent.signed': async ({ program }) => ({ signed: await launcher.signed(program) }),
   'agent.models': async ({ program }) => launcher.models(program),
   'agent.start': async ({ program, model, effort }, who) => {
-    const n = ++launchRequest, task = taskNow();
-    const inputs = await launcher.inputs(program, model);
-    if (launchRequest !== n || taskNow() !== task) throw fail('agent.cancelled', 'Start cancelled. Check the current task before starting again.');
+    const inputs = await beforeLaunch(program, model);
     const s = launcher.start(program, { model, effort }, inputs);
     // The type checker takes a while to begin, so it is ready before the agent sends its first code.
     void checkSource(WARM, readSource(WARM).text).catch(() => undefined);
@@ -620,7 +628,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (who.person && s.run) windows.use(s.run.agent, work.place?.window ?? windows.idOf(who.window));
     return s;
   },
-  'agent.stop': async () => { launchRequest++; return launcher.stop(); },
+  'agent.stop': async () => { launching?.abort(); return launcher.stop(); },
   'scene.save': async ({ name }, who) => {
     const d = (await ask('page.saving', {}, who)) as SceneDocument;
     productions.writable(name);
@@ -740,7 +748,8 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const seat = !who.person && windows.seatOf(who.agent);
     if (seat && at && work.place?.window === windows.idOf(seat)) {
       const source = (i.path ?? i.scene ?? i.take ?? 'Sound').split(/[\\/]/).at(-1)!;
-      work.shared(at, { at: Date.now(), source, start: r.start, seconds: r.levels?.seconds ?? r.seconds,
+      work.shared(at, { at: Date.now(), source, start: r.start, seconds: r.jpeg ? r.seconds : r.levels?.seconds ?? r.seconds,
+        ...(r.levels ? { soundSeconds: r.levels.seconds } : {}),
         frames: !!r.jpeg, audio: !!r.wav, levels: !!r.levels, program: active?.name ?? 'External agent' });
     }
     return r;

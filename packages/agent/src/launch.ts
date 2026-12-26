@@ -234,17 +234,17 @@ export class Launcher {
   }
 
   /** Asks the program which models the account has. Look up the current account each time the picker opens. */
-  models(id: ProgramId): Promise<Models> {
+  models(id: ProgramId, signal?: AbortSignal): Promise<Models> {
     const p = this.all.find((x) => x.id === id), file = p && this.where(p);
     if (!p || !file) throw missing(p?.name ?? id);
-    const ask = (...args: string[]): Promise<string> => new Promise((yes, no) => { execFile(file, args, { cwd: tmpdir(), env: cleanEnv(process.env), windowsHide: true, timeout: 20_000, maxBuffer: 8 << 20 }, (e, out, err) => (e ? no(fail('agent.models', `${p.name} did not say which models it has: ${reasonOf(p, String(err) || e.message)}`)) : yes(String(out)))); });
+    const ask = (...args: string[]): Promise<string> => new Promise((yes, no) => { execFile(file, args, { cwd: tmpdir(), env: cleanEnv(process.env), windowsHide: true, signal, timeout: 20_000, maxBuffer: 8 << 20 }, (e, out, err) => (e ? no(fail('agent.models', `${p.name} did not say which models it has: ${reasonOf(p, String(err) || e.message)}`)) : yes(String(out)))); });
     return p.models(ask);
   }
 
   /** Only the provider can advertise sound input. A user-supplied model name grants nothing. */
-  async inputs(id: ProgramId, model?: string): Promise<Inputs> {
+  async inputs(id: ProgramId, model?: string, signal?: AbortSignal): Promise<Inputs> {
     if (model && id === 'codex') {
-      const offer = await this.models(id).catch(() => undefined);
+      const offer = await this.models(id, signal).catch(() => undefined);
       const picked = offer?.models.find((m) => m.id === model);
       if (offer && !picked) throw fail('agent.model', 'Codex no longer lists this model.', 'Choose an available model in Agent.');
       return { images: picked?.images !== false, audio: picked?.audio === true };

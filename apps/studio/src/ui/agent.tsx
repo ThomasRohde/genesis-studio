@@ -59,8 +59,14 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
     sizes.observe(e); e.addEventListener('load', down, true);
     return () => { sizes.disconnect(); e.removeEventListener('load', down, true); };
   }, [there]);
-  const [reply, setReply] = useState(false);
-  useEffect(() => { if (!v?.round) setReply(false); }, [v?.round?.at]);
+  const [expanded, setReply] = useState<boolean>();
+  const writer = useRef<HTMLDivElement>(null);
+  const reply = expanded ?? !!(writer.current?.contains(document.activeElement) ||
+    sessionStorage.getItem(draftKey(s.document.name)) || showingOf(s).list.length);
+  useEffect(() => {
+    if (v?.status !== 'review') setReply(undefined);
+    else if (reply) setReply(true);
+  }, [v?.status, s.document.name]);
   // The answer can replace the whole busy area. Leave the decision visible
   // without covering a paragraph or moving a person who scrolled back to read.
   useEffect(() => {
@@ -93,7 +99,7 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
     {w.message && <p class="agent-message" role="alert">{w.message}</p>}
     <AgentStart session={s} />
     {reviewing && <button class="agent-reply" type="button" aria-expanded={reply} onClick={() => setReply(!reply)}>{reply ? 'Close reply' : 'Reply or redirect'}</button>}
-    <div class="agent-write" hidden={reviewing && !reply}><Composer key={s.document.name} s={s} w={w} v={v} /></div>
+    <div ref={writer} class="agent-write" hidden={reviewing && !reply}><Composer key={s.document.name} s={s} w={w} v={v} /></div>
   </>;
 }
 /** While the studio follows the agent, the part below the list says what goes on. */
@@ -121,7 +127,7 @@ function Shared({ reviews }: { reviews: NonNullable<WorkView['round']>['reviews'
   return <details class="agent-shared">
     <summary>Review material · {reviews.length}</summary>
     {reviews.map((v, i) => <p key={i}>{v.program} · {+v.start.toFixed(2)}–{+(v.start + v.seconds).toFixed(2)} s
-      <small>{v.frames ? 'Frames' : 'No frames'} · {v.audio ? 'Audio samples' : v.levels ? 'Sound levels only' : 'No sound'} · {v.source}</small></p>)}
+      <small>{v.frames ? 'Frames' : 'No frames'} · {v.audio ? 'Audio samples' : v.levels ? 'Sound levels only' : 'No sound'}{v.soundSeconds !== undefined && Math.abs(v.soundSeconds - v.seconds) > 0.01 ? ` (${+v.soundSeconds.toFixed(2)} s)` : ''} · {v.source}</small></p>)}
     <small>Studio returned this material. Check the agent’s answer for what it saw or heard.</small>
   </details>;
 }

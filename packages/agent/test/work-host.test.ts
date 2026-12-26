@@ -82,7 +82,8 @@ if (process.argv[1]?.endsWith('host.ts')) {
   cp.execFile = (file, args, opts, callback) => {
     if (args[0] !== 'debug' || args[1] !== 'models' || !require('node:fs').existsSync('.genesis/discover')) return exec(file, args, opts, callback);
     require('node:fs').writeFileSync('.genesis/started', 'yes');
-    const ready = () => require('node:fs').existsSync('.genesis/discover') ? setTimeout(ready, 10)
+    opts.signal?.addEventListener('abort', () => callback(new Error('cancelled')));
+    const ready = () => opts.signal?.aborted ? undefined : require('node:fs').existsSync('.genesis/discover') ? setTimeout(ready, 10)
       : callback(null, JSON.stringify({ models: [{ slug: 'fixture', display_name: 'fixture', visibility: 'list', input_modalities: ['audio'] }] }));
     ready();
   };
@@ -114,6 +115,11 @@ if (process.argv[2] === 'sound') {
   });
 } else if (process.argv[2] === 'ffprobe') {
   console.log(JSON.stringify({ streams: [{codec_type:'video',width:320,height:200},{codec_type:'audio'}], format:{duration:'2'} }));
+} else if (process.argv.at(-1) === '-') {
+  if (process.argv.includes('s16le') && fs.existsSync(log('waitReview'))) {
+    fs.writeFileSync(log('atReview'), 'yes');
+    const timer = setInterval(() => { if (!fs.existsSync(log('waitReview'))) { clearInterval(timer); process.stdout.write(Buffer.alloc(24000)); } }, 20);
+  } else process.stdout.write(Buffer.alloc(process.argv.includes('s16le') ? 24000 : 18));
 } else {
   fs.writeFileSync(process.argv.at(-1), 'mix');
   if (fs.existsSync(log('hold'))) {
@@ -347,6 +353,11 @@ if (process.argv[2] === 'sound') {
     await good(w, 'agent.stop'); await stopped();
   });
 
+  const awaitStop = async () => {
+    await good(w, 'agent.stop');
+    await expect.poll(async () => (await good<{ run: { state: string } | null }>(w, 'agent.list')).run?.state,
+      { timeout: 15000 }).not.toBe('stopping');
+  };
   it('does not start a provider after the person cancels or drops the task during model discovery', async () => {
     if (process.env['GENESIS_LIVE_CODEX'] === '1') return;
     const pending = join(box.dir, '.genesis/discover'), ready = join(box.dir, '.genesis/started');
@@ -357,13 +368,58 @@ if (process.argv[2] === 'sound') {
         const run = code(w, 'agent.start', { program: 'codex', model: 'fixture' });
         await expect.poll(() => existsSync(ready), { timeout: 5000 }).toBe(true);
         if (drop) await good(w, 'work.drop', { task: n }); else await good(w, 'agent.stop');
-        rmSync(pending);
-        expect(await run).toBe('agent.cancelled');
+        if (drop) rmSync(pending);
+        const result = await Promise.race([run, new Promise((ok) => setTimeout(() => ok('still checking'), 1200))]);
+        expect(result).toBe('agent.cancelled');
       } finally {
         rmSync(pending, { force: true }); rmSync(ready, { force: true });
         if (!drop) await good(w, 'work.drop', { task: n });
-        await good(w, 'agent.stop');
+        await awaitStop();
       }
+    }
+  });
+
+  it('keeps waiting tasks while another arrives during discovery', async () => {
+    if (process.env['GENESIS_LIVE_CODEX'] === '1') return;
+    const pending = join(box.dir, '.genesis/discover'), ready = join(box.dir, '.genesis/started');
+    const ask = (text: string) => good<{ n: number }>(w, 'work.ask', { text, about: { scene: 'calibration' } });
+    const first = await ask('First task');
+    writeFileSync(pending, 'hold');
+    try {
+      const run = code(w, 'agent.start', { program: 'codex', model: 'fixture' });
+      await expect.poll(() => existsSync(ready), { timeout: 5000 }).toBe(true);
+      const next = await ask('Another task');
+      rmSync(pending);
+      expect(await run).toBe('accepted');
+      expect((await state()).tasks.map((v) => v.n)).toEqual([first.n, next.n]);
+    } finally {
+      rmSync(pending, { force: true }); rmSync(ready, { force: true });
+      for (const task of (await state()).tasks) await good(w, 'work.drop', { task: task.n });
+      await awaitStop();
+    }
+  });
+
+  it('records the full picture interval and checks review permission again when extraction completes', async () => {
+    if (process.env['GENESIS_LIVE_CODEX'] === '1') return;
+    const bin = (name: string) => join(box.dir, 'bin', name), path = 'out/shorter.mp4';
+    const { run } = await good<{ run: { agent: string } }>(w, 'agent.start', { program: 'codex' });
+    mkdirSync(join(box.dir, 'out'), { recursive: true });
+    writeFileSync(join(box.dir, path), 'film');
+    try {
+      await good(run.agent, 'work.begin', { words: 'Review a film' });
+      await good(run.agent, 'sound.review', { path, seconds: 2 });
+      expect((await state()).round?.reviews?.[0]).toMatchObject({ frames: true, seconds: 2, soundSeconds: 0.5, audio: false, levels: true });
+      writeFileSync(bin('waitReview'), 'hold');
+      const pending = code(run.agent, 'sound.review', { path, seconds: 2 });
+      await expect.poll(() => existsSync(bin('atReview')), { timeout: 5000 }).toBe(true);
+      await good(w, 'settings.set', { agents: { review: false } });
+      rmSync(bin('waitReview'));
+      expect(await pending).toBe('agent.permission');
+      expect((await state()).round?.reviews).toHaveLength(1);
+    } finally {
+      rmSync(bin('waitReview'), { force: true }); rmSync(bin('atReview'), { force: true });
+      await good(w, 'settings.set', { agents: { review: true } });
+      await awaitStop();
     }
   });
 

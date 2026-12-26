@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { toDiagnostics } from '@genesis/sdk';
 import type { SettingsView } from '@genesis/agent';
 import type { Choice, LaunchState, Models } from '@genesis/agent/launch';
 import type { WorkView } from '@genesis/agent/work';
@@ -13,7 +14,7 @@ type ProgramId = LaunchState['programs'][number]['id'];
 const KEPT = 'genesis.agent', HOW = 'genesis.agent.how', MYSELF = 'myself';
 const NAMES: Readonly<Record<ProgramId, string>> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 
-interface Desk { settings?: SettingsView; starting?: boolean; state: LaunchState | null; problem: string | null; readonly tell: Set<() => void>; /** Asks again and again whether the person has signed in. */ signing: { readonly id: ProgramId; readonly timer: number } | null; /** The task that went to a run already at work, which can end without seeing it. */ given: { readonly agent: string; readonly text: string } | null }
+interface Desk { cancelled?: boolean; settings?: SettingsView; starting?: boolean; state: LaunchState | null; problem: string | null; readonly tell: Set<() => void>; /** Asks again and again whether the person has signed in. */ signing: { readonly id: ProgramId; readonly timer: number } | null; /** The task that went to a run already at work, which can end without seeing it. */ given: { readonly agent: string; readonly text: string } | null }
 const desks = new WeakMap<Session, Desk>();
 /** One for each window. The view can close and open again while an agent works. */
 function deskOf(s: Session): Desk {
@@ -99,9 +100,13 @@ export async function startChosen(s: Session): Promise<string | null> {
   if (d.state?.run?.state === 'stopping') return 'The previous agent is still stopping.';
   if (!p || d.state?.run?.state === 'running') return null;
   if (d.starting) return null;
-  d.problem = null; d.starting = true;
+  d.problem = null; d.cancelled = false; d.starting = true;
   for (const f of d.tell) f();
-  try { d.state = await s.call<LaunchState>('agent.start', { program: p.id, ...howAll()[p.id] }); } catch (e) { d.problem = e instanceof Error ? e.message : String(e); }
+  try { d.state = await s.call<LaunchState>('agent.start', { program: p.id, ...howAll()[p.id] }); }
+  catch (e) {
+    if (toDiagnostics(e)[0].code === 'agent.cancelled') d.cancelled = true;
+    else d.problem = e instanceof Error ? e.message : String(e);
+  }
   d.starting = false;
   for (const f of d.tell) f();
   s.changed();
@@ -221,7 +226,7 @@ export function statusHere(s: Session): Status {
 export function AgentStart({ session: s }: { session: Session }) {
   const d = useDesk(s);
   if (!d.state) return null;
-  const { run } = d.state, works = run?.state === 'running' || run?.state === 'stopping', chosen = chosenProgram(s), failed = signsIn(s) ? null : d.problem ?? (run?.state === 'failed' ? run.reason ?? 'It ended without a reason.' : null);
+  const { run } = d.state, works = run?.state === 'running' || run?.state === 'stopping', chosen = chosenProgram(s), failed = d.cancelled || signsIn(s) ? null : d.problem ?? (run?.state === 'failed' ? run.reason ?? 'It ended without a reason.' : null);
   return <div class="agent-start">
     <div class="row"><span>Agent</span>
       <AgentChoice session={s} />
@@ -231,6 +236,7 @@ export function AgentStart({ session: s }: { session: Session }) {
     </div>
     {run?.state === 'running' && <p class="hint">{run.name}{run.model && ' · ' + run.model} · Uses your {run.name} account. {d.settings?.agents.review === false ? 'Film review is off.' : run.inputs?.audio ? 'Audio input available.' : 'Reviews use measured sound levels.'}</p>}
     {!works && failed && <p class="hint" role="alert">{failed} {chosen && !workOf(s).round && !d.starting && <button class="link" onClick={() => void startChosen(s)}>Start {chosen.name}{run?.program === chosen.id ? ' again' : ''}</button>}</p>}
-    {!works && !failed && !signsIn(s) && run && <p class="hint">{run.state === 'stopped' ? `You stopped ${run.name}.` : `${run.name} has finished${run.until ? ` after ${spent(run.until - run.since)}` : ''}.`}</p>}
+    {d.cancelled && !works && <p class="hint" role="status">Start cancelled. Check the task before starting again.</p>}
+    {!works && !d.cancelled && !failed && !signsIn(s) && run && <p class="hint">{run.state === 'stopped' ? `You stopped ${run.name}.` : `${run.name} has finished${run.until ? ` after ${spent(run.until - run.since)}` : ''}.`}</p>}
   </div>;
 }

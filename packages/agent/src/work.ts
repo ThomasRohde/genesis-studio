@@ -35,7 +35,7 @@ export interface Focus { readonly at: number; readonly node?: string; readonly t
 /** Code that did not pass its trial, so nothing was written. */
 export interface Draft { readonly at: number; readonly path: string; readonly tries: number; /** What was wrong, for a person who wants to know. */ readonly problem: string }
 export interface SharedReview {
-  readonly at: number; readonly start: number; readonly seconds: number; readonly source: string;
+  readonly at: number; readonly start: number; readonly seconds: number; readonly soundSeconds?: number; readonly source: string;
   readonly frames: boolean; readonly audio: boolean; readonly levels: boolean; readonly program: string;
 }
 export interface Past { readonly reviews?: readonly SharedReview[]; /** Older records have no scene. */ readonly scene?: string; readonly comments?: readonly { text: string; answer?: string }[]; aside?: Aside; readonly recordings?: string[]; readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
