@@ -123,7 +123,10 @@ fn relief(q: vec2i) -> f32 {
   // The last, thinnest brush draws what the broad ones have smeared: edges stand exact, but follow a hand that is not quite steady.
   let there = vec2f(q) / u.unit; let hand = vec2f(q) + u.unit * 0.8 * vec2f(cloud(there / 14.0, 42u), cloud(there / 14.0 + 40.0, 43u)); let i = vec2i(floor(hand)); let f = fract(hand);
   let line = mix(mix(textureLoad(pic, inside(i), 0).rgb, textureLoad(pic, inside(i + vec2i(1, 0)), 0).rgb, f.x), mix(textureLoad(pic, inside(i + vec2i(0, 1)), 0).rgb, textureLoad(pic, inside(i + vec2i(1, 1)), 0).rgb, f.x), f.y);
-  let wet = textureLoad(painted, q, 0).rgb; let miss = abs(line - wet); let body = mix(wet, line, 0.9 * smoothstep(0.035, 0.10, max(miss.r, max(miss.g, miss.b))) * (1.0 - lost(there) * quiet(miss))); let light = 0.040 * clamp(dot(slope, vec2f(0.45, -0.70)), -2.4, 2.4) * smoothstep(0.35, 1.2, u.unit) * smoothstep(0.02, 0.30, lum(body));
+  let wet = textureLoad(painted, q, 0).rgb; let miss = abs(line - wet); let drawn = 0.9 * smoothstep(0.035, 0.10, max(miss.r, max(miss.g, miss.b))) * (1.0 - lost(there) * quiet(miss));
+  // In the dark, thin lines such as strands of hair differ only a little from what lies round them. They are drawn too.
+  let n = vec2i(hand); let w = max(1, i32(round(1.4 * u.unit))); let round_ = 0.25 * (lum(textureLoad(pic, inside(n + vec2i(w, 0)), 0).rgb) + lum(textureLoad(pic, inside(n - vec2i(w, 0)), 0).rgb) + lum(textureLoad(pic, inside(n + vec2i(0, w)), 0).rgb) + lum(textureLoad(pic, inside(n - vec2i(0, w)), 0).rgb));
+  let thin = 0.85 * smoothstep(0.018, 0.05, abs(lum(line) - round_)) * (1.0 - smoothstep(0.32, 0.5, round_)); let body = mix(wet, line, max(drawn, thin)); let light = 0.040 * clamp(dot(slope, vec2f(0.45, -0.70)), -2.4, 2.4) * smoothstep(0.35, 1.2, u.unit) * smoothstep(0.02, 0.30, lum(body));
   var v = mix(textureLoad(pic, q, 0).rgb, body + light * mix(vec3f(1.0), body / max(lum(body), 0.05), 0.6), u.amount);
   let r = hash(vec3u(g.xy, u32(u.seed))); let r2 = hash(vec3u(g.yx, u32(u.seed) + 7919u));
   v += (r.x + r2.x - 1.0) * u.grain * (1.0 - 0.6 * dot(saturate(v), vec3f(0.2126, 0.7152, 0.0722)));
