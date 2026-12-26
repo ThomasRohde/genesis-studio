@@ -31,7 +31,8 @@ import { isSoundPath, runSound, SOUND_FOLDER, SoundDesk } from './sound.ts';
 import { bundleTrial, checkSource, listSource, locate, MADE, putAside, readSource, removeMade, stopChecker, writeSource } from './source.ts';
 import { commands, LOOK_SECONDS, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 import { Kept } from './kept.ts';
-import { needsOf, Settings } from './settings.ts';
+import type { Permission } from './settings-commands.ts';
+import { guidance, needsOf, Questions, Settings } from './settings.ts';
 import type { WindowNews, WindowReport } from './studio-commands.ts';
 import { plain } from './words.ts';
 import { WorkDesk, type Start } from './work.ts';
@@ -94,7 +95,7 @@ async function snapshot(): Promise<(q: IncomingMessage, r: ServerResponse) => vo
 let page: WebSocket | null = null;
 /** Agents edit what the person sees in a studio window, while renders stay in the headless page. */
 const windows = new Windows<WebSocket>();
-type Caller = CallerOf<WebSocket> & { readonly signal?: AbortSignal };
+type Caller = CallerOf<WebSocket> & { interactive?: boolean; once?: Permission[]; readonly signal?: AbortSignal };
 /** Copies of unsaved scenes, also of windows that are gone. */
 const kept = new Kept(join(STATE_DIR, 'kept'));
 /** The scene that each agent has open in the render page. A page that starts again gets it back, without its steps. */
@@ -321,8 +322,10 @@ function cancelAudio(agent?: string): void {
   for (const [job, owner] of audioJobs) if (!agent || owner === agent) job.abort(fail('sound.stopped', 'this was stopped before it was ready, so no file was saved'));
 }
 
+const questions = new Questions();
 const launcher = new Launcher(STATE_DIR, (s) => { say('agent', s.run?.agent, s.run?.state, s.run?.reason ?? ''); windows.tell('agents', s); }, {
-  ended: cancelAudio,
+  permissions: () => guidance(settings.view()),
+  ended: (agent) => { questions.cancel(agent); cancelAudio(agent); },
   live: (l) => windows.tell('live', l),
   // Tests name the only folders to look in, so that they never find the agents of the person.
   ...(process.env['GENESIS_AGENT_PATH'] === undefined ? {} : { path: process.env['GENESIS_AGENT_PATH'] }),
@@ -357,7 +360,7 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
   remove: removeMade,
 }, ROOT);
 /** One pause for everything, whichever panel it was pressed in. Only commands of a person come here. */
-const pauseAll = (on: boolean): void => { if (on) cancelAudio(); work.pause(on); sound.pauseAll(on); };
+const pauseAll = (on: boolean): void => { if (on) { questions.cancel(); cancelAudio(); } work.pause(on); sound.pauseAll(on); };
 const agentOf = (who: Caller): string => { if (who.person) throw fail('command.agent', 'this is for the agent. The studio window has its own way to say it'); work.heard(who.agent); return who.agent; };
 const windowId = async (who: Caller): Promise<string | null> => { const w = await windows.place(who, false); return w && windows.idOf(w); };
 /** When the window of the round was first found missing. A reload takes less than this. */
@@ -420,7 +423,7 @@ async function audioJob<T>(method: 'sound.store' | 'sound.remix', who: Caller,
     still();
     signal.throwIfAborted();
     work.mayChange();
-    if (!who.person) settings.check(needsOf(method, {}));
+    if (!who.person) settings.check(needsOf(method, {}).filter((p) => !who.once?.includes(p)));
     if (round?.at !== work.view().round?.at) throw fail('sound.stopped', 'the round ended before this was ready, so no file was saved');
   };
   check();
@@ -458,6 +461,8 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     try { return plain(await ask('page.measure', clean({ scene, document, edits, ...how }), who), ROOT, [token]); } finally { windows.tell('measuring', 0); }
   },
   'settings.get': async () => settings.view(),
+  'settings.pending': async (_, who) => questions.list(studioId(who)),
+  'settings.answer': async ({ id, allow }, who) => questions.answer(studioId(who), id, allow),
   'settings.set': async ({ agents, updates, ask }) => settings.set(agents ?? {}, updates, ask),
   'host.stop': async ({ force }, who) => {
     if (windows.size > 0 && !force && !who.person) throw fail('host.in-use', `${windows.size === 1 ? 'a studio window is' : `${windows.size} studio windows are`} open, and a person may be working there`, 'close the window first, or add --force. Unsaved edits are kept and offered in the next window');
@@ -596,8 +601,8 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (!at) return view;
     try { const { scene, title, time, shot, playing, selected, camera, views } = await soon<WindowReport>(at, 'page.look', {}, who, GLANCE_MS); return { ...view, sees: { scene, title, time, shot, playing, selected, camera, views: views.inFront } }; } catch { return view; }
   },
-  'work.wait': async ({ since, seconds }, who) => { agentOf(who); return work.wait(since, seconds, who.signal); },
-  'work.begin': async (i, who) => { agentOf(who); const r = await work.begin(i, await windowId(who)); saw.set(agentOf(who), r.scene); return r; },
+  'work.wait': async ({ since, seconds }, who) => { agentOf(who); return { ...await work.wait(since, seconds, who.signal), permissions: guidance(settings.view()) }; },
+  'work.begin': async (i, who) => { agentOf(who); const r = await work.begin(i, await windowId(who)); saw.set(agentOf(who), r.scene); return { ...r, permissions: guidance(settings.view()) }; },
   'work.say': async (i, who) => { agentOf(who); return work.say(clean(i) as typeof i); },
   'work.answer': async ({ note, text }, who) => { agentOf(who); return work.answer(note, text); },
   'work.reject': async ({ step, why }, who) => work.takeBack(step, agentOf(who), why),
@@ -609,7 +614,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'work.mine': async ({ places, settled }, who) => { await goOn(who, false); return work.mine(places, settled, (await windowId(who)) ?? ''); },
   'work.release': async ({ place }) => work.release(place),
   'work.revert': async ({ step }, who) => { await goOn(who); return work.takeBack(step, 'you'); },
-  'work.decide': async ({ keep }, who) => { cancelAudio(); if (!keep) await goOn(who); return work.decide(keep); },
+  'work.decide': async ({ keep }, who) => { questions.cancel(); cancelAudio(); if (!keep) await goOn(who); return work.decide(keep); },
   'work.before': async () => work.before(),
   'work.code': async ({ step }) => work.code(step),
   'work.look': async ({ step }) => work.look(step),
@@ -625,7 +630,14 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const plays = playsHere(path) ? path : ['.mp4', '.webm'].map((x) => path.slice(0, -extname(path).length) + x).find((p) => film && existsSync(join(ROOT, p)));
     const plan = film && existsSync(frames) ? (JSON.parse(readFileSync(frames, 'utf8')) as { plan: FilmPlan }).plan : null, from = plan ? ((await renders.of(path))?.first ?? 0) / plan.fps : 0;
     const cuts = plan?.document.shots.map((s) => ({ label: s.label ?? s.id, at: s.start - from })) ?? [];
-    return { path, address: media.address('file', plays ?? path), playable: !film || plays !== undefined, recording: mark(full), ...(await media.info(path)), ...(plan ? { scene: plan.document.name } : {}), cuts, made: film ? null : madeWith(full) };
+    let original: string | undefined;
+    if (film && existsSync(full + '.mix.json')) {
+      try {
+        const { source } = JSON.parse(readFileSync(full + '.mix.json', 'utf8'));
+        if (typeof source === 'string' && source.startsWith('out/') && media.locate(source) !== full) original = source;
+      } catch { /* Missing originals do not prevent playback. */ }
+    }
+    return { path, original, address: media.address('file', plays ?? path), playable: !film || plays !== undefined, recording: mark(full), ...(await media.info(path)), ...(plan ? { scene: plan.document.name } : {}), cuts, made: film ? null : madeWith(full) };
   },
   'renders.play': async ({ path }) => { const done = await media.copy(path); return { done, ...(done === 1 ? { address: media.address('copy', path) } : {}) }; },
   'renders.reveal': async ({ path }) => { reveal(media.locate(path)); return { shown: path }; },
@@ -823,7 +835,26 @@ async function obey(method: string, params: unknown, who: Caller): Promise<RpcRe
     const parsed = spec.input.safeParse(params ?? {});
     if (!parsed.success) throw new GenesisError(parsed.error.issues.map((x) => ({ severity: 'error' as const, code: 'command.input', message: x.message, path: x.path.join('.') })));
     // Here and nowhere else, so it holds for the command line, for MCP and for whatever comes next.
-    if (!who.person) settings.check(needsOf(method, parsed.data));
+    if (!who.person) {
+      const needs = needsOf(method, parsed.data);
+      if (who.interactive && needs.length) {
+        const view = settings.view(), off = needs.filter((p) => !view.agents[p]);
+        const active = launcher.state().run, seat = windows.seatOf(who.agent);
+        const window = seat && windows.idOf(seat), round = work.view().round;
+        if (off.length && !view.problem && window && active?.state === 'running' && active.agent === who.agent &&
+            (!round || window === round.window)) {
+          work.mayChange();
+          const signal = AbortSignal.any([AbortSignal.timeout(120000), ...(who.signal ? [who.signal] : [])]);
+          const allow = await questions.ask(window, who.agent, method, parsed.data, off, signal, () => windows.tell('permission', null));
+          still();
+          if (!allow || signal.aborted || work.view().round?.at !== round?.at || windows.seatOf(who.agent) !== seat || settings.view().problem)
+            throw fail('agent.declined', 'Permission not granted. Continue without this action.');
+          work.mayChange();
+          who.once = off;
+        }
+      }
+      settings.check(needs.filter((p) => !who.once?.includes(p)));
+    }
     const go = async (): Promise<unknown> => { still(); return spec.on === 'host' ? (handlers as Record<string, (i: unknown, who: Caller) => Promise<unknown>>)[method](parsed.data, who) : ask(method, parsed.data, who); };
     // What an agent does in a window goes over the desk, which holds it back during a pause and writes it down.
     const result = who.person || !work.minds(method) ? await go() : await work.around(method, parsed.data as Record<string, unknown>, who.agent, await windowId(who), go);
@@ -903,13 +934,13 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
       const result = await pageOf(scene as unknown as SceneDocument, start, still); touch(); send(200, { ok: true, result }); return;
     }
     if (q.method === 'POST' && url.pathname === '/genesis/rpc' && q.headers['content-type'] === 'application/json') {
-      const { method, params } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown };
+      const { method, params, interactive } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown; interactive?: boolean };
       const caller = callerOf(q);
-      if (method === 'work.wait' || method === 'sound.store' || method === 'sound.remix') {
+      if (interactive === true || method === 'work.wait' || method === 'sound.store' || method === 'sound.remix') {
         const controller = new AbortController();
         r.once('close', () => controller.abort());
         if (r.destroyed) return;
-        const reply = await run(method, params, { ...caller, signal: controller.signal });
+        const reply = await run(method, params, { ...caller, interactive: interactive === true, signal: controller.signal });
         if (!r.destroyed) send(200, reply);
       } else send(200, await run(method, params, caller));
       touch(); return;

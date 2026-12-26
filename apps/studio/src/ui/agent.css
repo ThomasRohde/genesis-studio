@@ -59,3 +59,9 @@ dialog:has(.agent-code, .agent-large) { width: fit-content; }
 .says.large { width: min(720px, 88vw); max-height: 66vh; overflow-y: auto; margin: 6px 18px 12px; line-height: 1.55; font-size: 14px; user-select: text; } dialog:has(.says.large) { width: fit-content; } dialog .says p { margin-left: 0; margin-right: 0; } .says.large + .actions { margin: 0 18px 16px; align-items: center; } .agent-decide > .says + .link { display: block; text-align: left; margin: 2px 0 8px; }
 .animated { color: var(--ruby); }
 .agent-start .row { align-items: start; grid-template-columns: auto minmax(0, 1fr) auto auto; } .agent-start .row > span { padding-top: 6px; } .agent-start .agent-choice { grid-column: 2 / span 2; }
+
+.one-command { flex: none; max-height: 45%; overflow: auto; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--panel); overflow-wrap: anywhere; }
+.one-command p { margin: 5px 0; }
+.one-command pre { white-space: pre-wrap; font-size: 12px; user-select: text; }
+.one-command .actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.agent-now .skipped small { color: var(--quiet); }

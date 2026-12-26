@@ -109,7 +109,7 @@ export function tools(p: Places): void {
 }
 /** What the host reads from its environment. `app` opens windows and draws the pictures for renders. */
 export function hostEnv(p: Places, app: string, from: NodeJS.ProcessEnv | null): Record<string, string> {
-  const own = { GENESIS_HOST: 'app', GENESIS_CHROME: app, ...(process.env['GENESIS_APP_DATA'] ? { GENESIS_APP_DATA: p.data, GENESIS_APP_FOLDER: p.person } : {}) };
+  const own = { GENESIS_HOST: 'app', GENESIS_RENDERS: join(p.person, 'Renders'), GENESIS_CHROME: app, ...(process.env['GENESIS_APP_DATA'] ? { GENESIS_APP_DATA: p.data, GENESIS_APP_FOLDER: p.person } : {}) };
   if (!from) return own;
   const kept = cleanOf(from);
   const name = Object.keys(kept).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';

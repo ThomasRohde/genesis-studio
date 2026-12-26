@@ -13,7 +13,7 @@ import './renders.css';
 type Job = RenderJob & { thumb?: string };
 type Item = RenderItem & { thumb: string; recording?: string };
 interface List { running: Job[]; stopped: Job[]; items: Item[]; total: number }
-interface Opened extends MediaInfo { path: string; address: string; playable: boolean; cuts: { label: string; at: number }[]; scene?: string; made: { scene?: string; time?: number; shot?: string; samples?: number; tiles?: string[] } | null }
+interface Opened extends MediaInfo { original?: string; path: string; address: string; playable: boolean; cuts: { label: string; at: number }[]; scene?: string; made: { scene?: string; time?: number; shot?: string; samples?: number; tiles?: string[] } | null }
 const KINDS = { all: 'All', film: 'Films', still: 'Pictures', sheet: 'Contact sheets' } as const;
 type Kind = keyof typeof KINDS;
 const said = (e: unknown): string => toDiagnostics(e).map((d) => [d.message, d.hint].filter(Boolean).map((t) => `${t![0].toUpperCase()}${t!.slice(1)}`).join('. ')).join(' ');
@@ -226,14 +226,45 @@ function Player({ session: s, open, time }: { session: Session; open: Opened; ti
   const video = useRef<HTMLVideoElement>(null), box = useRef<HTMLDivElement>(null), slider = useRef<HTMLInputElement>(null), readout = useRef<HTMLOutputElement>(null);
   const [src, setSrc] = useState(open.playable ? open.address : ''), [state, setState] = useState(open.playable ? '' : 'copy'), [playing, setPlaying] = useState(false), [loop, setLoop] = useState(true), [quiet, setQuiet] = useState(false), [speed, setSpeed] = useState(1);
   const fps = open.fps ?? 24, seconds = open.seconds!, frames = Math.max(1, Math.round(seconds * fps));
+  const pair = workOf(s).round?.comparison;
+  const other = pair?.original === open.path ? pair.path : open.original ?? (pair?.path === open.path ? pair.original : undefined);
+  const [selected, select] = useState(open), [loading, load] = useState(false);
+  const resume = useRef<{ at: number; playing: boolean } | null>(null);
+  const switchTo = async (path: string) => {
+    if (path === selected.path || loading) return;
+    load(true);
+    try {
+      const next = path === open.path ? open : await s.call<Opened>('renders.open', { path });
+      const v = video.current;
+      if (!v || gone.current) return;
+      resume.current = { at: v.currentTime, playing: !v.paused };
+      v.pause();
+      copied.current = false;
+      select(next);
+      setDone(0);
+      setSrc(next.playable ? next.address : '');
+      setState(next.playable ? '' : 'copy');
+    } catch { s.tell({ text: 'Could not open the other film.' }); }
+    finally { load(false); }
+  };
+  const restore = () => {
+    const v = video.current, target = resume.current;
+    if (!v || !target) return;
+    resume.current = null;
+    v.currentTime = Math.min(target.at, v.duration);
+    v.playbackRate = speed;
+    v.muted = quiet;
+    if (target.playing) void v.play().catch(() => undefined);
+  };
   const copied = useRef(false), gone = useRef(false), [done, setDone] = useState(0);
   const prepare = (): void => {
     if (copied.current) { setState('This film cannot be played here.'); return; }
     copied.current = true; setSrc(''); setState('copy');
-    const ask = (): void => { s.call<{ address?: string; done: number }>('renders.play', { path: open.path }).then((r) => { if (gone.current) return; setDone(r.done); if (r.address) { setSrc(r.address); setState(''); } else ask(); }, (e: unknown) => setState(said(e))); };
+    const ask = (): void => { s.call<{ address?: string; done: number }>('renders.play', { path: selected.path }).then((r) => { if (gone.current) return; setDone(r.done); if (r.address) { setSrc(r.address); setState(''); } else ask(); }, (e: unknown) => setState(said(e))); };
     ask();
   };
-  useEffect(() => { if (!open.playable) prepare(); return () => { gone.current = true; }; }, []);
+  useEffect(() => { if (!selected.playable) prepare(); }, [selected]);
+  useEffect(() => () => { gone.current = true; }, []);
   /** Direct writes, because this runs for every frame. */
   const show = (): void => {
     const t = video.current?.currentTime ?? 0, f = frameAt(t, fps, frames);
@@ -263,7 +294,11 @@ function Player({ session: s, open, time }: { session: Session; open: Opened; ti
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, []);
   return <div class="player" ref={box} tabIndex={-1} onKeyDown={keys}>
     <div class="screen">
-      {src && <video ref={video} src={src} loop={loop} playsInline preload="auto" onClick={toggle} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onSeeked={show} onLoadedData={show} onError={prepare} />}
+      {other && <div class="compare-tracks" role="group" aria-label="Compare soundtracks">
+        {[pair?.original === open.path ? open.path : other, pair?.original === open.path ? other : open.path].map((path, i) =>
+          <button key={path} disabled={loading || state === 'copy'} aria-pressed={selected.path === path} onClick={() => void switchTo(path)}>{i ? 'New mix' : 'Original'}</button>)}
+      </div>}
+      {src && <video ref={video} src={src} onLoadedMetadata={restore} loop={loop} playsInline preload="auto" onClick={toggle} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onSeeked={show} onLoadedData={show} onError={prepare} />}
       {state && <div class="wait">{state === 'copy' ? <><p class="hint">The browser cannot play this format, so the studio makes a copy, which can take a few minutes. It is kept for the next time, and the film itself stays as it is.</p><progress value={done} max={1} aria-label="Progress of the copy" /></> : <p class="error" role="alert">{state}</p>}</div>}
     </div>
     <div class="player-bar">

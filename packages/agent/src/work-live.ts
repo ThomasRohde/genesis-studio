@@ -2,6 +2,7 @@ import type { CommandName } from './protocol.ts';
 
 /** What a started agent does at this moment, in words for a person. The readers in `launch-read.ts` turn the stream of each program into these calls. */
 export interface Act {
+  readonly routine?: boolean;
   readonly n: number; readonly kind: 'start' | 'think' | 'say' | 'tool' | 'wait' | 'retry'; readonly at: number;
   /** "Reading the scene" while it goes on, and "Read the scene" afterwards. */
   readonly text: string;
@@ -208,7 +209,8 @@ export class Watch {
     if (x.kind !== 'wait') {
       const text = wordsFor(x.tool!, x.input)[problem === undefined ? 1 : 0], before = this.done.at(-1);
       if (before && before.text === text && !before.problem && problem === undefined) this.done[this.done.length - 1] = { ...before, end: Date.now(), times: (before.times ?? 1) + 1 };
-      else this.done.push({ n: x.n, kind: x.kind, at: x.at, text, end: Date.now(), ...(problem === undefined ? {} : { problem }) });
+      else this.done.push({ n: x.n, kind: x.kind, at: x.at, text,
+        ...(/^(scene|source|generators|project|renders|model|settings|sound)\.(list|get|read|describe|versions|kept|history|inspect|state|takes)$/.test(commandOf(x.tool!)) ? { routine: true } : {}), end: Date.now(), ...(problem === undefined ? {} : { problem }) });
       if (this.done.length > KEPT) this.done.shift();
     }
     this.idle(); this.moved();
@@ -240,4 +242,16 @@ export class Watch {
     for (const a of all) { const i = now.findIndex((b) => b.text === a.text && b.note === a.note); if (i < 0) now.push(a); else now[i] = { ...now[i], times: (now[i].times ?? 1) + 1 }; }
     return { acts: [...this.done, ...now], typing: this.typing(), words: this.words.trim() || null, sign: this.sign };
   }
+}
+
+/** Keep decisions and problems separate, even between two runs of ordinary reads. */
+export function compactActivity(done: readonly Act[]): Act[] {
+  const rows: Act[] = [];
+  for (const a of done) {
+    const last = rows.at(-1);
+    if (!last?.routine || last.problem || !a.routine || a.problem) { rows.push(a); continue; }
+    const count = (last.times ?? 1) + (a.times ?? 1);
+    rows[rows.length - 1] = { ...last, end: a.end, times: count, text: 'Inspected project details' };
+  }
+  return rows;
 }

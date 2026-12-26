@@ -231,6 +231,45 @@ if (process.argv[2] === 'sound') {
     }
   });
 
+  it.runIf(process.env['GENESIS_LIVE_CODEX'] !== '1')('limits one decision to one waiting invocation in the launching window', async () => {
+    type Status = { run: import('../src/launch.ts').Run };
+    const { agent } = (await good<Status>(w, 'agent.start', { program: 'codex' })).run;
+    const ask = async () => (await fetch('http://127.0.0.1:' + at.port + '/genesis/rpc', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + at.token, 'x-genesis-agent': agent },
+      body: JSON.stringify({ method: 'scene.edit', params: { edits: exposure(0.5) }, interactive: true }),
+    })).json() as Promise<Reply>;
+    const pending = () => good<{ id: string }[]>(w, 'settings.pending');
+    const wait = async () => { await expect.poll(pending, { timeout: 10000 }).toHaveLength(1); return (await pending())[0].id; };
+    try {
+      await good(w, 'settings.set', { agents: { change: false } });
+      expect((await good<{ permissions: string }>(agent, 'work.begin', { words: 'Change exposure' })).permissions).toContain('change');
+      const first = ask(), id = await wait();
+      expect(await code(agent, 'settings.answer', { id, allow: true })).toBe('command.person');
+      const other = await window();
+      try { expect((await call(other, 'settings.answer', { id, allow: true })).ok).toBe(false); } finally { other.ws.close(); }
+      await good(w, 'settings.answer', { id, allow: true });
+      expect((await first).ok).toBe(true);
+      expect(light()).toBe(0.5);
+      expect((await call(w, 'settings.answer', { id, allow: true })).ok).toBe(false);
+      const second = ask();
+      await good(w, 'settings.answer', { id: await wait(), allow: false });
+      expect((await second).ok).toBe(false);
+      const third = ask(); await wait();
+      await good(w, 'work.pause', { on: true });
+      expect((await third).ok).toBe(false);
+      await good(w, 'work.pause', { on: false });
+      const fourth = ask(); await wait();
+      await good(w, 'agent.stop');
+      expect((await fourth).ok).toBe(false);
+      expect(await pending()).toEqual([]);
+      expect((await good<{ agents: { change: boolean } }>(w, 'settings.get')).agents.change).toBe(false);
+    } finally {
+      await good(w, 'settings.set', { agents: { change: true } });
+      await good(w, 'agent.stop');
+      await expect.poll(async () => (await good<Status>(w, 'agent.list')).run.state, { timeout: 15000 }).toBe('stopped');
+    }
+  });
+
   it('drops just the disconnected listener without waiting for a timeout', async () => {
     const controller = new AbortController();
     const pending = fetch('http://127.0.0.1:' + at.port + '/genesis/rpc', {

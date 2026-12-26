@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { GenesisError } from '@genesis/sdk';
@@ -78,5 +79,46 @@ export class Settings {
     mkdirSync(dirname(this.file), { recursive: true });
     writeFileSync(`${this.file}.new`, `${JSON.stringify({ agents, updates, ask }, null, 2)}\n`); renameSync(`${this.file}.new`, this.file);
     return this.view();
+  }
+}
+
+export function guidance(view: SettingsView): string {
+  const off = NAMES.filter((p) => !view.agents[p]).map((p) => p + ' (' + PERMISSIONS[p] + ')');
+  return 'Disabled permissions: ' + (off.join(', ') || 'none') + '. ' +
+    (view.ask ? 'Generation also needs a recording decision.' : 'Generation can spend account allowance.');
+}
+
+type Request = { id: string; method: string; permissions: string[]; input: unknown };
+/** A decision resolves only the suspended invocation. No reusable grant is issued. */
+export class Questions {
+  private waiting = new Map<string, { window: string; agent: string; request: Request; finish: (allow: boolean) => void }>();
+  list(window: string) {
+    return [...this.waiting.values()].filter((q) => q.window === window).map((q) => q.request);
+  }
+  answer(window: string, id: string, allow: boolean) {
+    const q = this.waiting.get(id);
+    if (!q || q.window !== window) throw new Error('This request is no longer available.');
+    q.finish(allow);
+    return { allow };
+  }
+  cancel(agent?: string) {
+    for (const q of this.waiting.values()) if (!agent || q.agent === agent) q.finish(false);
+  }
+  ask(window: string, agent: string, method: string, input: unknown, off: Permission[], signal: AbortSignal, changed: () => void) {
+    signal.throwIfAborted();
+    if (this.waiting.size >= 8) throw new Error('Finish the pending permission requests first.');
+    const id = randomUUID(), request = { id, method, input, permissions: off.map((p) => PERMISSIONS[p]) };
+    return new Promise<boolean>((resolve) => {
+      const cancel = () => finish(false);
+      const finish = (allow: boolean) => {
+        signal.removeEventListener('abort', cancel);
+        this.waiting.delete(id);
+        changed();
+        resolve(allow);
+      };
+      this.waiting.set(id, { window, agent, request, finish });
+      signal.addEventListener('abort', cancel, { once: true });
+      changed();
+    });
   }
 }

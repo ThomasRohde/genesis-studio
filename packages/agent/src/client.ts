@@ -71,7 +71,7 @@ export async function connect(start = true): Promise<HostState> {
 }
 
 export async function call(state: HostState, method: CommandName, params: unknown): Promise<RpcResult> {
-  return post(state, '/genesis/rpc', 'application/json', JSON.stringify({ method, params }));
+  return post(state, '/genesis/rpc', 'application/json', JSON.stringify({ method, params, interactive: process.env['GENESIS_STARTED'] === '1' }));
 }
 async function post(state: HostState, path: string, type: string, body: string | Uint8Array): Promise<RpcResult> {
   // Not fetch, which gives up when an answer takes more than five minutes. A long reel in 4K takes more.
