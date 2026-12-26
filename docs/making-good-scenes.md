@@ -108,9 +108,10 @@ Only for a still picture or a camera that holds still: `paint: 1` in the grade. 
 Render, and look at the picture before you read your own code. The film strip and the quick preview have simple light: a closed room is pale and blue there, and only a rendered picture is right. Ask in this order:
 1. Would a person who does not know the task say what this is?
 2. What is the first thing that the eye finds? Is it the idea?
-3. Is anything floating, cut through, empty, flickering, black or burnt out? Look closely at one place where parts touch, with a second camera or `edits` of `render.frame`.
+3. Is anything floating, cut through, empty, flickering, black or burnt out? Look closely at one place where parts touch.
 4. Is it still good at other times? `render.sheet` with five times over the whole length, and two pictures a tenth of a second apart.
-5. Look also at the closest view and at the edges of the picture: things that pass through each other, a lamp that shows, a surface that ends too early.
+5. Is it still good from near? `render.frame` with `close: { x, y, part: 0.25 }` draws a quarter of the picture as large as the whole one, seen by the same camera. Look so at each new thing as soon as it stands in the scene, and at the end at the subject and at what is nearest to the camera. Does water look wet and heavy, cloth soft, stone hard? Most scenes lose here, and what you see there you must also repair.
+   Look at the edges of the picture too: things that pass through each other, a lamp that shows, a surface that ends too early.
 6. Would somebody look at it for a minute? What can go, so that the rest gets stronger?
 7. What gives it away as made by a computer? Look for equal distances, equal copies, straight edges and clean surfaces.
 8. What is the weakest thing in it? Improve that, and look again. Do this at least twice. The first version that works is never the good one.

@@ -260,7 +260,7 @@ async function sizeOf(i: { scene?: string | undefined; edits?: unknown[] | undef
   return fitSize(aspect, long, i.width, i.height);
 }
 const base = (i: (CommandInput<'render.frame'> | CommandInput<'render.sheet'>) & Size): Omit<PageRender, 'upload' | 'time'> =>
-  clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode }) as Omit<PageRender, 'upload' | 'time'>;
+  clean({ scene: i.scene, edits: i.edits, shot: i.shot, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, bounces: i.bounces, mode: i.mode, close: i.close }) as Omit<PageRender, 'upload' | 'time'>;
 
 const projects = new Projects(), models = new Models();
 const madeText = (path: string): string | null => { try { return readSource(path).text; } catch (e) { if (codeOf(e) === 'source.missing') return null; throw e; } };

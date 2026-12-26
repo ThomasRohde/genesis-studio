@@ -176,7 +176,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
       const from = pick(i.scene, i.edits, i.document as SceneDocument | undefined);
       const doc = i.variation ? engine.variation(i.variation.seed, i.variation.amount, i.variation.nodes, from) : from;
       let told = performance.now();
-      const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, mode: i.mode, depth: i.depth ?? 8, transparent: i.transparent ?? false, ...(i.shot ? { shot: i.shot } : {}), onProgress: (n, of) => { if (performance.now() - told >= DRAWN_MS) { told = performance.now(); drawn(i.upload, n / of); } } }, doc);
+      const f = await engine.render({ time: i.time, width: i.width, height: i.height, samples: i.samples, denoise: i.denoise, maxBounces: i.bounces, mode: i.mode, depth: i.depth ?? 8, transparent: i.transparent ?? false, ...(i.shot ? { shot: i.shot } : {}), ...(i.close ? { close: i.close } : {}), onProgress: (n, of) => { if (performance.now() - told >= DRAWN_MS) { told = performance.now(); drawn(i.upload, n / of); } } }, doc);
       await deliver(i.upload, f.pixels);
       return { ms: f.ms, samples: f.samples, ...(f.note ? { note: f.note } : {}), ...(i.variation ? { variedParams: Object.fromEntries(doc.nodes.map((n) => [n.id, { ...n.params }])) } : {}) };
     },

@@ -3,7 +3,7 @@ import {
 } from '@genesis/sdk';
 import { Gpu } from '@genesis/gpu';
 import { Lane } from './lane.ts';
-import { MapStore, needsTracing, notInPreview, PathTracer, PostChain, type FrameView } from '@genesis/render';
+import { closeUp, MapStore, needsTracing, notInPreview, PathTracer, PostChain, type Close, type FrameView } from '@genesis/render';
 import type { RasterPreview } from '@genesis/render/raster';
 import { checkLoop, Cooker, type CookedScene, type ModelSource } from './cook.ts';
 import { applyEdit, describeEdits, History, validateDocument } from './document.ts';
@@ -15,6 +15,8 @@ export interface RenderOptions {
   readonly samples?: number;
   /** Shot id. Defaults to the shot that covers the time. */
   readonly shot?: string;
+  /** Draws one part of the picture as large as the whole. */
+  readonly close?: Close;
   readonly maxBounces?: number;
   /** 0 … 4. 0 is off. Defaults to 1.5. */
   readonly denoise?: number;
@@ -102,11 +104,11 @@ export class Engine {
   get stepsMs(): number { return this.cooker.stepsMs; }
   cook(time = 0, doc = this.document): Promise<CookedScene> { return this.cooker.cook(doc, time); }
 
-  view(cooked: CookedScene, o: { time: number; width: number; height: number; shot?: string }): FrameView {
+  view(cooked: CookedScene, o: { time: number; width: number; height: number; shot?: string; close?: Close }): FrameView {
     const d = cooked.document;
     const shot = o.shot ? d.shots.find((s) => s.id === o.shot) : cooked.shotAt(o.time);
     if (!shot) throw new GenesisError({ severity: 'error', code: 'shot.unknown', message: `there is no shot "${o.shot}"`, hint: `shots: ${d.shots.map((s) => s.id).join(', ')}` });
-    return { scene: cooked.scene, camera: (t) => cooked.pose(shot, t), time: o.time, shutter: d.shutter / d.fps, width: o.width, height: o.height, metresPerUnit: d.metresPerUnit, grade: d.grade };
+    return { scene: cooked.scene, camera: (t) => (o.close ? closeUp(cooked.pose(shot, t), o.close, o.width, o.height) : cooked.pose(shot, t)), time: o.time, shutter: d.shutter / d.fps, width: o.width, height: o.height, metresPerUnit: d.metresPerUnit, grade: d.grade };
   }
 
   /** Real-time picture through the same grade as the final. Looks that show data skip the grade. Three.js loads on first use. Call it inside `exclusive`. */
@@ -173,7 +175,7 @@ export class Engine {
       const began = performance.now();
       const cooked = await this.cook(time, doc ?? this.document);
       await this.cooker.advance(time);
-      const view = this.view(cooked, { time, width, height, ...(options.shot ? { shot: options.shot } : {}) });
+      const view = this.view(cooked, { time, width, height, ...(options.shot ? { shot: options.shot } : {}), ...(options.close ? { close: options.close } : {}) });
       const seed = 1 + Math.round(time * cooked.document.fps);
       const developed = async (): Promise<Uint8Array<ArrayBuffer>> => (depth === 16 ? new Uint8Array(await this.gpu.readBytes(await this.post.finishDeep(view.grade, seed, transparent))) : this.gpu.readRgba8(await this.post.finish(view.grade, seed, transparent)));
       // Clouds, water and other traced shapes have no quick form. Leaving them out would show a different scene, so the picture is traced as the studio window does it.

@@ -27,6 +27,8 @@ const picture = {
   bounces: z.number().int().min(1).max(32).default(7),
 };
 
+const close = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), part: z.number().min(0.02).max(1).default(0.25) }).optional()
+  .describe('Looks closely at one part of the picture, with the same camera, light and blur, and draws it as large as a whole picture. x and y are its middle, from the left and from the top, 0 to 1. part is how much of the width it takes: 0.25 shows a quarter.');
 const depth = z.union([z.literal(8), z.literal(16)]).default(8).describe('Bits per channel of the PNG. 16 keeps smooth gradients smooth in 10-bit video (h265, prores) and in later grading. Frames are two to three times as large.');
 const transparent = z.boolean().default(false).describe('Leaves out the environment behind the scene and gives every pixel an alpha. Colour is straight, not premultiplied. Floors and walls are part of the scene: switch them off with an edit.');
 const projectName = z.string().regex(/^[a-z0-9-]+$/).describe('Small letters, digits and hyphens.');
@@ -77,11 +79,11 @@ export const commands = {
   },
   'generators.list': { on: 'page', about: 'Every generator with its summary.', input: z.object({ category: z.string().optional() }) },
   'generators.describe': { on: 'page', about: 'Parameters as JSON Schema, ports, notes, cost and examples of one generator.', input: z.object({ id: z.string() }) },
-  'render.frame': { on: 'host', about: 'Path traces one picture and saves it as PNG.', input: z.object({ ...picture, depth, transparent, time: z.number().min(0).default(0), out: z.string().optional().describe('PNG path inside the project.') }) },
+  'render.frame': { on: 'host', about: 'Path traces one picture and saves it as PNG.', input: z.object({ ...picture, close, depth, transparent, time: z.number().min(0).default(0), out: z.string().optional().describe('PNG path inside the project.') }) },
   'render.sheet': {
     on: 'host', about: 'Contact sheet: one picture per time, shot, variation seed or parameter value.',
     input: z.object({
-      ...picture, samples: picture.samples.default(24), time: z.number().min(0).default(0), columns: z.number().int().min(1).max(12).optional(), out: z.string().optional(),
+      ...picture, close, samples: picture.samples.default(24), time: z.number().min(0).default(0), columns: z.number().int().min(1).max(12).optional(), out: z.string().optional(),
       times: z.array(z.number()).optional(), shots: z.array(z.string()).optional(),
       variations: z.object({ seeds: z.array(z.number().int()), amount: z.number().min(0).max(1).default(0.25), nodes: z.array(z.string()).optional() }).optional(),
       sweep: z.object({ node: z.string(), param: z.string(), values: z.array(value) }).optional(),
@@ -121,7 +123,7 @@ export type CommandName = keyof typeof commands;
 export type CommandInput<N extends CommandName> = z.output<(typeof commands)[N]['input']>;
 
 /** Page-only call behind every host render. The pixels travel separately over HTTP. */
-export interface PageRender { scene?: string | undefined; /** Used instead of a named scene. */ document?: unknown; edits?: unknown[] | undefined; variation?: { seed: number; amount: number; nodes?: string[] }; shot?: string; time: number; width: number; height: number; samples: number; denoise: number; bounces: number; mode: 'final' | 'preview'; depth?: 8 | 16; transparent?: boolean; upload: string }
+export interface PageRender { scene?: string | undefined; /** Used instead of a named scene. */ document?: unknown; edits?: unknown[] | undefined; variation?: { seed: number; amount: number; nodes?: string[] }; shot?: string; time: number; width: number; height: number; samples: number; denoise: number; bounces: number; mode: 'final' | 'preview'; close?: { x: number; y: number; part: number }; depth?: 8 | 16; transparent?: boolean; upload: string }
 export interface PageRenderResult { ms: number; samples: number; note?: string; variedParams?: Record<string, Record<string, unknown>> }
 
 export type { WebPage } from './web-commands.ts';

@@ -23,6 +23,14 @@ export interface FrameView {
 export interface CameraBasis { position: [number, number, number]; right: [number, number, number]; up: [number, number, number]; forward: [number, number, number]; lensRadius: number; focus: number; pixelAngle: number }
 
 /** `right` and `up` are scaled so that a horizontal offset of ±0.5 reaches the edge of a 36 mm sensor. */
+/** One part of the picture: where its middle is, from the left and from the top, and how much of the width it takes. All are from 0 to 1. */
+export interface Close { readonly x: number; readonly y: number; readonly part: number }
+/** The same camera from the same place, turned to one part of its picture and with a longer lens. Blur stays as strong as it is in the whole picture. */
+export function closeUp(pose: CameraPose, { x, y, part }: Close, width: number, height: number): CameraPose {
+  const b = cameraBasis(pose, width, 1), across = 2 * x - 1, up = ((1 - 2 * y) * height) / width, d = b.forward.map((f, i) => f + b.right[i] * across + b.up[i] * up), far = Math.hypot(...d);
+  return { ...pose, target: pose.position.map((v, i) => v + d[i] * b.focus) as unknown as Vec3, focalLength: (pose.focalLength * far) / part, fStop: (pose.fStop * far) / part, focusDistance: b.focus * far };
+}
+
 export function cameraBasis(pose: CameraPose, width: number, metresPerUnit: number): CameraBasis {
   const f = [pose.target[0] - pose.position[0], pose.target[1] - pose.position[1], pose.target[2] - pose.position[2]];
   const dist = Math.hypot(...f);
