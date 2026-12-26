@@ -7,6 +7,7 @@ import type { Trial } from '../src/alternatives.ts';
 import { type SceneDocument } from '@genesis/sdk';
 import { removeFolder } from '../src/remove.ts';
 import { deliver } from '../src/production-commands.ts';
+import { inputsOf } from '../src/manifest.ts';
 import { prepare, saveCut, restoreCut, validateCut } from '../src/sequence-render.ts';
 import { Projects } from '../src/project.ts';
 import { Productions } from '../src/productions.ts';
@@ -213,6 +214,24 @@ it('keeps cuts through a transfer, an old take and undo after restarting', async
   expect(reload.edit(film.id, edit.base, { op: 'undo' }).sequence).toEqual(next.sequence);
   expect(() => films.sequence(film.id, edit.base, [{ op: 'unmark', frame: 23 }])).toThrow();
 });
+it('can compare a delivery across installations without sharing a local name, task or source text', () => {
+  const { films, score } = setup('home'), film = films.create('A world inside', [watch, room], 24, 'A private direction');
+  const a = film.scenes[0], shot = a.shots[0].id;
+  const next = films.sequence(film.id, film.base, [{ op: 'insert', scene: a.id, shot, frames: 35, from: 3 }]);
+  const options = deliver.parse({ id: next.id, base: next.base });
+  const result = inputsOf(prepare(root, films.material(next.id, next.base), options, 'v1'));
+  const other = setup('elsewhere'), copy = other.films.install(films.collect(next.id));
+  const compare = (id: string, base: string) => inputsOf(prepare(root, other.films.material(id, base), { ...options, id, base }, 'v1'));
+  expect(copy.id).not.toBe(next.id);
+  expect(compare(copy.id, copy.base)).toEqual(result);
+  expect(JSON.stringify(result)).not.toContain('private direction');
+  expect(JSON.stringify(result)).not.toContain(score(watch.name));
+  expect(JSON.stringify(result)).not.toContain('score one');
+  writeFileSync(other.score(copy.scenes[0].name), '// score two');
+  const changed = other.films.read(copy.id);
+  expect(compare(copy.id, changed.base).digest).not.toBe(result.digest);
+});
+
 it('renders and continues the captured version after a later edit, with the original dependencies only', () => {
   const { films } = setup('home'), film = films.create('A world inside', [watch, room]), a = film.scenes[0];
   const next = films.sequence(film.id, film.base, [{ op: 'insert', scene: a.id, shot: a.shots[0].id, frames: 35, from: 3 }]);

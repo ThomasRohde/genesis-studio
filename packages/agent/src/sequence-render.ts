@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { SceneDocument } from '@genesis/sdk';
+import { hashFile, inputsOf, inspectStreams, seal, soundEngine, studioVersion } from './manifest.ts';
 import { allowance } from './queue.ts';
 import { badge } from './audition.ts';
 import type { MixReport } from './mix-output.ts';
@@ -85,7 +86,8 @@ export function prepare(root: string, material: Material, options: Delivery, eng
   const progress = { ...size, fps: view.fps, ready, total, outputFrames: line.total, clips };
   const disk = statfsSync(existsSync(join(root, 'out')) ? join(root, 'out') : root);
   const status = { ...progress, storage: allowance(progress, options, disk.bavail * disk.bsize) };
-  return { status, view, lookup, groups, options, engine, material };
+  const audioEngine = options.sound && (view.mix.tracks.length || material.saved.sources.some((s) => s.score.length)) ? soundEngine() : undefined;
+  return { root, status, view, lookup, groups, options, engine, material, audioEngine };
 }
 export type Prepared = ReturnType<typeof prepare>;
 
@@ -102,7 +104,7 @@ function jobFile(root: string, id: string, create: boolean): string {
 const limit = 64 << 20;
 const signature = (p: Prepared): string => fold([p.options, p.material.saved, p.engine, [...p.groups.keys()]]);
 export function saveCut(root: string, id: string, prepared: Prepared): void {
-  const text = JSON.stringify({ saved: prepared.material.saved, signature: signature(prepared) });
+  const text = JSON.stringify({ saved: prepared.material.saved, signature: signature(prepared), audioEngine: prepared.audioEngine });
   if (Buffer.byteLength(text) > limit) throw filmError('size', 'Keep the saved cut below 64 MB.');
   writeFileSync(jobFile(root, id, true), text, { flag: 'wx', flush: true });
 }
@@ -110,12 +112,15 @@ const changed = () => filmError('changed', 'The render source or its code change
 export function restoreCut(root: string, id: string, options: Delivery, productions: Productions, engine: string): Prepared {
   const path = jobFile(root, id, false), stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat?.isFile() || stat.size > limit) throw filmError('missing', 'The saved cut is missing. Render the current version instead.');
-  const { saved, signature: expected } = JSON.parse(readFileSync(path, 'utf8')) as { saved: unknown; signature: string };
+  const { saved, signature: expected, audioEngine } = JSON.parse(readFileSync(path, 'utf8')) as {
+    saved: unknown; signature: string; audioEngine?: string;
+  };
   const prepared = prepare(root, productions.fromSnapshot(still.parse(saved)), options, engine);
-  if (expected !== signature(prepared)) throw changed();
+  if (expected !== signature(prepared) || (audioEngine && audioEngine !== prepared.audioEngine)) throw changed();
   return prepared;
 }
-export function validateCut({ groups, material }: Prepared, engine: string): void {
+export function validateCut({ groups, material, audioEngine }: Prepared, engine: string): void {
+  if (audioEngine && soundEngine() !== audioEngine) throw changed();
   for (const { key, plan } of groups.values()) if (key !== fold([engine, material.program(plan.document), plan])) throw changed();
 }
 
@@ -174,14 +179,19 @@ export async function assemble(prepared: Prepared, films: Map<string, Film>, out
     await run('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(view.fps), '-vcodec', 'png', '-i', 'pipe:0',
       ...(sound ? ['-i', sound.file, '-map', '0:v:0', '-map', '1:a:0', ...audio] : []),
       ...(video ? ['-vf', video] : []), ...(recording ? ['-metadata', 'comment=' + recording] : []), ...encode, part], signal, packets);
-    const count = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', part], signal);
-    if (Number(count.toString().trim()) !== line.total) throw filmError('count', 'The encoder returned a different number of frames. The source frames are safe.');
+    const probe = await run('ffprobe', ['-v', 'error', '-count_packets', '-show_entries',
+      'stream=codec_type,codec_name,width,height,pix_fmt,color_space,color_transfer,color_range,color_primaries,r_frame_rate,nb_read_packets,sample_rate,channels',
+      '-of', 'json', part], signal);
+    const streams = inspectStreams(JSON.parse(probe.toString()).streams, { ...status, codec: options.codec, sound: !!sound });
+    const delivery = { version: studioVersion(prepared.root), streams, inputs: inputsOf(prepared), file: await hashFile(part, signal) };
     signal.throwIfAborted();
     check?.();
     if (existsSync(out) || existsSync(info)) throw filmError('destination', 'Choose another output file.');
     const levels = sound ? { ...sound.report, tracks: sound.report.tracks.map(({ id, peak }) => ({ id, peak })) } : undefined;
     const data = { format: 1, title: view.title, options, recording, levels, mix: sound ? view.mix : undefined, fps: view.fps, total: line.total, size: [status.width, status.height], fade: line.fade, engine, cues, moments: view.sequence.moments };
-    writeFileSync(info, JSON.stringify(data, null, 2) + '\n', { flag: 'wx', flush: true });
+    const manifest = JSON.stringify(seal(data, delivery), null, 2) + '\n';
+    if (Buffer.byteLength(manifest) > 16 << 20) throw filmError('size', 'This manifest exceeds 16 MB. Shorten the edit list.');
+    writeFileSync(info, manifest, { flag: 'wx', flush: true });
     try { renameSync(part, out); } catch (e) { rmSync(info, { force: true }); throw e; }
   } finally { rmSync(part, { force: true }); }
 }

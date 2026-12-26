@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.5.0 · Delivery** on `codex/delivery-150`, based on `9769132`. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**1.5.1 · Verification and storage** on `codex/manifest-151`, following [#10](https://github.com/ThomasRohde/genesis-studio/pull/10) at `30f3516`. The queue passed 1,522 tests with one opt-in skip after review. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -14,8 +14,9 @@
 | [#7](https://github.com/ThomasRohde/genesis-studio/pull/7) | `df7f19c` | Score and mixer |
 | [#8](https://github.com/ThomasRohde/genesis-studio/pull/8) | `e291274` | Takes |
 | [#9](https://github.com/ThomasRohde/genesis-studio/pull/9) | `f59667a` | Handoff |
+| [#10](https://github.com/ThomasRohde/genesis-studio/pull/10) | `30f3516` | Delivery |
 
-The queue, relaunch and format checks are complete. Next finish the delivery manifest, cache management and a clean transfer. The last gate is a complete first run and release candidate with the finished production.
+The owner merged #10 into main at `b3fd979`. Next give the film its own musical line. The last gate is a complete first run and release candidate with the finished production.
 
 ## Flagship sketch
 
@@ -140,7 +141,7 @@ One Claude review of [#9](https://github.com/ThomasRohde/genesis-studio/pull/9) 
 
 Film progress. Chose the eclipse camera and the gradual stop in separate decisions. The new carillon solves a pendulum at 720 steps per second and reports both impact time and incoming speed. Checked both impacts and the wide shot, then corrected the scale location and the arc of the close camera.
 
-## 1.5 · In progress
+## 1.5 · Queue verified
 
 Before a queue, simultaneous H.264 and H.265 exports of 60 frames hit `film.busy` on a shared shot. The first job was cancelled and 35 frames remained. Limit the queue to production exports. Keep the existing single scene commands and contracts. A serial worker should permit reuse, avoid holding two copies of the picture at full resolution and allow the next export to run even after a failure. The project already saves the cut for each job, so keep using those snapshots and the cross-host render list.
 
@@ -153,6 +154,15 @@ Before a queue, simultaneous H.264 and H.265 exports of 60 frames hit `film.busy
 - Film progress. Auditioned two versions of the physics-driven bell score. Kept the second at −23.8 LUFS and −6.5 dBFS peak. Watched samples and listened through a 328-frame, three-shot carillon study at 896 × 448 and 32 samples. This test took 223 seconds. The score for the gear train and the musical arc still need work.
 
 One review of [#10](https://github.com/ThomasRohde/genesis-studio/pull/10) at `5a3714d`. Reproduced the work pause losing the ticket as a cancellation and the duplicate recovery choice after a blocked dismissal. Pause now parks only the agents’ film exports and leaves the person's export alone. Ending a run cancels its unfinished jobs. Retried dismissal, with a durable reference in the successor and one claim across hosts. A real request for another film immediately after Stop returned `host.closing`. Both earlier tickets were paused. Resumed a pre-fix job in a window, cancelled a preview and made another. Only the deliberate stop produced a notice. A successful preview went straight to playback.
+
+## 1.5.1 · Verification and storage
+
+A fault inside one valid-looking 16-bit cached picture caused the old export to fail on the frame count. Studio reported 72 ready. No incomplete film appeared, but reopening the job left the same bad frame in place. The worker now checks each file under lock. The 16-bit lossless repair reused 71 of 72 frames. All decoded pictures matched the original.
+
+- [ADR 0014](adr/0014-delivery-proof.md). Check stream timing, size and format before publication. Verify movie and sheet on demand. Save a copy from the original private job when possible. The window found that a 72-frame export differed from a 40-frame edit. Recovered 72 frames into a separate production. The 40-frame edit remained intact. The agent could verify and could not restore on the person's behalf.
+- Cleared 23.8 MB of previews. Then explicitly cleared 45.1 MB of finished-quality working frames. Both movies still verified. The paused job had 29 frames ready before and after the clear. Checked refusal on changed storage, locked and unknown files and links.
+- A clean unpacked Windows build opened in 7.46 seconds, again in 4.55 seconds. Imported two local recording fixtures through the separate decisions. Exported 104 frames at 24 fps with 109 source frames. Four further formats reused all 109 frames. Verified five movie and manifest pairs before and after restart, watched samples and listened through the short H.264. The recording mark stayed through the cuts. Also checked silent H.264, VP9 and FFV1 from one frame through 31 frames at six frame rates from 23 to 120.
+- The 61.5-second assembly of the flagship uses three procedural scenes and ten shots. Its physical scores are tied to the simulation. A continuous instrument part currently requires borrowing a scene score or bringing in a recording. The next step is to compose it on the existing film sound clock, with the same mixer and synthesis engine.
 
 ## Remaining checks
 

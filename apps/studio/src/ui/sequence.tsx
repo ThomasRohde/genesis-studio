@@ -135,7 +135,7 @@ export function Sequence({ session }: Props): JSX.Element {
   const c = useCut(session), s = c.s, [ask, setAsk] = useState<Question>(null), [zoom, setZoom] = useState(1);
   useEffect(() => { void c.d.sync(); }, [s.document.name, s.project?.hash, s.unsaved]);
   useEffect(() => { void c.inspect(); }, [c, c.d.film?.base]);
-  useEffect(() => s.onHost((what, id) => { if (what === 'rendered' && c.id === id) void c.inspect(); }), [s, c]);
+  useEffect(() => s.onHost((what, id) => { if (what === 'storage' || (what === 'rendered' && c.id === id)) void c.inspect(); }), [s, c]);
   if (!c.live) return <Start s={s} />;
   const { film: f, frame, current, job, status, d } = c, { total, clips } = f.timing, fps = f.fps;
   const blocked = c.blocked || !!f.problems.length, err = d.error || c.error;

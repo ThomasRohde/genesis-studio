@@ -84,8 +84,9 @@ export function Delivery({ c, close }: Props): JSX.Element {
       {input.sound && audible.some((x) => 'take' in x.source) && <p>The film will show that it uses a recording.</p>}
       {!ready ? <p role="alert">This cut changed. Check it before continuing.</p> : error ? <p role="alert">{error}</p> :
         plan ? <div class="delivery-plan" role="status">
-          <b>{plan.width} × {plan.height}</b> · {plan.ready} of {plan.total} source frames ready
+          <b>{plan.width} × {plan.height}</b> · {plan.ready} of {plan.total} source frames cached
           <p>Allow about {size(plan.storage.cache + plan.storage.output)} for new frames, sound and the film. {size(plan.storage.free)} free.</p>
+          {plan.ready > 0 && <p>Studio checks the cached pictures before using them.</p>}
           {!plan.storage.fits && <p role="alert">Leave {size(plan.storage.reserve)} free. Choose a smaller size or make space.</p>}
         </div> : <p role="status">Checking finished frames and disk space…</p>}
       <p class="actions"><button type="submit" class="main" disabled={!ready || busy || !plan?.storage.fits}>{busy ? 'Adding…' : 'Add to queue'}</button>

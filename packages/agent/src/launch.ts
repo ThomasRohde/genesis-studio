@@ -54,6 +54,7 @@ If the task or a note has "pictures", the person shows you something. The images
 3. For a new scene, read scene_guide first. The person looks at an empty stage and waits. So put a rough version of the whole picture into it with one scene_edit, as the guide shows, only from the shapes, lights and cameras that are there. Read no code, look through no lists and write no generator before that. It must stand within a minute.
 4. Then make it better piece by piece, the most important piece first. If no generator makes what the person asked for, write one. Read source_guide first, then use source_write. That is what this studio is for, so do not settle for something that only looks a little like it. Write several small generators instead of one large one, and put each into the scene at once, so that the picture grows every minute or two. After each new generator, look closely at what it made, with "close" of render_frame, and repair what looks like plastic, metal, smoke or a black mass before you go on. If a picture says that the scene has become much slower, repair that before you add anything new.
 5. Before you call work_show, look at a render of the whole picture, then closely at the thing it is about and at what stands nearest to the camera. Name the weakest part to yourself, improve that and look again, at least twice. Never call it good without that. Give work_show two or three ideas for what the person could ask you next.
+For delivery, check the exported file with renders_verify before reporting success. This checks file integrity. Still inspect the actual film and sound when requested and permitted.
 Finish or explicitly pause any queued production export before ending your run. A work pause pauses your exports. After the person continues, use job_resume for your paused job and use its new id. Leaving a run stops its unfinished jobs. Completed frames remain available in Renders.
 6. After work_show, call work_wait again. Answer each note with work_answer. If the answer is "paused", wait with work_wait and change nothing. Leave alone what the person holds.
 7. End when the person has decided and no task has come that is newer than yours, or when work_wait has brought nothing new ten times in a row. Waiting uses up the person's allowance.`;
@@ -372,7 +373,7 @@ async function converse(child: ChildProcess, cwd: string, server: Server, prompt
     else { const w = waiting.get(m.id); waiting.delete(m.id); if (m.error) w?.no(new Error(String(m.error.data?.message ?? m.error.message))); else w?.yes(m.result); }
   });
   starts('waits until the program answers');
-  await ask('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: NAME, version: '1.5.0' } });
+  await ask('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: NAME, version: '1.5.1' } });
   starts('connects it to the studio');
   const s = await ask('session/new', { cwd, mcpServers: [{ name: WINDOW_NAME, command: server.command, args: server.args, env: Object.entries(server.env).map(([name, value]) => ({ name, value })) }] });
   // The person may have chosen a mode that allows more for work in a terminal.

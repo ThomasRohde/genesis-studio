@@ -44,12 +44,23 @@ export const encodePng = (width: number, height: number, rgba: Uint8Array, text:
 export const packPng = async (width: number, height: number, rgba: Uint8Array, layout = PLAIN): Promise<Buffer> => assemble(width, height, await promisify(deflate)(scanlines(width, height, rgba, layout), { level: 2 }), {}, layout);
 
 
+const pngStart = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+const srgb = chunk('sRGB', new Uint8Array([0])), pngEnd = chunk('IEND', new Uint8Array(0));
+
+/** Check our own opaque cache layout and every checksum without inflating the pixels. */
+export function intactFrame(png: Buffer, width: number, height: number, depth: 8 | 16): boolean {
+  const end = png.length - 16;
+  return png.length >= 72 && pngStart.equals(png.subarray(0, 16)) && png.readUInt32BE(16) === width &&
+    png.readUInt32BE(20) === height && png[24] === depth && png[25] === 2 &&
+    png.readUInt32BE(29) === crc32(png.subarray(12, 29)) && srgb.equals(png.subarray(33, 46)) &&
+    png.readUInt32BE(46) === end - 54 && png.readUInt32BE(50) === 0x49444154 &&
+    png.readUInt32BE(end) === crc32(png.subarray(50, end)) && pngEnd.equals(png.subarray(end + 4));
+}
+
 /** Inverse of packPng for the opaque frame cache only. Never used on incoming assets. */
 export async function readFrame(png: Buffer, width: number, height: number, depth: 8 | 16): Promise<Buffer> {
   const end = png.length - 16;
-  if (png.length < 72 || png.readUInt32BE(16) !== width || png.readUInt32BE(20) !== height ||
-      png[24] !== depth || png[25] !== 2 || png.toString('ascii', 50, 54) !== 'IDAT' ||
-      png.readUInt32BE(46) !== end - 54 || png.readUInt32BE(end) !== crc32(png.subarray(50, end))) {
+  if (!intactFrame(png, width, height, depth)) {
     throw new Error('A cached frame is incomplete. Render this shot again.');
   }
   const bytes = depth / 8, stride = width * 3 * bytes + 1, size = stride * height;

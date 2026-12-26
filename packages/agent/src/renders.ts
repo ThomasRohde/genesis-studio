@@ -98,7 +98,7 @@ export class Renders {
       // A paused or crashed delivery may be the only reference to its saved cut.
       try {
         const path = join(dir, f.n), old = this.parse(path);
-        if (old.state !== 'running' && (!old.sequence || old.dismissed || old.state === 'done')) rmSync(path, { force: true });
+        if (old.state !== 'running' && (!old.sequence || old.dismissed || (old.state === 'done' && !existsSync(join(this.root, old.out))))) rmSync(path, { force: true });
       } catch { /* Leave a damaged or busy record for recovery. */ }
     }
     return new RenderEntry(join(dir, `${id}.json`), { done: 0, notes: [], ...b, format: 1, id, host: this.host, state: 'running', msPerFrame: 0, startedAt: Date.now() }, this.changed);

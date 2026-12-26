@@ -124,6 +124,8 @@ export const commands = {
   'job.cancel': { on: 'host', about: 'Stops a job. Finished frames stay. A production export publishes only a complete film. A single scene may save a partial video.', input: z.object({ id: z.string() }) },
 } as const satisfies Record<string, CommandSpec>;
 
+export type { FrameStorage } from './storage.ts';
+export type { Verification } from './manifest.ts';
 export type { RenderFile, RenderItem, RenderJob } from './renders.ts';
 export type { MediaInfo } from './media.ts';
 export { PERMISSIONS, type Permission, type SettingsView } from './settings-commands.ts';

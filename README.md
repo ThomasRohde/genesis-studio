@@ -38,6 +38,8 @@ How the program is built, and what macOS and Linux need: [apps/desktop](apps/des
 
 In **Sequence**, choose **Make preview** to check the timing. **Export film** lets you choose a quick review, a screening copy, the finished film, an editing master or a lossless archive. Check the size and free space, then **Add to queue**. In **Renders**, pause a film to let another run. Resume after reopening to use the original settings and completed frames. For an editable copy, use **Save film as a file** in Production.
 
+Open a finished sequence in **Renders** and choose **Verify film** to check the file and see whether the saved production still matches it. **Open cut as a copy** uses the local export job to make a separate editable film when the original sources are available. Keep the `.cues.json` file with the movie for verification. **Storage** can remove temporary pictures after an export. It leaves the movie and your project in place.
+
 ## Start from the source
 You need:
 - Node 25 or newer

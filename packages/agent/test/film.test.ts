@@ -32,6 +32,27 @@ describe('a film on disk', () => {
     b.close();
     expect(readdirSync(dir).sort()).toEqual(['f000000.png', 'f000001.png', 'f000005.png', 'film.json']);
   });
+  it('repairs just a damaged payload on a production resume and can stop checking', async () => {
+    const a = Film.open(dir, plan());
+    try {
+      for (const f of [0, 1, 5]) await a.put(f, picture(f));
+      await a.settled();
+      const original = readFileSync(a.path(1)), bad = Buffer.from(original);
+      bad[58] ^= 0x40;
+      writeFileSync(a.path(1), bad);
+      expect(a.finished(0, 6)).toEqual([0, 1, 5]); // cheap progress estimate
+      await expect(a.inspectCache(AbortSignal.abort())).rejects.toThrow();
+      expect(await a.inspectCache(new AbortController().signal)).toEqual([1]);
+      expect(a.finished(0, 6)).toEqual([0, 5]);
+      expect(readFileSync(a.path(1))).toEqual(bad); // replace only after a new frame is whole
+      await a.put(1, picture(1));
+      await a.settled();
+      expect(a.finished(0, 6)).toEqual([0, 1, 5]);
+      expect(readFileSync(a.path(1))).toEqual(original);
+      expect(await a.inspectCache(new AbortController().signal)).toEqual([]);
+    } finally { a.close(); }
+  });
+
   it('does not count half a frame', async () => {
     const a = Film.open(dir, plan());
     await a.put(0, picture(0)); await a.put(1, picture(1)); await a.settled(); a.close();
