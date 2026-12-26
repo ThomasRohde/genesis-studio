@@ -1,4 +1,4 @@
-import { savedState } from './continuity.ts';
+import { carryDraft, savedState } from './continuity.ts';
 import { limitsOf, partsOf, shiftKeys } from './tracks.ts';
 import { GenesisError, resolveParams, toDiagnostics, sampleTrack, type AnyGenerator, type Diagnostic, type ParamDef, type ParamTrack, type ParamValue, type SceneDocument, type SceneEdit, type SceneNode, type SceneValue, type Shot } from '@genesis/sdk';
 import type { ComponentChild } from 'preact';
@@ -239,6 +239,7 @@ export class Session {
   /** An agent saved `d` under this name. The window goes on with that project, so that a later save lands there too. */
   saved(d: SceneDocument, name: string, hash: string): void {
     const whole = this.document === d;
+    carryDraft(d.name, name);
     if (this.document.name !== name) this.engine.edit([{ op: 'set-scene', value: { name } }], 'agent', 'Name the project');
     this.project = { name, hash }; this.clean = whole ? this.document : { ...d, name };
     localStorage.setItem('genesis.scene', name);
@@ -268,6 +269,7 @@ export class Session {
     const { hash } = await this.call<{ hash: string }>('project.save', { name: to, document: { ...d, title: titled }, base: this.project?.name === to ? this.project.hash : null });
     // Edits made while the file was written are not in it.
     const whole = this.document === d;
+    carryDraft(d.name, to);
     if (this.document.name !== to || this.document.title !== titled) this.edit([{ op: 'set-scene', value: { name: to, title: titled } }], 'Name the project');
     this.project = { name: to, hash }; this.clean = whole ? this.document : { ...d, name: to, title: titled };
     localStorage.setItem('genesis.scene', to);

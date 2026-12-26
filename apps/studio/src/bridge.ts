@@ -1,3 +1,4 @@
+import { recoveryChanged } from './ui/continuity.ts';
 import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument, type SceneEdit } from '@genesis/sdk';
 import { applyEdit, checkLoop, validateDocument, type Engine, type History, withoutEffect } from '@genesis/runtime';
 import { inspectCamera, inspectSight, objectsOf } from '@genesis/library';
@@ -229,14 +230,14 @@ export function connectBridge(engine: Engine, token: string, view?: StudioView):
   const execute = createExecutor(engine, token, view, (upload, part) => send({ drawn: { upload, part } })), known = view ? sessionStorage.getItem(WINDOW) : null;
   const ws = new WebSocket(`ws://${location.host}/genesis/bridge?role=${view ? 'studio' : 'render'}&token=${token}${known ? `&window=${known}` : ''}`);
   const send = (m: object): void => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
-  let told = { document: null as SceneDocument | null, unsaved: false }, timer = 0;
+  const changed = recoveryChanged();
+  let timer = 0;
   // The host keeps a copy of unsaved edits, for a window that closes or stops.
   const tell = (): void => {
     if (!view) return;
     clearTimeout(timer); timer = 0;
     const { document } = engine, { unsaved } = view;
-    if (told.document === document && told.unsaved === unsaved) return;
-    told = { document, unsaved };
+    if (!changed(document, unsaved, view.project ?? null, view.clean)) return;
     send({ state: { scene: document.name, title: document.title, unsaved }, ...(unsaved ? { recovery: { document, project: view.project ?? null, clean: view.clean, unsaved } } : {}) });
   };
   const front = (): void => send({ front: true });

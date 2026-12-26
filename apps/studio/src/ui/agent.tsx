@@ -1,3 +1,4 @@
+import { draftKey } from './continuity.ts';
 import type { SettingsView } from '@genesis/agent';
 import { MAY } from './access.ts';
 import type { JSX } from 'preact';
@@ -224,7 +225,7 @@ function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; change
 
 /** A task while nothing is going on, and otherwise a word to the agent. */
 function Composer({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
-  const DRAFT = `genesis.agent.words.${s.document.name}`;
+  const DRAFT = draftKey(s.document.name);
   const [text, write] = useState(() => sessionStorage.getItem(DRAFT) ?? ''), [point, setPoint] = useState(false), field = useRef<HTMLTextAreaElement>(null), working = v.round !== null, program = programFor(s, v), node = s.document.nodes.find((n) => n.id === s.selected), showing = showingOf(s);
   useEffect(() => {
     const fill = (): void => { write(sessionStorage.getItem(DRAFT) ?? ''); field.current?.focus(); };

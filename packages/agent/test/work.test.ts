@@ -120,6 +120,43 @@ describe('the rules between a person and an agent, for the picture', () => {
     desk.pause(false);
     expect(await code(teeth(30))).toBe('accepted');
   });
+  it('follows Save As in this window while preserving the original working values for Undo', async () => {
+    await begin(); await teeth(30);
+    desk.followSave('w2', open.name, 'wrong');
+    expect(desk.place?.scene).toBe(open.name);
+    desk.followSave('w1', open.name, 'my-gears');
+    open = { ...open, name: 'my-gears' };
+    desk = make();
+    await teeth(32); await desk.takeBack(2, 'you');
+    expect(setting('gear', 'teeth')).toBe(30);
+    await desk.decide(false);
+    expect([open.name, setting('gear', 'teeth')]).toEqual(['my-gears', 24]);
+    expect(desk.view('my-gears').past).toHaveLength(1);
+    await begin(); await teeth(38);
+    await agent('scene.save', { name: 'agent-save' }, () => { open = { ...open, name: 'agent-save' }; return { step: { name: open.name, before: false } }; });
+    await teeth(40); await desk.decide(true);
+    expect(desk.view('agent-save').past).toHaveLength(1);
+    expect(setting('gear', 'teeth')).toBe(40);
+  });
+  it('tracks both the node and every parameter across removal, replacement and further edits', async () => {
+    const gear = open.nodes[1]!;
+    await begin();
+    await edit([{ op: 'remove-node', node: 'gear' }]);
+    await edit([{ op: 'add-node', value: { ...gear, params: { ...gear.params, teeth: 40 } } }]);
+    await teeth(45);
+    await edit([{ op: 'add-node', value: { ...gear, id: 'temporary' } }]);
+    await edit([{ op: 'set-param', node: 'temporary', param: 'teeth', value: 15 }]);
+    await desk.decide(false);
+    expect(open.nodes.find((n) => n.id === 'gear')).toEqual(gear);
+    expect(open.nodes.some((n) => n.id === 'temporary')).toBe(false);
+  });
+  it('keeps a new object with a later unreported setting after a restart', async () => {
+    await begin(); await edit([{ op: 'add-node', value: { ...open.nodes[1]!, id: 'new' } }]);
+    open = after(open, [{ op: 'set-param', node: 'new', param: 'teeth', value: 80 }]);
+    desk = make();
+    await desk.decide(false);
+    expect(setting('new', 'teeth')).toBe(80);
+  });
   it('does not undo into another scene or replace newer edits after reopening', async () => {
     await begin(); await teeth(30);
     open = { ...open, name: 'other' };

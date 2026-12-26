@@ -34,10 +34,11 @@ export class Projects {
 
   /** A copy owns its score. Keep the files together, including any local imports.
    * The entry point becomes visible only after all of its siblings are on disk. */
-  private copyScore(from: string | null, name: string): void {
+  private copyScore(from: string | null, name: string): string | undefined {
+    if (from === name) return;
     const sound = join(this.root, 'sound'), to = join(sound, name);
     if (lstatSync(to, { throwIfNoEntry: false })) throw fail('project.sound-taken', `there is already sound code for "${name}"`, 'choose another name to keep that sound separate');
-    if (!from || !NAME.test(from) || from === name) return;
+    if (!from || !NAME.test(from)) return;
     const source = join(sound, from);
     if (!existsSync(join(source, 'index.ts'))) return;
     const files = readdirSync(source, { withFileTypes: true });
@@ -49,6 +50,7 @@ export class Projects {
     try {
       for (const { name: file } of files) copyFileSync(join(source, file), join(staging, file));
       renameSync(staging, to);
+      return to;
     } finally { removeFolder(staging); }
   }
   /** An older project can lack a score. A person chooses the source explicitly. */
@@ -75,8 +77,9 @@ export class Projects {
       const temp = `${file}.${randomBytes(8).toString('hex')}.part`;
       try {
         writeFileSync(temp, text, { flag: 'wx' });
-        if (there === null) this.copyScore(source, name);
-        renameSync(temp, file);
+        const copied = there === null ? this.copyScore(source, name) : undefined;
+        try { renameSync(temp, file); }
+        catch (e) { if (copied) removeFolder(copied); throw e; }
       } finally { rmSync(temp, { force: true }); }
     }
     return { name, hash: hashOf(text), path: `scenes/saved/${name}.scene.json` };

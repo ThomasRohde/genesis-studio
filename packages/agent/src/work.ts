@@ -161,7 +161,9 @@ export class WorkDesk {
       // Files belong to the project and not to a window, so the open round has every change of code.
       if (method === 'source.write') return this.wrote(window, params as { path: string; base: string | null; why?: string }, agent, go);
       if (FILES[method]) {
+        const from = method === 'scene.save' && this.shownIn(window) ? (await this.desk.scene(window)).document.name : undefined;
         const r = (await go()) as { step?: { name: string; before: boolean } };
+        if (from && r.step && (await this.desk.scene(window)).document.name === r.step.name) this.followSave(window, from, r.step.name);
         // A file alone opens no round, and does not end a review.
         if (r.step && this.s.round?.window === window) { this.s.steps.push({ ...this.next('', agent), kind: 'file', what: FILES[method], ...r.step }); this.alive(); this.save(); }
         return r;
@@ -197,6 +199,14 @@ export class WorkDesk {
   /** Whether the steps of the open round are shown in this window. */
   shownIn(window: string | null): boolean { return window !== null && this.s.round?.window === window; }
   minds(method: string): boolean { return CHANGES.has(method) || LOOKS[method] !== undefined; }
+  /** Save As continues the same task and protections. Opening another scene does neither. */
+  followSave(window: string | null, from: string, to: string): void {
+    const { round } = this.s;
+    if (round && round.window === window && from === round.scene && from !== to) {
+      round.scene = to;
+      this.save();
+    }
+  }
   /** Refuses changes at places that belong to the person. */
   private sameScene(d: SceneDocument): void {
     const scene = this.s.round?.scene;
@@ -473,7 +483,12 @@ export class WorkDesk {
             if (step.kind === 'edit' && step.state === 'done') for (const c of step.changes) last.set(c.place, c);
           }
           for (const c of overtaken(d, [...last.values()])) last.delete(c.place);
-          const edits = backEdits(changesOf(start.document, d).filter((c) => last.has(c.place) && !mine(c)));
+          const delta = changesOf(start.document, d);
+          // A new node cannot be removed in isolation from its fields. A later edit may
+          // have arrived while this window was disconnected, without a work.mine message.
+          const keepNode = new Set<string>();
+          for (const c of delta) if (!last.has(c.place) || mine(c)) keepNode.add(c.place.split('.')[0]);
+          const edits = backEdits(delta.filter((c) => last.has(c.place) && !mine(c) && !(c.was === null && keepNode.has(c.place))));
           if (edits.length) await this.desk.edit(window, edits, 'Take back the work of the agent', 'you');
         }
         for (const x of s.steps) if (x.kind === 'edit' && x.state === 'done') x.state = 'undone';

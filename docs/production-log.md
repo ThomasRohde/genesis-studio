@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.0.2 · Continuity** on `codex/continuity-102` from `766108b`. Corrected the baseline failures. Next, complete the independent review and move the project boundary from a single scene to an editable production. Keep the changes in reviewable branches, run `pnpm check` and request one independent review of each. No branch is a release.
+**1.1 · Editable productions** follows [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) on `codex/continuity-102` from `766108b`. Next, build and test the multi-scene file, named snapshots and portable copies with real picture and sound. Keep the changes in reviewable branches, run `pnpm check` and request one independent review of each. No branch is a release.
 
 ## Baseline · 26 December 2026
 
@@ -24,6 +24,10 @@ Tested a fresh extraction of the shipped project pack with disposable data and p
 - Repeated the baseline on the development app. Copied sound edited from 0.85 to 0.60 and back. The two 24-bit WAVs matched byte for byte (6,912,044 bytes each) after reopening. Kept an exposure of −0.25, tried 0.35, undid the second change, restarted the host and recovered −0.25 into the same save target. Quiet figure showed no earlier watch work.
 - Upgraded the disposable 1.0.1 profile with the desktop working-copy builder. Its project and film were byte-identical across the change. Chose and copied the procedural score in the upgraded window. A live Codex task started there, compared the film with the alternate scene audio, changed just the copy from 0.85 to 0.70 and returned both decisions. Both were kept in the window. A separate local export confirmed the same three-second timing and quieter chimes. The measured full scene changed from −22.7 to −24.4 LUFS. The original source stayed at 0.85. No recording generation or import. One overlong listening cue was retried and led to a clearer tool description and limit.
 - `pnpm check` passed 1,406 tests in 130 files with one opt-in live test skipped. Desktop types passed. A repeat staging run had a temporary browser locking its folder. The build host now prepares the page without prestarting that browser. Restaging succeeded. These trial builds omit posters. The full installer, signing and publication are outside this gate.
+
+### 1.0.2 review and verification
+
+Claude reviewed the initial diff at 39fbc85 once. Verified both reported object sequences already worked with the separate setting entries. Found and fixed a related case where a later edit to an agent-created object could disappear after reopening. Fixed Save As mid-task, rollback of a copied score if the scene file is locked, first save beside a scene's own score and recovery after an edit races a save. The live Studio saved a copy during a task, retained the draft, applied a second edit, undid both and saved the original exposure to the copy. A first full run caught an extra response field, now removed. The final `pnpm check` passed 1,412 tests in 130 files with one opt-in live test skipped. A fresh unpacked Windows build opened in 6.5 s, saved a scene with its own sound, showed the graph and closed normally. This build preceded the review corrections.
 
 ## Remaining checks
 

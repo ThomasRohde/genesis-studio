@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GenesisError, type SceneDocument } from '@genesis/sdk';
 import { Kept } from '../src/kept.ts';
 import { Projects } from '../src/project.ts';
@@ -98,4 +98,30 @@ it('recovers a legacy score explicitly and only for the project that was checked
   p.attach('mine', 'x', a.hash);
   expect(readFileSync(join(root, 'sound/mine/bell.ts'), 'utf8')).toBe('export default { level: 1 };');
   expect(codeOf(() => p.attach('mine', 'x', a.hash))).toBe('project.sound-taken');
+});
+it('allows a new scene to keep its own score without copying it, including after removal', () => {
+  score('x');
+  p.save('x', doc('one'), null);
+  p.remove('x'); p.save('x', doc('two'), null);
+  expect(p.read('x').document.title).toBe('two');
+  expect(existsSync(join(root, 'sound/x/index.ts'))).toBe(true);
+});
+
+const fault = vi.hoisted(() => ({ target: '' }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  return { ...fs, renameSync: (...args: Parameters<typeof fs.renameSync>) => {
+    if (args[1] === fault.target) throw Error('locked');
+    return fs.renameSync(...args);
+  } };
+});
+it('rolls back a copied score if the scene file cannot be published, so Save As can retry', () => {
+  score('x');
+  fault.target = join(root, 'saved/mine.scene.json');
+  try { expect(() => p.save('mine', doc('one'), null)).toThrow('locked'); }
+  finally { fault.target = ''; }
+  expect(existsSync(join(root, 'sound/mine'))).toBe(false);
+  expect(existsSync(join(root, 'sound/x/index.ts'))).toBe(true);
+  p.save('mine', doc('one'), null);
+  expect(p.has('mine')).toBe(true);
 });

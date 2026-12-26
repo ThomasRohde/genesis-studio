@@ -549,7 +549,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'agent.stop': async () => launcher.stop(),
   'scene.save': async ({ name }, who) => {
-    const before = projects.has(name), made = projects.save(name, (await ask('page.saving', {}, who)) as SceneDocument);
+    const before = projects.has(name), d = (await ask('page.saving', {}, who)) as SceneDocument, made = projects.save(name, d);
     await ask('page.saved', { name, hash: made.hash }, who);
     return { path: made.path, step: { name, before } };
   },
@@ -562,7 +562,11 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     return { path: shown(out), bytes: Buffer.byteLength(made.page), sound: made.sound, code: made.code, models: made.models };
   },
   'project.list': async () => projects.list(),
-  'project.save': async ({ name, document, base }) => { const before = projects.has(name); return { ...projects.save(name, document as unknown as SceneDocument, base), step: { name, before } }; },
+  'project.save': async ({ name, document, base }, who) => {
+    const before = projects.has(name), d = document as unknown as SceneDocument, result = projects.save(name, d, base);
+    if (who.person) work.followSave(windows.idOf(who.window), d.name, name);
+    return { ...result, step: { name, before } };
+  },
   'project.versions': async ({ name }) => projects.versions(name),
   'project.read': async ({ name, version }) => projects.read(name, version),
   'project.score': async ({ name, from, base }) => {
