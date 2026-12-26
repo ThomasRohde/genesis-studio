@@ -104,18 +104,34 @@ function jobFile(root: string, id: string, create: boolean): string {
 const limit = 64 << 20;
 const signature = (p: Prepared): string => fold([p.options, p.material.saved, p.engine, [...p.groups.keys()]]);
 export function saveCut(root: string, id: string, prepared: Prepared): void {
-  const text = JSON.stringify({ saved: prepared.material.saved, signature: signature(prepared), audioEngine: prepared.audioEngine });
+  const saved = prepared.material.saved, keys = [...prepared.groups.keys()];
+  const text = JSON.stringify({ saved, signature: signature(prepared), audioEngine: prepared.audioEngine,
+    keys, inventory: fold([id, prepared.options, saved, keys]) });
   if (Buffer.byteLength(text) > limit) throw filmError('size', 'Keep the saved cut below 64 MB.');
   writeFileSync(jobFile(root, id, true), text, { flag: 'wx', flush: true });
 }
 const changed = () => filmError('changed', 'The render source or its code changed. Check the latest cut and render again.');
-export function restoreCut(root: string, id: string, options: Delivery, productions: Productions, engine: string): Prepared {
+function ticket(root: string, id: string, options: Delivery) {
   const path = jobFile(root, id, false), stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat?.isFile() || stat.size > limit) throw filmError('missing', 'The saved cut is missing. Render the current version instead.');
-  const { saved, signature: expected, audioEngine } = JSON.parse(readFileSync(path, 'utf8')) as {
-    saved: unknown; signature: string; audioEngine?: string;
+  const { saved, signature, audioEngine, keys, inventory } = JSON.parse(readFileSync(path, 'utf8')) as {
+    saved: unknown; signature: string; audioEngine?: string; keys?: string[]; inventory?: string;
   };
+  if (keys !== undefined || inventory !== undefined) {
+    if (!Array.isArray(keys) || !keys.length || keys.some((k) => typeof k !== 'string' || !/^[0-9a-f]{64}$/.test(k)) ||
+        inventory !== fold([id, options, saved, keys])) throw changed();
+  }
+  return { saved, expected: signature, audioEngine, keys };
+}
+/** A paused export still owns these pictures when its engine is no longer installed. */
+export function protectedPictures(root: string, id: string, options: Delivery) {
+  return ticket(root, id, options).keys;
+}
+export function restoreCut(root: string, id: string, options: Delivery, productions: Productions, engine: string, purpose: 'render' | 'edit' = 'render'): Prepared {
+  const { saved, expected, audioEngine, keys } = ticket(root, id, options);
   const prepared = prepare(root, productions.fromSnapshot(still.parse(saved)), options, engine);
+  // Only for recovery, with an independent check of the edit against the verified film.
+  if (purpose === 'edit' && keys) return prepared;
   if (expected !== signature(prepared) || (audioEngine && audioEngine !== prepared.audioEngine)) throw changed();
   return prepared;
 }

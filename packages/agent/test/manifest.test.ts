@@ -31,9 +31,9 @@ it('verifies output and metadata independently while leaving older exports playa
   put(data);
   expect(await checkManifest(film, signal)).toEqual({ status: 'legacy' });
   const sealed = seal(data, { version: '1.5.1', file: await hashFile(film, signal),
-    inputs: { digest: 'c'.repeat(64), sources: [], audioEngine: undefined }, streams: inspectStreams([video, audio], want) });
+    inputs: { digest: 'c'.repeat(64), edit: 'a'.repeat(64), build: 'b'.repeat(64), sources: [], audioEngine: undefined }, streams: inspectStreams([video, audio], want) });
   put(sealed);
-  expect(await checkManifest(film, signal)).toMatchObject({ status: 'verified', version: '1.5.1' });
+  expect(await checkManifest(film, signal)).toMatchObject({ status: 'verified', version: '1.5.1', input: 'a'.repeat(64), build: 'b'.repeat(64) });
   put({ ...sealed, total: 71 });
   expect(await checkManifest(film, signal)).toEqual({ status: 'invalid' });
   put(sealed);

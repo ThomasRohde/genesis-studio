@@ -5,7 +5,7 @@ import { allowance, DeliveryQueue } from './queue.ts';
 import { frameStorage } from './storage.ts';
 import { fetchAudio } from './mix-assets.ts';
 import { checkManifest, cueText, inputsOf } from './manifest.ts';
-import { assemble, prepare, restoreCut, saveCut, validateCut, usedFrames, type Prepared } from './sequence-render.ts';
+import { assemble, prepare, protectedPictures, restoreCut, saveCut, validateCut, usedFrames, type Prepared } from './sequence-render.ts';
 import { deliver, type Delivery } from './production-commands.ts';
 import { Productions } from './productions.ts';
 import { ownerOf, packageChoice, type ProductionView } from './production.ts';
@@ -879,14 +879,19 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const job = await renders.of(path);
     if (!job?.sequence || job.copy) return result;
     signal.throwIfAborted();
-    try { result.canCopy = inputsOf(localCut(job)).digest === result.input; }
+    const matches = (cut: Prepared) => {
+      const current = inputsOf(cut);
+      if (result.build) result.buildChanged = current.build !== result.build;
+      return (result.build ? current.edit : current.digest) === result.input;
+    };
+    try { result.canCopy = matches(localCut(job)); }
     catch { result.canCopy = false; }
     try {
       const { id } = job.sequence, { base } = productions.read(id);
       const current = planSequence({ ...job.sequence, id, base, take: undefined });
       if (!result.canCopy) for (const { source } of current.view.mix.tracks)
         if ('take' in source) fetchAudio(ROOT, source);
-      result.saved = inputsOf(current).digest === result.input ? 'same' : 'different';
+      result.saved = matches(current) ? 'same' : 'different';
     } catch { result.saved = 'missing'; }
     return result;
   },
@@ -895,7 +900,8 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const job = await renders.of(path);
     if (!job) throw fail('film.missing', 'Open the original editable production file.');
     const cut = localCut(job);
-    if (inputsOf(cut).digest !== input) throw fail('film.changed', 'Check this film again before opening its saved cut.');
+    const source = inputsOf(cut);
+    if (source.edit !== input && source.digest !== input) throw fail('film.changed', 'Check this film again before opening its saved cut.');
     const current = cut.material.saved;
     // The movie and its public sidecar never supply code or files. Only Studio's own job can be copied.
     delete current.cut.chosen;
@@ -1099,26 +1105,34 @@ async function storage(who: Caller, request?: { stamp: string; final: boolean })
   if (request) clearing = true;
   try {
     const known = new Map<string, string[]>();
+    let blocked: string | undefined;
     const keep = (): Set<string> => {
-      const jobs = renders.jobs([], []), keys = new Set<string>();
+      const jobs = renders.jobs([], []).filter((j) => !j.copy), keys = new Set<string>();
       const replaced = new Set(jobs.map((j) => j.resumedFrom));
       for (const j of jobs) {
         if (!j.sequence || j.dismissed || j.state === 'done' || replaced.has(j.id)) continue;
-        if (j.state === 'running') throw fail('film.inuse', 'Check storage after the current queue has finished or paused.');
+        if (j.state === 'running') {
+          blocked = 'Finish or pause the current queue before clearing pictures.';
+          if (request) throw fail('film.inuse', blocked);
+        }
         if ((j.state === 'cancelled' || j.state === 'failed') && Date.now() - (j.endedAt ?? j.startedAt) >= 7 * 86400000) continue;
         if (!known.has(j.id)) {
           try {
-            const saved = restoreCut(ROOT, j.id, deliver.parse(j.sequence), productions, engineForFilm());
-            known.set(j.id, [...saved.groups.keys()]);
+            const options = deliver.parse(j.sequence);
+            known.set(j.id, protectedPictures(ROOT, j.id, options) ??
+              [...restoreCut(ROOT, j.id, options, productions, engineForFilm()).groups.keys()]);
           } catch {
-            throw fail('film.cache', `Studio could not identify the pictures for “${j.title}”. Restore the original sources or take the stopped job off the list before clearing pictures.`);
+            blocked = `Sizes include pictures that may belong to “${j.title}”. Restore its sources to clear safely.`;
+            if (request) throw fail('film.cache', blocked);
+            continue;
           }
         }
         for (const key of known.get(j.id)!) keys.add(key);
       }
       return keys;
     };
-    return await frameStorage(ROOT, keep, who.signal ?? new AbortController().signal, request);
+    const usage = await frameStorage(ROOT, keep, who.signal ?? new AbortController().signal, request);
+    return { ...usage, blocked };
   } finally {
     if (request) { clearing = false; windows.tell('storage', null); }
   }
@@ -1126,7 +1140,7 @@ async function storage(who: Caller, request?: { stamp: string; final: boolean })
 
 function localCut(j: RenderJob): Prepared {
   if (j.copy || !j.sequence || j.state !== 'done') throw fail('film.missing', 'The original completed export is missing.');
-  const prepared = restoreCut(ROOT, j.id, deliver.parse(j.sequence), productions, engineForFilm());
+  const prepared = restoreCut(ROOT, j.id, deliver.parse(j.sequence), productions, engineForFilm(), 'edit');
   for (const { source } of prepared.view.mix.tracks) if ('take' in source) fetchAudio(ROOT, source);
   return prepared;
 }

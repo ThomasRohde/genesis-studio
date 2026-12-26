@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.5.1 · Verification and storage** on `codex/manifest-151`, following [#10](https://github.com/ThomasRohde/genesis-studio/pull/10) at `30f3516`. The queue passed 1,522 tests with one opt-in skip after review. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**1.5.1 · Follow-up to [#11](https://github.com/ThomasRohde/genesis-studio/pull/11)** on `codex/verification-fixes-151`. The owner merged #11 at `d9354db` while its review fixes were in verification. Work here starts from `472c285` including split fade, preview and film list changes. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -15,6 +15,7 @@
 | [#8](https://github.com/ThomasRohde/genesis-studio/pull/8) | `e291274` | Takes |
 | [#9](https://github.com/ThomasRohde/genesis-studio/pull/9) | `f59667a` | Handoff |
 | [#10](https://github.com/ThomasRohde/genesis-studio/pull/10) | `30f3516` | Delivery |
+| [#11](https://github.com/ThomasRohde/genesis-studio/pull/11) | `a8d9b88` | Verification and storage |
 
 The owner merged #10 into main at `b3fd979`. Next give the film its own musical line. The last gate is a complete first run and release candidate with the finished production.
 
@@ -163,6 +164,12 @@ A fault inside one valid-looking 16-bit cached picture caused the old export to 
 - Cleared 23.8 MB of previews. Then explicitly cleared 45.1 MB of finished-quality working frames. Both movies still verified. The paused job had 29 frames ready before and after the clear. Checked refusal on changed storage, locked and unknown files and links.
 - A clean unpacked Windows build opened in 7.46 seconds, again in 4.55 seconds. Imported two local recording fixtures through the separate decisions. Exported 104 frames at 24 fps with 109 source frames. Four further formats reused all 109 frames. Verified five movie and manifest pairs before and after restart, watched samples and listened through the short H.264. The recording mark stayed through the cuts. Also checked silent H.264, VP9 and FFV1 from one frame through 31 frames at six frame rates from 23 to 120.
 - The 61.5-second assembly of the flagship uses three procedural scenes and ten shots. Its physical scores are tied to the simulation. A continuous instrument part currently requires borrowing a scene score or bringing in a recording. The next step is to compose it on the existing film sound clock, with the same mixer and synthesis engine.
+
+One independent review of [#11](https://github.com/ThomasRohde/genesis-studio/pull/11) at `a8d9b88`. An isolated change to the sound engine reproduced a misleading “different” verdict and hid even the disk estimate for a paused job. Separate the editable cut and engine fingerprints. Keep the shot keys on the private ticket. Distinguish stale locks and abandoned partial pictures from active or unfamiliar files. Check the owner and age before each removal. `renders.jobs([], [])` already reads only the current installation. The storage filter now makes that explicit.
+
+Retested in the window with the changed engine. The file verified, its saved cut matched, and Studio warned about a new export. Recovered a separate 72-frame copy. A transfer check caught a local recording filename in the edit fingerprint. Compare its origin and content instead. An old ticket without its keys showed the sizes and blocked only clearing. After dismissing that ticket, cleared 40.1 MB of previews and 1.7 MB of other final pictures. The six required frames of the newer paused job remained. Also tested a stale lock, a partial frame, replacement by a second owner and a stalled clear with fake timestamps.
+
+The complete first assembly used 1,440 source pictures for 1,476 frames. Listened through its 61.5 seconds and inspected samples. A light change was rebuilding the entire train and nave. Moved the lamp strengths to a small downstream node using Studio. The first 60 frames of the reveal went from a 460 ms median to 47 ms between writes. Compared all 816 regenerated PNGs byte for byte, all equal. The other 624 were reused. Timing is indicative because other work was running. The long orrery passage needs a musical line above the mechanical pulse.
 
 ## Remaining checks
 

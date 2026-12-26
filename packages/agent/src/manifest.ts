@@ -21,7 +21,14 @@ export function inputsOf({ material, engine, audioEngine }: Prepared) {
     id, picture: fold({ ...document, name: '' }), program: material.program(document), models: usedModels(document),
     score: score.map(({ file, text }) => ({ file, digest: fold(text) })).sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : 0),
   }));
-  return { digest: fold([engine, cut.fps, cut.sequence, cut.mix, sources, audioEngine]), sources, audioEngine };
+  // The receiving Studio assigns a local name. Origin and bytes belong to the production.
+  const mix = { ...cut.mix, tracks: cut.mix.tracks.map(({ source, ...track }) => ({
+    ...track, source: 'take' in source ? { hash: source.hash, kind: source.kind } : source,
+  })) };
+  return {
+    digest: fold([engine, cut.fps, cut.sequence, cut.mix, sources, audioEngine]), sources, audioEngine,
+    edit: fold([cut.fps, cut.sequence, mix, sources]), build: fold([engine, audioEngine]),
+  };
 }
 
 interface Stream {
@@ -87,7 +94,7 @@ export function seal<T extends object>(sheet: T, delivery: Proof) {
 export type Verification = { status: 'legacy' | 'invalid' | 'changed' } | {
   status: 'verified'; sha256: string; version: string; input: string;
   picture: string; audio: string | null; space?: string;
-  saved?: 'same' | 'different' | 'missing'; canCopy?: boolean;
+  saved?: 'same' | 'different' | 'missing'; canCopy?: boolean; build?: string; buildChanged?: boolean;
 };
 
 export function cueText(path: string): string | undefined {
@@ -110,11 +117,12 @@ export async function checkManifest(path: string, signal: AbortSignal): Promise<
     delivery = data.delivery;
     const { version, inputs, streams, file } = delivery;
     if (fold(data) !== checksum || !digest(file.sha256) || !digest(inputs.digest) ||
+        (('build' in inputs || 'edit' in inputs) && (!digest(inputs.build) || !digest(inputs.edit))) ||
         !label(version) || !label(streams.picture) || (streams.audio !== null && !label(streams.audio)) ||
         (streams.space !== undefined && !label(streams.space))) return { status: 'invalid' };
   } catch { return { status: 'invalid' }; }
   const { sha256, bytes } = await hashFile(path, signal);
   if (sha256 !== delivery.file.sha256 || bytes !== delivery.file.bytes) return { status: 'changed' };
   const { version, inputs, streams: { picture, audio, space } } = delivery;
-  return { status: 'verified', sha256, version, input: inputs.digest, picture, audio, space };
+  return { status: 'verified', sha256, version, input: inputs.edit ?? inputs.digest, build: inputs.build, picture, audio, space };
 }

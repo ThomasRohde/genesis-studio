@@ -1,7 +1,8 @@
+import { claimPictures, idleLock, type PictureLock } from './film-lock.ts';
 import { pipeline } from 'node:stream/promises';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { lstat, open, readFile, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, join, relative } from 'node:path';
@@ -26,7 +27,7 @@ export interface FilmMachine { readonly source: string; readonly browser: string
 export interface FilmRun { readonly startedAt: string; readonly machine: FilmMachine; readonly compared: readonly number[]; rendered: number; lostPages: number }
 interface FilmFile { readonly format: 1; readonly plan: FilmPlan; readonly runs: FilmRun[] }
 
-const MANIFEST = 'film.json', LOCK = 'film.lock', LOCK_BEAT = 5_000, LOCK_STALE = 30_000, RESERVE = 2 * 2 ** 30;
+const MANIFEST = 'film.json', LOCK = 'film.lock', LOCK_BEAT = 5_000, RESERVE = 2 * 2 ** 30;
 const fail = (code: string, message: string, hint?: string): GenesisError => new GenesisError({ severity: 'error', code, message, ...(hint ? { hint } : {}) });
 const nameOf = (frame: number): string => `f${String(frame).padStart(6, '0')}.png`;
 const gigabytes = (n: number): string => (n < 2 ** 30 ? `${Math.ceil(n / 2 ** 20)} MB` : `${(n / 2 ** 30).toFixed(1)} GB`);
@@ -78,13 +79,17 @@ export class Film {
   readonly plan: FilmPlan;
   private readonly runs: FilmRun[];
   private readonly beat: NodeJS.Timeout;
+  private readonly lock: PictureLock;
   private readonly writing = new Set<Promise<void>>();
   private readonly damaged = new Set<number>();
   private broken: unknown = null;
 
-  private constructor(dir: string, plan: FilmPlan, runs: FilmRun[]) {
+  private constructor(dir: string, plan: FilmPlan, runs: FilmRun[], lock: PictureLock) {
     this.dir = dir; this.plan = plan; this.runs = runs;
-    this.beat = setInterval(() => { try { const now = new Date(); utimesSync(join(dir, LOCK), now, now); } catch { /* removed by hand */ } }, LOCK_BEAT);
+    this.lock = lock;
+    this.beat = setInterval(() => {
+      try { if (!lock.renew()) this.lost(); } catch (e) { this.broken ??= e; }
+    }, LOCK_BEAT);
     this.beat.unref();
   }
 
@@ -103,17 +108,21 @@ export class Film {
       runs = before.runs;
     } else if (existsSync(dir) && readdirSync(dir).length) throw fail('film.folder', `${dir} is not empty and holds no ${MANIFEST}`, 'give another --out');
     mkdirSync(dir, { recursive: true });
-    const previous = statSync(lock, { throwIfNoEntry: false });
-    if (previous && Date.now() - previous.mtimeMs < LOCK_STALE) throw fail('film.busy', `another job writes to ${dir}`, 'wait for it or cancel it. After a crash the folder is free again within 30 s');
-    if (previous) rmSync(lock, { force: true });
-    try { closeSync(openSync(lock, 'wx')); } catch { throw fail('film.busy', `another job has just started to write to ${dir}`); }
-    for (const f of readdirSync(dir)) if (f.endsWith('.part')) rmSync(join(dir, f)); // half a frame from a crash
-    const film = new Film(dir, plan, runs);
-    film.save();
-    return film;
+    const held = claimPictures(dir, idleLock(lock));
+    if (!held) throw fail('film.busy', 'Another job uses these pictures.', 'Wait for it or cancel it. A lock expires 30 seconds after a crash.');
+    const film = new Film(dir, plan, runs, held);
+    try {
+      for (const f of readdirSync(dir)) if (/^(?:f\d{6}\.png|film\.json)\.part$/.test(f)) rmSync(join(dir, f));
+      film.save();
+      return film;
+    } catch (e) { clearInterval(film.beat); held.release(); throw e; }
   }
 
+  private lost(): never { throw fail('film.busy', 'The picture lock expired. Continue the export from Renders.'); }
+  private checkLock(): void { if (!this.lock.owns()) this.lost(); }
+
   private save(): void {
+    this.checkLock();
     const file = join(this.dir, MANIFEST), text: FilmFile = { format: 1, plan: this.plan, runs: this.runs };
     writeFileSync(`${file}.part`, `${JSON.stringify(text, null, 1)}\n`, { flush: true });
     renameSync(`${file}.part`, file);
@@ -176,8 +185,11 @@ export class Film {
   async put(frame: number, rgba: Uint8Array): Promise<void> {
     const { width, height } = this.plan, path = this.path(frame);
     const job: Promise<void> = (async () => {
-      const png = await packPng(width, height, rgba, layoutOf(this.plan)), part = `${path}.part`, file = await open(part, 'w');
+      const png = await packPng(width, height, rgba, layoutOf(this.plan)), part = `${path}.part`;
+      this.checkLock();
+      const file = await open(part, 'wx');
       try { await file.writeFile(png); await file.sync(); } finally { await file.close(); }
+      this.checkLock();
       await rename(part, path);
       this.damaged.delete(frame);
     })().catch((e: unknown) => { this.broken ??= e; }).finally(() => { this.writing.delete(job); });
@@ -216,7 +228,7 @@ export class Film {
 
   close(): void {
     clearInterval(this.beat);
-    try { this.save(); } finally { rmSync(join(this.dir, LOCK), { force: true }); }
+    try { if (this.lock.owns()) this.save(); } finally { this.lock.release(); }
   }
 }
 
