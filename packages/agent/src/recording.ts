@@ -35,6 +35,10 @@ export function folder(root: string, name: string): string {
   for (const part of ['out', 'sound', name]) {
     dir = join(dir, part);
     if (!existsSync(dir)) mkdirSync(dir);
+    // The desktop working copy links out to the owner's Renders folder.
+    // Only the desktop-provided target is trusted. Links below it are still refused.
+    const expected = process.env['GENESIS_RENDERS'];
+    if (part === 'out' && expected && realpathSync(dir) === realpathSync(expected)) dir = realpathSync(dir);
     if (realpathSync(dir) !== dir) throw new Error('Use regular Sound folders.');
   }
   return dir;

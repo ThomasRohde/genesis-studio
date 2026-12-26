@@ -251,6 +251,53 @@ if (process.argv[2] === 'sound') {
     await good(w, 'work.decide', { keep: false });
     expect(existsSync(join(box.dir, 'scenes/saved/by-an-agent.scene.json'))).toBe(true);
   });
+  it.runIf(process.env['GENESIS_LIVE_CODEX'] !== '1')('limits one decision to one waiting invocation in the launching window', async () => {
+    type Status = { run: import('../src/launch.ts').Run };
+    const { agent } = (await good<Status>(w, 'agent.start', { program: 'codex' })).run;
+    const ask = async (method = 'scene.edit', params: object = { edits: exposure(0.5) }) => (await fetch('http://127.0.0.1:' + at.port + '/genesis/rpc', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + at.token, 'x-genesis-agent': agent },
+      body: JSON.stringify({ method, params, interactive: true }),
+    })).json() as Promise<Reply>;
+    const pending = () => good<{ id: string }[]>(w, 'settings.pending');
+    const wait = async () => { await expect.poll(pending, { timeout: 10000 }).toHaveLength(1); return (await pending())[0].id; };
+    try {
+      await good(w, 'settings.set', { agents: { change: false } });
+      expect((await good<{ permissions: string }>(agent, 'work.begin', { words: 'Change exposure' })).permissions).toContain('change');
+      // An agent in a terminal gets its answer at once, and what no started agent has is refused without a question.
+      expect(await code('a-terminal', 'scene.edit', { edits: exposure(0.5) })).toBe('agent.permission');
+      expect((await ask('project.remove', { name: 'x' })).ok).toBe(false); expect(await pending()).toEqual([]);
+      const first = ask(), id = await wait();
+      expect(await code(agent, 'settings.answer', { id, allow: true })).toBe('command.person');
+      const other = await window();
+      try { expect((await call(other, 'settings.answer', { id, allow: true })).ok).toBe(false); } finally { other.ws.close(); }
+      await new Promise<void>((done) => { w.ws.once('close', () => done()); w.ws.close(); });
+      w = await window(w.id, w.engine, w.view);
+      await good(w, 'settings.answer', { id, allow: true });
+      expect((await first).ok).toBe(true);
+      expect(light()).toBe(0.5);
+      expect((await call(w, 'settings.answer', { id, allow: true })).ok).toBe(false);
+      const second = ask();
+      await good(w, 'settings.answer', { id: await wait(), allow: false });
+      expect((await second).ok).toBe(false);
+      const persistent = ask(); await wait();
+      await good(w, 'settings.set', { agents: { change: true } });
+      expect((await persistent).ok).toBe(true);
+      await good(w, 'settings.set', { agents: { change: false } });
+      const third = ask(); await wait();
+      await good(w, 'work.pause', { on: true });
+      expect((await third).ok).toBe(false);
+      await good(w, 'work.pause', { on: false });
+      const fourth = ask(); await wait();
+      await good(w, 'agent.stop');
+      expect((await fourth).ok).toBe(false);
+      expect(await pending()).toEqual([]);
+      expect((await good<{ agents: { change: boolean } }>(w, 'settings.get')).agents.change).toBe(false);
+    } finally {
+      await good(w, 'settings.set', { agents: { change: true } });
+      await good(w, 'agent.stop');
+      await expect.poll(async () => (await good<Status>(w, 'agent.list')).run.state, { timeout: 15000 }).toBe('stopped');
+    }
+  });
 
   it('drops just the disconnected listener without waiting for a timeout', async () => {
     const controller = new AbortController();

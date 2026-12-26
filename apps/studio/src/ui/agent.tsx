@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { WORDS } from '@genesis/agent/work-live';
 import type { About, Aside, EditStep, LookStep, Note, Picture as Shown, SourceStep, Step, WorkView } from '@genesis/agent/work';
 import { Agent as SoundAgent, statusOf as soundStatus, useRoom } from '../sound/panels.tsx';
 import { GetAgents, noAgent, OwnAgent, SignIn } from './agent-help.tsx';
@@ -24,6 +25,7 @@ export function Agent({ session }: Props): JSX.Element {
   useEffect(() => choose(null), [s.views.layout]);
   return <div class="agent-view">
     {both && <div class="agent-kind" role="group" aria-label="Work on"><button aria-pressed={shown === 'picture'} onClick={() => choose('picture')}>Picture</button><button aria-pressed={shown === 'sound'} onClick={() => choose('sound')}>Sound<i class={`lamp ${soundStatus(r.view).tone}`} /></button></div>}
+    <PermissionRequest session={s} />
     <Recording session={s} />
     {shown === 'sound' ? <SoundAgent session={s} /> : <Picture s={s} w={w} />}
   </div>;
@@ -257,5 +259,37 @@ function Recording({ session: s }: { session: Session }) {
       {file && <><p>{file.name}</p><audio src={url} controls /><button disabled={busy || file.size > 116000000} onClick={() => void upload()}>Import this recording</button></>}
     </details>
     {message && <small role="status">{message}</small>}
+  </section>;
+}
+
+type Question = { id: string; method: string; input: Record<string, unknown>; permissions: string[] };
+function PermissionRequest({ session: s }: { session: Session }) {
+  const [request, set] = useState<Question | undefined>(), [busy, wait] = useState(false);
+  useEffect(() => {
+    let n = 0;
+    const read = () => {
+      const current = ++n;
+      void s.call<Question[]>('settings.pending', {}).then((rows) => { if (current === n) set(rows[0]); }, () => { if (current === n) set(undefined); });
+    };
+    read();
+    const off = s.onHost((event) => { if (event === 'ready' || event === 'permission') read(); });
+    return () => { n++; off(); };
+  }, [s]);
+  if (!request) return null;
+  const { id, method, input, permissions } = request;
+  const decide = async (allow: boolean) => {
+    wait(true);
+    try { await s.call('settings.answer', { id, allow }); }
+    catch { s.tell({ text: 'This request is no longer available.' }); }
+    finally { wait(false); }
+  };
+  return <section key={id} class="one-command" aria-label="Permission needed">
+    <strong>The agent asks for your permission</strong>
+    <p>{WORDS[method as keyof typeof WORDS]?.(input)[0] ?? method}. You switched this off: {permissions.map((x) => `“${x}”`).join(' and ')}.</p>
+    {method === 'sound.store' && <p>This sends the text to OpenAI and can use your account’s allowance.</p>}
+    <details><summary>Review the command</summary><pre>{JSON.stringify(input, null, 2)}</pre></details>
+    <p class="actions"><button class="main" disabled={busy} onClick={() => void decide(true)}>Allow once</button>
+      <button onClick={() => s.views.show('app')}>Open settings</button>
+      <button disabled={busy} onClick={() => void decide(false)}>Continue without</button></p>
   </section>;
 }

@@ -1,10 +1,12 @@
-import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, realpathSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { folder } from '../../../packages/agent/src/recording.ts';
+import { parseSettings } from '../../../packages/agent/src/settings.ts';
 import { madeList } from '../../../packages/agent/src/source.ts';
 import { clashes, hashOf, inside, outside, relist, settle, type Shipped } from '../src/keep.ts';
-import { build, current, finish, isCurrent, keepUp, leave, recordOf, removeCopy, shippedIn } from '../src/layout.ts';
+import { build, current, finish, hostEnv, isCurrent, keepUp, leave, recordOf, removeCopy, shippedIn } from '../src/layout.ts';
 import { pack, unpackOne } from '../src/pack.ts';
 import { nodeOf, studioOf, type Places } from '../src/place.ts';
 
@@ -43,6 +45,25 @@ describe('names in the two places', () => {
   });
 });
 describe('the person keeps', () => {
+  it('keeps 1.0.0 settings and existing films when moving to 1.0.1 and permits only the desktop Renders link', async () => {
+    await update('1.0.0', {});
+    const settings = '.genesis/settings.json';
+    write(inStudio(settings), JSON.stringify({ agents: { change: false, picture: false }, updates: false }));
+    write(inStudio('out/old.mp4'), 'film');
+    await update('1.0.1', {});
+    expect(parseSettings(read(inStudio(settings)))).toMatchObject({ agents: { change: false, picture: false }, updates: false });
+    expect(read(inStudio('out/old.mp4'))).toBe('film');
+    const before = process.env['GENESIS_RENDERS'];
+    try {
+      process.env['GENESIS_RENDERS'] = hostEnv(p, 'studio', null)['GENESIS_RENDERS']!;
+      expect(folder(studioOf(p), 'takes')).toBe(realpathSync(mine('Renders/sound/takes')));
+      const link = mine('Renders/sound/versions');
+      symlinkSync(p.data, link, 'junction');
+      try { expect(() => folder(studioOf(p), 'versions')).toThrow(); } finally { unlinkSync(link); }
+    } finally {
+      if (before === undefined) delete process.env['GENESIS_RENDERS']; else process.env['GENESIS_RENDERS'] = before;
+    }
+  });
   it('the time at which a project was saved', async () => {
     const saved = new Date('2026-01-02T03:04:05Z');
     write(inStudio(SAVED), 'scene'); utimesSync(inStudio(SAVED), saved, saved); keepUp(p); await update('2', {});

@@ -1,6 +1,6 @@
 import type { JSX } from 'preact';
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
-import type { Act, Live, Typing } from '@genesis/agent/work-live';
+import { compactActivity, type Act, type Live, type Typing } from '@genesis/agent/work-live';
 import { useDesk } from './agent-start.tsx';
 import type { Session } from './session.ts';
 import { clockOf, spent, tint } from './work-words.ts';
@@ -26,13 +26,14 @@ export function AgentNow({ session: s, review }: { session: Session; review: boo
   useSeconds(live !== null);
   const done = live?.acts.filter((a) => a.end !== null) ?? [], now = live?.acts.filter((a) => a.end === null) ?? [], last = done.at(-1);
   useEffect(() => { const e = list.current; if (e) e.scrollTop = e.scrollHeight; }, [last?.n, last?.times, all]);
+  const compact = compactActivity(done);
   const quiet = live ? Date.now() - live.sign : 0, who = state?.run?.name ?? 'The agent';
   const noteOf = (a: Act): string | undefined => (quiet < QUIET_MS || (a.kind !== 'think' && a.kind !== 'say') ? a.note : `${who} has sent nothing for ${clockOf(quiet)}.${quiet < LONG_MS ? '' : ' It may be writing something long, which comes all at once.'}`);
   // The question at the end says it better.
   if (!live || (review && now.every((a) => a.kind === 'wait'))) return null;
   return <section class="agent-now" aria-label="What the agent does now">
-    {done.length > 0 && <ul ref={list} class={all ? 'all' : ''}>{(all ? done : done.slice(-SHOWN)).map((a) => <Done key={a.n} a={a} />)}</ul>}
-    {done.length > SHOWN && <button class="link" onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${done.length}`}</button>}
+    {done.length > 0 && <ul ref={list} class={all ? 'all' : ''}>{(all ? done : compact.slice(-SHOWN)).map((a) => <Done key={a.n} a={a} />)}</ul>}
+    {(done.length > SHOWN || compact.length < done.length) && <button class="link" onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${done.length}`}</button>}
     {now.map((a) => <p key={a.n} class="now"><i class="lamp on beat" /><span>{a.text}{a.times ? `, ${a.times} at once` : ''}{noteOf(a) && <small>{noteOf(a)}</small>}</span><time>{clockOf(Date.now() - a.at)}</time></p>)}
     {live.words && !live.typing && <p class="words">{live.words.replace(/[`*#]/g, '')}</p>}
     {live.typing && <Code t={live.typing} />}
@@ -41,6 +42,7 @@ export function AgentNow({ session: s, review }: { session: Session; review: boo
 function Done({ a }: { a: Act }): JSX.Element {
   // A fault that the agent repairs on its own is a part of its work. Only one that comes again and again asks for a person.
   const ms = a.end! - a.at, code = a.text.includes(' had a fault');
+  if (a.skipped) return <li><span>{a.text}<small>Skipped, because you did not allow it</small></span></li>;
   return <li class={a.stuck ? 'stuck' : ''} title={a.problem}><span>{a.text}{a.times ? `, ${a.times} times` : ''}{a.stuck ? <small>This fails again and again: {a.problem} You can help with a note.</small> : a.problem && !code && <small>Not possible: {a.problem} It looks for another way.</small>}</span>{ms >= 2000 && <time>{spent(ms)}</time>}</li>;
 }
 /** The newest lines of the code, at the pace in which the agent writes them. */

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readAcp, readClaude, readCodex, type Reader } from '../src/launch-read.ts';
 import { forStarted, WINDOW_NAME } from '../src/launch.ts';
 import { commands } from '../src/protocol.ts';
-import { fieldsOf, problemIn, READS_TOOL, Watch, WORDS, type Live } from '../src/work-live.ts';
+import { compactActivity, fieldsOf, problemIn, READS_TOOL, Watch, WORDS, type Live } from '../src/work-live.ts';
 
 /** Real streams of the programs, without names, paths and ids. `at` is the time after the start in ms. */
 const recorded = (name: string): { at?: number; line: Record<string, any> }[] => readFileSync(join(import.meta.dirname, 'streams', `${name}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { line: Record<string, any> });
@@ -127,4 +127,26 @@ describe('how far a tool is', () => {
     expect(watch.view().acts.find((a) => a.end !== null)!.note).toBeUndefined();
     watch.close();
   });
+});
+
+it('says that something was not allowed, and never counts that as a fault', () => {
+  const w = new Watch('agent', () => {});
+  for (let i = 0; i < 6; i++) { w.run(String(i), 'source_write', { path: 'a.ts', text: '' }); w.end(String(i), problemIn('error [agent.declined] Permission not granted. Continue without this action.')); }
+  const acts = w.view().acts.filter((a) => a.end !== null); w.close();
+  expect(acts.every((a) => a.skipped && !a.stuck && !a.text.includes('fault'))).toBe(true);
+  expect(compactActivity(acts)).toHaveLength(6);
+});
+
+it('groups adjacent inspections without hiding failures or decisions', () => {
+  const watch = new Watch('agent', () => {});
+  for (const [i, command] of ['scene_get', 'project_list', 'source_read', 'scene_edit', 'work_show'].entries()) {
+    watch.run(String(i), command, {});
+    watch.end(String(i), i === 2 ? 'missing file' : undefined);
+  }
+  const done = watch.view().acts.filter((a) => a.end !== null);
+  const rows = compactActivity(done);
+  expect(rows[0]?.times).toBe(2);
+  expect(rows[1]?.problem).toBe('missing file');
+  expect(rows.slice(-2)).toEqual(done.slice(-2));
+  expect(done).toHaveLength(5);
 });

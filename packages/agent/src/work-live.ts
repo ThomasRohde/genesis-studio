@@ -8,6 +8,8 @@ export interface Act {
   /** Null while it goes on. */ readonly end: number | null;
   /** How far it is, such as "3 of 6". */ readonly note?: string;
   /** Why it did not work. The agent reads it too and repairs it, so this is no news for a person. */ readonly problem?: string;
+  /** The person did not allow it, so it is no fault. */ readonly skipped?: true;
+  /** It only looked something up. Several in a row share one line. */ readonly routine?: boolean;
   /** It failed again and again, so a person should look. */ readonly stuck?: true;
   /** The same thing several times in a row, or at once. */ readonly times?: number;
 }
@@ -138,6 +140,9 @@ export function problemIn(text: string, failed = false): string | undefined {
 
 /** So many faults of the same thing in a row are no longer a way to an answer. */
 const STUCK = 5;
+/** The words of the host when a person has switched something off or said no. */
+const REFUSED = /^(?:Permission not granted|the person has switched off)/;
+const ROUTINE = /^(scene|source|generators|project|renders|model|settings|sound)\.(list|get|read|describe|versions|kept|history|inspect|state|takes)$/;
 const KEPT = 60, LINES = 60, WORDS_KEPT = 600, REST_MS = 120;
 interface Open { readonly n: number; readonly kind: Act['kind']; readonly at: number; readonly tool?: string; json: string; input: Input; /** The input is complete, so the tool runs. */ runs: boolean; text?: string; note?: string }
 
@@ -214,11 +219,11 @@ export class Watch {
     if (!x) return;
     this.open.delete(id);
     if (x.kind !== 'wait') {
-      const command = commandOf(x.tool!), what = `${command} ${CODE.has(command) ? file(x.input) : ''}`, times = problem === undefined ? 0 : (this.faults.get(what) ?? 0) + 1;
-      if (times) this.faults.set(what, times); else this.faults.delete(what);
+      const command = commandOf(x.tool!), what = `${command} ${CODE.has(command) ? file(x.input) : ''}`, refused = problem !== undefined && REFUSED.test(problem), times = problem === undefined || refused ? 0 : (this.faults.get(what) ?? 0) + 1;
+      if (times) this.faults.set(what, times); else if (!refused) this.faults.delete(what);
       const text = times && CODE.has(command) ? (times === 1 ? `The first try of ${file(x.input)} had a fault, repairing it` : `Try ${times} of ${file(x.input)} had a fault too, repairing it`) : wordsFor(x.tool!, x.input)[problem === undefined ? 1 : 0], before = this.done.at(-1);
       if (before && before.text === text && !before.problem && problem === undefined) this.done[this.done.length - 1] = { ...before, end: Date.now(), times: (before.times ?? 1) + 1 };
-      else this.done.push({ n: x.n, kind: x.kind, at: x.at, text, end: Date.now(), ...(problem === undefined ? {} : { problem, ...(times >= STUCK ? { stuck: true as const } : {}) }) });
+      else this.done.push({ n: x.n, kind: x.kind, at: x.at, text, ...(ROUTINE.test(command) ? { routine: true } : {}), end: Date.now(), ...(problem === undefined ? {} : { problem, ...(refused ? { skipped: true as const } : {}), ...(times >= STUCK ? { stuck: true as const } : {}) }) });
       if (this.done.length > KEPT) this.done.shift();
     }
     this.idle(); this.moved();
@@ -250,4 +255,16 @@ export class Watch {
     for (const a of all) { const i = now.findIndex((b) => b.text === a.text && b.note === a.note); if (i < 0) now.push(a); else now[i] = { ...now[i], times: (now[i].times ?? 1) + 1 }; }
     return { acts: [...this.done, ...now], typing: this.typing(), words: this.words.trim() || null, sign: this.sign };
   }
+}
+
+/** Keep decisions and problems separate, even between two runs of ordinary reads. */
+export function compactActivity(done: readonly Act[]): Act[] {
+  const rows: Act[] = [];
+  for (const a of done) {
+    const last = rows.at(-1);
+    if (!last?.routine || last.problem || !a.routine || a.problem) { rows.push(a); continue; }
+    const count = (last.times ?? 1) + (a.times ?? 1);
+    rows[rows.length - 1] = { ...last, end: a.end, times: count, text: 'Inspected project details' };
+  }
+  return rows;
 }
