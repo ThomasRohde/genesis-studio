@@ -1,10 +1,10 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { SceneDocument } from '@genesis/sdk';
 import { encoder, Film, fitSize, run, type FilmPlan } from './film.ts';
 import { packPng, readFrame } from './png.ts';
-import { filmError } from './production.ts';
+import { filmError, still } from './production.ts';
 import { fold, type Productions } from './productions.ts';
 import { currentAt, type Placed, type Timeline } from './sequence.ts';
 import type { Delivery } from './production-commands.ts';
@@ -81,9 +81,39 @@ export function prepare(root: string, material: Material, options: Delivery, eng
     return { id: c.id, key, ready: frames, frames: c.frames };
   });
   const status = { ...size, fps: view.fps, ready, total, outputFrames: line.total, clips };
-  return { status, view, lookup, groups, options, engine };
+  return { status, view, lookup, groups, options, engine, material };
 }
 export type Prepared = ReturnType<typeof prepare>;
+
+function jobFile(root: string, id: string, create: boolean): string {
+  if (!/^[0-9a-f]{12}$/.test(id)) throw filmError('job', 'Unknown sequence job.');
+  let dir = join(root, '.genesis');
+  for (const part of ['.renders', 'sequences']) {
+    dir = join(dir, part);
+    if (create) mkdirSync(dir, { recursive: true });
+    if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw filmError('job', 'The saved render folder is missing or linked.');
+  }
+  return join(dir, id + '.json');
+}
+const limit = 64 << 20;
+const signature = (p: Prepared): string => fold([p.options, p.material.saved, p.engine, [...p.groups.keys()]]);
+export function saveCut(root: string, id: string, prepared: Prepared): void {
+  const text = JSON.stringify({ saved: prepared.material.saved, signature: signature(prepared) });
+  if (Buffer.byteLength(text) > limit) throw filmError('size', 'Keep the saved cut below 64 MB.');
+  writeFileSync(jobFile(root, id, true), text, { flag: 'wx', flush: true });
+}
+const changed = () => filmError('changed', 'The render source or its code changed. Check the latest cut and render again.');
+export function restoreCut(root: string, id: string, options: Delivery, productions: Productions, engine: string): Prepared {
+  const path = jobFile(root, id, false), stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat?.isFile() || stat.size > limit) throw filmError('missing', 'The saved cut is missing. Render the current version instead.');
+  const { saved, signature: expected } = JSON.parse(readFileSync(path, 'utf8')) as { saved: unknown; signature: string };
+  const prepared = prepare(root, productions.fromSnapshot(still.parse(saved)), options, engine);
+  if (expected !== signature(prepared)) throw changed();
+  return prepared;
+}
+export function validateCut({ groups, material }: Prepared, engine: string): void {
+  for (const { key, plan } of groups.values()) if (key !== fold([engine, material.program(plan.document), plan])) throw changed();
+}
 
 /** Only transition frames need decoding. Mix in linear light and preserve the cache precision. */
 const tables = new Map<number, Float64Array>();

@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.2 · Film direction** on `codex/sequence-120`, based on [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff` and [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`. Both earlier gates checked and reviewed. Sequence editing, assembly, transfer and frame reuse verified. Next, review the change and build the sound tracks. The 1.1 Film workspace opens the scene animation strip. There is no cross-scene playhead or edit operation in that version.
+**1.2 · Film direction** on `codex/sequence-120`, based on [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff` and [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`. Both earlier gates checked and reviewed. Sequence editing, assembly, transfer and frame reuse verified. The review of [#6](https://github.com/ThomasRohde/genesis-studio/pull/6) is complete. Next, build the sound tracks. The 1.1 Film workspace opens the scene animation strip. There is no cross-scene playhead or edit operation in that version.
 
 ## Flagship sketch
 
@@ -62,6 +62,16 @@ Repeated the transfer in a fresh development profile. Adopted a changed brief, s
 - Live Codex in the Agent view kept a take, lengthened the last hold by twelve frames and marked frame 89. It identified a red jewel and four metal discs on opposite sides of the cut. Confirmed both by looking at exported frames 88 and 89. The output had 137 frames. The agent reported correctly that there was no audio stream. Chose Undo all. The cut matched the original.
 - Clean unpacked Windows 1.2 trial opened in 12.4 s during a test run. Accepted the new package into another profile. Stopped the render at 29 of 124 and checked the empty gallery. Chose Continue, verified one completed film with no remaining stopped job, then played the cut again in the film monitor (125 frames). An obsolete stop notice remained over the new playback and led to a window correction. Desktop types passed. No signing or distribution.
 - First full check passed 1,456 tests in 134 files with one opt-in live test skipped. Tests cover command permissions, Pause, Undo, a later human change, timing, holds, overlaps, camera reuse, 8 and 16 bit light mixing, aborted encoders, package transfer and opening old takes.
+
+### 1.2 review and verification
+
+Claude reviewed the initial diff at 5324497 once. Addressed all four findings.
+
+- Render the captured version through later edits and Continue. Check engine, source, options and camera keys when resuming. In the development window changed a 125-frame cut to 134 frames while rendering. The first export had 125 frames. Used Space, native ArrowRight, Undo and Redo with focus on the ruler. Stopped the next job at 27 of 124 source frames, changed the working cut to 146 frames and chose Continue in Renders. The second export had 134 frames. Verified both counts independently with FFprobe.
+- A cut with several missing angles or shortened scenes can be repaired one clip at a time. Test that a new fault or a worse one is refused. When an added range shares no frames with an old one, still choose references from the same cache for pixel comparison. Both checks use local fixtures. Did not switch a hardware driver.
+- Making the new wheel train exposed a separate race when drawing by name immediately after a save. The host now supplies the saved document to its render page. Verified three successive saves, renders and reopens without waiting for a refresh.
+- The first path-traced wheel study used three clips and 129 source frames at 896 × 448. Exported 121 frames in 197 s including polling. Inspected twelve positions. Tighten the transition after the red bearing. Film files remain local.
+- Final `pnpm check` passed 1,459 tests in 134 files with one opt-in live test skipped. The native and live agent checks above preceded these changes. Multi-session recovery after a hard crash remains a delivery check.
 
 ## Remaining checks
 

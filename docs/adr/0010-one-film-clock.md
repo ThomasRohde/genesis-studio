@@ -17,3 +17,4 @@ A cut is a streamed reel. A PNG goes straight to the existing encoder except whe
 ## Consequences
 
 The film playhead can move independently of the source editor. Edit camera switches back to the real scene and its keyframes. Changes to time do not modify a source. The chosen angle follows the saved scene. If an angle disappears, the window asks for another one. Named takes preserve the saved pictures, scores and cuts. A preview is an actual file in Renders. Cache files are local and disposable.
+A job stores the exact working cut and its sources in the render history. Continue requires the original settings, engine and code. Neither it nor a running job needs the film to stay at that revision. Saving a later edit cannot change the render in progress. A missing or changed dependency stops the job with the frames preserved. A source comparison can use a finished frame from a different range of the same camera.

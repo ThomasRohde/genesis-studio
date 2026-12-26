@@ -137,6 +137,13 @@ export class Film {
   }
   finished(first: number, last: number): number[] { const out: number[] = []; for (let f = first; f < last; f++) if (this.has(f)) out.push(f); return out; }
 
+  /** A later trim may share no frames at all with the last one in this store. */
+  references(first: number, last: number): number[] {
+    const local = this.finished(first, last);
+    return local.length ? local : readdirSync(this.dir).filter((s) => /^f\d{6}\.png$/.test(s)).sort()
+      .map((s) => Number(s.slice(1, -4))).filter((n) => this.has(n));
+  }
+
   /** Refuses before the first frame, because a film that fills the disk stops everything else on the computer too. */
   room(frames: number): { readonly needed: string; readonly free: string } {
     const s = statfsSync(this.dir), free = s.bavail * s.bsize, needed = frames * this.plan.width * this.plan.height * bytesPerPixel(layoutOf(this.plan));

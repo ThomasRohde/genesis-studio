@@ -71,7 +71,9 @@ function Start({ s }: { s: Session }): JSX.Element {
 }
 
 function keys(c: Cutting, e: KeyboardEvent): void {
-  if ((e.target as HTMLElement).closest('input,select,textarea,dialog')) return;
+  const el = e.target as HTMLElement;
+  if (el.closest('input:not([type=range]),select,textarea,dialog')) return;
+  if (el.matches('input[type=range]') && e.key !== ' ' && !e.ctrlKey && !e.metaKey) return;
   const step = e.shiftKey ? 10 : 1;
   if ((e.metaKey || e.ctrlKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
     const op = e.shiftKey || e.key.toLowerCase() === 'y' ? 'redo' : 'undo';
@@ -243,6 +245,7 @@ function Trim({ c, clip: x, index }: { c: Cutting; clip: Placed; index: number }
   return <fieldset class="cut-tools cut-edit" disabled={c.blocked}>
     <strong>Clip {index + 1}</strong>
     <select aria-label="Shot camera" value={x.shot} onChange={(e) => edit({ shot: e.currentTarget.value })}>
+      {!scene?.shots.some((s) => s.id === x.shot) && <option disabled value={x.shot}>Missing · {x.shot}</option>}
       {scene?.shots.map((s) => <option value={s.id} key={s.id}>{s.label ?? s.id}</option>)}
     </select>
     <button onClick={() => c.camera(x)}>Edit camera</button>

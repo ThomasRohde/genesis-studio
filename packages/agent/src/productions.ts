@@ -228,12 +228,22 @@ export class Productions {
     return this.changed(b, current, 'Add a scene', [source]);
   }
   material(id: string, base: string) {
-    const b = this.checked(id, base), view = this.view(b);
-    if (view.problems.length) throw fail('incomplete', view.problems.join(' '));
+    return this.fromSnapshot(this.snapshot(this.checked(id, base)));
+  }
+  /** A render and its continuation keep the scenes they started with, even while the person edits the film. */
+  fromSnapshot(saved: Snapshot) {
+    const scenes = saved.sources.map(({ id, document }) => ({ id, title: document.title, duration: document.duration, shots: document.shots }));
+    const view = { ...saved.cut, scenes, timing: timeline(saved.cut.sequence) };
+    const [problem] = cutProblems(view.sequence, scenes, view.fps);
+    if (problem) throw fail('incomplete', problem);
     if (!view.timing.total) throw fail('empty', 'Add a shot to the sequence first.');
-    const sources = new Map(b.current.scenes.map((link) => [link.id, this.source(id, link).document]));
-    const program = (d: SceneDocument): string => fold([...this.share.partsOf(d).code]);
-    return { view, sources, program };
+    const sources = new Map(saved.sources.map((v) => [v.id, v.document]));
+    const program = (d: SceneDocument): string => {
+      const { code, models } = this.share.partsOf(d);
+      for (const m of usedModels(d)) if (!models.has(m)) throw fail('model', `Bring ${m} back to the Library.`);
+      return fold([...code]);
+    };
+    return { saved, view, sources, program };
   }
   sequence(id: string, base: string, edits: CutEdit[]): ProductionView {
     const b = this.checked(id, base), { scenes } = this.view(b);

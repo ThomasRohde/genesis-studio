@@ -100,10 +100,10 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
   };
   const table: Record<string, (i: never) => unknown> = {
     'scene.list': () => listScenes(),
-    'scene.open': ({ scene }: CommandInput<'scene.open'>) => {
+    'scene.open': ({ scene, document }: CommandInput<'scene.open'> & { document?: SceneDocument }) => {
       const left = leave();
       if (view) return view.open(scene).then((ok) => { if (!ok) throw new GenesisError([...view.problems]); return { opened: scene, ...left }; });
-      engine.open(findScene(scene)); clean = engine.document;
+      engine.open(document ?? findScene(scene)); clean = engine.document;
       return { opened: scene, ...left };
     },
     'scene.create': ({ document }: CommandInput<'scene.create'>) => {
@@ -121,13 +121,13 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
     'scene.undo': () => { const h = engine.timeline; if (h.cursor > 0) mine(h.entries[h.cursor], 'last'); return { undone: engine.undo() }; },
     'scene.redo': () => { const h = engine.timeline; mine(h.entries[h.cursor + 1], 'next'); return { redone: engine.redo() }; },
     'scene.history': () => { const h = engine.timeline; return { cursor: h.cursor, steps: h.entries.map((e, i) => ({ step: i, label: e.label, author: e.author, at: new Date(e.at).toISOString() })) }; },
-    'scene.validate': async ({ scene }: CommandInput<'scene.validate'>) => { const doc = pick(scene); return engine.exclusive(async () => {
+    'scene.validate': async ({ scene, document }: CommandInput<'scene.validate'> & { document?: SceneDocument }) => { const doc = pick(scene, undefined, document); return engine.exclusive(async () => {
       const cooked = await engine.cook(0, doc);
       await engine.check(cooked); // compiles every shader of the scene
       const diagnostics = [...cooked.diagnostics, ...checkLoop(cooked), ...engine.maps.notes(cooked.scene), ...engine.gpu.errors];
       return { ok: !diagnostics.some((d) => d.severity === 'error'), diagnostics };
     }); },
-    'scene.inspect': async ({ scene }: CommandInput<'scene.inspect'>) => { const doc = pick(scene); return engine.exclusive(async () => {
+    'scene.inspect': async ({ scene, document }: CommandInput<'scene.inspect'> & { document?: SceneDocument }) => { const doc = pick(scene, undefined, document); return engine.exclusive(async () => {
       const cooked = await engine.cook(0, doc);
       await engine.check(cooked);
       return {
@@ -135,7 +135,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
         instances: cooked.scene.instances.map((s) => ({ name: s.name, count: s.count, trianglesEach: s.shape.kind === 'mesh' ? s.shape.indices.length / 3 : s.shape.kind === 'sphere' ? 'exact sphere' : s.shape.kind, material: s.material.name, moves: s.dynamic })),
       };
     }); },
-    'camera.inspect': async ({ scene, shot, edits }: CommandInput<'camera.inspect'>) => { const doc = pick(scene, edits); return engine.exclusive(async () => {
+    'camera.inspect': async ({ scene, shot, edits, document }: CommandInput<'camera.inspect'> & { document?: SceneDocument }) => { const doc = pick(scene, edits, document); return engine.exclusive(async () => {
       const cooked = await engine.cook(0, doc), d = cooked.document, shots = d.shots.filter((s) => !shot || s.id === shot);
       if (!shots.length) throw new GenesisError({ severity: 'error', code: 'shot.unknown', message: `there is no shot "${shot}"`, hint: `shots: ${d.shots.map((s) => s.id).join(', ')}` });
       const sight = look(objectsOf(d, cooked.outputOf, (g) => engine.registry.resolve(g)), d.shots.map((s) => ({ id: s.id, start: s.start, end: s.end, pose: (t) => cooked.pose(s, t) })), d.fps, d.aspect ? d.aspect[0] / d.aspect[1] : 16 / 9, shots.map((s) => s.id));
@@ -150,7 +150,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
     /** The host writes the file between these two. Edits made meanwhile are not in it and stay unsaved. */
     'page.saving': () => (saving = engine.document),
     'page.saved': ({ name, hash }: { name: string; hash: string }) => { if (saving) { if (view) view.saved(saving, name, hash); else clean = saving; } return {}; },
-    'page.document': ({ scene, edits }: { scene?: string; edits?: unknown[] }) => pick(scene, edits),
+    'page.document': ({ scene, edits, document }: { scene?: string; edits?: unknown[]; document?: SceneDocument }) => pick(scene, edits, document),
     /** These three serve the desk of the agent's work in a studio window. */
     'page.standing': (): Start => ({ document: engine.document, project: view?.project ?? null, clean: view?.unsaved ? view.clean : null, unsaved: view?.unsaved ?? false }),
     'page.edit': ({ edits, label, author }: { edits: SceneEdit[]; label: string; author: string }) => { engine.edit(plainEdits(edits), author, label); return {}; },

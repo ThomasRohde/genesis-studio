@@ -52,3 +52,16 @@ it('refuses invalid sources, triple overlaps, bad splits and stale targets as on
   }
   expect(cut.moments).toEqual([]);
 });
+it('repairs two stale cameras and trims one at a time without making a different problem', () => {
+  const cut = three(), [x,, z] = cut.clips;
+  const missing = sources.map((s) => ({ ...s, shots: s.shots.slice(1) }));
+  const fix = (clip: string): CutEdit => ({ op: 'update', clip, shot: 'high' });
+  const first = editSequence(cut, [fix(x.id)], missing, 24, next);
+  expect(first.clips.map((v) => v.shot)).toEqual(['high', 'high', 'rail']);
+  expect(() => editSequence(first, [{ op: 'update', clip: z.id, shot: 'lost' }], missing, 24, next)).toThrow();
+  expect(editSequence(first, [fix(z.id)], missing, 24, next).clips[2].shot).toBe('high');
+  const short = sources.map((s) => ({ ...s, duration: 1 }));
+  const second = editSequence(cut, [{ op: 'update', clip: x.id, frames: 22 }], short, 24, next);
+  expect(() => editSequence(second, [{ op: 'update', clip: z.id, frames: 44 }], short, 24, next)).toThrow();
+  expect(editSequence(second, [{ op: 'remove', clip: z.id }], short, 24, next).clips).toHaveLength(2);
+});

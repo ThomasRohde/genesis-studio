@@ -70,17 +70,22 @@ export function timecode(n: number, fps: number): string {
 }
 
 function problem(message: string): never { throw new GenesisError({ code: 'sequence.edit', message, severity: 'error' }); }
-export function cutProblems(cut: Sequence, sources: readonly CutSource[], fps: number): string[] {
-  const { clips, total } = timeline(cut), issues: string[] = [];
-  if (total > 999_999) issues.push('Keep the cut under one million frames.');
+interface Fault { key: string; excess: number; message: string }
+function faults(cut: Sequence, sources: readonly CutSource[], fps: number): Fault[] {
+  const { clips, total } = timeline(cut), issues: Fault[] = [];
+  const check = (key: string, excess: number, message: string) => { if (excess > 0) issues.push({ key, excess, message }); };
+  check('length', total - 999_999, 'Keep the cut under one million frames.');
   clips.forEach((c, i) => {
     const s = sources.find((v) => v.id === c.scene), where = `Clip ${i + 1}`;
-    if (!s || !s.shots.some((v) => v.id === c.shot)) issues.push(`${where} needs the shot “${c.shot}”. Choose a camera in the sequence.`);
-    if (s && c.from + c.frames > Math.round(s.duration * fps)) issues.push(`${where} runs past the end of ${s.title}. Trim it or hold its final frame.`);
-    if (c.frames + c.hold <= c.over + (clips[i + 1]?.over ?? cut.fade)) issues.push(`${where} needs at least one full frame between transitions. Shorten a fade or dissolve.`);
+    if (!s?.shots.some((v) => v.id === c.shot)) check(c.id + '/shot/' + c.shot, 1, `${where} needs the shot “${c.shot}”. Choose a camera in the sequence.`);
+    if (s) check(c.id + '/end', c.from + c.frames - Math.round(s.duration * fps), `${where} runs past the end of ${s.title}. Trim it or hold its final frame.`);
+    check(c.id + '/over', 1 + c.over + (clips[i + 1]?.over ?? cut.fade) - c.frames - c.hold, `${where} needs at least one full frame between transitions. Shorten a fade or dissolve.`);
   });
-  if (!clips.length && cut.fade) issues.push('Add a clip before fading out.');
+  if (!clips.length) check('empty', cut.fade, 'Add a clip before fading out.');
   return issues;
+}
+export function cutProblems(cut: Sequence, sources: readonly CutSource[], fps: number): string[] {
+  return faults(cut, sources, fps).map((v) => v.message);
 }
 export function editSequence(original: Sequence, changes: readonly CutEdit[], sources: readonly CutSource[], fps: number, next: () => string): Sequence {
   const cut = structuredClone(original), { clips } = cut;
@@ -118,7 +123,8 @@ export function editSequence(original: Sequence, changes: readonly CutEdit[], so
       }
     }
   }
-  const parsed = sequence.parse(cut), [issue] = cutProblems(parsed, sources, fps);
-  if (issue) problem(issue);
+  // The scene may have got shorter or lost a camera. Repair one clip at a time.
+  const parsed = sequence.parse(cut), before = new Map(faults(original, sources, fps).map((v) => [v.key, v.excess]));
+  for (const f of faults(parsed, sources, fps)) if (f.excess > (before.get(f.key) ?? 0)) problem(f.message);
   return parsed;
 }

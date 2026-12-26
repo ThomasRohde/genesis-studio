@@ -54,3 +54,12 @@ it('stops its encoder and propagates an input failure', async () => {
   ctrl.abort(new Error('Stopped'));
   await expect(job).rejects.toThrow('Stopped');
 });
+it('checks earlier pixels when a new range does not overlap the previous one', async () => {
+  const film = Film.open(join(root, 'ranges'), plan(watch));
+  try {
+    for (const f of [22, 3]) await film.put(f, Buffer.alloc(16 * 16 * 4, f));
+    await film.settled();
+    expect(film.references(100, 120)).toEqual([3, 22]);
+    expect(film.references(20, 40)).toEqual([22]);
+  } finally { film.close(); }
+});

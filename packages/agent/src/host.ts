@@ -1,4 +1,4 @@
-import { assemble, prepare, usedFrames, type Prepared } from './sequence-render.ts';
+import { assemble, prepare, restoreCut, saveCut, validateCut, usedFrames, type Prepared } from './sequence-render.ts';
 import { deliver, type Delivery } from './production-commands.ts';
 import { Productions } from './productions.ts';
 import type { ProductionView } from './production.ts';
@@ -176,6 +176,11 @@ const CHANGES = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'page.saving'
 async function ask(method: string, params: unknown, who: Caller): Promise<unknown> {
   const wantsOpenScene = method === 'scene.open' || method === 'scene.create' || (/^(scene|camera)\.|^page\.(document|saving|saved)$/.test(method) && method !== 'scene.list' && !(params as { scene?: string }).scene);
   const window = wantsOpenScene ? await windows.place(who, CHANGES.has(method) || method === 'scene.open' || method === 'scene.create') : null;
+  // The host may have saved a scene more recently than the page's list of built-in scenes.
+  const input = params as { scene?: string; document?: unknown };
+  if (!window && !FROZEN && input.scene && !input.document && /^[a-z0-9-]+$/.test(input.scene)
+    && ['scene.open', 'scene.validate', 'scene.inspect', 'camera.inspect', 'page.document', 'page.render', 'page.measure'].includes(method)
+    && projects.has(input.scene)) params = { ...input, document: projects.read(input.scene).document };
   return send(window ?? (await renderPage()), method, params, who);
 }
 /** Asks one certain window, whoever has it in front. */
@@ -802,7 +807,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (j.state === 'running') throw fail('film.busy', 'this film is running');
     if (j.copy) throw fail('job.copy', `this film belongs to the copy of the project in ${j.copy}, whose code may differ`, 'continue it from there');
     if (j.sequence) {
-      const job = startSequence(planSequence(deliver.parse(j.sequence)), who);
+      const job = startSequence(restoreCut(ROOT, j.id, deliver.parse(j.sequence), productions, FROZEN ? frozenSource : sourceHash(ROOT, true)), who);
       renders.dismiss(j);
       return job;
     }
@@ -926,7 +931,7 @@ function planSequence(i: Delivery): Prepared {
 function startSequence(prepared: Prepared, who: Caller): object {
   const { status, view, groups, options } = prepared, { width, height, total, outputFrames } = status;
   const { mode, samples, codec } = options, id = randomBytes(6).toString('hex');
-  const out = inside(`out/films/${view.id}-${stamp()}-${id}.${EXTENSION[codec]}`);
+  const out = inside(`out/films/${options.id}-${stamp()}-${id}.${EXTENSION[codec]}`);
   const films = new Map<string, Film>(), controller = new AbortController();
   try {
     let have = 0;
@@ -938,7 +943,8 @@ function startSequence(prepared: Prepared, who: Caller): object {
     const room = films.values().next().value!.room(total - have);
     const notes = [`${outputFrames} output frames from ${view.timing.clips.length} clips. ${have} of ${total} source frames ready.`,
       `Frames need up to ${room.needed}. ${room.free} free.`];
-    const entry = renders.begin({ id, kind: 'film', by: by(who), scene: view.id, title: view.title, sequence: options,
+    saveCut(ROOT, id, prepared);
+    const entry = renders.begin({ id, kind: 'film', by: by(who), scene: options.id, title: view.title, sequence: options,
       width, height, samples, mode, first: 0, fps: view.fps, codec, done: have, total, out: shown(out), notes });
     const job: Job = { id, state: 'running', done: have, total, out: shown(out), startedAt: Date.now(), msPerFrame: 0, stop: false,
       frames: 'out/.sequence', reused: have, lostPages: 0, notes, entry, controller, ...(!who.person ? { owner: who.agent } : {}) };
@@ -948,8 +954,7 @@ function startSequence(prepared: Prepared, who: Caller): object {
       const { signal } = controller;
       const validate = (): void => {
         signal.throwIfAborted();
-        if (!FROZEN && planSequence(options).status.clips.some((c, i) => c.key !== status.clips[i]?.key))
-          throw fail('sequence.changed', 'The code of a shot changed. Check the latest cut and render again.');
+        if (!FROZEN) validateCut(prepared, sourceHash(ROOT, true));
       };
       for (const g of groups.values()) {
         const film = films.get(g.key)!;
@@ -987,7 +992,7 @@ async function drawFrames(job: Job, film: Film, first: number, last: number, val
   const prove = async (next: number): Promise<void> => {
     const stateful = await simulated(doc); // also starts the page, whose versions are needed next
     validate?.();
-    const all = film.finished(first, last), now = machine();
+    const all = film.references(first, last), now = machine();
     // The neighbour shows a simulation that went another way. With other code or another driver, more of the film is asked.
     const near = all.filter((f) => f < next).at(-1) ?? all[0];
     const again = near === undefined ? [] : before && JSON.stringify(before) === JSON.stringify(now) ? [near] : [...new Set([all[0], all[all.length >> 1], near])].sort((x, y) => x - y);
