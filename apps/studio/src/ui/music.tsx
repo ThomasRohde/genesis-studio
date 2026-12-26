@@ -1,27 +1,27 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { musicSeconds, type Lane, type Music } from '@genesis/agent/mix';
+import { musicSeconds, type Track, type Music } from '@genesis/agent/mix';
 import { timecode } from '@genesis/agent/sequence';
 import type { Cutting } from './cut.ts';
 import { NumberField } from './parts.tsx';
 import { useAudition } from './music-audition.ts';
-import { bottom, beatFrame, clamp, frameBeat, initial, instruments, noteAt, pageOf, pageSize, pitchName, rows, type Draft, type Note } from './notes.ts';
+import { bottom, beatFrame, clamp, frameBeat, initial, instruments, nextBeat, noteAt, pageOf, pageSize, pitchName, rows, scoreConflict, scoreEdit, type Draft, type Note } from './notes.ts';
 import './music.css';
 
 const left = 43, step = 49, top = 33, height = 13, width = pageSize * step, depth = rows * height;
 const across = (n: number) => Array.from({ length: n }, (_, i) => i);
 
-export function MusicEditor({ c, track, close }: { c: Cutting; track?: Lane; close: () => void }): JSX.Element {
+export function MusicEditor({ c, track, close }: { c: Cutting; track?: Track; close: () => void }): JSX.Element {
   const box = useRef<HTMLDialogElement>(null);
   const { film } = c, { fps, timing } = film, from = track?.from ?? 0;
-  const [base] = useState(film.base), [first] = useState<Draft>(() => ({
+  const [first] = useState<Draft>(() => ({
     title: track?.title ?? 'First phrase', at: track?.at ?? c.frame,
     frames: track?.frames ?? Math.min(musicSeconds * fps, timing.total - c.frame),
     music: track && 'music' in track.source ? track.source.music : initial(),
   }));
-  const [draft, update] = useState(first), [past, back] = useState<Draft[]>([]), [future, ahead] = useState<Draft[]>([]);
+  const [draft, update] = useState(c.d.drafts.get(c.id)?.draft ?? first), [past, back] = useState<Draft[]>([]), [future, ahead] = useState<Draft[]>([]);
   const { music: m, at, frames, title } = draft, { notes, tempo } = m;
-  const [index, select] = useState(0), [page, turn] = useState(0), [low, lower] = useState(bottom(first.music.notes[0].pitch));
+  const [index, select] = useState(0), [page, turn] = useState(pageOf(notes[0].beat)), [low, lower] = useState(bottom(notes[0].pitch));
   const [snap, grid] = useState(.5), [confirm, ask] = useState(false), [saving, wait] = useState(false);
   const [drag, moving] = useState<{ index: number; pointer: number; note: Note; dx: number; dy: number; moved: boolean }>();
   const sound = useAudition(m, page);
@@ -30,13 +30,17 @@ export function MusicEditor({ c, track, close }: { c: Cutting; track?: Lane; clo
   const end = Math.min(timing.total, at + frames), last = beat(end), start = beat(at);
   const limit = Math.max(last, ...notes.map((n) => n.beat + .01));
   const outside = notes.filter((n) => n.beat >= last || n.beat + n.beats <= start).length;
-  const stale = film.base !== base;
-  const problem = stale ? 'The film has changed. Close this draft and review the new cut.' :
+  const conflict = scoreConflict(track, film.mix.tracks);
+  const next = nextBeat(note, page);
+  const problem = c.d.pending ? 'The open scene has unsaved changes. Save it before adding music.' :
+    !timing.total ? 'This sequence is now empty. Restore a shot to save your notes.' :
     at >= timing.total ? 'Move the start frame inside the film.' :
     from + frames > musicSeconds * fps ? 'Shorten the cue to five minutes including the source offset.' :
     !title.trim() ? 'Give the track a name.' : '';
   useEffect(() => { c.pause(); c.ears.pause(); c.s.set({ playing: false }); box.current?.showModal(); }, []);
-  const cancel = () => { if (!saving) { sound.stop(); if (dirty) ask(true); else close(); } };
+  const leave = () => { c.d.drafts.delete(c.id); close(); };
+  const park = () => { sound.stop(); c.d.drafts.set(c.id, { draft, track }); close(); };
+  const cancel = () => { if (!saving) { sound.stop(); if (dirty) ask(true); else leave(); } };
   const change = (patch: Partial<Draft>) => {
     back([...past.slice(-47), draft]); ahead([]); update({ ...draft, ...patch }); ask(false);
   };
@@ -60,18 +64,17 @@ export function MusicEditor({ c, track, close }: { c: Cutting; track?: Lane; clo
     edit({ notes: next }); locate(i, n);
   };
   const revise = (values: Partial<Note>) => put({ ...note, ...values }, selected);
-  const add = () => put({ ...note, beat: clamp(note.beat + note.beats, page, Math.min(100000, page + pageSize - snap)) });
+  const add = () => { if (next !== undefined) put({ ...note, beat: next }); };
   const remove = () => {
     if (notes.length === 1) return;
     const next = notes.filter((_, i) => i !== selected), i = Math.min(selected, next.length - 1);
     edit({ notes: next }); locate(i, next[i]);
   };
   const save = async () => {
-    if (problem || saving) return;
+    if (problem || saving || c.blocked || drag || film.base !== c.film.base) return;
     sound.stop(); wait(true);
-    const values = { title: title.trim(), at, frames, music: m };
     try {
-      if (await c.ears.change(track ? { op: 'set', track: track.id, ...values } : { op: 'add', role: 'music', ...values })) close();
+      if (await c.ears.change(scoreEdit(draft, conflict, track))) leave();
     } finally { wait(false); }
   };
   const x = (n: number) => left + (n - page) * step, y = (n: number) => top + (rows - 1 - (Math.round(n) - low)) * height;
@@ -106,6 +109,7 @@ export function MusicEditor({ c, track, close }: { c: Cutting; track?: Lane; clo
     moving(undefined);
   };
   const key = (e: KeyboardEvent) => {
+    if (drag) { e.preventDefault(); return; }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') revise({ pitch: clamp(note.pitch + (e.key === 'ArrowUp' ? 1 : -1), 0, 127) });
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') revise({ beat: clamp(note.beat + (e.key === 'ArrowRight' ? snap : -snap), 0, 100000) });
     else if (e.key === 'Delete') remove();
@@ -126,12 +130,20 @@ export function MusicEditor({ c, track, close }: { c: Cutting; track?: Lane; clo
   const positionAt = frame(note.beat);
   const noteTime = positionAt < 0 ? 'Before film' : positionAt >= timing.total ? 'After film' : timecode(positionAt, fps);
   const edge = (n: number) => clamp(x(n), left, width + left);
-  return <dialog class="music-editor" ref={box} aria-labelledby="instrument-heading" onKeyDown={(e) => e.stopPropagation()}
+  return <dialog class="music-editor" ref={box} aria-labelledby="instrument-heading" onKeyDown={(e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); moving(undefined); cancel(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') e.preventDefault();
+    }} onClose={() => {
+      const dialog = box.current;
+      if (dialog?.isConnected && !dialog.open) { dialog.showModal(); cancel(); }
+    }}
     onCancel={(e) => { e.preventDefault(); cancel(); }}>
     <header>
       <h2 id="instrument-heading">{track ? 'Edit music' : 'Write music'}</h2>
       <button disabled={!past.length || saving} onClick={() => stepBack(true)}>Undo note edit</button>
       <button disabled={!future.length || saving} onClick={() => stepBack(false)}>Redo</button>
+      {dirty && <button disabled={saving} title="Keep these notes in this window until you close it" onClick={park}>Set aside</button>}
       <button disabled={saving} onClick={cancel}>Cancel</button>
     </header>
     <fieldset disabled={saving}>
@@ -163,7 +175,7 @@ export function MusicEditor({ c, track, close }: { c: Cutting; track?: Lane; clo
       <div class="roll-grid" role="group" tabIndex={0}
         aria-label="Note grid. Use arrow keys to move the chosen note, Insert to add and Delete to remove."
         onKeyDown={key}>
-      <svg class="roll" viewBox={`0 0 ${left + width} ${depth + top}`} onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={() => moving(undefined)}>
+      <svg class="roll" viewBox={`0 0 ${left + width} ${depth + top}`} onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={() => moving(undefined)} onLostPointerCapture={() => moving(undefined)}>
         {across(rows).map((i) => {
           const n = low + i;
           return <g key={i}><rect class={pitchName(n).includes('♯') ? 'black-key' : 'white-key'} x={0} y={y(n)} width={width + left} height={height - .7}/>
@@ -199,7 +211,7 @@ export function MusicEditor({ c, track, close }: { c: Cutting; track?: Lane; clo
         {value('Pitch', note.pitch, 0, 127, (pitch) => revise({ pitch }))}
         {value('Strength', note.level ?? 1, 0, 1, (level) => revise({ level }))}
         {value('Pan', note.pan ?? 0, -1, 1, (pan) => revise({ pan }))}
-        <button onClick={add} disabled={notes.length === 8192}>Add note</button>
+        <button onClick={add} disabled={notes.length === 8192 || next === undefined}>Add note</button>
         <button disabled={notes.length < 2} onClick={remove}>Remove</button>
       </div>
       <details><summary>Instrument and room</summary>
@@ -214,9 +226,10 @@ export function MusicEditor({ c, track, close }: { c: Cutting; track?: Lane; clo
       <div class="score-bar">
         <small>{notes.length} {notes.length === 1 ? 'note' : 'notes'}{outside > 0 ? ` · ${outside} outside the cue` : ''}. Play bars previews the notes starting here, before track gain.</small>
         <span class="space" />
-        {confirm ? <><button onClick={() => ask(false)}>Continue editing</button><button onClick={close}>Discard changes</button></> :
-          <button class="main" disabled={!!problem || c.blocked} onClick={() => void save()}>{track ? 'Save changes' : 'Add to film'}</button>}
+        {confirm ? <><button onClick={() => ask(false)}>Continue editing</button><button onClick={leave}>Discard changes</button></> :
+          <button class="main" disabled={!!problem || c.blocked || !!drag} onClick={() => void save()}>{conflict ? 'Save as muted track' : track ? 'Save changes' : 'Add to film'}</button>}
       </div>
+      {conflict && <div role="status">This track was changed or removed elsewhere. Save your draft as a separate muted track to keep both versions.</div>}
       {(problem || sound.error || c.d.error) && <div role="alert">{problem || sound.error || c.d.error}</div>}
     </fieldset>
   </dialog>;

@@ -181,6 +181,10 @@ The complete first assembly used 1,440 source pictures for 1,476 frames. Listene
 - Live Codex in the Windows app used the media review tools before and after a four-note answer. Verified six original notes plus A, F, E and D. Identical decoded video hashes, different audio. Listened to both, heard the answer at 6.7 s, reopened and used Undo all to get the six notes back. No external recording or paid generation.
 - The 896 × 448 lighting study completed all 1,440 pictures at 24 samples. Verified the movie and checked the reveal, the eclipse and the fade. This is a working print. A sustained score and a final screening remain.
 
+The independent review found a hidden dialog on a second Escape and a draft that could be lost after a change from another window. Reproduced both. The draft stays outside the selected channel and can be saved through fader changes. When the source changes or disappears, it can become a separate muted track. Verified those cases, next-page insertion, Delete during drag, native close and Escape. A change to a single pitch can be compared, adopted and undone.
+
+The first flagship score places 159 notes across four tracks. Kept the mechanical score and the first setting as alternate takes. Heard the whole mix, softened the strikes as the clock recedes and lifted the sustained instruments. Heard that whole pass at −22.1 LUFS, −7.4 dBFS peak. The light study used a different mix.
+
 ## Remaining checks
 
 Through 2.0 use the gates in the roadmap. Keep measurements separate from creative judgments. Exercise real providers only through the in-app integration, use fake generation for tests, verify the release build on a clean profile and an upgrade, and watch and listen to the finished production before recommending release.

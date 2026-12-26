@@ -355,6 +355,22 @@ it('keeps linked changes on split and rolls the entire batch back on an unknown 
   expect(films.sequence(a.id, marked.base, [{ op: 'fade', frames: 5 }]).picture).not.toBe(c.picture);
 });
 const trial: Trial = async (doc, edits) => edits.reduce(applyEdit, doc);
+it('can compare and adopt a take that differs by a single note, then undo it', async () => {
+  const { films } = setup('home');
+  let f = films.create('Transit', [room]);
+  f = films.sequence(f.id, f.base, [{ op: 'insert', scene: f.scenes[0].id, shot: room.shots[0].id, frames: 40 }]);
+  const tune = (pitch: number) => ({ instrument: 'glass', notes: [{ beat: 0, beats: 1, pitch }] });
+  f = films.mix(f.id, f.base, [mixEdit.parse({ op: 'add', role: 'music', title: 'Rising', at: 0, frames: 40, music: tune(60) })]);
+  const a = f.mix, edit = mixEdit.parse({ op: 'set', track: a.tracks[0].id, music: tune(61) });
+  f = await films.propose(f.id, f.base, { title: 'Higher', note: 'One semitone', audio: [edit] }, 'agent', trial);
+  expect(f.mix).toEqual(a);
+  const take = f.takes[0].id;
+  expect(films.compare(f.id, f.base, [take])[0].changes.map((c) => c.key)).toEqual(['mix']);
+  f = await films.adopt(f.id, f.base, [{ take, key: 'mix' }], 'Use the higher note', trial);
+  expect(f.mix.tracks[0].source).toMatchObject({ music: tune(61) });
+  expect(films.edit(f.id, f.base, { op: 'undo' }).mix).toEqual(a);
+});
+
 it('makes three takes without changing the original, combines settings and reopens either side of Undo', async () => {
   const { films, projects, score } = setup('home');
   let f = films.create('Transit', [watch]), scene = f.scenes[0].id;
