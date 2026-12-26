@@ -1,5 +1,16 @@
 # Reviewing a soundtrack in Genesis Studio
 
+## Work on an editable film
+
+1. Open a film and choose **Soundtrack** in Sequence. A scene with a score has a track that moves with the shot. Use **Start score** in the Sound layout on a saved, silent scene to write a first theme. Change the tempo or tone by selecting the part. The notes live in the scene's own code.
+2. Select a shot's sound. A lead starts it before the cut and a tail carries it across the next cut when the original has material to spare. Drag an independent track to change its start. **+ Track** can place a scene score as music across many shots, even if the scene itself is never on screen.
+3. **Mix and listen** prepares the waveforms. Check the level and listen to the transition. Place the playhead where another voice needs space, add a level point there and another where the music should return. Use Solo to check the source. Mute applies to the export.
+4. Compare the last two auditions at the same time. Keep a named take to come back to this cut after a restart. **Save WAV** writes the complete mix. **Export film** includes the soundtrack by default.
+
+A saved WAV is 48 kHz stereo with 24-bit samples. If the channels would exceed −1 dBFS, Studio turns down the entire mix by the amount shown. Listen again after lossy encoding. When a recording is used, check the disclosure on the actual film.
+
+## Review a rendered file
+
 Open a film in **Renders** and choose **Improve soundtrack**. Studio prepares an editable task for that file. Choose **Codex**, open **Model** and select a model marked **Audio input**. Select **Give to Codex**. The first comparison uses the original recording or a new render of the procedural scene.
 
 Agents may review films by default. To stop that, switch off **App settings → Send sound and film frames to the agent**. The switch is independent of window pictures. Each request can share up to ten seconds and twelve frames.
@@ -11,6 +22,14 @@ For a new instrumental or effect, ask for a take. The agent writes a text, and t
 To bring in an existing recording, choose **Import a WAV**, listen to it and import it. An agent can bring in a WAV that lies in the project folder with `sound.import`, unless you switch off **Import audio and 3D models**. Studio accepts WAV files up to 116 MB. It stores a fingerprint with the take. If the file changes or has no receipt, import it again.
 
 **Play original** and **Play new mix** open the films in Renders. The export in `out/sound/versions` is named after its film, such as `emergence-mix-2.mp4`, and has a `.mix.json` recipe and a WAV snapshot for a procedural layer. Keep the referenced files with the recipe. A label in the film, its metadata, Renders and Agent identifies imported or generated audio, even after another mix. **Undo all** removes unchanged comparison exports from this round. Recordings stay available. Studio reports files it could not safely remove.
+
+## Keeping a score
+
+Choose **File → Projects → Save a copy** for an independent scene and score. Rename a project there to keep its versions and score together. Sound code is saved as you edit it. Decide on its round under **Sound edits** and on scene changes under **Task**. You can choose and start the same agent in Sound as in Picture.
+
+A project saved in an older version may have no score. In **View → Sound**, choose its original score and select **Copy score**. Studio checks the saved scene before making a copy. Pick a score written for that scene's events. A scene with no source of those events may be silent.
+
+If a window closed with edits, select **Open it** on the start page or **Recover** in Projects. New recovery copies remember where they were last saved. Save under a different name if somebody else changed that project. Older copies without that information need a new name.
 
 ## Comparing versions
 

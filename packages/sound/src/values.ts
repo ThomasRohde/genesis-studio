@@ -16,6 +16,13 @@ export const SPECS = {
     every: { label: 'Every', min: 1, max: 24, whole: true, says: 'Plays on every so many events of the machine. A larger number gives a slower melody.' },
     stride: { label: 'Stride', min: 1, max: 8, whole: true, says: 'How many steps of the scale lie between one note and the next. One climbs, larger numbers leap.' }, hardness, level,
   },
+  phrase: {
+    level,
+    tempo: { label: 'Tempo', min: 20, max: 300, unit: 'bpm', says: 'Beats per minute. Higher numbers play the same notes faster.' },
+    attack: { label: 'Attack', min: 0.001, max: 4, unit: 's', log: true, says: 'Time to reach full strength. Long attacks soften the beginning of each note.' },
+    release: { label: 'Release', min: 0.01, max: 10, unit: 's', log: true, says: 'Time to fall silent after the end of each note.' },
+    colour: { label: 'Colour', min: 0, max: 1, says: 'How much of the upper harmonics to hear. Dark at zero, clear and bright at one.' },
+  },
   bar: {
     thick: { label: 'Thickness', min: 0.3, max: 30, unit: 'mm', log: true, says: 'A thicker bar is stiffer and sounds higher. Twice as thick is one octave up.' },
     long: { label: 'Length', min: 10, max: 600, unit: 'mm', log: true, says: 'A longer bar sounds lower. Twice as long is two octaves down.' },

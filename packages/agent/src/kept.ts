@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GenesisError, type SceneDocument } from '@genesis/sdk';
 import type { Start } from './work.ts';
@@ -9,7 +9,7 @@ const MOST = 50;
 
 /**
  * Copies of scenes with edits that nobody has saved, so that a closed window, a crash or another agent cannot take them away.
- * A window and an agent each have one copy that follows their work and goes when they save. The oldest go when there are too many.
+ * A window and an agent each have one copy that follows their work and goes when they save. Only the list of automatic agent copies is bounded.
  */
 export class Kept {
   private readonly dir: string;
@@ -21,10 +21,11 @@ export class Kept {
   private write(id: string, what: SceneDocument | Start): string {
     const file = this.file(id);
     mkdirSync(this.dir, { recursive: true });
-    writeFileSync(file, JSON.stringify(what));
+    writeFileSync(`${file}.new`, JSON.stringify(what));
+    renameSync(`${file}.new`, file);
     // The work of a person never makes room for copies of agents, which can be many.
-    const [yours, others] = [true, false].map((mine) => this.list().filter((k) => (k.from === 'yours') === mine));
-    for (const old of [...yours.slice(MOST), ...others.slice(MOST)]) rmSync(this.file(old.id), { force: true });
+    const agents = this.list().filter((k) => k.from === 'agent' || k.from === 'replaced');
+    for (const old of agents.slice(MOST)) rmSync(this.file(old.id), { force: true });
     return id;
   }
   drop(id: string): void { rmSync(this.file(id), { force: true }); }

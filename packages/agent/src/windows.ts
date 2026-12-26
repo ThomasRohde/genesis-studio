@@ -46,6 +46,7 @@ export class Windows<S extends Socket = Socket> {
     return id;
   }
   close(ws: S): void { const s = this.seats.get(ws); if (s) this.left.set(s.id, Date.now()); this.seats.delete(ws); }
+  stateOf(ws: S): WindowState | null { return this.seats.get(ws)?.state ?? null; }
   idOf(ws: S): string | null { return this.seats.get(ws)?.id ?? null; }
   byId(id: string): S | null { for (const [ws, s] of this.seats) if (s.id === id) return ws; return null; }
   toFront(ws: S): void { const s = this.seats.get(ws); if (s) s.front = ++this.turns; }

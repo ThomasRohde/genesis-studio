@@ -1,3 +1,4 @@
+import { pipeline } from 'node:stream/promises';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from 'node:fs';
@@ -63,10 +64,10 @@ export function spans(frames: readonly number[]): string {
 }
 
 /** Hash of all code that can reach a picture. Scenes are not part of it, because the document is in the plan. */
-export function sourceHash(root: string): string {
+export function sourceHash(root: string, withoutLocal = false): string {
   const h = createHash('sha256');
   const add = (path: string): void => { h.update(relative(root, path).replaceAll('\\', '/')).update('\0').update(readFileSync(path)).update('\0'); };
-  const walk = (dir: string): void => { for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) if (e.isDirectory()) walk(join(dir, e.name)); else add(join(dir, e.name)); };
+  const walk = (dir: string): void => { for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) if (e.isDirectory()) { if (!withoutLocal || e.name !== 'made') walk(join(dir, e.name)); } else add(join(dir, e.name)); };
   for (const p of ['sdk', 'geometry', 'gpu', 'render', 'runtime', 'simulation', 'library']) walk(join(root, 'packages', p, 'src'));
   add(join(root, 'apps/studio/src/bridge.ts')); add(join(root, 'pnpm-lock.yaml'));
   return h.digest('hex').slice(0, 16);
@@ -136,6 +137,13 @@ export class Film {
   }
   finished(first: number, last: number): number[] { const out: number[] = []; for (let f = first; f < last; f++) if (this.has(f)) out.push(f); return out; }
 
+  /** A later trim may share no frames at all with the last one in this store. */
+  references(first: number, last: number): number[] {
+    const local = this.finished(first, last);
+    return local.length ? local : readdirSync(this.dir).filter((s) => /^f\d{6}\.png$/.test(s)).sort()
+      .map((s) => Number(s.slice(1, -4))).filter((n) => this.has(n));
+  }
+
   /** Refuses before the first frame, because a film that fills the disk stops everything else on the computer too. */
   room(frames: number): { readonly needed: string; readonly free: string } {
     const s = statfsSync(this.dir), free = s.bavail * s.bsize, needed = frames * this.plan.width * this.plan.height * bytesPerPixel(layoutOf(this.plan));
@@ -197,20 +205,24 @@ export function reasons(before: FilmMachine | undefined, now: FilmMachine, simul
   return simulated ? 'code, browser and driver are the same, so the simulation does not replay exactly' : 'code, browser and driver are the same, so the scene or the renderer depends on something that is not in the document';
 }
 
-export const run = (exe: string, args: readonly string[], signal?: AbortSignal): Promise<Buffer> => new Promise((ok, no) => {
-  const p = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }), parts: Buffer[] = [];
+export const run = (exe: string, args: readonly string[], signal?: AbortSignal, input?: AsyncIterable<Buffer>): Promise<Buffer> => new Promise((ok, no) => {
+  const p = spawn(exe, args, { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true }), parts: Buffer[] = [];
   // Wait for close before the caller removes a partially written movie on Windows.
   const cancel = (): void => { p.kill('SIGKILL'); };
   signal?.addEventListener('abort', cancel, { once: true });
   if (signal?.aborted) cancel();
-  p.stdout.on('data', (d: Buffer) => parts.push(d));
+  let failed: unknown;
+  const sent = input && pipeline(input, p.stdin!, { signal }).catch((e: unknown) => { failed = e; cancel(); });
+  p.stdout!.on('data', (d: Buffer) => parts.push(d));
   let errors = '';
-  p.stderr.on('data', (d: Buffer) => { errors += String(d); });
+  p.stderr!.on('data', (d: Buffer) => { errors += String(d); });
   p.on('error', () => no(fail('ffmpeg.failed', 'Cannot run the media program.')));
-  p.on('close', (code) => {
+  p.on('close', async (code) => {
+    await sent;
     signal?.removeEventListener('abort', cancel);
     if (signal?.aborted) no(signal.reason);
-    else if (code === 0) ok(Buffer.concat(parts));
+    else if (failed && !errors) no(failed);
+    else if (code === 0 && !failed) ok(Buffer.concat(parts));
     else no(fail('ffmpeg.failed', withoutPaths(errors, args) || 'Media processing failed (exit ' + code + ').'));
   });
 });

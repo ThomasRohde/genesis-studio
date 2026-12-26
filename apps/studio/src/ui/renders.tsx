@@ -55,6 +55,7 @@ class RenderDesk {
   }
   /** Says that a film ended, but only when the person cannot see it here. */
   private ended(j: Job, bad: Job | undefined): void {
+    if (j.sequence && (!bad || bad.state === 'cancelled') && this.s.views.shown.has('sequence')) return;
     if ((j.kind !== 'film' && j.by !== 'person') || this.s.notice || this.s.views.shown.has('renders')) return;
     if (bad) this.s.tell({ text: `${j.title} stopped after ${bad.done} of ${bad.total} frames.`, action: { label: 'See why', run: () => { this.set({ path: null }); this.s.views.show('renders'); } } });
     else if (j.host) this.s.tell({ text: `${j.title} is finished.`, action: { label: j.kind === 'film' ? 'Watch it' : 'Look at it', run: () => showRender(this.s, j.out) } });
@@ -166,7 +167,7 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
   const items = d.list?.items ?? [], at = items.findIndex((x) => x.files.some((f) => f.path === path)), item = at < 0 ? undefined : items[at], film = open !== null && open.seconds !== null;
   useEffect(() => { let live = true; s.call<Opened>('renders.open', { path }).then((o) => { if (live) setOpen(o); }, (e: unknown) => { if (live) setWrong(said(e)); }); box.current?.focus({ preventScroll: true }); return () => { live = false; }; }, []);
   const review = (): void => {
-    const key = 'genesis.agent.words';
+    const key = `genesis.agent.words.${s.document.name}`;
     if (workOf(s).round || sessionStorage.getItem(key)?.trim()) {
       setNote({ text: 'Finish the current task or draft in Agent first.' }); return;
     }

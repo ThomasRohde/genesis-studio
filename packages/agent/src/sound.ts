@@ -51,6 +51,9 @@ export interface Tools {
   check(path: string, text: string): Promise<SourceProblem[]>;
   /** The scene that is open in the studio, if a window is open. */
   open(): Promise<SceneDocument | null>;
+  /** A saved copy need not be open, and has no scene module. */
+  writable?(name: string): void;
+  saved?(name: string): SceneDocument | undefined;
   changed(scene: string): void;
   /** Throws when the agent that asks has no more say, because the person stopped it. */
   still?(): void;
@@ -145,9 +148,16 @@ export class SoundDesk {
   }
 
   // ---------------------------------------------------------------- measuring
+  /** Check a proposed score in the restricted worker before copying any file. */
+  async checkScore(scene: string, document: SceneDocument): Promise<void> {
+    this.files(scene);
+    const key = this.key(scene, document);
+    await this.tools.run({ scene, document });
+    if (this.key(scene, document) !== key) throw fail('sound.moving', 'the score changed during the check', 'try again');
+  }
   async measure(scene: string): Promise<SoundReport> {
     this.files(scene);
-    const doc = await this.tools.open(), document = doc?.name === scene ? doc : undefined;
+    const doc = await this.tools.open(), document = doc?.name === scene ? doc : this.tools.saved?.(scene);
     for (let i = 0; i < 4; i++) {
       const key = this.key(scene, document);
       if (this.measured?.key === key) return this.measured.report;
@@ -166,10 +176,11 @@ export class SoundDesk {
   }
   async render(scene: string, sound: string | undefined, before: boolean, film?: string): Promise<Buffer> {
     this.files(scene);
-    if (film !== undefined && !existsSync(join(ROOT, `scenes/${film}.scene.ts`))) throw fail('scene.unknown', `there is no scene "${film}"`);
+    const doc = await this.tools.open(), name = film ?? scene, document = doc?.name === name ? doc : this.tools.saved?.(name);
+    if (!document && film !== undefined && !existsSync(join(ROOT, `scenes/${film}.scene.ts`))) throw fail('scene.unknown', `there is no scene "${film}"`);
     if (film !== undefined && before) throw fail('sound.film', 'the state before the round is kept for the scene itself only', 'leave out film or before');
-    const doc = await this.tools.open(), plan = before ? this.before(scene) : undefined;
-    const { wav } = await this.tools.run({ scene, wav: true, ...(sound === undefined ? {} : { only: sound }), ...(plan ? { plan } : film !== undefined ? { film } : doc?.name === scene ? { document: doc } : {}) });
+    const plan = before ? this.before(scene) : undefined;
+    const { wav } = await this.tools.run({ scene, wav: true, ...(sound === undefined ? {} : { only: sound }), ...(plan ? { plan } : document ? { document } : film !== undefined ? { film } : {}) });
     if (!wav?.length) throw fail('sound.render', 'the sound process sent no samples');
     return wav;
   }
@@ -193,6 +204,7 @@ export class SoundDesk {
   async begin(scene: string, task: string, goal?: Goal): Promise<object> {
     const report = await this.measure(scene);
     return this.inLane(() => {
+      this.tools.writable?.(scene);
       const s = this.state(scene);
       if (s.paused !== null) this.mayChange({ ...s, round: s.round ?? { at: 0, files: {}, known: {}, measured: null } });
       if (s.round) throw fail('sound.open', `a round is open already: "${s.task}"`, 'go on with it, or ask the person to decide with sound.listen');
@@ -240,6 +252,7 @@ export class SoundDesk {
       this.mayChange(s);
       const texts = this.texts(scene), next = this.guardHeld(s, real, text);
       old = texts[real] ?? null;
+      this.tools.writable?.(scene);
       const r = writeSource(real, text, base);
       s.round!.known[real] = r.hash;
       if (old !== null) this.keepText(old);
@@ -280,6 +293,7 @@ export class SoundDesk {
     return next;
   }
   private put(s: SoundState, p: Place, to: number): void {
+    this.tools.writable?.(s.scene);
     const now = readSource(p.path), r = writeSource(p.path, replaceValue(now.text, p, to), now.hash);
     if (s.round) s.round.known[p.path] = r.hash;
   }
@@ -293,6 +307,7 @@ export class SoundDesk {
       const now = readSource(step.path);
       if (now.hash !== step.file.after) throw fail('sound.later', `${step.path} is not what step ${step.n} wrote`, later, step.path);
       if (step.file.before === null) throw fail('sound.new-file', `step ${step.n} made the file ${step.path}`, 'only "undo all" can remove its use. The file itself stays');
+      this.tools.writable?.(s.scene);
       const r = writeSource(step.path, this.textOf(step.file.before), now.hash);
       if (s.round) s.round.known[step.path] = r.hash;
     }
@@ -354,6 +369,11 @@ export class SoundDesk {
   pauseAll(on: boolean): void { for (const { scene } of this.list()) { const s = this.state(scene); if (on ? s.round !== null : s.paused !== null) this.pause(scene, on); } }
   /** False while this scene has a pause of its own. */
   free(scene: string): boolean { return this.state(scene).paused === null; }
+  hasRound(scene: string): boolean { return !!this.state(scene).round; }
+  canReset(scene: string): boolean {
+    const s = this.state(scene);
+    return !s.round && !s.paused && !Object.keys(s.held).length;
+  }
   async hold(scene: string, id: string, from: number, to: number): Promise<object> {
     return this.inLane(() => {
       const s = this.state(scene), found = SoundDesk.find(this.texts(scene)), p = SoundDesk.placeOf(found, id), value = +numeral(to);
@@ -396,6 +416,7 @@ export class SoundDesk {
       const s = this.state(scene);
       if (!s.round) throw fail('sound.round', 'no round of work is open');
       if (!keep) {
+        this.tools.writable?.(scene);
         const now = this.texts(scene), { files, known } = s.round, strange = Object.keys(now).filter((p) => known[p] !== hashOf(now[p]));
         if (strange.length) throw fail('sound.outside', `${strange.join(', ')} changed outside this round, and "undo all" would lose that`, 'take single steps back, or keep the round');
         for (const [path, text] of Object.entries(files)) if (now[path] !== text) { if (now[path] !== undefined) this.keepText(now[path]); known[path] = writeSource(path, text, now[path] === undefined ? null : hashOf(now[path])).hash; }
@@ -411,7 +432,9 @@ export class SoundDesk {
   /** A person saves a sound file in the editor. The numbers they changed are theirs from now on. */
   saved(path: string, text: string, base: string | null): Promise<{ path: string; hash: string }> {
     return this.inLane(() => {
-      const scene = path.slice(SOUND_FOLDER.length + 1).split('/')[0], old = base === null ? '' : readSource(path).text, r = writeSource(path, text, base);
+      const scene = path.slice(SOUND_FOLDER.length + 1).split('/')[0];
+      this.tools.writable?.(scene);
+      const old = base === null ? '' : readSource(path).text, r = writeSource(path, text, base);
       if (!existsSync(join(ROOT, SOUND_FOLDER, scene, 'index.ts'))) return r;
       const s = this.state(scene), read = (t: string): readonly Place[] => { try { return findValues(path, t).values; } catch { return []; } }, before = read(old);
       if (s.round) s.round.known[path] = r.hash;
@@ -426,14 +449,19 @@ export class SoundDesk {
 const LIMIT_MS = 60_000;
 let busy: Promise<unknown> = Promise.resolve();
 /** One at a time. The process may read the code and nothing else: no files to write, no network, no programs, no environment. */
-export function runSound(job: SoundJob): Promise<{ report: SoundReport; wav: Buffer | null }> {
+export function runSound(job: SoundJob, signal?: AbortSignal): Promise<{ report: SoundReport; wav: Buffer | null }> {
   const next = busy.then(() => new Promise<{ report: SoundReport; wav: Buffer | null }>((resolve, reject) => {
+    signal?.throwIfAborted();
     const child = spawn(process.execPath, [...closedOff('packages', 'scenes', 'node_modules', 'package.json'), '--max-old-space-size=1024', '--no-warnings', join(ROOT, 'packages/agent/src/sound-worker.ts'), '--job'], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: process.env['SystemRoot'] ? { SystemRoot: process.env['SystemRoot'] } : {} });
     const out: Buffer[] = [], err: Buffer[] = [], timer = setTimeout(() => { child.kill(); reject(fail('sound.slow', `the sound code did not finish within ${LIMIT_MS / 1000} s`, 'look for a loop that does not end')); }, LIMIT_MS);
+    const stop = (): void => { child.kill(); };
+    signal?.addEventListener('abort', stop, { once: true });
     child.stdout.on('data', (d: Buffer) => out.push(d)); child.stderr.on('data', (d: Buffer) => { if (err.length < 64) err.push(d); });
     child.stdin.on('error', () => undefined); child.on('error', (e) => { clearTimeout(timer); reject(e); });
     child.on('close', () => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+      if (signal?.aborted) { reject(signal.reason); return; }
       const all = Buffer.concat(out), size = all.length >= 4 ? all.readUInt32LE(0) : 0;
       type Answer = { report?: SoundReport; diagnostics?: Diagnostic[] };
       const read = (): Answer => { try { return JSON.parse(all.toString('utf8', 4, 4 + size)) as Answer; } catch { return {}; } }, answer = read();

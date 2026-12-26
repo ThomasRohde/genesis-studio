@@ -1,5 +1,5 @@
 import { clamp, createRandom, cross, dot, GenesisError, length, normalize, sampleTrack, sub, type CameraPose, type EventsValue, type EventStream, type ParamTrack, type Vec3 } from '@genesis/sdk';
-import { MATERIALS, type Body, type Heard, type Hit, type Sound, type Soundtrack } from './define.ts';
+import { MATERIALS, type Body, type Heard, type Hit, type Instrument, type Sound, type Soundtrack } from './define.ts';
 import type { ValuesOf } from './values.ts';
 
 /**
@@ -12,7 +12,11 @@ export type Touch = readonly [t: number, contact: number, left: number, right: n
 export interface Bank { readonly modes: readonly Mode[]; readonly touches: readonly Touch[] }
 /** Travelled distance in grains, and strength at both ears, at even steps of time. */
 export interface Track { readonly grains: number; readonly seed: number; readonly points: readonly (readonly [distance: number, left: number, right: number])[] }
-export interface Voice { readonly id: string; readonly title: string; readonly level: number; readonly banks: readonly Bank[]; readonly tracks: readonly Track[] }
+export interface Tone {
+  readonly instrument: Instrument; readonly t: number; readonly hz: number; readonly hold: number;
+  readonly left: number; readonly right: number; readonly attack: number; readonly release: number; readonly colour: number;
+}
+export interface Voice { readonly tones?: readonly Tone[]; readonly id: string; readonly title: string; readonly level: number; readonly banks: readonly Bank[]; readonly tracks: readonly Track[] }
 export interface Plan { readonly version: 1; readonly scene: string; readonly duration: number; readonly loop: boolean; readonly voices: readonly Voice[]; readonly room: ValuesOf<'room'>; readonly level: number }
 
 export interface Stage {
@@ -58,6 +62,15 @@ export function planOf(track: Soundtrack, stage: Stage): Plan {
     version: 1, scene: track.scene, duration: stage.duration, loop: stage.loop, level: track.mix.values.level, room: { ...track.room.values },
     voices: track.sounds.map((s): Voice => {
       const random = createRandom(`${stage.seed}/sound/${s.id}`), found = streams(s), swells = swell(s), ears = (at: Vec3, t: number): { left: number; right: number } => listen(at, t, swells(t));
+      if (s.family === 'phrase') {
+        const { tempo, level, attack, release, colour } = s.values, beat = 60 / tempo;
+        const tones = s.notes.filter((n) => n.beat * beat < stage.duration).map((n): Tone => {
+          const t = n.beat * beat, amplitude = (n.level ?? 1) * swells(t), pan = ((n.pan ?? 0) + 1) * Math.PI / 4;
+          return { t, instrument: s.instrument, hz: 440 * 2 ** ((n.pitch - 69) / 12), hold: n.beats * beat,
+            left: amplitude * Math.cos(pan), right: amplitude * Math.sin(pan), attack, release, colour };
+        });
+        return { id: s.id, title: s.title, level, tones, banks: [], tracks: [] };
+      }
       if (s.family === 'roll') return { id: s.id, title: s.title, level: s.values.level, banks: [{ modes: modesOf(s.body), touches: [] }], tracks: found.flatMap((st, i) => (st.kind === 'sliding' ? Array.from({ length: st.parts }, (_, part): Track => {
         const n = Math.round(stage.duration / STEP), at = Array.from({ length: n + 1 }, (_, k) => st.sample((k * stage.duration) / n, part));
         let way = 0;

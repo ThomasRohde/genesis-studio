@@ -1,7 +1,7 @@
 /** Every panel of the window. The order is the order in the View menu. */
 export const VIEWS = {
   picture: 'Picture', scene: 'Scene', library: 'Library', variations: 'Variations', history: 'History', settings: 'Settings',
-  film: 'Film', curves: 'Curves', performance: 'Performance',
+  production: 'Production', mixer: 'Mixer', shots: 'Shots', sequence: 'Sequence', monitor: 'Film preview', film: 'Animation', curves: 'Curves', performance: 'Performance',
   files: 'Files', code: 'Code', problems: 'Problems', explain: 'Explain',
   sketch: 'TSL sketch', 'sketch-picture': 'Sketch picture', 'sketch-wgsl': 'Sketch as WGSL',
   renders: 'Renders',
@@ -10,7 +10,7 @@ export const VIEWS = {
 } as const;
 export type ViewName = keyof typeof VIEWS;
 export const VIEW_NAMES = Object.keys(VIEWS) as readonly ViewName[];
-export const LAYOUTS = { picture: 'Picture', code: 'Code', sketch: 'TSL sketch', sound: 'Sound' } as const;
+export const LAYOUTS = { picture: 'Picture', cut: 'Film', code: 'Code', sketch: 'TSL sketch', sound: 'Sound' } as const;
 export type LayoutName = keyof typeof LAYOUTS;
 
 /** What the workspace does for the rest of the studio. */
@@ -24,6 +24,7 @@ export class Views {
   shown: ReadonlySet<ViewName> = new Set();
   layout: LayoutName = 'picture';
   private dock: Dock | null = null;
+  private pending: LayoutName | null = null;
   private waiting: ViewName | null = null;
   private readonly changed: () => void;
 
@@ -33,13 +34,15 @@ export class Views {
   /** Opens a view without disturbing the person. `large` means that they made one view fill the window. */
   bring(v: ViewName): 'shown' | 'large' | 'closed' { return !this.dock?.bring ? 'closed' : this.dock.bring(v) ? 'shown' : 'large'; }
   close(v: ViewName): void { this.dock?.close(v); }
-  use(l: LayoutName): void { this.dock?.use(l); }
+  use(l: LayoutName): void { if (this.dock) this.dock.use(l); else this.pending = l; }
   reset(): void { this.dock?.reset(); }
   /** Shows a number behind the name of a view. */
   count(v: ViewName, n: number): void { this.dock?.count(v, n); }
 
   attach(dock: Dock): () => void {
     this.dock = dock;
+    if (this.pending) dock.use(this.pending);
+    this.pending = null;
     if (this.waiting) dock.show(this.waiting);
     this.waiting = null;
     return () => { this.dock = null; };

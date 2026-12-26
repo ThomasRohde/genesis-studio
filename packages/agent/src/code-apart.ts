@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { GenesisError, type Diagnostic } from '@genesis/sdk';
 import { closedOff } from './client.ts';
 
-export interface CodeFile { readonly path: string; readonly text: string }
+export interface CodeFile { readonly path: string; readonly text: string; /** Siblings of an incoming score file. */ readonly score?: readonly string[] }
 export interface CodeRead { readonly generators: readonly { readonly id: string; readonly title: string }[]; /** What in it leads out of a picture. */ readonly notes: readonly Diagnostic[] }
 const WORKER = fileURLToPath(new URL('./code-worker.ts', import.meta.url));
 const LIMIT_MS = 30_000, MOST_OUT = 4 << 20;

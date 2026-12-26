@@ -54,7 +54,7 @@ function Turn({ room, v, part }: { room: Room; v: NetworkValue; part: string }):
 }
 
 // -------------------------------------------------------------------- network
-const MAIN: Partial<Record<string, string>> = { strike: 'hardness', roll: 'grain', melody: 'stride', bar: 'ring', room: 'amount', mix: 'level' };
+const MAIN: Partial<Record<string, string>> = { strike: 'hardness', roll: 'grain', melody: 'stride', phrase: 'tempo', bar: 'ring', room: 'amount', mix: 'level' };
 /** The value that a box shows: the selected one, then one that changed, then the usual one. */
 function mainOf(r: Room, b: NetworkBox): NetworkValue | null {
   return b.values.find((v) => v.id === r.picked) ?? b.values.find((v) => v.id === r.view?.part) ?? b.values.find((v) => r.was(v.id) !== null) ?? b.values.find((v) => v.name === MAIN[b.family]) ?? null;
@@ -79,7 +79,7 @@ export function Network({ session }: Props): JSX.Element {
       {v?.began != null && !r.follow && v.part && <button onClick={() => r.setFollow(true)}>Go to the agent</button>}
       {v?.began != null && <label class="inline"><input type="checkbox" class="switch" checked={r.follow} onChange={(e) => r.setFollow(e.currentTarget.checked)} />Follow the agent</label>}</div>
     <div class="net" ref={box} style={plan ? { overflowX: plan.across ? 'scroll' : 'hidden', overflowY: plan.down ? 'scroll' : 'hidden' } : {}}>
-      {!r.track && <Empty name={s.document.title} scene={s.document.name} />}
+      {!r.track && <Empty key={s.document.name} s={s} />}
       {plan && net && <div class="net-area" style={{ width: `${plan.w}px`, height: `${plan.h}px` }}>
         <svg aria-hidden="true" width={plan.w} height={plan.h}>{plan.lines.map((l) => ({ l, on: r.sound !== null && onPath(net, l.from, l.to, r.sound) })).sort((a, b) => Number(a.on) - Number(b.on)).map(({ l, on }) => <path key={`${l.from} ${l.to}`} class={on ? 'on' : ''} d={l.d} />)}</svg>
         {plan.boxes.map(({ box: b, x, y }) => {
@@ -99,8 +99,50 @@ export function Network({ session }: Props): JSX.Element {
     </div>
   </div>;
 }
-function Empty({ name, scene }: { name: string; scene: string }): JSX.Element {
-  return <div class="sound-empty"><h3>{name} has no sound yet</h3><p>Sound is code, like the picture. Ask a coding agent for it, for example: "Give {name} a sound. Follow the events of its mechanisms, and look at scenes/sound/perpetual-machine first."</p><p>The network appears as soon as <code>scenes/sound/{scene}/index.ts</code> is there. The scene needs parts that report events, such as gears or balls.</p></div>;
+function Empty({ s }: { s: Session }): JSX.Element {
+  const [instrument, choose] = useState('felt');
+  const [scores, set] = useState<string[]>([]), [from, pick] = useState(''), [busy, wait] = useState(false), [error, say] = useState('');
+  const project = s.project;
+  useEffect(() => {
+    let live = true;
+    if (project) void s.call<{ scene: string }[]>('sound.list', {}).then((rows) => { if (live) set(rows.map((r) => r.scene).filter((name) => name !== project.name)); }, () => undefined);
+    return () => { live = false; };
+  }, [s, project]);
+  const copy = async (): Promise<void> => {
+    if (!project || !from) return;
+    wait(true); say('');
+    try { await s.call('project.score', { name: project.name, from, base: project.hash }); }
+    catch (e) { say(e instanceof Error ? e.message : 'The score could not be copied.'); }
+    finally { wait(false); }
+  };
+  const compose = async (): Promise<void> => {
+    if (!project) return;
+    wait(true); say('');
+    try {
+      await s.call('sound.compose', { scene: project.name, instrument, why: 'Start a score' });
+      if (s.project?.name === project.name) s.reveal({ file: `scenes/sound/${project.name}/index.ts`, line: 3, by: 'person' });
+    }
+    catch (e) { say(e instanceof Error ? e.message : 'The score could not be started.'); }
+    finally { wait(false); }
+  };
+  return <div class="sound-empty"><h3>{s.document.title} has no sound yet</h3>
+    {project ? <>
+      <p>Start with a short theme. You can shape its tone and tempo here and change the notes in the score.</p>
+      <select aria-label="Instrument" value={instrument} onChange={(e) => choose(e.currentTarget.value)}>
+        <option value="felt">Felt piano</option><option value="glass">Glass bells</option><option value="organ">Organ</option><option value="bowed">Bowed strings</option>
+      </select> <button disabled={busy || s.unsaved} onClick={() => void compose()}>Start score</button>
+    </> : <p>Save this scene or add it to a film to start its score.</p>}
+    {project && s.unsaved && <p>Save your changes first.</p>}{error && <p role="alert">{error}</p>}
+    {project && scores.length > 0 && <>
+      <p>For a copy made in an earlier version, choose the original score. Studio checks the saved scene and gives it an independent copy.</p>
+      <select aria-label="Original score" value={from} disabled={busy} onChange={(e) => pick(e.currentTarget.value)}>
+        <option value="">Choose a score</option>{scores.map((name) => <option key={name}>{name}</option>)}
+      </select> <button disabled={!from || busy || s.unsaved} onClick={() => void copy()}>{busy ? 'Checking…' : 'Copy score'}</button>
+
+    </>}
+    <p>A procedural score follows events in the scene, such as a gear turning or a ball hitting a surface.</p>
+    <p>Sound code belongs in <code>scenes/sound/{s.document.name}/index.ts</code>.</p>
+  </div>;
 }
 
 // -------------------------------------------------------------------- agent
@@ -139,9 +181,9 @@ export function Agent({ session }: Props): JSX.Element {
   </div>;
 }
 function HowTo({ r, v }: { r: Room; v: SoundView | null }): JSX.Element {
-  if (!r.track) return <Empty name={r.s.document.title} scene={r.s.document.name} />;
+  if (!r.track) return <p class="hint">Choose a score in Network or give a task in Agent.</p>;
   return <div class="how">{v?.verdict && <p>{v.verdict === 'kept' ? 'You kept the last changes.' : 'You took the last changes back.'}</p>}
-    <p>Open a coding agent in the folder of this project and tell it what you want to hear, in your own words. For example: "Make the gear teeth in {r.s.document.title} softer, so that the music leads."</p>
+    <p>Give the agent a task in the Agent view. Ask for the change you want to hear in {r.s.document.title}.</p>
     <p>Its steps then appear here. You can pause it, take a step back, send it a note, and set any number yourself. Only you can keep the result.</p></div>;
 }
 const MARK: Record<Step['state'], string> = { measuring: 'M3 6.5h.1M6.5 6.5h.1M10 6.5h.1', done: 'M2 7l3 3 6-7', failed: 'M3 3l7 7M10 3l-7 7', rejected: 'M5 2L2 5l3 3M2 5h6a3 3 0 0 1 0 6H5', undone: 'M5 2L2 5l3 3M2 5h6a3 3 0 0 1 0 6H5' };
@@ -163,7 +205,7 @@ function NoteRow({ r, n }: { r: Room; n: Note }): JSX.Element {
 }
 function Review({ r, v }: { r: Room; v: SoundView }): JSX.Element {
   const hears = (side: 'before' | 'now'): boolean => r.s.playing && r.heard && r.side === side;
-  return <div class="review"><h3>Please listen</h3><p>{v.says}</p>{v.goalMet && !v.goalMet.met && <p>The goal that can be measured is not reached.</p>}<p class="quiet">The agent cannot judge how it sounds.</p>
+  return <div class="review"><h3>Please listen</h3><p>{v.says}</p>{v.goalMet && !v.goalMet.met && <p>The goal that can be measured is not reached.</p>}<p class="quiet">Compare both versions at the same moment before choosing.</p>
     <div class="pair"><button aria-pressed={hears('before')} disabled={!r.plans.before} onClick={() => r.hear({ side: 'before', play: true })}>Play before</button><button aria-pressed={hears('now')} onClick={() => r.hear({ side: 'now', play: true })}>Play now</button></div>
     <div class="pair"><button class="main" disabled={r.busy} onClick={() => void r.act('sound.decide', { keep: true })}>Keep it</button><button disabled={r.busy} onClick={() => void r.act('sound.decide', { keep: false })}>Undo all</button></div></div>;
 }

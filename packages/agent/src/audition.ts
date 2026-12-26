@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, linkSync, lstatSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import type * as z from 'zod';
+import { holdAudio } from './mix-cache.ts';
+import { isMaster, masterPath } from './mix-render.ts';
 import { approved, digest, folder } from './recording.ts';
 import { run } from './film.ts';
 import type { Media } from './media.ts';
@@ -38,8 +40,9 @@ export class Audition {
   }
 
   async review(i: Request<'sound.review'>) {
-    const video = i.path ? this.media.locate(i.path) : null;
-    const info = i.path ? await this.media.info(i.path) : null;
+    const audio = i.path && isMaster.test(i.path) ? masterPath(this.root, i.path) : null;
+    const video = i.path && !audio ? this.media.locate(i.path) : null;
+    const info = video ? await this.media.info(i.path!) : null;
     if (info && !info.seconds) throw new Error('Select a film in Renders.');
     const seconds = Math.min(i.seconds, (info?.seconds ?? Infinity) - i.start);
     if (seconds < 0.05) throw new Error('Start before the end of the film.');
@@ -48,8 +51,9 @@ export class Audition {
       'fps=' + 12 / seconds + ':round=up,scale=320:200:force_original_aspect_ratio=decrease,pad=320:200:(ow-iw)/2:(oh-ih)/2,tile=4x3',
       '-frames:v', '1', '-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2pipe', '-']) : null;
     if (video && !frames?.length) throw new Error('No frames in this interval.');
+    const release = audio ? holdAudio(audio) : undefined;
     return this.source(i, async (source) => {
-      const file = source ?? (info?.sound ? video : null);
+      const file = source ?? audio ?? (info?.sound ? video : null);
       const pcm = file && i.audio ? await run('ffmpeg', [...seek, '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '24000', '-f', 's16le', '-']) : null;
       if (pcm && !pcm.length) throw new Error('No samples in this interval.');
       return {
@@ -58,7 +62,7 @@ export class Audition {
         audioSource: pcm ? i.take ?? i.scene ?? i.path : null, audioSeconds: pcm ? pcm.length / 48000 : 0,
         jpeg: frames?.toString('base64'), wav: pcm ? wave(pcm).toString('base64') : undefined,
       };
-    });
+    }).finally(() => release?.());
   }
 
   /** A mix is called after its film, such as `emergence-mix-2.mp4`. A mix of a mix gets the next number. */
@@ -139,7 +143,7 @@ export const badge = (label: string): string =>
 
 export function mark(file: string): string | undefined {
   try {
-    const recipe = readFileSync(existsSync(file + '.mix.json') ? file + '.mix.json' : file.slice(0, -extname(file).length) + '.cues.json', 'utf8');
+    const recipe = readFileSync(existsSync(file + '.mix.json') ? file + '.mix.json' : existsSync(file + '.cues.json') ? file + '.cues.json' : file.slice(0, -extname(file).length) + '.cues.json', 'utf8');
     const { recording } = JSON.parse(recipe);
     if (['Imported audio', 'Generated audio', 'Imported and generated audio'].includes(recording)) return recording;
   } catch { /* Older films have no recipe. */ }

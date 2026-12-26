@@ -1,0 +1,108 @@
+import * as z from 'zod';
+import { GenesisError } from '@genesis/sdk';
+import { clipId, type Timeline, type Sequence, type ClipCopy } from './sequence.ts';
+import { HIDDEN } from './scene-data.ts';
+
+const frame = z.number().int().min(0).max(999_999), frames = frame.min(1), db = z.number().min(-80).max(18);
+export const audioId = z.string().regex(/^[ac]-[0-9a-f]{12}$/);
+const trackId = z.string().regex(/^a-[0-9a-f]{12}$/);
+const scene = z.string().regex(/^s-[0-9a-f]{12}$/);
+const title = z.string().trim().min(1).max(120).refine((s) => !HIDDEN.test(s) && !/[\n\r\t]/.test(s));
+const take = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,100}\.wav$/i);
+const role = z.enum(['effects', 'ambience', 'music', 'voice']);
+const points = z.array(z.strictObject({ frame, db })).max(128).refine((a) => a.every((k, i) => !i || k.frame > a[i - 1].frame));
+const levels = { gain: db, mute: z.boolean(), fadeIn: frame, fadeOut: frame };
+const link = z.strictObject({ clip: clipId, lead: frame, tail: frame, ...levels, fadeIn: frame.optional(), fadeOut: frame.optional() });
+const track = z.strictObject({ id: trackId, title, role, at: frame, from: frame, frames, ...levels, points,
+  source: z.union([z.strictObject({ scene }), z.strictObject({ take, hash: z.string().regex(/^[a-f0-9]{64}$/), kind: z.enum(['Imported', 'Generated']) })]) });
+export const mix = z.strictObject({ master: db,
+  links: z.array(link).max(512).refine((a) => new Set(a.map((x) => x.clip)).size === a.length),
+  tracks: z.array(track).max(128).refine((a) => new Set(a.map((x) => x.id)).size === a.length),
+});
+export type Mix = z.infer<typeof mix>;
+export type Track = Mix['tracks'][number];
+export type Recording = Extract<Track['source'], { take: string }>;
+export interface Lane extends Omit<Track, 'role'> {
+  role: Track['role'] | 'scene';
+  lead: number; tail: number;
+}
+export interface SoundScene { id: string; title: string; duration: number; score: readonly unknown[] }
+export const emptyMix = (): Mix => ({ master: 0, links: [], tracks: [] });
+const fader = { gain: db.optional().describe('Gain in dB. 0 is unchanged.'), mute: z.boolean().optional(), fadeIn: frame.optional(), fadeOut: frame.optional() };
+const control = { ...fader, points: points.optional().describe('A level curve. Increasing frame offsets from the start of this sound and additional dB at each key.') };
+export const mixEdit = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('master'), gain: db }),
+  z.strictObject({ op: z.literal('link'), clip: clipId, ...fader, lead: frame.optional(), tail: frame.optional(), reset: z.boolean().optional() }),
+  z.strictObject({ op: z.literal('add'), scene: scene.optional(), take: take.optional(), title, role, at: frame, from: frame.optional(), frames, ...control }),
+  z.strictObject({ op: z.literal('set'), track: trackId, title: title.optional(), role: role.optional(), at: frame.optional(), from: frame.optional(), frames: frames.optional(), ...control }),
+  z.strictObject({ op: z.literal('remove'), track: trackId }),
+]);
+export type MixEdit = z.infer<typeof mixEdit>;
+const bad = (message: string): never => { throw new GenesisError({ code: 'mix.edit', message, severity: 'error' }); };
+const base = { gain: 0, mute: false, tail: 0, lead: 0 };
+
+/** A linked effect is placed by the picture. Independent sounds keep their position on the film clock. */
+export function arrange(m: Mix, line: Timeline, scenes: readonly SoundScene[], fps: number): Lane[] {
+  const lanes: Lane[] = [];
+  for (const [i, c] of line.clips.entries()) {
+    const scene = scenes.find((v) => v.id === c.scene);
+    if (!scene?.score.length) continue;
+    const link = m.links.find((v) => v.clip === c.id), lead = Math.min(link?.lead ?? 0, c.from, c.at);
+    const tail = Math.max(0, Math.min(link?.tail ?? 0, Math.round(scene.duration * fps) - c.from - c.frames));
+    const incoming = c.over, outgoing = line.clips[i + 1]?.over ?? line.fade;
+    lanes.push({ id: c.id, source: { scene: c.scene }, title: scene.title, role: 'scene',
+      at: c.at - lead, from: c.from - lead, frames: c.frames + lead + tail, lead, tail, points: [],
+      gain: link?.gain ?? 0, mute: link?.mute ?? false, fadeIn: link?.fadeIn ?? incoming,
+      fadeOut: link?.fadeOut ?? Math.max(0, outgoing - Math.max(0, c.hold - tail)) });
+  }
+  return lanes.concat(m.tracks.map((t) => ({ ...t, lead: 0, tail: 0 })));
+}
+/** Split carries the head and tail on the two outer edges. Later dupes may themselves be split in the same edit. */
+export function followCut(original: Mix, cut: Sequence, copies: ClipCopy[]): Mix {
+  const m = structuredClone(original);
+  for (const { source, created, split } of copies) {
+    const v = m.links.find((x) => x.clip === source);
+    if (!v) continue;
+    const fresh = { ...v, clip: created };
+    if (split !== undefined) { v.tail = 0; delete v.fadeOut; fresh.lead = 0; delete fresh.fadeIn; }
+    m.links.push(fresh);
+  }
+  m.links = m.links.filter((v) => cut.clips.some((c) => c.id === v.clip));
+  return m;
+}
+export function changeMix(original: Mix, edits: MixEdit[], line: Timeline, scenes: readonly SoundScene[], fps: number,
+  next: () => string, recording: (name: string) => Recording): Mix {
+  const m = structuredClone(original);
+  const score = (id: string) => scenes.find((s) => s.id === id && s.score.length) ?? bad('Choose a scene with sound code or a recording.');
+  for (const e of edits) {
+    if (e.op === 'master') m.master = e.gain;
+    else if (e.op === 'link') {
+      const { op: _op, clip, reset, ...values } = e;
+      const c = line.clips.find((v) => v.id === clip) ?? bad('Choose a clip in this cut.');
+      const s = score(c.scene);
+      if ((e.lead ?? 0) > Math.min(c.at, c.from)) bad('Start the sound inside the scene and the film.');
+      if ((e.tail ?? 0) > Math.round(s.duration * fps) - c.from - c.frames) bad('The tail runs past the end of the source scene.');
+      const prior = m.links.find((x) => x.clip === clip);
+      m.links = m.links.filter((x) => x.clip !== clip);
+      if (!reset) m.links.push({ ...base, ...prior, clip, ...values });
+    } else if (e.op === 'add') {
+      const { op: _op, scene, take, ...fields } = e;
+      if (!!scene === !!take) bad('Choose one source, a scene score or a recording.');
+      const source = take ? recording(take) : { scene: score(scene!).id };
+      m.tracks.push({ id: next(), source, from: 0, gain: 0, mute: false, fadeIn: 0, fadeOut: 0, points: [], ...fields });
+    } else {
+      const { op, track, ...fields } = e;
+      const i = m.tracks.findIndex((v) => v.id === track);
+      if (i < 0) bad('Choose an existing track.');
+      if (op === 'remove') m.tracks.splice(i, 1);
+      else Object.assign(m.tracks[i], fields);
+    }
+    const t = e.op === 'add' ? m.tracks.at(-1) : e.op === 'set' ? m.tracks.find((v) => v.id === e.track) : undefined;
+    if (t && (e.op === 'add' || e.op === 'set' && (e.at !== undefined || e.frames !== undefined || e.from !== undefined))) {
+      if (t.at >= line.total) bad('Place this cue inside the film.');
+      if ('scene' in t.source && t.from + t.frames > Math.round(score(t.source.scene).duration * fps)) bad('Trim this sound to fit the source scene.');
+    }
+  }
+  if (m.tracks.length > 128) bad('Keep at most 128 independent tracks.');
+  return mix.parse(m);
+}

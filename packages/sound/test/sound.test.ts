@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contacts, crossings, type CameraPose, type EventStream } from '@genesis/sdk';
-import { defineBody, defineMelody, defineMix, defineRoll, defineRoom, defineSoundtrack, defineStrike, encodeWav, measure, networkOf, pitchOf, planOf, RATE, renderPlan, stageOf, type Soundtrack, type Stage, type Stereo } from '../src/index.ts';
+import { renderVoice, definePhrase, defineBody, defineMelody, defineMix, defineRoll, defineRoom, defineSoundtrack, defineStrike, encodeWav, measure, networkOf, pitchOf, planOf, RATE, renderPlan, stageOf, type Soundtrack, type Stage, type Stereo } from '../src/index.ts';
 
 const pose: CameraPose = { position: [0, 0, 100], target: [0, 0, 0], up: [0, 1, 0], focalLength: 50, fStop: 8, focusDistance: 100 };
 const beats = (times: readonly number[], x = 0): EventStream => contacts('Beat', '', () => times.map((t, i) => ({ t, at: [x, 0, 0], speed: 20, part: i })));
@@ -90,5 +90,27 @@ describe('definitions', () => {
     expect(n.boxes.map((b) => b.id)).toEqual(['a.beat', 'tick', 'bar', 'room', 'mix']);
     expect(n.lines).toEqual([['a.beat', 'tick'], ['tick', 'bar'], ['bar', 'room'], ['room', 'mix']]);
     expect(n.boxes[1].values.find((v) => v.id === 'tick.hardness')?.value).toBe(0.8);
+  });
+});
+describe('an editable phrase on a quiet scene', () => {
+  const part = { id: 'flute', title: 'Bellows', values: { tempo: 90, level: 0.6, attack: 0.03, release: 0.4, colour: 0.55 },
+    notes: [{ beat: 1.5, pitch: 69, beats: 0.7, pan: -1 }, { beat: 1.5, pitch: 60, beats: 0.3, pan: 0.4 }] };
+  it.each(['felt', 'organ', 'bowed', 'glass'] as const)('plays %s on a beat and survives a plan round trip', (instrument) => {
+    const phrase = definePhrase({ ...part, instrument }), score = track([phrase]);
+    const plan = planOf(score, stage({}, { loop: false }));
+    const first = renderPlan(plan), copy = encodeWav(renderPlan(JSON.parse(JSON.stringify(plan))));
+    expect(encodeWav(first).every((v, i) => v === copy[i])).toBe(true);
+    expect(first.left.subarray(0, RATE).every((v) => v === 0)).toBe(true);
+    expect(measure(first).peak).toBeGreaterThan(-40);
+    expect(networkOf(score).lines).toContainEqual(['flute', 'room']);
+  });
+  it('releases a held note smoothly at the end of a scene', () => {
+    const score = track([definePhrase({ ...part, instrument: 'organ', notes: [{ beat: 0, beats: 20, pitch: 60 }] })]);
+    const plan = planOf(score, stage({}, { loop: false }));
+    const dry = renderVoice(plan.voices[0], plan);
+    expect(dry.left.at(-1)).toBeCloseTo(0, 7);
+  });
+  it('refuses infinite, negative and out of range notes', () => {
+    for (const pitch of [Infinity, -1, 150]) expect(() => definePhrase({ ...part, instrument: 'glass', notes: [{ beat: 0, beats: 1, pitch }] })).toThrow();
   });
 });

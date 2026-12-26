@@ -27,11 +27,48 @@ const HEAD = [1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929
 export function loudness(s: Stereo): number {
   const block = Math.round(0.4 * RATE), hop = block / 4, powers: number[] = [], both = [s.left, s.right].map((c) => biquad(biquad(c, HEAD), LOW));
   for (let at = 0; at + block <= s.left.length; at += hop) { let p = 0; for (const c of both) for (let i = at; i < at + block; i++) p += c[i] * c[i]; powers.push(p / block); }
+  return gated(powers);
+}
+function gated(powers: number[]): number {
   const of = (p: number): number => -0.691 + db(p), mean = (a: readonly number[]): number => a.reduce((x, y) => x + y, 0) / a.length;
   const loud = powers.filter((p) => of(p) > -70);
   if (!loud.length) return SILENT;
   const gate = of(mean(loud)) - 10, kept = loud.filter((p) => of(p) > gate);
   return round(of(mean(kept)));
+}
+
+
+function section([b0, b1, b2, a1, a2]: readonly number[]) {
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  return (v: number): number => {
+    const y = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1; x1 = v; y2 = y1; y1 = y;
+    return Math.fround(y);
+  };
+}
+/** Streaming equivalent of loudness(). Keep 100 ms hops and filter history, independent of block boundaries. */
+export class Meter {
+  private readonly head = [section(HEAD), section(HEAD)];
+  private readonly low = [section(LOW), section(LOW)];
+  private readonly hops: number[] = [];
+  private readonly powers: number[] = [];
+  private count = 0;
+  private power = 0;
+  push(s: Stereo): void {
+    const hop = RATE / 10;
+    for (let i = 0; i < s.left.length; i++) {
+      const l = this.low[0](this.head[0](s.left[i])), r = this.low[1](this.head[1](s.right[i]));
+      this.power += l * l + r * r;
+      if (++this.count === hop) {
+        this.hops.push(this.power); this.power = 0; this.count = 0;
+        if (this.hops.length === 4) {
+          this.powers.push(this.hops.reduce((a, b) => a + b, 0) / (4 * hop));
+          this.hops.shift();
+        }
+      }
+    }
+  }
+  value(): number { return gated(this.powers); }
 }
 
 /** In place, for a length that is a power of two. */

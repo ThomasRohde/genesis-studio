@@ -52,7 +52,7 @@ export function approved(root: string, name: string) {
   if (![file, receipt].every((p) => lstatSync(p).isFile()) || lstatSync(file).size > 116000000) throw new Error('Invalid recording.');
   const data = readFileSync(file), { kind, hash } = JSON.parse(readFileSync(receipt, 'utf8'));
   if ((kind !== 'Imported' && kind !== 'Generated') || digest(data) !== hash) throw new Error('This recording changed after it came in. Import it again.');
-  return { data, kind: String(kind), hash: String(hash) };
+  return { data, kind: kind as 'Imported' | 'Generated', hash: String(hash) };
 }
 
 export function saveTake(root: string, data: Buffer, name = 'import-' + randomUUID() + '.wav', continuation?: Buffer) {

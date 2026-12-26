@@ -51,6 +51,9 @@ function Leave({ session: s, then, setAsk }: { session: Session; then: () => voi
 
 function Shelf({ session, setAsk }: { session: Session; setAsk: (a: Ask | null) => void }): JSX.Element {
   const s = useSession(session), [list, setList] = useState<readonly Info[] | null>(null), [wrong, setWrong] = useState(''), [open, setOpen] = useState<string | null>(null), [versions, setVersions] = useState<readonly Version[]>([]), [removing, setRemoving] = useState<string | null>(null);
+  const [recoveries, setRecoveries] = useState<{ id: string; title: string; at: string; from: string }[]>([]);
+  useEffect(() => { void s.call<typeof recoveries>('scene.kept', {}).then((a) => setRecoveries(a.filter((r) => r.from === 'window')), (e: unknown) => setWrong(said(e))); }, [s]);
+  const [renaming, rename] = useState<string | null>(null);
   const load = (): void => { s.call<Info[]>('project.list', {}).then(setList, (e: unknown) => setWrong(said(e))); };
   useEffect(load, []);
   const leave = (then: () => void): void => { if (s.unsaved) setAsk({ what: 'leave', then }); else { setAsk(null); then(); } };
@@ -58,6 +61,20 @@ function Shelf({ session, setAsk }: { session: Session; setAsk: (a: Ask | null) 
   const remove = (name: string): void => { s.call<{ movedTo: string }>('project.remove', { name }).then((r) => { if (s.project?.name === name) { s.project = null; s.clean = null; s.changed(); } setRemoving(null); s.tell({ text: `Moved to ${r.movedTo}.` }); load(); }, (e: unknown) => setWrong(said(e))); };
   return <Dialog title="Projects" onClose={() => setAsk(null)}><div class="projects">
     <p class="actions"><button onClick={() => leave(() => s.blank())}>New project</button><button onClick={() => setAsk({ what: 'save-as' })}>{s.project ? 'Save a copy' : 'Save this scene as a project'}</button><BringButton session={s} done={() => setAsk(null)} /></p>
+    {s.project && (renaming === null ? <button onClick={() => rename(s.document.title)}>Rename this project</button> :
+      <form class="row" onSubmit={(e) => {
+        e.preventDefault();
+        if (!renaming.trim()) return;
+        void s.save(undefined, renaming.trim()).then(() => { rename(null); load(); }, (e: unknown) => setWrong(said(e)));
+      }}>
+        <input aria-label="Project title" class="text" autofocus value={renaming} maxLength={140} onInput={(e) => rename(e.currentTarget.value)} />
+        <button class="main" type="submit" disabled={!renaming.trim()}>Save and rename</button>
+        <button type="button" onClick={() => rename(null)}>Cancel</button>
+      </form>)}
+    {recoveries.length > 0 && <section><h3>Unsaved work</h3><ul>{recoveries.map((r) => <li key={r.id}>
+      <div><b>{r.title}</b><small>{when(r.at)}</small></div>
+      <button disabled={s.unsaved} onClick={() => { void s.call('scene.recover', { id: r.id }).then(() => setAsk(null), (e: unknown) => setWrong(said(e))); }}>Recover</button>
+    </li>)}</ul>{s.unsaved && <p>Save the open scene before recovering another one.</p>}</section>}
     {list?.length === 0 && <p class="hint">No projects yet. Save a scene to keep your own version of it. The scenes in source stay as they are.</p>}
     <ul>{list?.map((p) => <li key={p.name} class={s.project?.name === p.name ? 'on' : ''}>
       <div><b>{p.title}</b><small>Saved {when(p.savedAt)}</small></div>

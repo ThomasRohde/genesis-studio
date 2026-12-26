@@ -1,3 +1,5 @@
+import { ownerOf } from '@genesis/agent/film-keys';
+import type { ProductionInfo, ProductionView } from '@genesis/agent/production';
 import { startPagePref } from './prefs.ts';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -68,14 +70,23 @@ const PARTS: readonly (readonly [string, string])[] = [
 /** `first` means that nothing has been worked on in this window yet, so the scene behind the page may move. */
 export function Welcome({ session, leave, onClose, first }: { session: Session; leave: (then: () => void) => void; onClose: () => void; first: boolean }): JSX.Element {
   const s = useSession(session), box = useRef<HTMLDialogElement>(null), [projects, setProjects] = useState<readonly Info[] | null>(session.token ? null : []), [pictures, setPictures] = useState<ReadonlyMap<string, string>>(new Map()), [host, setHost] = useState('dev'), [wrong, setWrong] = useState(''), [copied, setCopied] = useState(false), [known] = useState(() => localStorage.getItem('genesis.scene') !== null);
+  const [films, setFilms] = useState<ProductionInfo[]>([]);
+  const resume = (id: string): void => leave(() => void (async () => {
+    try {
+      const film = await s.call<ProductionView>('production.read', { id });
+      if (!(await s.open(film.scenes[0].name))) throw new Error('Review the missing scenes in Films.');
+      close(); s.views.use('cut'); s.views.show('production');
+    } catch (e) { setWrong(toDiagnostics(e)[0].message); }
+  })());
   const close = (): void => { sessionStorage.setItem(SEEN, 'done'); onClose(); };
   const { main, more } = sorted(listScenes().filter((x) => !isSaved(x.name))), card = (x: SceneListing): Card => ({ id: `scene.${x.name}`, name: x.name, title: x.title, note: x.description ?? '', drawn: shippedPoster(findScene(x.name)), load: async () => findScene(x.name) });
   const scenes = main.map(card), others = more.map(card);
-  const saved: readonly Card[] = (projects ?? []).map((p) => ({ id: `project.${p.name}`, name: p.name, title: p.title, note: `Saved ${new Date(p.savedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`, load: async () => (await s.call<{ document: SceneDocument }>('project.read', { name: p.name })).document }));
+  const saved: readonly Card[] = (projects ?? []).filter((p) => !films.some((f) => f.id === ownerOf(p.name))).map((p) => ({ id: `project.${p.name}`, name: p.name, title: p.title, note: `Saved ${new Date(p.savedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`, load: async () => (await s.call<{ document: SceneDocument }>('project.read', { name: p.name })).document }));
   const have = [...scenes, ...others, ...saved].map((c) => c.id).join();
   useEffect(() => {
     box.current?.showModal();
     if (!s.token) return;
+    s.call<ProductionInfo[]>('production.list', {}).then(setFilms, () => undefined);
     s.call<Info[]>('project.list', {}).then(setProjects, (e: unknown) => { setProjects([]); setWrong(toDiagnostics(e)[0].message); });
     s.call<{ name?: string }>('host.status', {}).then((r) => setHost(r.name ?? 'dev'), () => undefined);
   }, []);
@@ -93,7 +104,9 @@ export function Welcome({ session, leave, onClose, first }: { session: Session; 
       <nav><b>Genesis Studio</b>
         <button onClick={close}>{known || !first ? `Continue with ${s.document.title}` : `Look at ${s.document.title}`}</button>
         <button onClick={() => leave(() => { s.blank(); close(); })}>New scene</button>
+        {s.token && <button onClick={() => { close(); s.views.use('cut'); s.views.show('production'); }}>Films</button>}
         <BringButton session={s} /></nav>
+      {films.length > 0 && <nav aria-label="Recent films"><b>Continue a film</b>{films.slice(0, 4).map((f) => <button key={f.id} onClick={() => resume(f.id)}>{f.title}</button>)}</nav>}
       {wrong && <p class="error" role="alert">{wrong}</p>}
       {s.notice && <p class="notice" role="status">{s.notice.text}{s.notice.action && <button onClick={() => { const { action } = s.notice!; s.tell(null); close(); action!.run(); }}>{s.notice.action.label}</button>}{s.notice.stays && <button onClick={() => s.tell(null)}>Close</button>}</p>}
       <Ask session={s} scene="new" leave={leave} onStart={close} large />

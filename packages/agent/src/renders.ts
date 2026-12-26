@@ -16,6 +16,7 @@ export interface RenderRecord {
   /** Folder of the host's state, such as `dev` or `cinema-frozen`. */
   readonly host: string;
   readonly scene: string; readonly title: string; readonly width: number; readonly height: number; readonly samples: number; readonly mode: 'final' | 'preview';
+  readonly sequence?: import('./production-commands.ts').Delivery;
   readonly startedAt: number; readonly first?: number; readonly fps?: number; readonly codec?: string; readonly time?: number; readonly shot?: string;
   state: Exclude<RenderState, 'interrupted'>; done: number; total: number; msPerFrame: number; out: string; frames?: string; endedAt?: number; notes: readonly string[]; error?: string; dismissed?: true;
 }

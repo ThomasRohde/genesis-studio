@@ -1,3 +1,4 @@
+import type { ProductionView, TakeInfo } from '@genesis/agent/production';
 import { unpackFiles } from '@genesis/agent/model-files';
 import { readInfo } from '@genesis/geometry/model';
 import { GenesisError, toDiagnostics, type Diagnostic } from '@genesis/sdk';
@@ -10,17 +11,18 @@ import type { Session } from './session.ts';
 /** One file of code in a project from somebody else. `text` is only ever shown. */
 export interface ForeignCode { readonly path: string; readonly text: string; readonly generators: readonly { readonly id: string; readonly title: string }[]; /** Why the studio will not run it. */ readonly notes: readonly string[] }
 /** What the host found in the file. Nothing of it is in the project yet. */
-export interface Offer { readonly id: string; readonly title: string; readonly models: number; readonly code: readonly ForeignCode[]; /** Parts that need the code. */ readonly without: readonly string[]; /** False when nothing can be shown without the code. */ readonly opens: boolean }
+export interface Offer { readonly recordings?: { id: string; title: string; bytes: number; kind: string; url?: string }[]; readonly production?: { scenes: number; takes: number; scores: number; brief: string; notes: TakeInfo[]; threads: number; decisions: number }; readonly id: string; readonly title: string; readonly models: number; readonly code: readonly ForeignCode[]; /** Parts that need the code. */ readonly without: readonly string[]; /** False when nothing can be shown without the code. */ readonly opens: boolean }
 type Then = (then: () => void) => void;
 /** A saved project on its way out, and all that the file holds, as it was read from the file itself. */
-export interface Gift { readonly name: string; readonly title: string; readonly file: Blob; readonly models: readonly { readonly title: string; readonly source: string }[]; readonly code: readonly string[]; /** The scene has newer edits that are not saved. */ readonly behind: boolean; /** A web page shows the scene by itself. Its sound may go along. */ readonly page?: { readonly sound: boolean } }
-/** Most parts in one file: the scene, 32 models and 32 files of code. */
-const PARTS = 65;
-export function contentsOf(bytes: Uint8Array): Pick<Gift, 'models' | 'code'> {
+export interface Gift { readonly recordings?: number; readonly production?: { scenes: number; takes: number; notes: boolean }; readonly name: string; readonly title: string; readonly file: Blob; readonly models: readonly { readonly title: string; readonly source: string }[]; readonly code: readonly string[]; /** The scene has newer edits that are not saved. */ readonly behind: boolean; /** A web page shows the scene by itself. Its sound may go along. */ readonly page?: { readonly sound: boolean } }
+/** One production, 32 models, 32 generators and up to 128 original recordings. */
+const PARTS = 193;
+export function contentsOf(bytes: Uint8Array): Pick<Gift, 'models' | 'code' | 'recordings'> {
   const parts = unpackFiles(bytes, PARTS);
   if (!parts) throw new GenesisError({ severity: 'error', code: 'project.pack', message: 'the file is not complete' });
   const under = (folder: string): typeof parts => parts.filter((p) => p.name.startsWith(folder));
-  return { models: under('models/').map((p) => { const { title, source } = readInfo(p.bytes).info; return { title, source }; }), code: under('code/').map((p) => p.name.slice(5)) };
+  const recordings = under('audio/').length;
+  return { ...(recordings ? { recordings } : {}), models: under('models/').map((p) => { const { title, source } = readInfo(p.bytes).info; return { title, source }; }), code: under('code/').map((p) => p.name.slice(5)) };
 }
 
 const base64 = (b: Uint8Array): string => { let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
@@ -55,26 +57,44 @@ export class BringDesk {
     try {
       const answer = (await (await s.bytes('/genesis/projects', file)).json()) as { ok?: boolean; result: Offer; diagnostics?: Diagnostic[] };
       if (!answer.ok) throw new GenesisError(answer.diagnostics ?? { severity: 'error', code: 'project.upload', message: 'the host refused the file' });
+      if (answer.result.recordings?.length) {
+        const parts = unpackFiles(new Uint8Array(await file.arrayBuffer()), PARTS);
+        for (const r of answer.result.recordings) {
+          const data = parts?.find((f) => f.name === `audio/${r.id}.wav`)?.bytes;
+          if (data) r.url = URL.createObjectURL(new Blob([data.slice()], { type: 'audio/wav' }));
+        }
+      }
       this.set({ busy: null, offer: answer.result });
-      if (answer.result.code.length === 0) await this.accept(false);
+      if (!answer.result.production && answer.result.code.length === 0) await this.accept(false);
     } catch (e) { this.set({ busy: null }); s.tell({ stays: true, text: `${shortName(file.name)} did not come in. ${inWords(e)}` }); }
   }
+  private release(): void {
+    for (const r of this.offer?.recordings ?? []) if (r.url) URL.revokeObjectURL(r.url);
+  }
   /** The answer of the person. Only a press of the button in the question gives `code: true`. */
-  async accept(code: boolean): Promise<void> {
+  async accept(code: boolean, recordings?: string[]): Promise<void> {
     const { offer, s } = this;
     if (!offer || this.busy) return;
     this.closed = false; this.set({ busy: code ? 'trying' : 'opening', error: '' });
     try {
-      const r = await s.call<{ name: string; title: string; left: readonly string[] }>('project.accept', { id: offer.id, code }), { name, left } = r, title = shortName(r.title);
+      const r = await s.call<{ name: string; title: string; production?: string; left: readonly string[] }>('project.accept', { id: offer.id, code, recordings }), { name, left } = r, title = shortName(r.title);
       // The library loads new code by itself, a moment after the files are there.
       const missing = code ? await this.loaded(offer.code.flatMap((c) => c.generators.map((g) => g.id))) : [];
+      this.release();
       this.set({ busy: null, offer: null });
       if (missing.length) { s.tell({ text: `${title} is in your projects, but its code did not load: ${listed(missing)}.`, action: { label: 'Open the editor', run: () => s.views.show('code') } }); return; }
+      if (r.production) {
+        this.leave(() => void s.open(name).then((ok) => {
+          if (ok) { s.views.use('cut'); s.views.show('production'); }
+          s.tell({ text: ok ? `Opened an independent copy of ${title}.` : `The film ${title} is in Films. Check the first scene there.` });
+        }));
+        return;
+      }
       this.leave(() => void s.open(name).then((ok) => s.tell({ stays: !ok, text: !ok ? `${title} is in your projects, but it does not open. ${asSentences(s.problems[0])}` : left.length ? `${title} is open without its code. ${left.length === 1 ? 'This part is' : 'These parts are'} missing: ${listed(left)}.` : `${title} is in your projects.${code ? ' From now on its code runs in your studio, with every scene. You can take it out in the Library.' : ''}`, ...(ok && code ? { action: { label: 'Open the Library', run: () => s.views.show('library') } } : {}) })));
     } catch (e) {
       this.set({ busy: null, error: inWords(e) });
       // Without a question on the screen the answer has to stand in the notice.
-      if (offer.code.length === 0 || this.closed || toDiagnostics(e).some((d) => d.code === 'share.gone')) { s.tell({ stays: true, text: `${shortName(offer.title)} did not come in. ${inWords(e)}` }); this.refuse(); }
+      if ((!offer.production && offer.code.length === 0) || this.closed || toDiagnostics(e).some((d) => d.code === 'share.gone')) { s.tell({ stays: true, text: `${shortName(offer.title)} did not come in. ${inWords(e)}` }); this.refuse(); }
     }
   }
   /** No answer is a no. The host forgets the file. */
@@ -82,6 +102,7 @@ export class BringDesk {
     const { offer } = this;
     if (this.busy) { this.closed = true; return; }
     if (!offer) return;
+    this.release();
     this.set({ offer: null, error: '' });
     this.s.call('project.refuse', { id: offer.id }).catch(() => undefined);
   }
@@ -97,6 +118,11 @@ export class BringDesk {
       const file = await (await s.bytes(`/genesis/projects/${encodeURIComponent(name)}`)).blob();
       this.set({ gift: { name, title, file, ...contentsOf(new Uint8Array(await file.arrayBuffer())), behind: s.project?.name === name && s.unsaved } });
     } catch (e) { s.tell({ stays: true, text: `${title} could not become a file. ${inWords(e)}` }); }
+  }
+  async giveFilm(f: ProductionView, selected: readonly string[], notes: boolean): Promise<void> {
+    const { id, title, base } = f;
+    const file = await (await this.s.bytes(`/genesis/productions/${encodeURIComponent(id)}`, new Blob([JSON.stringify({ takes: selected, review: notes, base })]))).blob();
+    this.set({ gift: { name: slug(title) || 'film', title, file, ...contentsOf(new Uint8Array(await file.arrayBuffer())), behind: false, production: { scenes: f.scenes.length, takes: selected.length, notes } } });
   }
   /** Makes a web page of the open scene, as it stands on the screen, saved or not. */
   async givePage(): Promise<void> {

@@ -1,4 +1,4 @@
-import type { Bank, Plan, Track, Voice } from './plan.ts';
+import type { Bank, Plan, Tone, Track, Voice } from './plan.ts';
 
 /** Turns a plan into samples. It uses only arithmetic, so the studio, a worker and Node give the same result. */
 export const RATE = 48000;
@@ -70,9 +70,44 @@ function ring(bank: Bank, from: Stereo, into: Stereo, loop: boolean, rubbed: boo
   }
 }
 
+
+/** Frequency ratio, strength, decay rate. Slight detuning gives the sound a changing colour while a note holds. */
+const partials: Record<Tone['instrument'], readonly (readonly [number, number, number])[]> = {
+  glass: [[1, .77, .44], [1.0013, .23, .6], [2.756, .42, 2.3], [5.404, .18, 5], [8.933, .09, 9], [13.35, .045, 18]],
+  felt: [[1, .71, .8], [.9991, .29, .72], [2.001, .6, 1.1], [3.006, .37, 1.8], [4.015, .18, 3.2], [5.029, .21, 8], [7.09, .12, 14], [9.18, .09, 26]],
+  organ: [[1, .92, 0], [1.0008, .08, 0], [2, .37, 0], [3.0008, .25, 0], [4, .11, 0], [5.9992, .06, 0], [8, .035, 0]],
+  bowed: [[1, .58, 0], [.9978, .23, 0], [1.0037, .19, 0], [2, .78, 0], [2.995, .47, 0], [4, .31, 0], [5.004, .2, 0], [6.012, .15, 0], [7, .1, 0], [9, .06, 0]],
+};
+function playTone(note: Tone, out: Stereo, loop: boolean): void {
+  const size = out.left.length, first = Math.round(note.t * RATE), sustain = Math.round(note.hold * RATE);
+  const last = Math.min(sustain + Math.round(note.release * RATE), loop ? size : size - first);
+  if (last < 2) return;
+  // Leave a short release at the edge, including a long note held past a loop.
+  const hold = Math.max(1, Math.min(sustain, last - Math.min(Math.ceil(last / 2), 0.008 * RATE)));
+  const attack = Math.max(1, Math.min(hold, note.attack * RATE)), line = new Float32Array(last);
+  const tau = 2 * Math.PI, bowed = note.instrument === 'bowed';
+  for (const [ratio, power, fall] of partials[note.instrument]) {
+    const hz = note.hz * ratio;
+    if (hz >= RATE * .45) continue;
+    const omega = tau * hz / RATE, decay = Math.exp(-fall / RATE);
+    let level = power * (ratio < 1.1 ? .33 : .33 * note.colour), phase = (ratio + note.hz * .007) % 1 * tau;
+    // Vibrato widens after the bow has taken hold. Hold the speed for less than a millisecond.
+    for (let i = 0; i < last; i += 32) {
+      const t = i / RATE, step = bowed ? omega * (1 + .0028 * Math.min(1, 3 * t) * Math.sin(tau * (4.65 * t + .13 * note.t))) : omega;
+      for (let k = i; k < Math.min(last, i + 32); k++) { line[k] += Math.sin(phase) * level; phase += step; level *= decay; }
+    }
+  }
+  for (let i = 0; i < last; i++) {
+    const up = Math.min(1, i / attack), down = i < hold ? 1 : (last - 1 - i) / Math.max(1, last - hold);
+    const value = line[i] * up * up * (3 - 2 * up) * down ** 3;
+    const k = (first + i) % size;
+    out.left[k] += note.left * value; out.right[k] += note.right * value;
+  }
+}
 /** One sound without its level and without the room. The level comes later, so turning it needs no new synthesis. */
 export function renderVoice(voice: Voice, plan: Pick<Plan, 'duration' | 'loop'>): Stereo {
   const n = lengthOf(plan as Plan), out = stereo(n), drive = stereo(n), busy = new Uint8Array(Math.ceil((2 * n) / BLOCK) + 1);
+  for (const tone of voice.tones ?? []) playTone(tone, out, plan.loop);
   for (const bank of voice.banks) {
     press(bank.touches, drive, plan.loop, busy);
     if (voice.tracks.length) busy.fill(1, 0, Math.ceil(n / BLOCK));

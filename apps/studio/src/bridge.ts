@@ -1,3 +1,4 @@
+import { recoveryChanged } from './ui/continuity.ts';
 import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument, type SceneEdit } from '@genesis/sdk';
 import { applyEdit, checkLoop, validateDocument, type Engine, type History, withoutEffect } from '@genesis/runtime';
 import { inspectCamera, inspectSight, objectsOf } from '@genesis/library';
@@ -72,7 +73,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
   let me = 'agent', clean: SceneDocument | null = null, saving: SceneDocument | null = null;
   const cleanNow = (): SceneDocument | null => (view ? view.clean : clean);
   /** Steps since the scene was opened or saved. */
-  const open = (): { author: string }[] => { const { entries, cursor } = engine.timeline, steps = entries.slice(0, cursor + 1); return steps.slice(steps.findLastIndex((e) => e.document === cleanNow()) + 1); };
+  const open = (): { author: string }[] => { if (view && !view.unsaved) return []; const { entries, cursor } = engine.timeline, steps = entries.slice(0, cursor + 1); return steps.slice(steps.findLastIndex((e) => e.document === cleanNow()) + 1); };
   /** Makes room for another scene. Unsaved work goes to the host, which keeps a copy. `others` says that not all of it is from the agent. */
   const leave = (): { replaced?: SceneDocument; others?: boolean } => {
     const steps = open();
@@ -99,10 +100,10 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
   };
   const table: Record<string, (i: never) => unknown> = {
     'scene.list': () => listScenes(),
-    'scene.open': ({ scene }: CommandInput<'scene.open'>) => {
+    'scene.open': ({ scene, document }: CommandInput<'scene.open'> & { document?: SceneDocument }) => {
       const left = leave();
       if (view) return view.open(scene).then((ok) => { if (!ok) throw new GenesisError([...view.problems]); return { opened: scene, ...left }; });
-      engine.open(findScene(scene)); clean = engine.document;
+      engine.open(document ?? findScene(scene)); clean = engine.document;
       return { opened: scene, ...left };
     },
     'scene.create': ({ document }: CommandInput<'scene.create'>) => {
@@ -120,13 +121,13 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
     'scene.undo': () => { const h = engine.timeline; if (h.cursor > 0) mine(h.entries[h.cursor], 'last'); return { undone: engine.undo() }; },
     'scene.redo': () => { const h = engine.timeline; mine(h.entries[h.cursor + 1], 'next'); return { redone: engine.redo() }; },
     'scene.history': () => { const h = engine.timeline; return { cursor: h.cursor, steps: h.entries.map((e, i) => ({ step: i, label: e.label, author: e.author, at: new Date(e.at).toISOString() })) }; },
-    'scene.validate': async ({ scene }: CommandInput<'scene.validate'>) => { const doc = pick(scene); return engine.exclusive(async () => {
+    'scene.validate': async ({ scene, document }: CommandInput<'scene.validate'> & { document?: SceneDocument }) => { const doc = pick(scene, undefined, document); return engine.exclusive(async () => {
       const cooked = await engine.cook(0, doc);
       await engine.check(cooked); // compiles every shader of the scene
       const diagnostics = [...cooked.diagnostics, ...checkLoop(cooked), ...engine.maps.notes(cooked.scene), ...engine.gpu.errors];
       return { ok: !diagnostics.some((d) => d.severity === 'error'), diagnostics };
     }); },
-    'scene.inspect': async ({ scene }: CommandInput<'scene.inspect'>) => { const doc = pick(scene); return engine.exclusive(async () => {
+    'scene.inspect': async ({ scene, document }: CommandInput<'scene.inspect'> & { document?: SceneDocument }) => { const doc = pick(scene, undefined, document); return engine.exclusive(async () => {
       const cooked = await engine.cook(0, doc);
       await engine.check(cooked);
       return {
@@ -134,7 +135,7 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
         instances: cooked.scene.instances.map((s) => ({ name: s.name, count: s.count, trianglesEach: s.shape.kind === 'mesh' ? s.shape.indices.length / 3 : s.shape.kind === 'sphere' ? 'exact sphere' : s.shape.kind, material: s.material.name, moves: s.dynamic })),
       };
     }); },
-    'camera.inspect': async ({ scene, shot, edits }: CommandInput<'camera.inspect'>) => { const doc = pick(scene, edits); return engine.exclusive(async () => {
+    'camera.inspect': async ({ scene, shot, edits, document }: CommandInput<'camera.inspect'> & { document?: SceneDocument }) => { const doc = pick(scene, edits, document); return engine.exclusive(async () => {
       const cooked = await engine.cook(0, doc), d = cooked.document, shots = d.shots.filter((s) => !shot || s.id === shot);
       if (!shots.length) throw new GenesisError({ severity: 'error', code: 'shot.unknown', message: `there is no shot "${shot}"`, hint: `shots: ${d.shots.map((s) => s.id).join(', ')}` });
       const sight = look(objectsOf(d, cooked.outputOf, (g) => engine.registry.resolve(g)), d.shots.map((s) => ({ id: s.id, start: s.start, end: s.end, pose: (t) => cooked.pose(s, t) })), d.fps, d.aspect ? d.aspect[0] / d.aspect[1] : 16 / 9, shots.map((s) => s.id));
@@ -149,7 +150,18 @@ export function createExecutor(engine: Engine, token: string, view?: StudioView,
     /** The host writes the file between these two. Edits made meanwhile are not in it and stay unsaved. */
     'page.saving': () => (saving = engine.document),
     'page.saved': ({ name, hash }: { name: string; hash: string }) => { if (saving) { if (view) view.saved(saving, name, hash); else clean = saving; } return {}; },
-    'page.document': ({ scene, edits }: { scene?: string; edits?: unknown[] }) => pick(scene, edits),
+    'page.document': async ({ scene, edits, document, cook }: { scene?: string; edits?: unknown[]; document?: SceneDocument; cook?: boolean }) => {
+      const proposed = pick(scene, edits, document);
+      if (cook) await engine.exclusive(async () => {
+        const trial = engine.newCooker();
+        try {
+          const { diagnostics } = await trial.cook(proposed);
+          const errors = diagnostics.filter((d) => d.severity === 'error');
+          if (errors.length) throw new GenesisError(errors);
+        } finally { trial.dispose(); }
+      });
+      return proposed;
+    },
     /** These three serve the desk of the agent's work in a studio window. */
     'page.standing': (): Start => ({ document: engine.document, project: view?.project ?? null, clean: view?.unsaved ? view.clean : null, unsaved: view?.unsaved ?? false }),
     'page.edit': ({ edits, label, author }: { edits: SceneEdit[]; label: string; author: string }) => { engine.edit(plainEdits(edits), author, label); return {}; },
@@ -229,15 +241,15 @@ export function connectBridge(engine: Engine, token: string, view?: StudioView):
   const execute = createExecutor(engine, token, view, (upload, part) => send({ drawn: { upload, part } })), known = view ? sessionStorage.getItem(WINDOW) : null;
   const ws = new WebSocket(`ws://${location.host}/genesis/bridge?role=${view ? 'studio' : 'render'}&token=${token}${known ? `&window=${known}` : ''}`);
   const send = (m: object): void => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
-  let told = { document: null as SceneDocument | null, unsaved: false }, timer = 0;
+  const changed = recoveryChanged();
+  let timer = 0;
   // The host keeps a copy of unsaved edits, for a window that closes or stops.
   const tell = (): void => {
     if (!view) return;
     clearTimeout(timer); timer = 0;
     const { document } = engine, { unsaved } = view;
-    if (told.document === document && told.unsaved === unsaved) return;
-    told = { document, unsaved };
-    send({ state: { scene: document.name, title: document.title, unsaved }, ...(unsaved ? { document } : {}) });
+    if (!changed(document, unsaved, view.project ?? null, view.clean)) return;
+    send({ state: { scene: document.name, title: document.title, unsaved }, ...(unsaved ? { recovery: { document, project: view.project ?? null, clean: view.clean, unsaved } } : {}) });
   };
   const front = (): void => send({ front: true });
   const ends = view ? [view.subscribe(() => { timer ||= window.setTimeout(tell, TELL_MS); })] : [];

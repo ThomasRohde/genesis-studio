@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createLibrary } from '@genesis/library';
-import { Engine } from '@genesis/runtime';
+import { Cooker, Engine } from '@genesis/runtime';
 import { toDiagnostics, type SceneDocument, type SceneEdit } from '@genesis/sdk';
 import { createExecutor, type StudioView } from '../../../apps/studio/src/bridge.ts';
 import { findScene } from '../../../apps/studio/src/scenes.ts';
@@ -15,7 +15,7 @@ import type { WindowNews, WindowReport } from '../src/protocol.ts';
 import type { ProjectRef, Start, WorkView } from '../src/work.ts';
 
 const library = createLibrary();
-const engineOf = (): Engine => Object.assign(Object.create(Engine.prototype) as Engine, { registry: library, history: null, listeners: new Set(), lane: Promise.resolve() });
+const engineOf = (): Engine => Object.assign(Object.create(Engine.prototype) as Engine, { registry: library, newCooker: () => new Cooker(library), history: null, listeners: new Set(), lane: { run: (f: () => Promise<unknown>) => f() } });
 /** What Session does for agents, without its canvas. */
 class View implements StudioView {
   clean: SceneDocument | null = null; project: ProjectRef | null = null; problems = [];
@@ -505,6 +505,124 @@ if (process.argv[2] === 'sound') {
     await good(w, 'sound.pause', { scene: 'perpetual-machine', on: false }); expect((await state()).paused).toBeNull();
     expect(await code('a', 'sound.pause', { scene: 'perpetual-machine', on: true })).toBe('command.person');
   });
+
+  it('composes the first score of a silent project, refuses overwrite and restores silence on Undo', async () => {
+    const a = await good<import('../src/production.ts').ProductionView>(w, 'production.create', { title: 'A new sound', scenes: ['calibration'] });
+    const scene = a.scenes[0].name, draft = { scene, instrument: 'glass', why: 'Catch the gleam' };
+    await good('a', 'work.begin', { words: 'Add a bell' });
+    await good(w, 'settings.set', { agents: { code: false } });
+    expect(await code('a', 'sound.compose', draft)).toBe('agent.permission');
+    await good(w, 'settings.set', { agents: { code: true } });
+    expect(await code('a', 'sound.compose', draft)).toBe('accepted');
+    expect(await code('a', 'sound.compose', draft)).toBe('sound.exists');
+    const before = await good<{ files: unknown[] }>('a', 'sound.state', { scene });
+    expect(before.files).toHaveLength(1);
+    await good(w, 'work.decide', { keep: false });
+    expect((await good<import('../src/production.ts').ProductionView>(w, 'production.read', { id: a.id })).scenes[0].score).toEqual([]);
+  });
+  it('reserves film review decisions to a person, checks permissions and keeps an agent experiment separate', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    const a = await good<Film>(w, 'production.create', { title: 'Alternatives', scenes: ['calibration'] });
+    const scene = a.scenes[0].id, name = a.scenes[0].name, next = { id: a.id, base: a.base, title: 'Cool glass', note: 'A lower exposure.',
+      picture: [{ scene, edits: [{ op: 'set-grade', value: { exposure: -0.75 } }] }] };
+    await good('a', 'work.begin', { words: 'Make a separate take' });
+    await good(w, 'settings.set', { agents: { change: false } });
+    expect(await code('a', 'production.propose', next)).toBe('agent.permission');
+    await good(w, 'settings.set', { agents: { change: true } });
+    await good(w, 'work.pause', { on: true });
+    expect(await code('a', 'production.propose', next)).toBe('work.paused');
+    await good(w, 'work.pause', { on: false });
+    const b = await good<Film>('a', 'production.propose', next);
+    const take = b.takes[0].id;
+    const select = { id: b.id, base: b.base, picks: [{ take, key: scene + '/~grade.exposure' }], why: 'Keep the glow' };
+    expect(b.scenes[0].name).toBe(name);
+    expect(await code('a', 'production.adopt', select)).toBe('command.person');
+    expect(await code('a', 'production.decide', { id: b.id, base: b.base, decision: { op: 'decline', take } })).toBe('command.person');
+    expect(await code('a', 'production.compare', { id: b.id, base: b.base, takes: [take] })).toBe('accepted');
+    await good(w, 'work.decide', { keep: false });
+    const selected = await good<Film>(w, 'production.adopt', select);
+    expect(selected.scenes[0].name).not.toBe(name);
+    expect(selected.review.decisions).toHaveLength(1);
+    const old = await good<{ hash: string; document: SceneDocument }>(w, 'project.read', { name });
+    const data = { document: { ...old.document, title: 'From another window' }, base: old.hash, name };
+    expect(await code(w, 'project.save', data)).toBe('production.edition');
+    expect(await code('b', 'scene.save', { name })).toBe('production.edition');
+    expect(await code(w, 'sound.compose', { scene: name, instrument: 'glass', why: 'Old bell' })).toBe('production.edition');
+    expect(await good(w, 'project.read', { name })).toEqual(old);
+    expect(await code(w, 'project.save', { ...data, name: 'other-version', base: null })).toBe('accepted');
+  });
+  it('refuses a broken camera path before a take is saved', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    const a = await good<Film>(w, 'production.create', { title: 'Transit', scenes: ['calibration'] });
+    const picture = [{ scene: a.scenes[0].id, edits: [
+      { op: 'add-node', value: { id: 'rail', generator: 'camera.path@1', params: { count: 3, p1: [1, 0, 0], p2: [2, 0, 0], p3: [2, 0, 0], closed: false } } },
+      { op: 'set-shots', value: [{ id: 'main', camera: { node: 'rail', output: 'camera' }, start: 0, end: 4 }] },
+    ] }];
+    expect(await code(w, 'production.propose', { id: a.id, base: a.base, title: 'Slide', note: 'Frame', picture })).toBe('camera.path-points');
+    expect((await good<Film>(w, 'production.read', { id: a.id })).takes).toHaveLength(0);
+  });
+  it('gates film sound, respects Pause, and undoes a mix edit through the picture round', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    const a = await good<Film>(w, 'production.create', { title: 'The clock', scenes: ['calibration'] });
+    const data = { id: a.id, base: a.base }, edit = { ...data, changes: [{ op: 'master', gain: -3 }] };
+    await good(w, 'settings.set', { agents: { change: false, film: false } });
+    expect(await code('a', 'mix.edit', edit)).toBe('agent.permission');
+    expect(await code('a', 'mix.render', data)).toBe('agent.permission');
+    expect(await code('a', 'project.accept', { id: 'a'.repeat(64), code: true, recordings: ['import-' + 'b'.repeat(64)] })).toBe('command.person');
+    await good(w, 'settings.set', { agents: { change: true, film: true } });
+    await good('a', 'work.begin', { words: 'Leave room for the bells' });
+    await good(w, 'work.pause', { on: true });
+    expect(await code('a', 'mix.edit', edit)).toBe('work.paused');
+    expect(await code('a', 'mix.render', data)).toBe('work.paused');
+    await good(w, 'work.pause', { on: false });
+    expect((await good<Film>('a', 'mix.edit', edit)).mix.master).toEqual(-3);
+    await good(w, 'work.decide', { keep: false });
+    expect((await good<Film>(w, 'production.read', { id: a.id })).mix.master).toEqual(0);
+  });
+  it('checks the sequence permissions, applies a batch once and protects the next manual edit', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    const a = await good<Film>(w, 'production.create', { title: 'The clock', scenes: ['calibration'] });
+    const insert = { id: a.id, base: a.base, changes: [{ op: 'insert', scene: a.scenes[0].id, shot: 'main', frames: 22 }, { op: 'mark', title: 'Impact', frame: 9 }] };
+    await good(w, 'settings.set', { agents: { change: false, film: false } });
+    expect(await code('a', 'sequence.edit', insert)).toBe('agent.permission');
+    expect(await code('a', 'sequence.render', { id: a.id, base: a.base })).toBe('agent.permission');
+    await good(w, 'settings.set', { agents: { change: true, film: true } });
+    await good('a', 'work.begin', { words: 'Shorten this cut' });
+    await good(w, 'work.pause', { on: true });
+    expect(await code('a', 'sequence.edit', insert)).toBe('work.paused');
+    await good(w, 'work.pause', { on: false });
+    const b = await good<Film>('a', 'sequence.edit', insert);
+    expect(b.timing.total).toBe(22);
+    await good(w, 'work.decide', { keep: false });
+    const old = await good<Film>(w, 'production.read', { id: a.id });
+    expect(old.sequence).toEqual(a.sequence);
+    await good('a', 'work.begin', { words: 'Try again' });
+    const again = await good<Film>('a', 'sequence.edit', { ...insert, base: old.base });
+    await good(w, 'sequence.edit', { id: a.id, base: again.base, changes: [{ op: 'fade', frames: 3 }] });
+    await good(w, 'work.decide', { keep: false });
+    expect((await good<Film>(w, 'production.read', { id: a.id })).sequence.fade).toBe(3);
+  });
+  it('shares the film edit with the person, checks permissions and honours Pause and Undo', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    const a = await good<Film>(w, 'production.create', { title: 'The clock', scenes: ['calibration', 'perpetual-machine'] });
+    expect(a.scenes.length).toBe(2);
+    expect(await code('a', 'project.remove', { name: a.scenes[0].name })).toBe('project.film');
+    const next = { id: a.id, base: a.base, change: { op: 'title', title: 'One day' }, why: 'Use the length of one revolution.' };
+    await good(w, 'settings.set', { agents: { change: false } });
+    expect(await code('a', 'production.edit', next)).toBe('agent.permission');
+    expect(await code('a', 'production.history', { id: a.id, base: a.base, op: 'undo' })).toBe('command.person');
+    expect(await code('a', 'production.read', { id: a.id })).toBe('accepted');
+    await good(w, 'settings.set', { agents: { change: true } });
+    await good('a', 'work.begin', { words: 'Name this film' });
+    await good(w, 'work.pause', { on: true });
+    expect(await code('a', 'production.edit', next)).toBe('work.paused');
+    await good(w, 'work.pause', { on: false });
+    expect((await good<Film>('a', 'production.edit', next)).title).toBe('One day');
+    expect((await state()).steps.at(-1)).toMatchObject({ kind: 'file', what: 'film', why: next.why });
+    await good(w, 'work.decide', { keep: false });
+    expect((await good<Film>(w, 'production.read', { id: a.id })).title).toBe(a.title);
+  });
+
   describe('an agent looks into the window', () => {
     const allow = (agents: object): Promise<unknown> => good(w, 'settings.set', { agents }), file = (): string => join(box.dir, '.genesis/settings.json');
     afterEach(() => { rmSync(file(), { force: true }); delete stand['page.look']; delete stand['page.measure']; });

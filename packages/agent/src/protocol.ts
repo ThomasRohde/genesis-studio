@@ -1,3 +1,4 @@
+import { productionCommands } from './production-commands.ts';
 import * as z from 'zod';
 import { editSchema, value } from './edit-schema.ts';
 import { launchCommands } from './launch-commands.ts';
@@ -51,6 +52,7 @@ export const commands = {
   'scene.edit': { on: 'page', about: 'Applies edits to the open scene as one undoable step. All or nothing.', input: z.object({ edits: z.array(editSchema).min(1), label: z.string().optional(), why }) },
   'scene.use': { on: 'host', about: 'Says where you work: in a studio window, or beside them on a scene of your own that no person sees. Without it you work in the window that was in front when you began, and you stay there.', input: z.object({ window: z.string().describe('Id of a window from host.status, or "beside".'), bring: z.boolean().default(false).describe('Takes the scene that you have open now along.') }) },
   'scene.kept': { on: 'host', about: 'Scenes with edits that were never saved, from closed windows, from agents, and from work that made room for another scene. With an id it gives the document, for scene.create.', input: z.object({ id: z.string().optional() }) },
+  'scene.recover': { on: 'host', by: 'person', about: 'Restores a closed window with its original save target and conflict check.', input: z.object({ id: z.string() }) },
   'scene.forget': { on: 'host', about: 'Drops a kept scene.', by: 'person', input: z.object({ id: z.string() }) },
   'scene.undo': { on: 'page', about: 'Undoes the last step, if you made it.', input: z.object({}) },
   'scene.redo': { on: 'page', about: 'Redoes the last undone step, if you made it.', input: z.object({}) },
@@ -66,8 +68,9 @@ export const commands = {
   },
   'project.versions': { on: 'host', about: 'Earlier versions of a project, newest first.', input: z.object({ name: projectName }) },
   'project.read': { on: 'host', about: 'The document of a project or of one of its versions, and the hash to save with.', input: z.object({ name: projectName, version: z.string().optional() }) },
+  'project.score': { on: 'host', by: 'person', about: 'Checks a score against a saved scene, then makes an independent copy for it.', input: z.object({ name: projectName, from: projectName, base: z.string() }) },
   'project.remove': { on: 'host', about: 'Moves a project to scenes/saved/.removed. Nothing is deleted.', destroys: true, input: z.object({ name: projectName }) },
-  'project.accept': { on: 'host', by: 'person', about: 'Brings in a project file that the person has looked at, with or without its code.', input: z.object({ id: z.string().regex(/^[0-9a-f]{64}$/), code: z.boolean() }) },
+  'project.accept': { on: 'host', by: 'person', about: 'Brings in a project file that the person has looked at, with or without its code.', input: z.object({ id: z.string().regex(/^[0-9a-f]{64}$/), code: z.boolean(), recordings: z.array(z.string().regex(/^(?:sound|import)-[a-f0-9]{64}$/)).max(128).optional() }) },
   'project.refuse': { on: 'host', by: 'person', about: 'Forgets a project file that waits for an answer.', input: z.object({ id: z.string().regex(/^[0-9a-f]{64}$/) }) },
   'scene.guide': { on: 'host', about: 'How to make a scene that people love: a rough version within a minute, then idea, framing, light, materials, movement and what to look for. Read it before you begin a new scene.', input: z.object({}) },
   'source.list': { on: 'host', about: 'Source files that can be read, which of them can be written, and the generators they define.', input: z.object({}) },
@@ -107,6 +110,7 @@ export const commands = {
     }),
   },
   'job.status': { on: 'host', about: 'Progress of a job.', input: z.object({ id: z.string() }) },
+  ...productionCommands,
   ...renderCommands,
   ...soundCommands,
   ...workCommands,

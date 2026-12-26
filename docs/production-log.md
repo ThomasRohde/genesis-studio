@@ -1,0 +1,120 @@
+# Production development record
+
+[Roadmap and acceptance gates](roadmap.md) · [Architecture](architecture.md) · [Contracts](contracts.md)
+
+## Active work
+
+**1.4 · Direct and compare** on `codex/alternatives-140`. [#4](https://github.com/ThomasRohde/genesis-studio/pull/4) at `67e4939`, [#5](https://github.com/ThomasRohde/genesis-studio/pull/5) at `da4fdff`, [#6](https://github.com/ThomasRohde/genesis-studio/pull/6) at `fdf3be3` and [#7](https://github.com/ThomasRohde/genesis-studio/pull/7) at `df7f19c` have each had one review and a full check. All await the owner. The new branch starts from #7.
+
+Next, exercise provider discovery, interruption and continuation before the render queue. [#8](https://github.com/ThomasRohde/genesis-studio/pull/8) has had its one independent review at `f1a18a0`.
+
+## Flagship sketch
+
+A small escapement sets a world in motion. Follow the pulse along an avenue of brass wheels to the armillary in a dark stone nave. A moon crosses the sun. The weight runs out. The last note is a single tooth settling into its stop. Work in a film of its own. Preserve every existing showcase scene.
+
+## Baseline · 26 December 2026
+
+Main, tag v1.0.1 and the latest public release agreed at `766108b`. The installed Windows executable reported 1.0.1.0 and its project pack reported 1.0.1. No open issues or pull requests. Existing experiments and older worktrees are outside this development copy.
+
+Tested a fresh extraction of the shipped project pack with disposable data and person folders. Opened the actual Studio page on the local host in Chrome, 1350 × 840, RTX 4060. No recording generation or online import. Agent actions in this run were scripted through the product commands. Screenshots, logs and films stay local.
+
+1. Open Perpetual Machine, inspect Sound, play, then save as a new project. The original shows its score and network. The copy has no entry in `sound.list`. The save wrote a scene alone and Sound looked for a directory with its new name.
+2. Draw a box, send a task, change exposure from 0 to 0.65 and choose Undo all. `scene.get` is identical to the start, yet the window says “not saved” and `scene.kept` offers the copy after closing. The clean check compares object identity.
+3. Open Quiet figure in a fresh window. Earlier work includes the unrelated request. The record has no project and the window uses the last round to suggest tasks. The Sound panel also tells people to open an external coding agent even with an in-app provider available.
+4. The project pack took 4.1 s to prepare. The test page showed its cards in 1.7 s on a warm host. A 480 × 270 preview of the first three seconds at 12 fps took 4.82 s including polling. Repeating the job reused 36 of 36 frames. A procedural mix produced 3.000 s each of H.264 and AAC. A/B held a paused 1.1 s position and switched back during playback. Heard a repeating bright, pitched pulse with quieter mechanical ticks underneath.
+
+## Continuity evidence
+
+- Save As copies flat procedural source files independently when a scene first becomes a project. Rename changes its title, preserving the working name, version history and sound. No name heuristic is used to find the score of a legacy copy. In Sound, a person can select the original and have the isolated worker check it first.
+- Exact Undo now recognizes equivalent scene data. Unsaved windows keep their saved reference and conflict hash. Projects lists recovery copies. An Undo in a different scene is refused and a later change is protected. Draft text, history and next ideas follow the scene. The remaining name-based boundary becomes an explicit production identity in 1.1.
+- Repeated the baseline on the development app. Copied sound edited from 0.85 to 0.60 and back. The two 24-bit WAVs matched byte for byte (6,912,044 bytes each) after reopening. Kept an exposure of −0.25, tried 0.35, undid the second change, restarted the host and recovered −0.25 into the same save target. Quiet figure showed no earlier watch work.
+- Upgraded the disposable 1.0.1 profile with the desktop working-copy builder. Its project and film were byte-identical across the change. Chose and copied the procedural score in the upgraded window. A live Codex task started there, compared the film with the alternate scene audio, changed just the copy from 0.85 to 0.70 and returned both decisions. Both were kept in the window. A separate local export confirmed the same three-second timing and quieter chimes. The measured full scene changed from −22.7 to −24.4 LUFS. The original source stayed at 0.85. No recording generation or import. One overlong listening cue was retried and led to a clearer tool description and limit.
+- `pnpm check` passed 1,406 tests in 130 files with one opt-in live test skipped. Desktop types passed. A repeat staging run had a temporary browser locking its folder. The build host now prepares the page without prestarting that browser. Restaging succeeded. These trial builds omit posters. The full installer, signing and publication are outside this gate.
+
+### 1.0.2 review and verification
+
+Claude reviewed the initial diff at 39fbc85 once. Verified both reported object sequences already worked with the separate setting entries. Found and fixed a related case where a later edit to an agent-created object could disappear after reopening. Fixed Save As mid-task, rollback of a copied score if the scene file is locked, first save beside a scene's own score and recovery after an edit races a save. The live Studio saved a copy during a task, retained the draft, applied a second edit, undid both and saved the original exposure to the copy. A first full run caught an extra response field, now removed. The final `pnpm check` passed 1,412 tests in 130 files with one opt-in live test skipped. A fresh unpacked Windows build opened in 6.5 s, saved a scene with its own sound, showed the graph and closed normally. This build preceded the review corrections.
+
+## Editable productions · 1.1
+
+- [ADR 0009](adr/0009-editable-productions.md) explains the production file, separate scene and score copies, named takes, revision checks and the bounded .genesis package. The screen and tools share the same commands and protections.
+- In the running development application, copied Perpetual Machine, added Calibration, kept a named take, renamed, undid and redid the rename, duplicated and exported 26,407 bytes. Refusing foreign code on a second profile wrote no projects. Accepting it opened two scenes with nine score files and three camera shots on the watch. The earlier take opened independently with its network and waveforms.
+- A manual Library upload was mistaken for an agent when imports were switched off. Reproduced the refusal. Restored the window identity on upload, tested agent refusal and manual acceptance with the same settings. After adding a local four-triangle OBJ, transferred the 40,852-byte package to a second profile. The model, two scenes and both named takes arrived. A scripted host edit returned through the Agent view and Undo all reversed the title.
+- A live in-app Codex round saved another named take, changed the title, reread the result, identified the opening shot and score, and returned to review in 47 s. Kept in the UI. Before and after showed identical direction and scene records. Initial checks exposed missing activity descriptions for the new commands. Check the release build again at the following gates.
+
+- Full `pnpm check` passed 1,431 tests in 132 files, with one opt-in live test skipped. Desktop types passed. A clean unpacked Electron build on Windows took 7.1 s to open. Accepted the package, renamed it and saved a third take. Reopened in 3.5 s. Verified the three takes, the nine sound files and the model in the second scene. The start page now restores the Film layout. A test at 790 × 715 showed wrapping in the two-digit scene index. Kept that number on one line.
+- Build follow-up before distribution: staging warned about the missing licence text of the Windows Rolldown binding. Verify that the matching licence is in the delivered notices. The trial build omitted posters and signing.
+
+### 1.1 review and verification
+
+Claude reviewed the initial diff at b42c30f once. Addressed all five findings.
+
+- Show the imported brief and notes, even for films with no code. Treat text in a package as data. Only saving the direction in the window adopts it for creative work.
+- Check every distinct incoming score, including earlier versions, with the isolated code reader and a list of allowed imports. Refuse on findings. A code check cannot replace trust in the author.
+- Check the generator registry and required major versions for the current cut and every selected take before packing. Report missing generators in the working cut.
+- Recover a healthy take even with damaged neighbours. Report omitted versions. Choose individual takes to send, including just the current cut.
+
+Repeated the transfer in a fresh development profile. Adopted a changed brief, saved the current cut alone (14,129 bytes) and with one named take (27,654 bytes). Reopened both and verified 0, 1 and 2 takes across the three films. Refused then accepted a film without code. Regression tests also cover a missing generator version and a damaged take. Final `pnpm check` passed 1,442 tests in 132 files with one opt-in live test skipped. Native and live agent checks above preceded these corrections. No new provider request for this verification.
+
+## Film direction · 1.2
+
+- [ADR 0010](adr/0010-one-film-clock.md) gives the film clock, camera dependencies and streamed cut. The first release of the editor exports picture alone. Sound follows on that same clock.
+- Development host. Built three shots in two scenes, stopped after 12 of 109 unique frames and found no unfinished film in Renders. Resumed in 12.5 s, including polling. Verified H.264, Rec.709, 480 × 270, 24 fps and 104 frames after an eight-frame dissolve and three-frame hold. Trimming reused 97 of 97 source frames (3.2 s). Changing one camera reused 57 of 97 (5.9 s). Inspected the cut at twelve positions.
+- In the development window started from a watch and a material study. Set the trim, hold, fades, dissolve and marker. Split, duplicated, moved in both directions, removed and changed a camera. Played, paused, sought to frame 75 at exactly 3.125 s and exported. Checked the resulting 125-frame, 640 × 360 film. The 786 × 720 check exposed poor contrast and initially blank thumbnails. Added loading feedback and corrected the selected time label. On the source camera at one second added an elevation key at 16°. Just its 33 frames became due again. The other 91 were ready.
+- Live Codex in the Agent view kept a take, lengthened the last hold by twelve frames and marked frame 89. It identified a red jewel and four metal discs on opposite sides of the cut. Confirmed both by looking at exported frames 88 and 89. The output had 137 frames. The agent reported correctly that there was no audio stream. Chose Undo all. The cut matched the original.
+- Clean unpacked Windows 1.2 trial opened in 12.4 s during a test run. Accepted the new package into another profile. Stopped the render at 29 of 124 and checked the empty gallery. Chose Continue, verified one completed film with no remaining stopped job, then played the cut again in the film monitor (125 frames). An obsolete stop notice remained over the new playback and led to a window correction. Desktop types passed. No signing or distribution.
+- First full check passed 1,456 tests in 134 files with one opt-in live test skipped. Tests cover command permissions, Pause, Undo, a later human change, timing, holds, overlaps, camera reuse, 8 and 16 bit light mixing, aborted encoders, package transfer and opening old takes.
+
+### 1.2 review and verification
+
+Claude reviewed the initial diff at 5324497 once. Addressed all four findings.
+
+- Render the captured version through later edits and Continue. Check engine, source, options and camera keys when resuming. In the development window changed a 125-frame cut to 134 frames while rendering. The first export had 125 frames. Used Space, native ArrowRight, Undo and Redo with focus on the ruler. Stopped the next job at 27 of 124 source frames, changed the working cut to 146 frames and chose Continue in Renders. The second export had 134 frames. Verified both counts independently with FFprobe.
+- A cut with several missing angles or shortened scenes can be repaired one clip at a time. Test that a new fault or a worse one is refused. When an added range shares no frames with an old one, still choose references from the same cache for pixel comparison. Both checks use local fixtures. Did not switch a hardware driver.
+- Making the new wheel train exposed a separate race when drawing by name immediately after a save. The host now supplies the saved document to its render page. Verified three successive saves, renders and reopens without waiting for a refresh.
+- The first path-traced wheel study used three clips and 129 source frames at 896 × 448. Exported 121 frames in 197 s including polling. Inspected twelve positions. Tighten the transition after the red bearing. Film files remain local.
+- Final `pnpm check` passed 1,459 tests in 134 files with one opt-in live test skipped. The native and live agent checks above preceded these changes. Multi-session recovery after a hard crash remains a delivery check.
+
+## 1.3 · Listen through the cut
+
+- [ADR 0011](adr/0011-film-sound.md). Kept the film clock, the worker for procedural sound and the existing recording receipts. A scene lane follows the selected shot. Music, effects, narration and ambience can span cuts. The film ledger, takes and package carry mix instructions. A comparison WAV is disposable.
+- At frame 77 of 104 at 24 fps a gear gives way to coloured spheres. First mixed two Perpetual Machine clips. A 15-frame tail continued into Calibration. The two exports had the same 208,000 stereo samples, measured −26.3 LUFS and peaked at −12.4 dBFS. First audition 2.21 s, warm 0.68 s. These measurements preceded per-camera listening.
+- Added a sustained note and a bell using local PCM fixtures with test import and generation receipts. There was no provider call for recordings. With the new layers the mix measured −24.6 LUFS, −10.6 dBFS. In the 640 × 360 export I heard the high strike against the lower pulse over the new image. Inspected eight positions. Verified 104 H.264 frames and 4.333333 s duration on both streams. The visible badge, embedded comment and Renders all distinguished the two kinds of recording. Cold preview with 109 source frames took 12.73 s. After lowering the master 4 dB the next preview reused all 109 in 4.42 s.
+- In the development window changed the tail, added a gain point, switched versions in motion, muted and soloed. Saved a 24-bit WAV. Refused the transferred film with only one recording checked and verified no recordings appeared. Opening it with both accepted in the second profile and re-exporting gave identical WAV bytes. Dragged a new sound from frame 19 to 29, cancelled a mix, listened again and removed the track. Checked at 786 × 720.
+- A live in-app Codex run used audio and frame reviews on both completed previews and revisited the cut at 3.21 s. It saved the starting take and adjusted the low layer at frame 77. I heard a small reduction under the high note. The video stream hashes matched. The audio streams differed. Both results retained the badge. Undo restored the mix. No paid generation.
+- Making the new film showed that a saved, silent scene could only borrow another score. Added Start score and `sound.compose`. Started a glass theme in the window, heard it and compared four local instrument renders. The glass had a distinct high onset. Bowed strings rose more gradually. A long organ note ended abruptly. Added a short release and a test. Also reproduced a one-sample overrun on a split at 29 fps and checked that a linked listener now uses the same camera as the picture.
+- Automated checks cover refusal, stale assets, agent permission and Pause, film and score Undo, sample position, clipping protection, stop during a mix, a split through a held note, 29 fps rounding, continuous and block loudness, score round trips and transfer of a recording needed only by an earlier take.
+
+- In a clean unpacked Windows profile opened the same transfer. A first run took 6.9 s to the cards. With camera listening the four tracks measured −25.3 LUFS and peaked at −11.6 dBFS. Started a bowed theme on the silent scene. On relaunch all five tracks were present and the new theme rendered to identical bytes. Found the still monitor kept cancelling its pending draws during music playback. Corrected it, verified motion in a development window and watched the rendered preview track the audition at 2.13 s. The video was muted during this comparison. Normal playback resumed with its own sound.
+- `pnpm check` passed 1,483 tests in 137 files with one opt-in test skipped. The private development package omitted start posters. Did not generate paid recordings, test a real external narrator or evaluate every delivery codec here.
+
+### Independent review · #7
+
+One review of c2a0d46 raised four points. In the development window Space actually attempted a render during an audition. Now Space and a click on video stop the audition. The explicit film button can switch to normal playback. The approval button inside Add track had submit semantics. The first simulated click did not change the cut on this machine. Made the button independent and verified a second simulated request. One approval, two tracks before and after, form still open, no render or provider call.
+
+A test of two angles through a held tone showed a zero sample. Same-scene hard cuts with continuous source time now blend camera responses over 192 samples. Tested the edge, midpoint and end. Same-camera splits retain exact sample continuity. Added age and space budgets with tests for active readers, A/B in two windows, closing one, and leaving unknown files alone. The picture source hash excludes the private worker directory. Observed the temporary directory during a concurrent 109-frame render. Both jobs completed, a four-second review succeeded and the directory was gone afterwards. Final `pnpm check` passed 1,485 tests in 138 files with one optional live test skipped.
+
+## 1.4 · In progress
+
+- Built a vaulted nave and a brass orrery with the Studio source and scene commands in the isolated production. Inspected six views at 920 × 460. A window of radial tracery and a red enamel dial carry the shape of the gear train into the wider room. The eclipse is too obscured by the foreground ring. This is a useful brief for comparing new lens positions.
+
+- After four failing tests for proposals and their ownership, implemented [ADR 0012](adr/0012-creative-review.md). In the window, compared three 72-frame trials. Drew an area at frame 22, linked it to a node, replied, resolved and reopened. Combined the light from one take with the orbit from another. Undo restored the old scene. Redo after closing and reopening restored the combined scene. Playback drift of up to 37 ms could leave adjacent frames on pause. After snapping, all three players stopped at 2.333 s.
+- Three more regressions reproduced and fixed. Held comments follow a split and never jump to a duplicate. The package leaves discussions out by default and filters decisions referring to omitted takes. New take digests reject changed files.
+- Live Codex in Studio received a creative brief and a comment at frame 36. It saved the starting cut, proposed a warmer key, an overhead close shot and a moving camera. It rendered all three at 384 × 216, reviewed their media and replied in the open discussion. Independently checked the images and listened to each three-second clip. Its description matched the change of framing and the four-note phrase. The starting copy had zero differences. The window set one aside, combined four settings from the close shot with the other camera's movement, undid and redid, and sent a copy with the discussion.
+
+- Clean unpacked 1.4.0 Windows build without start-page posters. Transferred the four takes with one thread and one decision. Confirmed imported attribution, the five settings and the rejected take. Cancelled a preview and found zero published films. Rendered 72 frames of the combination at 736 × 414 and checked movement and sound. An annotated region on an earlier framing could point at another object after adoption. A later fix hides it on a changed picture, with a regression covering Undo. Final development `pnpm check` passed 1,498 tests in 138 files, one optional test skipped. Did not repeat the live provider session on that last change.
+- In the flagship, aimed the start of the pullback at the gear train and tracked the centre of the room as it came into view. Resized the orbiting moon to match the apparent size of the sun for a camera inside the sphere. The new view makes the passage across the sun legible.
+
+### Review corrections
+
+Reproduced stale edition writes and a hidden score after undo followed by another film edit. Check the destination just before picture or score writes. At a switch, protect a distinct outgoing version with a recovery take. A clean window can open the current version. An unsaved picture remains available for Save a copy. Copying a film with a lost take now also filters the related comments and choices.
+
+In two Studio windows, kept an orbit in one while typing a reply in the other. The draft survived. Saving to the older version was refused. An unrelated reply during a three-way preview no longer broke the following renders. Saved a new scene title, undid the version change, renamed the film and verified the newer title in a recovery take. A regression also checks the changed score.
+
+The first eclipse comparison uncovered repeated points in all three camera paths. Proposals now cook the picture before saving. In the actual production the same invalid path returned `camera.path-points` and left the revision unchanged. A valid alternative succeeded. Selected the annular eclipse at frame 96 of the six-second study.
+
+Post-review `pnpm check` passed 1,501 tests in 138 files, with one optional live test skipped. Verified the corrections in the development build. The next unpacked build will include these corrections.
+
+## Remaining checks
+
+Through 2.0 use the gates in the roadmap. Keep measurements separate from creative judgments. Exercise real providers only through the in-app integration, use fake generation for tests, verify the release build on a clean profile and an upgrade, and watch and listen to the finished production before recommending release.

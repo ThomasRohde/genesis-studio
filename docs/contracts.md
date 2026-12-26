@@ -143,3 +143,27 @@ A generator may offer an output `events` of type `events`: what its mechanism do
 3. Use it in a scene under `scenes/`.
 4. Run `pnpm check`, then `pnpm genesis scene.validate --scene <name>`.
 5. Render it and **look at the picture**. Compiled is not finished.
+## Editable films · production format 1
+
+An editable film is an application document. The scene SDK stays at its current version. A film has a permanent id, a mutable title, a creative brief, integer frame rate and ordered scene references. `production.read` reports the current revision, dependencies, shot ids and working scene names. Use those names with the same picture and procedural sound commands as for any saved project. Film operations require the current `base`. The next revision is in the result. A film or a take never borrows the working name of its source.
+
+A production in a `.genesis` file starts with `genesis-production-1.json`. A single scene still starts with `genesis-project-1.json`. Each entry is bounded and validated. Opening a production allocates a fresh film id and remaps its working names. Foreign generators and scores require the person's decision in the window. Agent settings still gate model and recording imports. A missing model, unreadable scene, stale revision, or newer file format must be reported. Do not guess its intended content. See [ADR 0009](adr/0009-editable-productions.md).
+### The sequence
+
+`sequence.edit` takes the film id, current revision and a batch of changes. Insertion uses a scene id and one of its shot ids. All times use integer film frames. `from` and `at` are inclusive, `until` exclusive. `frames` counts moving samples. `hold` repeats the last image. `over` overlaps the preceding clip, except on the first clip where it fades in. `fade` is the final fade to black. Named moments are absolute. `production.read` supplies both the editable sequence and its derived timing. The derived timeline is never stored as a second edit list.
+
+`sequence.plan` counts cached source frames for the chosen output settings. `sequence.render` starts a job with the same settings. The result names a new output file. Follow `job.status` until done. The number of output frames may differ from the number of source frames. `job.cancel` leaves the source frames and publishes no unfinished sequence. See [ADR 0010](adr/0010-one-film-clock.md).
+### Film sound
+
+`mix.edit` uses the same film id and revision. `link` sets a clip's levels, fades and source handles. `add`, `set` and `remove` edit independent tracks. `master` sets the overall gain. Time fields and offsets of envelope points are integer film frames. Gains are in dB. `production.read` reports the stored mix, resolved lanes and scene names. Earlier films without a mix receive default levels. A scene without a score has no linked lane.
+
+`mix.render` auditions the cut or one lane as stereo WAV. `save` keeps the result. `sound.review` can sample it when the person allows media review. `sequence.render` includes the mix by default when there is sound. `sound: false` requests picture only. Linked recordings must match the receipt and content hash. [ADR 0011](adr/0011-film-sound.md) covers timing, disclosure and transfer.
+
+`sound.compose` starts an editable score on a silent saved project. It needs both code and change permissions. `definePhrase` is a sound part with typed notes. Beat zero starts at scene time zero. `beats` is the duration before release. Pitch 69 is 440 Hz, pan ranges from −1 to +1 and level is a multiplier. `felt`, `glass`, `organ` and `bowed` use local synthesis. No recording or account is required.
+### Takes and review
+
+`production.propose` accepts the latest `base`, a title and an explanation, optional parent `from` and picture, cut or audio edits. `production.compare` describes the changed fields of up to three named takes against the saved cut. Only the Studio window receives full comparison documents. `sequence.render` accepts `take` to preview that version. A successful proposal is a new take. It never advances the working edit.
+
+`production.note` anchors a comment to a film frame and optionally a take, object and normalized rectangle. It also appends replies. A missing sample has `now: null`. Use `production.decide` and `production.adopt` in the window only. A setting in the latter is the pair of take id and comparison key. Supply a reason. The whole selection succeeds together or leaves the working sources alone.
+
+`base` protects edits including changes to notes. `content` identifies the working film for audition, so a reply does not interrupt playback. Existing productions without a review, take digest or scene edition keep their original meaning. See [ADR 0012](adr/0012-creative-review.md).

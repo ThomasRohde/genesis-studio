@@ -64,3 +64,6 @@ dialog:has(.agent-code, .agent-large) { width: fit-content; }
 .one-command p { margin: 5px 0; }
 .one-command pre { white-space: pre-wrap; font-size: 12px; user-select: text; }
 .one-command .actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.agent-access { display: grid; gap: 6px; justify-items: start; }
+.agent-access p { margin: 0; overflow-wrap: anywhere; }
+.agent-view > .sound-agent { min-height: 0; flex: 1 1 auto; }

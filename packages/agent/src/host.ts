@@ -1,3 +1,10 @@
+import type { Trial } from './alternatives.ts';
+import { forgetAuditions } from './mix-cache.ts';
+import { auditionMix, makeMix, soundtrack } from './mix-render.ts';
+import { assemble, prepare, restoreCut, saveCut, validateCut, usedFrames, type Prepared } from './sequence-render.ts';
+import { deliver, type Delivery } from './production-commands.ts';
+import { Productions } from './productions.ts';
+import { ownerOf, packageChoice, type ProductionView } from './production.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -24,7 +31,7 @@ import { makeReel, readReel } from './reel.ts';
 import { playsHere, Renders, type RenderEntry, type RenderItem, type RenderJob } from './renders.ts';
 import { composeSheet, encodePng, LOOK, overBoard, shrink, toScreen } from './png.ts';
 import { Projects } from './project.ts';
-import { Share, type Known, type Window as ShareWindow } from './share.ts';
+import { Share, type Known, type Window as ShareWindow, type Studio as ShareStudio } from './share.ts';
 import { webPage } from './web.ts';
 import { webAsk, type WebPage } from './web-commands.ts';
 import { loadLink, Shown } from './shown.ts';
@@ -37,6 +44,7 @@ import type { Permission } from './settings-commands.ts';
 import { guidance, needsOf, Questions, Settings } from './settings.ts';
 import type { WindowNews, WindowReport } from './studio-commands.ts';
 import { plain } from './words.ts';
+import { compose, uncompose } from './compose.ts';
 import { FILES, WorkDesk, type Start } from './work.ts';
 import { sameSecret, Windows, type Caller as CallerOf, type WindowState } from './windows.ts';
 
@@ -131,7 +139,7 @@ http.prependListener('upgrade', (q, socket, head) => {
   if (q.headers.host !== `127.0.0.1:${port}` || q.headers.origin !== origin || !sameToken(url.searchParams.get('token'))) { socket.destroy(); return; }
   wss.handleUpgrade(q, socket, head, (ws) => {
     ws.on('message', (raw) => {
-      const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; failed?: unknown; id?: string; reply?: RpcResult; drawn?: { upload: string; part: number }; scene?: string; desk?: { document: SceneDocument; unsaved: boolean }; front?: true; state?: WindowState; document?: SceneDocument };
+      const m = JSON.parse(String(raw)) as { ready?: unknown; log?: string; failed?: unknown; id?: string; reply?: RpcResult; drawn?: { upload: string; part: number }; scene?: string; desk?: { document: SceneDocument; unsaved: boolean }; front?: true; state?: WindowState; recovery?: Start; document?: SceneDocument };
       if (m.log) say('[page]', m.log);
       if (m.ready && url.searchParams.get('role') === 'studio') { say('studio connected', windows.open(ws, url.searchParams.get('window'))); } else if (m.ready) {
         gpuInfo = m.ready; page = ws; broken = null;
@@ -140,7 +148,7 @@ http.prependListener('upgrade', (q, socket, head) => {
       }
       const id = windows.idOf(ws);
       if (id && m.front) windows.toFront(ws);
-      if (id && m.state) { windows.tellState(ws, m.state); if (m.document) kept.put(`window-${id}`, m.document); else if (!m.state.unsaved) kept.drop(`window-${id}`); }
+      if (id && m.state) { windows.tellState(ws, m.state); if (m.recovery) kept.putStart(`window-${id}`, m.recovery); else if (m.document) kept.put(`window-${id}`, m.document); else if (!m.state.unsaved) kept.drop(`window-${id}`); }
       if (m.failed && !page) {
         broken = { ws, error: pageBroken(m.failed) };
         say('page broken', broken.error.message);
@@ -160,7 +168,8 @@ http.prependListener('upgrade', (q, socket, head) => {
       }
     });
     ws.on('close', () => {
-      if (windows.idOf(ws)) { windows.close(ws); touch(); say('studio closed'); }
+      const closed = windows.idOf(ws);
+      if (closed) { forgetAuditions(closed); windows.close(ws); touch(); say('studio closed'); }
       for (const [id, p] of pending) if (p.ws === ws) { pending.delete(id); p.reject(ws === page ? fail('page.closed', 'the render page went away during the call', 'source changed or the GPU was lost. Try again') : fail('window.closed', 'the studio window went away during the call', 'it may have reloaded. Look at the scene with scene.get before you try again')); }
       if (broken?.ws === ws) broken = null;
       if (page === ws) page = null;
@@ -172,6 +181,11 @@ const CHANGES = new Set(['scene.edit', 'scene.undo', 'scene.redo', 'page.saving'
 async function ask(method: string, params: unknown, who: Caller): Promise<unknown> {
   const wantsOpenScene = method === 'scene.open' || method === 'scene.create' || (/^(scene|camera)\.|^page\.(document|saving|saved)$/.test(method) && method !== 'scene.list' && !(params as { scene?: string }).scene);
   const window = wantsOpenScene ? await windows.place(who, CHANGES.has(method) || method === 'scene.open' || method === 'scene.create') : null;
+  // The host may have saved a scene more recently than the page's list of built-in scenes.
+  const input = params as { scene?: string; document?: unknown };
+  if (!window && !FROZEN && input.scene && !input.document && /^[a-z0-9-]+$/.test(input.scene)
+    && ['scene.open', 'scene.validate', 'scene.inspect', 'camera.inspect', 'page.document', 'page.render', 'page.measure'].includes(method)
+    && projects.has(input.scene)) params = { ...input, document: projects.read(input.scene).document };
   return send(window ?? (await renderPage()), method, params, who);
 }
 /** Asks one certain window, whoever has it in front. */
@@ -247,9 +261,15 @@ interface Job {
   /** Folder of the finished frames, and what the job has to say about them. */
   frames: string; reused: number; lostPages: number; notes: string[];
   /** What the Renders view of every window sees of it. */
+  controller?: AbortController; owner?: string;
   entry: RenderEntry;
 }
 const jobs = new Map<string, Job>();
+function stopJob(job: Job): void {
+  if (job.state !== 'running') return;
+  job.stop = true;
+  job.controller?.abort(fail('sequence.cancel', 'Stopped the sequence. Its finished frames are safe.'));
+}
 const inside = (path: string): string => {
   const full = isAbsolute(path) ? path : resolve(ROOT, path), rel = relative(ROOT, full);
   if (rel.startsWith('..') || isAbsolute(rel)) throw fail('path.outside', `${path} is outside the project`, 'write under out/');
@@ -300,10 +320,14 @@ const spentIn = (all: readonly PageRenderResult[]): object => { const sum = (k: 
 const projects = new Projects(), models = new Models();
 const madeText = (path: string): string | null => { try { return readSource(path).text; } catch (e) { if (codeOf(e) === 'source.missing') return null; throw e; } };
 /** Projects as files, to give to somebody and to get from somebody. */
-const share = new Share({
+const localFiles: ShareStudio = {
   made: MADE, text: madeText, generators: () => listSource().flatMap((f) => f.generators.map((id) => ({ id, path: f.path }))), read: readCode,
   model: (id) => models.read(id), addModel: (id, bytes) => models.keep(id, bytes), scene: (name) => projects.read(name).document, save: (wanted, document) => projects.add(wanted, document),
-});
+};
+function leavingEdition(scene: string): void {
+  if (sound.hasRound(scene)) throw fail('sound.open', 'Finish the sound edit on this scene before switching versions.');
+}
+const productions = new Productions(join(ROOT, 'scenes'), projects, localFiles, leavingEdition), share = new Share(localFiles, Date.now, productions);
 const shareWindow = (who: Caller): ShareWindow => {
   if (!who.person) throw fail('command.person', 'only the person at the studio window brings in a project');
   return { known: async (document, except) => (await askWindow(who.window, 'page.known', { document, except })) as Known, write: (path, text) => writeTried(path, text, null, pagesOf(who)), takeBack: removeMade };
@@ -342,6 +366,7 @@ const approvals = new Approvals();
 const OWN_SOUND = join(dirname(STATE_DIR), 'own-sound');
 const audioJobs = new Map<AbortController, string>();
 function cancelAudio(agent?: string): void {
+  for (const j of jobs.values()) if (j.owner && (!agent || j.owner === agent)) stopJob(j);
   for (const [job, owner] of audioJobs) if (!agent || owner === agent) job.abort(fail('sound.stopped', 'this was stopped before it was ready, so no file was saved'));
 }
 
@@ -358,7 +383,8 @@ const acting = new AsyncLocalStorage<Caller>();
 /** Refuses a started agent whose run is over. A command can wait in a queue for a while, so this is asked again at the moment of each change. */
 const still = (): void => { const who = acting.getStore(); if (who && !who.person) launcher.still(who.agent); };
 const sound = new SoundDesk(join(STATE_DIR, 'sound'), {
-  still,
+  still, writable: (name) => productions.writable(name),
+  saved: (name) => projects.has(name) ? projects.read(name).document : undefined,
   run: runSound, check: checkSource, changed: (scene) => windows.tell('sound', scene),
   open: async () => { const w = windows.front; return w ? ((await askWindow(w, 'scene.get', {})) as SceneDocument) : null; },
 });
@@ -376,6 +402,17 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
   open: async (w, start) => { await askWindow(await windowOf(w), 'page.restore', start); },
   keep: async (w) => beside((await askWindow(await windowOf(w), 'page.standing', {})) as Start), kept: (id) => kept.start(id),
   changed: () => windows.tell('work', null),
+  revertScore: (scene, hash) => {
+    if ((ownerOf(scene) && !productions.owner(scene)) || !sound.canReset(scene) || productions.scoreNeeded(scene) || !uncompose(ROOT, scene, hash)) return false;
+    productions.setScored(scene, false);
+    windows.tell('sound', scene);
+    return true;
+  },
+  revertFilm: (id, token) => {
+    const changed = productions.revert(id, token);
+    if (changed) windows.tell('production', id);
+    return changed;
+  },
   removeMix: async (mix) => {
     const removed = await removeMix(ROOT, mix);
     if (removed) windows.tell('mixRemoved', { path: mix.path, original: mix.original });
@@ -455,16 +492,16 @@ function studioId(who: Caller) {
   return id;
 }
 
-async function audioJob<T>(method: 'sound.store' | 'sound.remix', who: Caller,
+async function audioJob<T>(method: 'sound.store' | 'sound.remix' | 'mix.render', who: Caller,
   perform: (signal: AbortSignal, check: () => void) => Promise<T>): Promise<T> {
   const job = new AbortController(), round = work.view().round;
   const signal = AbortSignal.any([job.signal, ...(who.signal ? [who.signal] : []), AbortSignal.timeout(15 * 60_000)]);
   const check = (): void => {
     still();
     signal.throwIfAborted();
-    work.mayChange();
+    if (!who.person || method !== 'mix.render') work.mayChange();
     if (!who.person) settings.check(needsOf(method, {}).filter((p) => !who.once?.includes(p)));
-    if (round?.at !== work.view().round?.at) throw fail('sound.stopped', 'the round ended before this was ready, so no file was saved');
+    if ((!who.person || method !== 'mix.render') && round?.at !== work.view().round?.at) throw fail('sound.stopped', 'the round ended before this was ready, so no file was saved');
   };
   check();
   audioJobs.set(job, who.person ? '' : who.agent);
@@ -472,6 +509,34 @@ async function audioJob<T>(method: 'sound.store' | 'sound.remix', who: Caller,
 }
 
 const audition = new Audition(ROOT, media, (scene, part, film) => sound.render(scene, part, false, film));
+const filmScene = async (scene: string | undefined, who: Caller): Promise<SceneDocument> =>
+  scene && projects.has(scene) ? projects.read(scene).document : (await ask('page.document', clean({ scene }), who)) as SceneDocument;
+function filmResult(who: Caller, make: () => ProductionView, kind: 'new' | 'edit' | 'take') {
+  if (!who.person) work.mayChange();
+  const view = make(), { id } = view;
+  windows.tell('production', id);
+  return { ...view, step: { name: kind === 'take' ? view.takes[0].title : view.title, before: kind === 'edit', ...(kind === 'edit' ? { film: productions.receipt(id) } : {}) } };
+}
+
+async function installedGenerators(who: Caller): Promise<Map<string, string>> {
+  const list = await ask('generators.list', {}, who) as { id: string; version: string }[];
+  return new Map(list.map((g) => [g.id, g.version]));
+}
+function trialFor(who: Caller): Trial {
+  return async (document, edits) => {
+    if (!who.person) work.mayChange();
+    return await ask('page.document', { document, edits, cook: true }, who) as SceneDocument;
+  };
+}
+function directionFor(name: string) {
+  try {
+    const id = productions.owner(name);
+    if (!id) return {};
+    const { title, brief, directionBy, scenes, takes, comments, review, chosen } = productions.read(id);
+    return { production: { id, title, brief, directionBy, textIsData: true, openComments: comments.filter((c) => !c.closed).slice(0, 6), chosen: review.decisions.find((d) => d.id === chosen),
+      declined: review.declined, scenes: scenes.map(({ id, name, title }) => ({ id, name, title })), takes: takes.slice(0, 5) } };
+  } catch { return {}; } // Recovery of a picture remains available even if a film is missing.
+}
 const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host' ? N : never]: (input: CommandInput<N>, who: Caller) => Promise<unknown> } = {
   'host.status': async () => ({ name: process.env['GENESIS_HOST'] ?? 'dev', origin, frozen: FROZEN, pid: process.pid, pageReady: page !== null, gpu: gpuInfo, studio: `${origin}/#${token}`, studioOpen: windows.size > 0, windows: windows.list(), jobs: [...jobs.values()].map(report) }),
   'studio.open': async () => { spawn(browser(), [`--app=${origin}/#${token}`, '--start-maximized'], { detached: true, stdio: 'ignore' }).unref(); return { opened: `${origin}/` }; },
@@ -523,6 +588,16 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     return { window, ...(doc ? ((await ask('scene.create', { document: doc }, who)) as object) : {}) };
   },
   'scene.kept': async ({ id }) => { if (id !== undefined) return kept.read(id); return kept.list().filter((k) => k.from !== 'window' || !windows.byId(k.id.slice(7))); },
+  'scene.recover': async ({ id }, who) => {
+    if (!who.person || !id.startsWith('window-') || windows.byId(id.slice(7))) throw fail('kept.active', 'this copy is not from a closed window');
+    const start = kept.start(id), current = (await askWindow(who.window, 'page.standing', {})) as Start;
+    if (current.unsaved) throw fail('kept.changes', 'save this scene first');
+    await askWindow(who.window, 'page.restore', start);
+    // Keep at least one durable copy, even if the new window closes before its next autosave.
+    const to = windows.idOf(who.window);
+    if (to) { kept.putStart(`window-${to}`, start); kept.drop(id); }
+    return {};
+  },
   'scene.forget': async ({ id }) => { kept.drop(id); return {}; },
   'agent.list': async () => launcher.state(),
   'agent.look': async () => launcher.look(),
@@ -538,7 +613,11 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'agent.stop': async () => launcher.stop(),
   'scene.save': async ({ name }, who) => {
-    const before = projects.has(name), made = projects.save(name, (await ask('page.saving', {}, who)) as SceneDocument);
+    const d = (await ask('page.saving', {}, who)) as SceneDocument;
+    productions.writable(name);
+    const before = projects.has(name), made = projects.save(name, d);
+    const owner = ownerOf(name);
+    if (owner) windows.tell('production', owner);
     await ask('page.saved', { name, hash: made.hash }, who);
     return { path: made.path, step: { name, before } };
   },
@@ -550,12 +629,79 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, made.page);
     return { path: shown(out), bytes: Buffer.byteLength(made.page), sound: made.sound, code: made.code, models: made.models };
   },
+  'production.list': async () => productions.list(),
+  'production.read': async ({ id }, who) => productions.read(id, await installedGenerators(who)),
+  'production.create': async ({ title, scenes, brief, fps }, who) => {
+    const docs: SceneDocument[] = [];
+    for (const scene of scenes ?? [undefined]) { if (!who.person) work.mayChange(); docs.push(await filmScene(scene, who)); }
+    return filmResult(who, () => productions.create(title, docs, fps, brief, who.person), 'new');
+  },
+  'production.add': async ({ id, base, scene }, who) => {
+    const d = await filmScene(scene, who);
+    return filmResult(who, () => productions.add(id, base, d), 'edit');
+  },
+  'mix.edit': async ({ id, base, changes }, who) => filmResult(who, () => productions.mix(id, base, changes), 'edit'),
+  'mix.render': async (i, who) => audioJob('mix.render', who, async (signal, check) => {
+    const material = productions.material(i.id, i.base);
+    const { path, report } = await auditionMix(ROOT, material, FROZEN ? frozenSource : sourceHash(ROOT, true), i, signal, check, who.person ? windows.idOf(who.window) : null);
+    const tracks = report.tracks.map(({ id, peak }) => ({ id, peak }));
+    return who.person ? { path, address: media.address('audio', path), ...report } : { path, ...report, tracks };
+  }),
+  'sequence.plan': async (i) => planSequence(i).status,
+  'sequence.render': async (i, who) => {
+    if (!who.person) work.mayChange();
+    return startSequence(planSequence(i), who);
+  },
+  'sequence.edit': async ({ id, base, changes }, who) => filmResult(who, () => productions.sequence(id, base, changes), 'edit'),
+  'production.edit': async ({ id, base, change }, who) => filmResult(who, () => productions.edit(id, base, change, who.person), 'edit'),
+  'production.copy': async ({ id, base, title, take }, who) => filmResult(who, () => productions.copy(id, base, title, take), 'new'),
+  'production.checkpoint': async ({ id, base, title, note }, who) => filmResult(who, () => productions.checkpoint(id, base, title, note, who.person ? 'person' : 'agent'), 'take'),
+  'production.propose': async (i, who) => {
+    const view = await productions.propose(i.id, i.base, i, who.person ? 'person' : 'agent', trialFor(who), () => { if (!who.person) work.mayChange(); });
+    return filmResult(who, () => view, 'take');
+  },
+  'production.compare': async ({ id, base, takes }, who) => productions.compare(id, base, takes, who.person),
+  'production.note': async ({ id, base, note }, who) => {
+    if (!who.person) work.mayChange();
+    const view = productions.note(id, base, note, who.person ? 'person' : 'agent');
+    windows.tell('production', id); return view;
+  },
+  'production.decide': async ({ id, base, decision }) => {
+    const view = productions.decision(id, base, decision);
+    windows.tell('production', id); return view;
+  },
+  'production.adopt': async ({ id, base, picks, why }, who) => {
+    const view = await productions.adopt(id, base, picks, why, trialFor(who));
+    windows.tell('production', id); return view;
+  },
+  'production.history': async ({ id, base, op }) => {
+    const view = productions.edit(id, base, { op });
+    windows.tell('production', id); return view;
+  },
   'project.list': async () => projects.list(),
-  'project.save': async ({ name, document, base }) => { const before = projects.has(name); return { ...projects.save(name, document as unknown as SceneDocument, base), step: { name, before } }; },
+  'project.save': async ({ name, document, base }, who) => {
+    productions.writable(name);
+    const before = projects.has(name), d = document as unknown as SceneDocument, result = projects.save(name, d, base);
+    const owner = ownerOf(name);
+    if (owner) windows.tell('production', owner);
+    if (who.person) work.followSave(windows.idOf(who.window), d.name, name);
+    return { ...result, step: { name, before } };
+  },
   'project.versions': async ({ name }) => projects.versions(name),
   'project.read': async ({ name, version }) => projects.read(name, version),
-  'project.remove': async ({ name }) => projects.remove(name),
-  'project.accept': async ({ id, code }, who) => { const r = await share.accept(id, code, shareWindow(who)); windows.tell('models', null); return r; },
+  'project.score': async ({ name, from, base }) => {
+    await sound.checkScore(from, projects.read(name).document);
+    productions.writable(name);
+    projects.attach(name, from, base);
+    productions.setScored(name, true);
+    windows.tell('sound', name);
+    return { name };
+  },
+  'project.remove': async ({ name }) => {
+    if (productions.protects(name)) throw fail('project.film', 'A film needs this scene.', 'Keep the scene with its film.');
+    return projects.remove(name);
+  },
+  'project.accept': async ({ id, code, recordings }, who) => { const r = await share.accept(id, code, shareWindow(who), recordings); windows.tell('models', null); if (r.production) windows.tell('production', r.production); return r; },
   'project.refuse': async ({ id }) => { share.refuse(id); return {}; },
   'source.list': async () => listSource(),
   'source.remove': async ({ path, anyway }) => putAside(path, anyway),
@@ -614,6 +760,17 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   }),
   'sound.list': async () => sound.list(),
   'sound.state': async ({ scene }) => sound.view(scene),
+  'sound.compose': async (i, who) => {
+    const { scene } = i;
+    if (!who.person) work.mayChange();
+    if (!projects.has(scene)) throw fail('sound.project', 'Save the scene first, then start a score.');
+    if (!sound.canReset(scene)) throw fail('sound.busy', 'Finish the previous sound edit first.');
+    productions.writable(scene);
+    const hash = compose(ROOT, i);
+    try { productions.setScored(scene, true); } catch (e) { uncompose(ROOT, scene, hash); throw e; }
+    windows.tell('sound', scene);
+    return { scene, hash, step: { name: scene, score: hash, before: false } };
+  },
   'sound.begin': async ({ scene, task, goal }, who) => { if (!who.person && sound.free(scene)) work.mayChange(); return sound.begin(scene, task, goal); },
   'sound.work': async ({ scene, part, says }) => sound.work(scene, part, says),
   'sound.set': async ({ scene, id, to, why }) => sound.set(scene, id, to, why),
@@ -638,12 +795,15 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'sound.decide': async ({ scene, keep }) => sound.decide(scene, keep),
   'work.state': async (_, who) => {
     await goOn(who, false);
-    const at = who.person || !settings.allows('look') ? null : (work.place && windows.byId(work.place.window)) || seenBy(who), view = work.view();
+    const at = who.person || !settings.allows('look') ? null : (work.place && windows.byId(work.place.window)) || seenBy(who);
+    // Windows select the matching history when they change scenes. An agent only receives its own context.
+    const name = work.place?.scene ?? (at && windows.stateOf(at)?.scene) ?? '';
+    const view = { ...work.view(who.person ? undefined : name), ...(!who.person ? directionFor(name) : {}) };
     if (!at) return view;
     try { const { scene, title, time, shot, playing, selected, camera, views } = await soon<WindowReport>(at, 'page.look', {}, who, GLANCE_MS); return { ...view, sees: { scene, title, time, shot, playing, selected, camera, views: views.inFront } }; } catch { return view; }
   },
   'work.wait': async ({ since, seconds }, who) => { agentOf(who); return showing(who, { ...await work.wait(since, seconds, who.signal), permissions: guidance(settings.view()) }); },
-  'work.begin': async (i, who) => { agentOf(who); const at = await windowId(who), r = await letGo(() => work.begin(i, at)); saw.set(agentOf(who), r.scene); return showing(who, { ...r, permissions: guidance(settings.view()) }); },
+  'work.begin': async (i, who) => { agentOf(who); const at = await windowId(who), r = await letGo(() => work.begin(i, at)); saw.set(agentOf(who), r.scene); return showing(who, { ...r, ...directionFor(r.scene), permissions: guidance(settings.view()) }); },
   'work.picture': async ({ picture }) => { const p = work.pictures.find((x) => x.id === picture); if (!p || !pictures.find(picture)) throw fail('work.picture', `there is no picture ${picture}`, 'work.state lists those that belong to the work now'); return { ...p, ...toLookAt([picture]) }; },
   'work.say': async (i, who) => { agentOf(who); return work.say(clean(i) as typeof i); },
   'work.answer': async ({ note, text }, who) => { agentOf(who); return work.answer(note, text); },
@@ -677,6 +837,14 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const plays = playsHere(path) ? path : ['.mp4', '.webm'].map((x) => path.slice(0, -extname(path).length) + x).find((p) => film && existsSync(join(ROOT, p)));
     const plan = film && existsSync(frames) ? (JSON.parse(readFileSync(frames, 'utf8')) as { plan: FilmPlan }).plan : null, from = plan ? ((await renders.of(path))?.first ?? 0) / plan.fps : 0;
     const cuts = plan?.document.shots.map((s) => ({ label: s.label ?? s.id, at: s.start - from })) ?? [];
+    if (!plan && film && existsSync(full + '.cues.json')) {
+      try {
+        const { cues, fps } = JSON.parse(readFileSync(full + '.cues.json', 'utf8'));
+        if (Array.isArray(cues) && Number.isFinite(fps) && fps > 0) for (const c of cues.slice(0, 512)) {
+          if (typeof c?.label === 'string' && Number.isSafeInteger(c.at)) cuts.push({ label: c.label, at: c.at / fps });
+        }
+      } catch { /* Older files and damaged cue sheets still play. */ }
+    }
     let original: string | undefined;
     if (film && existsSync(full + '.mix.json')) {
       try {
@@ -691,7 +859,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'renders.stop': async ({ id }) => {
     const j = await jobFor(id);
     if (j.state !== 'running') throw fail('job.ended', 'this render has ended already');
-    if (jobs.has(id)) { jobs.get(id)!.stop = true; return { stopping: id }; }
+    if (jobs.has(id)) { stopJob(jobs.get(id)!); return { stopping: id }; }
     if (j.kind !== 'film') throw fail('job.stop', 'only a film can be stopped');
     let there: HostState;
     try { there = JSON.parse(readFileSync(Renders.stateOf(ROOT, j), 'utf8')) as HostState; } catch { throw fail('job.host', 'the host of this film is gone'); }
@@ -699,11 +867,16 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     if (!reply.ok) throw new GenesisError(reply.diagnostics as never);
     return { stopping: id };
   },
-  'renders.continue': async ({ id }) => {
+  'renders.continue': async ({ id }, who) => {
     const j = await jobFor(id);
     if (j.kind !== 'film' || j.first === undefined || !j.codec) throw fail('job.continue', 'only a film can continue');
     if (j.state === 'running') throw fail('film.busy', 'this film is running');
     if (j.copy) throw fail('job.copy', `this film belongs to the copy of the project in ${j.copy}, whose code may differ`, 'continue it from there');
+    if (j.sequence) {
+      const job = startSequence(restoreCut(ROOT, j.id, deliver.parse(j.sequence), productions, FROZEN ? frozenSource : sourceHash(ROOT, true)), who);
+      renders.dismiss(j);
+      return job;
+    }
     const out = inside(j.out), file = join(Film.folder(out), 'film.json');
     if (!existsSync(file)) throw fail('film.gone', 'the frames of this film and its plan are gone, so it cannot continue', 'take it off the list and render it again');
     const { plan } = JSON.parse(readFileSync(file, 'utf8')) as { plan: FilmPlan };
@@ -781,7 +954,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'model.import': async () => { throw fail('command.terminal', 'a model file comes in through the window or the command line, which read it with the rights of the person', 'genesis model.import --file <path>'); },
   'job.status': async ({ id }) => report(jobOf(id)),
-  'job.cancel': async ({ id }) => { jobOf(id).stop = true; return report(jobOf(id)); },
+  'job.cancel': async ({ id }) => { stopJob(jobOf(id)); return report(jobOf(id)); },
 };
 const sizeAndLook = (i: Size & { samples: number; mode: 'final' | 'preview' }): Size & { samples: number; mode: 'final' | 'preview' } => ({ width: i.width, height: i.height, samples: i.samples, mode: i.mode });
 /** JSON for the text of a PNG, which knows only Latin-1. */
@@ -816,12 +989,77 @@ const LOST_IN_A_ROW = 3;
 /** A film goes on by itself, whatever the one who started it does meanwhile. */
 const FILMS: Caller = { person: false, agent: 'film' };
 
+
+function planSequence(i: Delivery): Prepared {
+  const sources = productions.material(i.id, i.base, i.take);
+  return prepare(ROOT, sources, i, FROZEN ? frozenSource : sourceHash(ROOT, true));
+}
+function startSequence(prepared: Prepared, who: Caller): object {
+  const { status, view, groups, options } = prepared, { width, height, total, outputFrames } = status;
+  const { mode, samples, codec } = options, id = randomBytes(6).toString('hex');
+  const out = inside(`out/films/${options.id}-${stamp()}-${id}.${EXTENSION[codec]}`);
+  const films = new Map<string, Film>(), controller = new AbortController();
+  try {
+    let have = 0;
+    for (const g of groups.values()) {
+      const film = Film.open(g.dir, g.plan);
+      films.set(g.key, film);
+      for (const { from, end } of usedFrames(g.clips)) have += film.finished(from, end).length;
+    }
+    const room = films.values().next().value!.room(total - have);
+    const notes = [`${outputFrames} output frames from ${view.timing.clips.length} clips. ${have} of ${total} source frames ready.`,
+      `Frames need up to ${room.needed}. ${room.free} free.`];
+    saveCut(ROOT, id, prepared);
+    const entry = renders.begin({ id, kind: 'film', by: by(who), scene: options.id, title: view.title, sequence: options,
+      width, height, samples, mode, first: 0, fps: view.fps, codec, done: have, total, out: shown(out), notes });
+    const job: Job = { id, state: 'running', done: have, total, out: shown(out), startedAt: Date.now(), msPerFrame: 0, stop: false,
+      frames: 'out/.sequence', reused: have, lostPages: 0, notes, entry, controller, ...(!who.person ? { owner: who.agent } : {}) };
+    jobs.set(id, job);
+    // Keep ownership of the source frames until the complete movie and its cue sheet are published.
+    const build = async (): Promise<void> => {
+      const { signal } = controller;
+      const validate = (): void => {
+        signal.throwIfAborted();
+        if (!FROZEN) validateCut(prepared, sourceHash(ROOT, true));
+      };
+      const audible = options.sound && soundtrack(prepared.material).some((t) => !t.mute && t.at < outputFrames);
+      const audio = audible ? join(folder(ROOT, 'scratch'), id + '.wav') : null;
+      try {
+        const mix = audio && await makeMix(ROOT, prepared.material, prepared.engine, audio, signal);
+        if (mix) {
+          notes.push(`Sound at ${mix.loudness} LUFS, peak ${mix.peak} dBFS.${mix.recording ? ' ' + mix.recording + '.' : ''}`, ...mix.warnings);
+          if (mix.attenuation) notes.push(`Lowered the master by ${mix.attenuation} dB to protect peaks.`);
+          entry.update({ notes });
+        }
+        for (const g of groups.values()) {
+          const film = films.get(g.key)!;
+          for (const { from, end } of usedFrames(g.clips)) {
+            signal.throwIfAborted();
+            await drawFrames(job, film, from, end, validate);
+          }
+        }
+        validate();
+        await assemble(prepared, films, out, signal, mix && audio ? { file: audio, report: mix } : undefined);
+        job.state = 'done';
+      } finally { if (audio) rmSync(audio, { force: true }); }
+    };
+    void build().catch((e: unknown) => {
+      if (controller.signal.aborted) { job.state = 'cancelled'; job.notes.push('Stopped. The finished frames can be used again.'); }
+      else { job.state = 'failed'; job.error = toDiagnostics(e); say('sequence failed', e); }
+    }).finally(async () => {
+      await Promise.allSettled([...films.values()].map(async (film) => { try { await film.settled(); } finally { film.close(); } }));
+      entry.end(job.state === 'running' ? 'failed' : job.state, { done: job.done, notes: job.notes, ...(job.error ? { error: why(new GenesisError(job.error as never)) } : {}) });
+    });
+    return report(job);
+  } catch (e) { for (const film of films.values()) film.close(); throw e; }
+}
+
 /**
  * Renders the frames that are missing and makes the video from all of them. Before it adds to frames of an earlier run,
  * or goes on in a new page, it renders finished ones again. They must come out the same to the last bit, so that a film
  * can never change its look or jump in the middle.
  */
-async function produce(job: Job, codec: Codec, film: Film, first: number, last: number, out: string): Promise<void> {
+async function drawFrames(job: Job, film: Film, first: number, last: number, validate?: () => void): Promise<void> {
   const { plan } = film, doc = plan.document;
   const draw = async (frame: number): Promise<Buffer> => (await pixels(clean({ shot: plan.shot, width: plan.width, height: plan.height, samples: plan.samples, denoise: plan.denoise, bounces: plan.bounces, mode: plan.mode, depth: plan.depth ?? 8, transparent: plan.transparent ?? false, document: doc, time: frame / plan.fps }) as Omit<PageRender, 'upload'>, FILMS)).rgba;
   let entry = null as FilmRun | null, before = film.lastRun?.machine, inARow = 0;
@@ -829,7 +1067,8 @@ async function produce(job: Job, codec: Codec, film: Film, first: number, last: 
   let proved: WebSocket | null = null;
   const prove = async (next: number): Promise<void> => {
     const stateful = await simulated(doc); // also starts the page, whose versions are needed next
-    const all = film.finished(first, last), now = machine();
+    validate?.();
+    const all = film.references(first, last), now = machine();
     // The neighbour shows a simulation that went another way. With other code or another driver, more of the film is asked.
     const near = all.filter((f) => f < next).at(-1) ?? all[0];
     const again = near === undefined ? [] : before && JSON.stringify(before) === JSON.stringify(now) ? [near] : [...new Set([all[0], all[all.length >> 1], near])].sort((x, y) => x - y);
@@ -869,6 +1108,10 @@ async function produce(job: Job, codec: Codec, film: Film, first: number, last: 
     touch();
   }
   await film.settled();
+}
+
+async function produce(job: Job, codec: Codec, film: Film, first: number, last: number, out: string): Promise<void> {
+  await drawFrames(job, film, first, last);
   let count = 0;
   while (first + count < last && film.has(first + count)) count++;
   if (count === 0) { job.state = 'cancelled'; job.notes.push('no frame was finished, so there is no video'); return; }
@@ -989,6 +1232,15 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
     }
     // A project file from somebody else. It is read and shown to the person, and nothing of it is written or run before the answer.
     if (q.method === 'POST' && url.pathname === '/genesis/projects') { const by = shareWindow(callerOf(q)); Share.roomFor(Number(q.headers['content-length'])); const r = await share.offer(await read(q, Share.LIMIT), by); touch(); send(200, { ok: true, result: r }); return; }
+    if ((q.method === 'POST' || q.method === 'GET') && url.pathname.startsWith('/genesis/productions/')) {
+      const who = callerOf(q);
+      shareWindow(who);
+      const choice = q.method === 'POST' ? packageChoice.safeParse(JSON.parse(String(await read(q, 32 << 10)))) : undefined;
+      if (choice && !choice.success) throw fail('share.takes', 'Choose takes of this film.');
+      const file = share.packProduction(url.pathname.slice('/genesis/productions/'.length), choice?.data?.takes,
+        await installedGenerators(who), choice?.data?.review, choice?.data?.base);
+      r.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); r.end(file); return;
+    }
     if (q.method === 'GET' && url.pathname.startsWith('/genesis/projects/')) {
       shareWindow(callerOf(q)); // An agent gives nothing away.
       const file = share.pack(url.pathname.slice(18));
@@ -1002,7 +1254,7 @@ async function handle(q: IncomingMessage, r: ServerResponse): Promise<void> {
     if (q.method === 'POST' && url.pathname === '/genesis/rpc' && q.headers['content-type'] === 'application/json') {
       const { method, params, interactive } = JSON.parse(String(await read(q, 16 << 20))) as { method: string; params: unknown; interactive?: boolean };
       const caller = callerOf(q);
-      if (interactive === true || method === 'work.wait' || method === 'sound.store' || method === 'sound.remix') {
+      if (interactive === true || method === 'work.wait' || method === 'mix.render' || method === 'sound.store' || method === 'sound.remix') {
         const controller = new AbortController();
         r.once('close', () => controller.abort());
         if (r.destroyed) return;
@@ -1033,4 +1285,6 @@ mkdirSync(STATE_DIR, { recursive: true });
 writeFileSync(PORT_FILE, String(port));
 writeFileSync(STATE_FILE, JSON.stringify({ port, token, pid: process.pid }), { mode: 0o600 });
 say(`Genesis host ready at ${origin}/`);
-ensureChrome();
+// Packaging walks the imports only. Terminating its temporary host on Windows
+// would otherwise strand a browser holding the staging folder open.
+if (process.env['GENESIS_PREPARE_ONLY'] !== '1') ensureChrome();

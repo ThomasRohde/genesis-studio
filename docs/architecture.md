@@ -30,6 +30,10 @@ scenes/*.scene.ts ──► SceneDocument ──► Cooker ──► SceneValue 
 5. Work is cut into submissions of about 100 ms, because Windows resets a GPU that is busy for 2 s.
 6. The denoiser uses measured variance, normals, albedo and depth. Then come bloom, AgX tone mapping and the grade.
 
+## Editable productions
+
+[ADR 0009](adr/0009-editable-productions.md) records ownership, revision checks and the portable form. In the studio the Film layout puts Production next to Picture. Animation still edits one scene. `direction.ts` keeps the active production for the window. `production-commands.ts` describes the interface for the window, CLI and agent. `productions.ts` owns file operations and uses `project.ts` for working scenes. `share.ts` checks incoming packages and runs the existing review for foreign code. The scene engine and the sound worker read their usual inputs.
+
 ## Films
 
 `render.video` writes every finished frame as a PNG into `<out>.frames`, and makes the video from them at the end. `film.json` in that folder holds the plan: the whole scene document and every setting that changes a pixel. The file name of the video and its codec are not part of the plan.
@@ -199,3 +203,12 @@ A model file is data from a stranger. "Models that a person brings in" says how 
 A saved scene or generator runs as trusted code in the page. The sandboxed frame protects only the trial of a draft, so read a module from a stranger before you save it.
 
 A TSL sketch runs on an origin of its own, such as `http://s4k2x.localhost:<port>`, that has two files and may connect to nothing. It cannot read the studio, its token or a source file. ADR 0003 has the reasons and the limits.
+### Editing time
+
+[ADR 0010](adr/0010-one-film-clock.md) defines the sequence. The Production, Shots, Sequence and Film preview views share a session through `direction.ts` and `cut.ts`. Thumbnails use a separate cooker. The saved source is selected by scene id and camera id. `sequence.ts` contains the edit algebra and the mapping between clocks. `sequence-render.ts` plans groups of the same view, feeds them to the host's normal frame writer and streams the cut to FFmpeg. A cue sheet and a completed film are published only after the exact output length is checked.
+### Sound on the cut
+
+[ADR 0011](adr/0011-film-sound.md) explains the film mixer. `mix.ts` places sound from a cut. `mix-assets.ts` resolves local receipts. `mix-render.ts` captures score performances and prepares temporary decodes. `mix-output.ts` streams the master using the pure envelope and meter functions in `packages/sound`. The timeline and Mixer share `listening.ts`. When comparing two versions the audio player supplies the playhead. The film's render job uses the same master writer.
+### Directing alternatives
+
+[ADR 0012](adr/0012-creative-review.md) records the ownership of a creative decision. `alternatives.ts` derives the editable fields. `Productions` alone allocates a new working scene edition and publishes the change. The window compares up to three takes, optionally beside today's cut. It uses `ReviewClock` over actual exported previews for synchronized playback and `thumbnail` for the frame under the pencil. The agent can submit named trials and review the resulting media through Studio's existing permission checks. The person closes a thread and chooses a combination in the same window, including when no agent has run.

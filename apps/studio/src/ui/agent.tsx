@@ -1,3 +1,7 @@
+import { Recording } from './recording.tsx';
+import { draftKey } from './continuity.ts';
+import type { SettingsView } from '@genesis/agent';
+import { MAY } from './access.ts';
 import type { JSX } from 'preact';
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { WORDS } from '@genesis/agent/work-live';
@@ -22,13 +26,13 @@ type Props = { session: Session };
 /** One view for the agent, whatever it works on. The sound keeps its own list, because its steps are measured. */
 export function Agent({ session }: Props): JSX.Element {
   const s = useSession(session), w = workOf(s), r = useRoom(s), sound = r.view?.began != null, [chosen, choose] = useState<'picture' | 'sound' | null>(null);
-  const both = sound || s.views.layout === 'sound', shown = !both ? 'picture' : chosen ?? (s.views.layout === 'sound' || !w.round ? 'sound' : 'picture');
-  useEffect(() => choose(null), [s.views.layout]);
+  const shown = !sound ? 'picture' : chosen ?? (r.view?.status === 'review' || !w.round ? 'sound' : 'picture');
+  useEffect(() => choose(null), [s.views.layout, r.view?.status, s.document.name]);
   return <div class="agent-view">
-    {both && <div class="agent-kind" role="group" aria-label="Work on"><button aria-pressed={shown === 'picture'} onClick={() => choose('picture')}>Picture</button><button aria-pressed={shown === 'sound'} onClick={() => choose('sound')}>Sound<i class={`lamp ${soundStatus(r.view).tone}`} /></button></div>}
+    {sound && <div class="agent-kind" role="group" aria-label="Work on"><button aria-pressed={shown === 'picture'} onClick={() => choose('picture')}>Task</button><button aria-pressed={shown === 'sound'} onClick={() => choose('sound')}>Sound edits<i class={`lamp ${soundStatus(r.view).tone}`} /></button></div>}
     <PermissionRequest session={s} />
     <Recording session={s} />
-    {shown === 'sound' ? <SoundAgent session={s} /> : <Picture s={s} w={w} />}
+    {shown === 'sound' ? <><SoundAgent session={s} /><AgentStart session={s} /></> : <Picture s={s} w={w} />}
   </div>;
 }
 
@@ -60,6 +64,7 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
       {(round || v.paused !== null || v.listening > 0) && <button disabled={w.busy} onClick={() => void w.act('work.pause', { on: v.paused === null })}>{v.paused === null ? 'Pause' : 'Let it continue'}</button>}</header>
     <SignIn session={s} />
     <div class="agent-log" ref={log} onScroll={(e) => { const t = e.currentTarget, end = t.scrollHeight - t.scrollTop - t.clientHeight < 40; if (end) low.current = true; else if (t.scrollTop < top.current) low.current = false; top.current = t.scrollTop; }}>
+      {round && round.scene !== s.document.name && <p role="status">This task belongs to {round.scene}. Return there to review it.</p>}
       {round && <section class="agent-task"><h3><PinOf session={s} pictures={round.pictures} />{round.words ?? 'The agent changes the scene. It has not said why.'}</h3><ShownPictures session={s} pictures={round.pictures} />{v.says && v.status !== 'review' && <p>{v.says}</p>}</section>}
       {!round && <Idle s={s} w={w} v={v} />}
       {round && <ol>{lines(v).map((x) => ('kind' in x ? <StepRow key={`s${x.n}`} s={s} w={w} x={x} /> : <NoteRow key={`n${x.n}`} s={s} w={w} n={x} />))}</ol>}
@@ -72,7 +77,7 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
     {w.message && <p class="agent-message" role="alert">{w.message}</p>}
     {round && (changed || v.status === 'review') && <Decide key={round.at} s={s} w={w} v={v} changed={changed} />}
     <AgentStart session={s} />
-    <Composer s={s} w={w} v={v} />
+    <Composer key={s.document.name} s={s} w={w} v={v} />
   </>;
 }
 /** While the studio follows the agent, the part below the list says what goes on. */
@@ -95,17 +100,46 @@ function Ideas({ s, w, v, ideas }: { s: Session; w: Work; v: WorkView; ideas: re
 }
 const lines = (v: WorkView): (Step | Note)[] => [...v.steps, ...v.notes.filter((n) => n.at >= v.round!.at || n.answer === undefined)].sort((a, b) => a.at - b.at);
 
+function Access({ s }: { s: Session }): JSX.Element {
+  const [settings, set] = useState<SettingsView | null>(null);
+  useEffect(() => {
+    let n = 0;
+    const ask = (): void => {
+      const current = ++n;
+      void s.call<SettingsView>('settings.get', {}).then((v) => { if (current === n) set(v); }, () => { if (current === n) set(null); });
+    };
+    ask();
+    const off = s.onHost((event, data) => {
+      if (event === 'settings') { n++; set(data as SettingsView); }
+      if (event === 'ready') ask();
+    });
+    return () => { n++; off(); };
+  }, [s]);
+  if (!settings) return <p class="hint">Checking agent permissions…</p>;
+  const off = MAY.filter(([key]) => !settings.agents[key]);
+  return <section class="agent-access">
+    <h3>Before you start</h3>
+    {settings.problem && <p role="alert">{settings.problem}</p>}
+    <p>{off.length ? `Off in App settings · ${off.map(([, title]) => title).join(', ')}` : 'All agent actions are on.'}</p>
+    {settings.agents.review && <p class="hint">Reviews can send sound and frames. Choose a model marked Audio input for listening.</p>}
+    {settings.agents.record && <p class="hint">Generating a recording sends text to OpenAI and uses your Codex allowance. {settings.ask ? 'You decide on each recording.' : 'The agent can do this without asking.'}</p>}
+    <button class="link" onClick={() => s.views.show('app')}>Review permissions</button>
+  </section>;
+}
+
 function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
   // A task outlives the studio, and the agent that was to take it does not.
   const program = takesTasks(s) || signsIn(s) ? null : chosenProgram(s);
+  const past = v.past.filter((p) => p.scene === s.document.name);
   return <>
-    {v.tasks.length === 0 && <Ideas s={s} w={w} v={v} ideas={v.past.at(-1)?.verdict === 'kept' ? v.past.at(-1)!.next ?? [] : []} />}
+    {v.tasks.length === 0 && <Ideas s={s} w={w} v={v} ideas={past.at(-1)?.verdict === 'kept' ? past.at(-1)!.next ?? [] : []} />}
     {v.tasks.length > 0 && <section><h3>Waiting</h3><ul class="agent-tasks">{v.tasks.map((t) => <li key={t.n}><p><PinOf session={s} pictures={t.pictures} />{t.text}</p>{t.about?.node && <small>About {w.labels(t.about.node) ?? t.about.node}</small>}<ShownPictures session={s} pictures={t.pictures} /><button disabled={w.busy} onClick={() => void w.act('work.drop', { task: t.n })}>Remove</button>{program && <button class="main" disabled={w.busy} title={`${program.name} begins with this task in the open scene`} onClick={() => void startTask(s, t.n)}>Start {program.name}</button>}</li>)}</ul></section>}
-    {v.listening === 0 && !works(s) && !signsIn(s) && (chosenProgram(s) ? v.tasks.length === 0 && <section><h3>Give a task</h3><p class="hint">Write what you want below. The studio then starts {chosenProgram(s)!.name}, and you see here what it does. It can change the scene, write new generators, and render. You can take every change back.</p></section>
+    {v.listening === 0 && !works(s) && !signsIn(s) && (chosenProgram(s) ? v.tasks.length === 0 && <><section><h3>{s.views.layout === 'sound' ? 'Direct the soundtrack' : 'Give a task'}</h3>
+        <p class="hint">{s.views.layout === 'sound' ? 'Describe what you want to hear. Listen and decide on the score in Sound edits. The task and any other changes stay here.' : 'Describe a change below. You can pause, review and take back edits.'} The task uses your {chosenProgram(s)!.name} account.</p></section><Access s={s} /></>
       : noAgent(s) ? <section><h3>Get an agent</h3><p class="hint">You say what you want, and an agent on this computer builds it in front of you. The studio works with these three, through the account that you have there, and found none yet.</p><GetAgents session={s} /></section>
       : <section><h3>Start your own agent</h3><OwnAgent session={s} /></section>)}
     {v.listening > 0 && v.tasks.length === 0 && <p class="hint">Write what you want below. The agent works in the open scene, {s.document.title}. You can watch, stop it and change things yourself at any time.</p>}
-    {v.past.length > 0 && <section><h3>Earlier work</h3><ul class="agent-past">{[...v.past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.recordings?.map((label) => <strong key={label}>{label} · </strong>)}{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small>{p.aside && <Beside w={w} a={p.aside} />}{p.says && <Says text={p.says} title={p.words ?? 'What the agent said'} closed />}{p.left && <small>Files or mixes that could not safely be undone stay here: {p.left.map((f) => f.split('/').at(-1)).join(', ')}</small>}</li>)}</ul></section>}
+    {past.length > 0 && <section><h3>Earlier work · {s.document.title}</h3><ul class="agent-past">{[...past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.recordings?.map((label) => <strong key={label}>{label} · </strong>)}{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? 'Kept' : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small>{p.comments?.map((c, i) => <p key={i}>{c.text}{c.answer && <small>{c.answer}</small>}</p>)}{p.aside && <Beside w={w} a={p.aside} />}{p.says && <Says text={p.says} title={p.words ?? 'What the agent said'} closed />}{p.left && <small>Files or mixes that could not safely be undone stay here: {p.left.map((f) => f.split('/').at(-1)).join(', ')}</small>}</li>)}</ul></section>}
   </>;
 }
 
@@ -116,7 +150,9 @@ function Beside({ w, a }: { w: Work; a: Aside }): JSX.Element {
 }
 function StepRow({ s, w, x }: { s: Session; w: Work; x: Step }): JSX.Element {
   if (x.kind === 'look') return <LookRow s={s} w={w} x={x} />;
-  if (x.kind === 'file') return <li class="agent-step"><time>{timeOf(x.at)}</time><p>{x.what === 'project' ? 'Saved the project' : x.what === 'model' ? 'Imported the 3D model' : 'Imported the recording'} {x.name}</p><small>{x.what === 'project' && x.before ? 'The version before it is kept. ' : ''}It stays when you undo the round.</small></li>;
+  if (x.kind === 'file' && x.score) return <li class="agent-step"><time>{timeOf(x.at)}</time><p>Started the score · {x.why}</p><small>Undo keeps this score if you edit or use it.</small></li>;
+  if (x.kind === 'file' && x.film) return <li class="agent-step"><time>{timeOf(x.at)}</time><p>{x.film.why} · {x.name}</p>{x.why && <small>{x.why}</small>}</li>;
+  if (x.kind === 'file') return <li class="agent-step"><time>{timeOf(x.at)}</time><p>{x.what === 'film' ? 'Created the film' : x.what === 'take' ? 'Kept the take' : x.what === 'project' ? 'Saved the project' : x.what === 'model' ? 'Imported the 3D model' : 'Imported the recording'} {x.name}</p><small>{x.what === 'project' && x.before ? 'The version before it is kept. ' : ''}It stays when you undo the round.</small></li>;
   if (x.kind === 'scene') return <li class="agent-step"><time>{timeOf(x.at)}</time><p>Opened {x.title}</p>{x.aside && <Beside w={w} a={x.aside} />}</li>;
   return x.kind === 'edit' ? <EditRow s={s} w={w} x={x} /> : <SourceRow s={s} w={w} x={x} />;
 }
@@ -173,8 +209,10 @@ function Yours({ w, v }: { w: Work; v: WorkView }): JSX.Element | null {
 }
 
 function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; changed: boolean }): JSX.Element {
+  const sound = useRoom(s).view?.began != null;
   const [sure, setSure] = useState(false), review = v.status === 'review', before = s.comparing !== null, code = v.steps.some((x) => x.kind === 'source' && x.state === 'done');
   return <section class={`agent-decide${review ? ' review' : ''}`}>
+    {sound && <p>Decide on the score separately in Sound edits.</p>}
     {review && v.says && <Says text={v.says} title={v.round?.words ?? 'What the agent says'} />}
     {v.round?.comparison && <p class="actions">
       {v.round.comparison.recording && <strong>{v.round.comparison.recording}</strong>}
@@ -182,15 +220,15 @@ function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; change
       <button onClick={() => showRender(s, v.round!.comparison!.path)}>Play new mix</button>
     </p>}
     {review && !sure && <Ideas s={s} w={w} v={v} ideas={v.next} />}
-    {sure ? <><p>This takes back every change of the agent in this round. What you changed yourself stays.</p><p class="actions"><button disabled={w.busy} onClick={() => void w.act('work.decide', { keep: false })}>Take everything back</button><button onClick={() => setSure(false)}>Cancel</button></p></>
+    {sure ? <><p>This takes back the scene and mix edits in this task. Your edits stay.</p><p class="actions"><button disabled={w.busy} onClick={() => void w.act('work.decide', { keep: false })}>Take everything back</button><button onClick={() => setSure(false)}>Cancel</button></p></>
       : <p class="actions"><button class={review ? 'main' : ''} disabled={w.busy} onClick={() => void w.act('work.decide', { keep: true })}>{changed ? 'Keep' : 'Done'}</button>{changed && <button disabled={w.busy} onClick={() => setSure(true)}>Undo all</button>}
         {w.canCompare && w.changed.size > 0 && <button aria-pressed={before} title={code ? 'Shows the settings from before. Changes in code stay visible.' : 'Shows the scene as it was before this round'} onClick={() => w.compare(!before)}>Before</button>}</p>}
   </section>;
 }
 
 /** A task while nothing is going on, and otherwise a word to the agent. */
-const DRAFT = 'genesis.agent.words';
 function Composer({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
+  const DRAFT = draftKey(s.document.name);
   const [text, write] = useState(() => sessionStorage.getItem(DRAFT) ?? ''), [point, setPoint] = useState(false), field = useRef<HTMLTextAreaElement>(null), working = v.round !== null, program = programFor(s, v), node = s.document.nodes.find((n) => n.id === s.selected), showing = showingOf(s);
   useEffect(() => {
     const fill = (): void => { write(sessionStorage.getItem(DRAFT) ?? ''); field.current?.focus(); };
@@ -200,67 +238,18 @@ function Composer({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Elemen
   // The page can load again while somebody writes, for example when an agent changes code.
   const setText = (x: string): void => { write(x); sessionStorage.setItem(DRAFT, x); };
   const send = async (): Promise<void> => {
-    const mine = showing.list, words = wordsFor(text, mine), about: About = { scene: s.document.name, ...(point ? { time: +s.snapped.toFixed(4), shot: s.activeShot.id, ...(node ? { node: node.id } : {}) } : {}) };
+    const mine = showing.list, words = wordsFor(text, mine), about: About = { scene: s.document.name, ...(s.views.layout === 'sound' ? { sound: true } : {}), ...(point ? { time: +s.snapped.toFixed(4), shot: s.activeShot.id, ...(node ? { node: node.id } : {}) } : {}) };
     if (words.length < (working ? 1 : 3) || w.busy || showing.busy) return;
     if (await give(s, w, v, words, about, mine)) { setText(''); showing.sent(mine); setPoint(false); field.current?.focus(); }
   };
   return <form class="agent-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-    <textarea ref={field} class="text" rows={3} maxLength={2000} aria-label={working ? 'Tell the agent' : 'Task for the agent'} placeholder={working ? 'Tell the agent something' : 'What should the agent do?'} value={text} onInput={(e) => setText(e.currentTarget.value)}
+    <textarea ref={field} class="text" rows={3} maxLength={2000} aria-label={working ? 'Tell the agent' : 'Task for the agent'} placeholder={working ? 'Tell the agent something' : s.views.layout === 'sound' ? 'What would you like to hear?' : 'What should the agent do?'} value={text} onInput={(e) => setText(e.currentTarget.value)}
       onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void send(); } }} />
     <AddPictures session={s} />
     <p><label class="inline" title="Tells the agent what you have selected and which moment you see"><input type="checkbox" class="switch" checked={point} onChange={(e) => setPoint(e.currentTarget.checked)} />About {node ? node.label ?? node.id : 'this moment'}, {+s.snapped.toFixed(1)} s</label>
       <button class="main" type="submit" disabled={wordsFor(text, showing.list).length < (working ? 1 : 3) || w.busy || showing.busy}>{working ? 'Send' : program ? `Give to ${program.name}` : 'Give task'}</button></p>
     <label class="inline follow"><input type="checkbox" class="switch" checked={w.follow} onChange={(e) => w.setFollow(e.currentTarget.checked)} />Follow the agent</label>
   </form>;
-}
-
-type Pending = { id: string; description: string; seconds: number; /** False while it is being made. */ asks: boolean };
-function Recording({ session: s }: { session: Session }) {
-  const [request, set] = useState<Pending | null>(null), [file, choose] = useState<File | null>(null);
-  const [message, say] = useState(''), [busy, wait] = useState(false), [url, preview] = useState('');
-  useEffect(() => {
-    let n = 0;
-    const read = () => {
-      const ticket = ++n;
-      void s.call<Pending | null>('sound.pending', {}).then((p) => { if (ticket === n) set(p); }, () => { if (ticket === n) set(null); });
-    };
-    read();
-    const off = s.onHost((event) => { if (event === 'ready' || event === 'recording') read(); });
-    return () => { n++; off(); };
-  }, [s]);
-  useEffect(() => {
-    if (!file) return;
-    const src = URL.createObjectURL(file);
-    preview(src);
-    return () => URL.revokeObjectURL(src);
-  }, [file]);
-  const decide = async (allow: boolean) => {
-    if (!request) return;
-    wait(true);
-    try { await s.call('sound.approve', { id: request.id, allow }); say(allow ? 'Approved one generation.' : 'Recording refused.'); }
-    catch { say('This request has expired.'); } finally { wait(false); }
-  };
-  const upload = async () => {
-    if (!file) return;
-    wait(true);
-    try {
-      const r = await (await s.bytes('/genesis/recording', file)).json();
-      if (!r.ok) throw new Error();
-      say('Imported ' + r.result.take);
-      choose(null);
-    } catch { say('Import failed. Choose a WAV up to 116 MB.'); } finally { wait(false); }
-  };
-  return <section class="recording-approval">
-    {request && <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><b>{request.asks ? 'Requested recording' : 'Generating a recording'} ({request.seconds} s)</b><br />{request.description}</p>}
-    {request && !request.asks && <p>This text went to OpenAI. It uses the allowance of your account.</p>}
-    {request?.asks && <><p>If you approve, the studio sends this text to OpenAI once and gets one recording. This can use up the allowance of your account.</p>
-      <p class="actions"><button class="main" disabled={busy} onClick={() => void decide(true)}>Approve this recording</button><button disabled={busy} onClick={() => void decide(false)}>Refuse</button></p></>}
-    <details><summary>Import a WAV</summary>
-      <input type="file" accept=".wav" disabled={busy} onChange={(e) => { choose(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = ''; }} />
-      {file && <><p>{file.name}</p><audio src={url} controls /><button disabled={busy || file.size > 116000000} onClick={() => void upload()}>Import this recording</button></>}
-    </details>
-    {message && <small role="status">{message}</small>}
-  </section>;
 }
 
 type Question = { id: string; method: string; input: Record<string, unknown>; permissions: string[] };
