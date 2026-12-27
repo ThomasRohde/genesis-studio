@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.8 · Preserve shared work** on `codex/keep-sources-180` after [#16](https://github.com/ThomasRohde/genesis-studio/pull/16). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**1.8.1 · Build the Windows distribution** on `codex/windows-build-181` after [#17](https://github.com/ThomasRohde/genesis-studio/pull/17). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -21,8 +21,9 @@
 | [#14](https://github.com/ThomasRohde/genesis-studio/pull/14) | `e11c16e` | First cut and task review · 1,556 passed, one opt-in skip |
 | [#15](https://github.com/ThomasRohde/genesis-studio/pull/15) | `2c4ea75` | Workspace navigation · 1,563 passed, one opt-in skip |
 | [#16](https://github.com/ThomasRohde/genesis-studio/pull/16) | `0f43972` | Preview continuity · 1,566 passed, one opt-in skip |
+| [#17](https://github.com/ThomasRohde/genesis-studio/pull/17) | `de7d020` | Shared files · 1,581 passed, one opt-in skip |
 
-Undoing an experiment must leave independent productions usable. The last gate is a complete first run and release candidate with the finished production.
+Verify the runtime inputs and include every package notice. The last gate is a complete first run and release candidate with the finished production.
 
 ## Flagship sketch
 
@@ -249,7 +250,15 @@ Undo all checks the complete chain of writes once per path and keeps the latest 
 
 On this machine, looking up one dependency among 1,200 synthetic history and recovery records (43.9 MB) took 4–6 ms for an early hit, 0.9–1.5 s for a miss under light load and up to 3.2 s during a full test run. A separate source lookup took 105–156 ms.
 
-Next, test the complete workflow and prepare the Windows distribution. Keep the separate master render running.
+After the correction all 13 code-step tests passed. Repeated the scenario in unpacked Windows. The second version survived Undo all and restart, including its exact source hash and the history explanation. Opened the scene with 13 flutes and inspected the rendered lens.
+
+## 1.8.1 · Verified build inputs
+
+The staged list had a placeholder for the Windows Rolldown binding and left out a bundled notice. The two distributions declare the same version, source folder and licence. Checked the local licence text against [the 1.5.1 licence](https://github.com/rolldown/rolldown/blob/v1.5.1/LICENSE). Only accept a match for the exact release and package relationship.
+
+The Node archive matched the official SHA-256 for 26.15.1. Pin that same digest alongside the FFmpeg digest. Re-extract the verified archives for each build. Previously the script checked an archive and then used whatever remained in an earlier extraction. No change of runtime. The encoder and source list match 1.0.1. Verified the four local source archives against the published release digests and read their contents lists.
+
+Next, stage the Windows distribution with the archive cache and verify the actual notices and executables. Keep the separate master render running.
 
 ## Remaining checks
 

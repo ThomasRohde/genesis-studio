@@ -2,6 +2,10 @@
 
 This file covers what the source of this repository takes from others. The packages that `pnpm install` brings are not part of the repository, and each has its own licence.
 
+## Desktop distribution
+
+The Windows package includes a file called `licences/Packages.txt`. It includes the MIT licence and bundled notices from `rolldown` for the matching `@rolldown/binding-win32-x64-msvc` binary. Both packages identify [the same source directory](https://github.com/rolldown/rolldown/tree/v1.5.1/packages/rolldown) at 1.5.1.
+
 ## AgX tone curve
 
 `packages/render/src/post.ts` follows "Minimal AgX Implementation" by Benjamin Wrensch (https://iolite-engine.com/blog_posts/minimal_agx_implementation). Its values come from AgX by Troy Sobotka (https://github.com/sobotka/AgX).
