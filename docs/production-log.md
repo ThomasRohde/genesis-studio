@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.9.2 · Make a film by hand** on `codex/film-guide-192` after [#20](https://github.com/ThomasRohde/genesis-studio/pull/20). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**2.0.0 · Windows release candidate** on `codex/film-studio-200` after [#21](https://github.com/ThomasRohde/genesis-studio/pull/21). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -25,8 +25,9 @@
 | [#18](https://github.com/ThomasRohde/genesis-studio/pull/18) | `ba1bada` | Windows inputs · 1,584 passed, one opt-in skip |
 | [#19](https://github.com/ThomasRohde/genesis-studio/pull/19) | `452d6e6` | Task playback · 1,591 passed, one opt-in skip |
 | [#20](https://github.com/ThomasRohde/genesis-studio/pull/20) | `d88d9b7` | Windows import · 1,592 passed, one opt-in skip |
+| [#21](https://github.com/ThomasRohde/genesis-studio/pull/21) | `2ef1b0a` | Film guide · 1,592 passed, one opt-in skip |
 
-Teach the path from an empty cut to an editable film and a screening copy. The last gate is a complete first run and release candidate with the finished production.
+Verify the actual Windows build and screen the finished production. The release evidence belongs in `docs/evaluations/studio-2.0.md` in the source checkout. This directory stays outside the distributed program, so updating the record leaves the checked build intact.
 
 ## Flagship sketch
 
@@ -307,8 +308,14 @@ The window has the tools. Which clock, which save and which copy to send are sca
 - Repeated the cut, score, two takes and transfer steps with the guide on in an unpacked Windows 1.9.2 build. The two independent films had different identities. Each had 192 frames and the same 2,304,044-byte stereo WAV, −21.2 LUFS with a −5.9 dBFS peak. No external agent or recording used in this exercise.
 - Desktop type check, full staging and Windows directory build with 26 pictures. `pnpm check` passed 1,592 tests in 148 files, one optional skip. `pnpm quality window` passed in 171 seconds with the new guide assertions. After a simulated lost graphics process, the window was back in 2.5 seconds and the picture in 4.9 seconds.
 
-Next, check the candidate on a fresh and upgraded profile, direct an agent and screen the completed master.
+One independent review of #21 at `2ef1b0a`. No blocking findings. Confirmed the open question on an additional clean packaged profile. With no film and Production covered by the Scene tab, the guide opened Production from Film by keyboard and from Picture by mouse. It made no film.
+
+## 2.0.0 · Release candidate
+
+Freeze the feature set. [Release notes and upgrade](studio-2.0.md) describe what carries over. [Make a film](filmmaking.md) is the manual acceptance example. The flagship runs for 61.5 seconds, ten shots across three scenes. The master uses 1,440 path-traced source frames and 1,476 output frames at 24 fps.
+
+The new `node tools/desktop-smoke.ts` check uses the packaged application and real window controls. Its first run on the preceding build passed. It opened a new profile, cut three seconds, added piano, verified a finished film, closed the application and reopened the notes and timing. For the upgrade gate, made a separate copy of the exact 1.0.1 program. Compared executable, application archive, project pack and distribution identity with the original. Created and reopened a project, a silent film and a version with sound. Keep their checksums for the candidate run.
 
 ## Remaining checks
 
-Through 2.0 use the gates in the roadmap. Keep measurements separate from creative judgments. Exercise real providers only through the in-app integration, use fake generation for tests, verify the release build on a clean profile and an upgrade, and watch and listen to the finished production before recommending release.
+Use the candidate evaluation record for build identity, test results, visual and audible judgments and the outstanding owner decision. Only the owner signs updates, creates tags and publishes.

@@ -28,6 +28,8 @@ A film stays editable from the first idea to a second cut on another computer. O
 
 **The Clockwork Universe** is the running production test. Follow the transmission of one pulse from a small movement to a vast orrery. Let the sound anticipate the next space. Let the final motion settle before the music ends. Use original generators and the Studio film workflow. Existing flagships remain intact. Record what the production reveals and fix the app first.
 
+The 2.0.0 candidate has reached the feature freeze. [Release notes](studio-2.0.md) describe the upgrade. The source checkout keeps the remaining checks and their results in `docs/evaluations/studio-2.0.md`. Fix release blockers before recommending a build to the owner.
+
 ## Earlier milestones
 
 ## Milestone 1: first vertical slice (this thread)

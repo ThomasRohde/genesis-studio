@@ -11,6 +11,8 @@ npx vitest run --config tools/vitest.config.ts # tests of the picture comparison
 ```
 Exit code 0 means that every check passed, 1 that one failed, 2 that the arguments were wrong. `--json` gives all numbers.
 
+On Windows, after building the folder or installer, run `node tools/desktop-smoke.ts` from the repository root. This separate check drives the unpacked program through its actual window. It needs a GPU. It verifies the displayed edit and a finished movie, restarts the program and checks the length and notes. It uses a fresh directory inside `out` for both app data and personal files and opens a temporary loopback debugging port in that process only. Updates, model downloads and recording generation are off. Success removes the working copy. A failure keeps it under `out/desktop-check-*` for diagnosis. Keep those files private.
+
 | Check | What it proves |
 |---|---|
 | `shaders` | Every scene, generator default, example and surface program compiles without a warning, in the path tracer and in the preview. |
