@@ -4,7 +4,8 @@ import { packFiles, unpackFiles } from '@genesis/agent/model-files';
 import { applyEdit } from '@genesis/runtime';
 import { findScene, isSaved, listScenes } from '../src/scenes.ts';
 import { blankScene } from '../src/ui/blank.ts';
-import { asFile, checkScene, copies, fromFile, LIMIT, readCopy, saveCopy } from '../src/web/site/projects.ts';
+import { asFile, checkScene, copies, copyStorage, fromFile, LIMIT, readCopy, saveCopy } from '../src/web/site/projects.ts';
+import { Previews } from '../src/web/site/previews.ts';
 import { parseEdits } from '../src/web/site/tools.ts';
 import { contextOf, initialAccess, register, rememberAccess, tool, type Context, type Tool } from '../src/web/site/webmcp.ts';
 
@@ -19,6 +20,36 @@ function storage(): Storage {
 }
 
 describe('Web projects', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('can offer a file instead when the browser denies access to storage', () => {
+    const localStorage = storage();
+    vi.stubGlobal('window', { localStorage });
+    expect(copyStorage()).toBe(localStorage);
+    vi.stubGlobal('window', { get localStorage() { throw new DOMException('Denied', 'SecurityError'); } });
+    expect(copyStorage()).toBeUndefined();
+  });
+  it('drops pending pictures when Scenes closes and reuses finished pictures when reopened', async () => {
+    const queue = new Previews<number>(), first = Promise.withResolvers<number>(), draw = vi.fn(async () => 2);
+    let open = true;
+    const a = queue.request('first', () => open, () => first.promise);
+    const b = queue.request('next', () => open, draw);
+    await Promise.resolve();
+    expect(draw).not.toHaveBeenCalled();
+    open = false;
+    first.resolve(1);
+    await expect(a).resolves.toBe(1);
+    await expect(b).rejects.toMatchObject({ name: 'AbortError' });
+    expect(draw).not.toHaveBeenCalled();
+    open = true;
+    await expect(queue.request('first', () => open, draw)).resolves.toBe(1);
+    await expect(queue.request('next', () => open, draw)).resolves.toBe(2);
+    expect(draw).toHaveBeenCalledTimes(1);
+  });
+  it('does not cache a failed picture or stop other previews', async () => {
+    const queue = new Previews<number>();
+    await expect(queue.request('scene', () => true, async () => { throw Error('Try again'); })).rejects.toThrow('Try again');
+    await expect(queue.request('scene', () => true, async () => 1)).resolves.toBe(1);
+  });
   it('round-trips the public examples and a new scene in the desktop file format', () => {
     const builtIn = listScenes().filter(({ name }) => !isSaved(name));
     expect(builtIn.length).toBeGreaterThanOrEqual(14);

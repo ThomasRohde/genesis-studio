@@ -6,7 +6,8 @@ import { blankScene } from '../../ui/blank.ts';
 import { Dialog, Picture } from '../../ui/parts.tsx';
 import { posterSize, posterTime } from '../../ui/posters.ts';
 import type { Session } from '../../ui/session.ts';
-import { copies, fromFile, LIMIT, readCopy, saveCopy, show, type Copy } from './projects.ts';
+import { copies, copyStorage, fromFile, LIMIT, readCopy, saveCopy, show, type Copy } from './projects.ts';
+import { Previews } from './previews.ts';
 import { clip, download, frameSize, picture, project, wav, webm } from './export.ts';
 import type { Score } from './score.ts';
 import type { Access, Tool } from './webmcp.ts';
@@ -16,36 +17,34 @@ const reason = (e: unknown): string => toDiagnostics(e)[0].message;
 
 export function Save({ s, close }: Props): JSX.Element {
   const [name, rename] = useState(s.document.title), [error, fail] = useState('');
-  return <Dialog title="Save a browser copy" onClose={close}>
+  const store = copyStorage();
+  return <Dialog title={store ? 'Save a browser copy' : 'Save as a file'} onClose={close}>
     <form onSubmit={(e) => {
       e.preventDefault();
+      if (!store) return;
       try {
-        saveCopy(localStorage, name, s.document);
+        saveCopy(store, name, s.document);
         s.clean = s.document; s.tell({ text: 'Saved in Scenes on this browser.' }); close();
       } catch (e) { fail(reason(e)); }
     }}>
-      <label class="row"><span>Copy name</span><input class="text" maxLength={100} value={name} onFocus={(e) => e.currentTarget.select()} onInput={(e) => rename(e.currentTarget.value)} autoFocus /></label>
-      <p>Each save keeps a new copy in this browser. Download the project as well to keep it if you clear site data.</p>
+      {store ? <>
+        <label class="row"><span>Copy name</span><input class="text" maxLength={100} value={name} onFocus={(e) => e.currentTarget.select()} onInput={(e) => rename(e.currentTarget.value)} autoFocus /></label>
+        <p>Each save keeps a new copy in this browser. Download the project as well to keep it if you clear site data.</p>
+      </> : <p>This browser blocks storage. Download your scene now and open it again from Scenes.</p>}
       {error && <p class="error" role="alert">{error}</p>}
-      <p class="actions"><button type="submit" class="main" disabled={!name.trim()}>Save copy</button>
-        <button type="button" onClick={() => { try { project(s); } catch (e) { fail(reason(e)); } }}>Download .genesis</button></p>
+      <p class="actions">{store && <button type="submit" class="main" disabled={!name.trim()}>Save copy</button>}
+        <button type="button" class={store ? '' : 'main'} onClick={() => { try { project(s); } catch (e) { fail(reason(e)); } }}>Download .genesis</button></p>
     </form>
   </Dialog>;
 }
 
-const thumbnails = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
+const thumbnails = new Previews<Uint8Array<ArrayBuffer>>();
 function Card({ s, d, open }: { s: Session; d: SceneDocument; open(): void }): JSX.Element {
-  const { width, height } = posterSize(d);
-  return <button class="site-card" aria-label={d.title} title={d.description} onClick={open}>
-    <span><Picture w={width} h={height} alt={d.title} deps={[d]} load={() => {
-      let pixels = thumbnails.get(d.name);
-      if (!pixels) {
-        pixels = s.engine.thumbnail({ width, height, time: posterTime(d) }, d);
-        thumbnails.set(d.name, pixels);
-        void pixels.catch(() => thumbnails.delete(d.name));
-      }
-      return pixels;
-    }} /></span>
+  const card = useRef<HTMLButtonElement>(null), { width, height } = posterSize(d);
+  return <button ref={card} class="site-card" aria-label={d.title} title={d.description} onClick={open}>
+    <span><Picture w={width} h={height} alt={d.title} deps={[d]} load={() => thumbnails.request(
+      d.name, () => !!card.current?.isConnected, () => s.engine.thumbnail({ width, height, time: posterTime(d) }, d),
+    )} /></span>
     <b>{d.title}</b><small>{d.duration} s</small>
   </button>;
 }
@@ -105,7 +104,7 @@ export function Tools({ access, set, connected, tools, close, problem }: {
         <option value="edit">Read and edit</option><option value="read">Read only</option><option value="off">Off</option>
       </select>
     </label>
-    <p>When enabled, page tools can read the open scene, including its text. They cannot list private copies, save, open local files or download. Your choice applies here and to new tabs on this browser.</p>
+    <p>When enabled, page tools can read the open scene, including its text. They cannot list private copies, save, open local files or download. Your choice applies here. New tabs remember it if the browser allows storage.</p>
     <p>In Ternlet, press <kbd>Ctrl+Shift+I</kbd> for Page tools. Try asking the agent to open Quiet figure, change the lens to 68 mm and show the result.</p>
     <details class="tool-list"><summary>Available tools ({tools.length})</summary>
       {tools.map((t) => <p key={t.name}><code>{t.name}</code> · {t.annotations.readOnlyHint ? 'Read' : 'Change'}<br />{t.description}</p>)}

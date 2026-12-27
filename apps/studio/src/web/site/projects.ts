@@ -45,6 +45,9 @@ export function fromFile(bytes: Uint8Array, registry: GeneratorRegistry): SceneD
 }
 
 export interface Copy { key: string; label: string; at: number }
+export function copyStorage(): Storage | undefined {
+  try { return window.localStorage; } catch { return undefined; }
+}
 export function copies(store: Storage): Copy[] {
   const list: Copy[] = [];
   for (let i = 0; i < store.length; i++) {
@@ -85,7 +88,7 @@ export function recover(s: Session): void {
       const { document, time, unsaved } = JSON.parse(text), d = checkScene(document, s.engine.registry);
       show(s, d, number(time) ? time : 0, unsaved ? null : d);
     }
-  } catch { s.tell({ text: 'Could not restore the last tab. Open a saved copy from Scenes.' }); }
+  } catch { s.tell({ text: 'Could not restore the last tab. Open a copy from Scenes or download your work with Save.' }); }
   const keep = (): void => {
     try { sessionStorage.setItem(TAB, JSON.stringify({ document: s.document, time: s.time, unsaved: s.unsaved })); }
     catch { try { sessionStorage.removeItem(TAB); } catch { /* storage disabled */ } }
