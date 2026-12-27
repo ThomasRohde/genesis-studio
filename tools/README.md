@@ -13,6 +13,8 @@ Exit code 0 means that every check passed, 1 that one failed, 2 that the argumen
 
 On Windows, after building the folder or installer, run `node tools/desktop-smoke.ts` from the repository root. This separate check drives the unpacked program through its actual window. It needs a GPU. It compares the build inputs with the checkout, verifies the displayed edit and finished movie, restarts the program and checks the length and notes. With the bundled FFprobe and FFmpeg it separately counts and decodes 72 frames, checks the size and duration, and rejects blank pictures and silent channels. Stage new source files before building. The build skips untracked files, and the smoke check reports the difference. It uses a fresh directory inside `out` for both app data and personal files and opens a temporary loopback debugging port in that process only. Updates, model downloads and recording generation are off. Success removes the working copy. A failure keeps it under `out/desktop-check-*` for diagnosis. Keep those files private.
 
+Run `node tools/desktop-smoke.ts --cold-editor` as well. This check unpacks another disposable profile, sets aside the prebuilt Vite cache before the host starts and immediately opens Quiet figure in the Code layout. It finds the scene through Files and reads it in the editor. After restarting it delays one shader read to check that the person can still choose a file and that the scan leaves the right tab selected.
+
 | Check | What it proves |
 |---|---|
 | `shaders` | Every scene, generator default, example and surface program compiles without a warning, in the path tracer and in the preview. |

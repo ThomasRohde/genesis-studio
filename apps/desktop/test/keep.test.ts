@@ -6,7 +6,7 @@ import { folder } from '../../../packages/agent/src/recording.ts';
 import { parseSettings } from '../../../packages/agent/src/settings.ts';
 import { madeList } from '../../../packages/agent/src/source.ts';
 import { clashes, hashOf, inside, outside, relist, settle, type Shipped } from '../src/keep.ts';
-import { build, current, finish, hostEnv, isCurrent, keepUp, leave, recordOf, removeCopy, shippedIn } from '../src/layout.ts';
+import { build, current, hostEnv, isCurrent, keepUp, leave, recordOf, removeCopy, shippedIn } from '../src/layout.ts';
 import { pack, unpackOne } from '../src/pack.ts';
 import { nodeOf, studioOf, type Places } from '../src/place.ts';
 
@@ -25,7 +25,7 @@ function program(version: string, files: Record<string, string>): void {
   for (const [f, t] of Object.entries(all)) write(join(base, 'project', f), t);
   for (const d of ['node', 'app']) mkdirSync(join(p.program, d), { recursive: true });
   linkSync(node, join(p.program, 'node', basename(nodeOf(p)))); for (const f of ['pack.ts', 'ready.ts', 'unpack.ts']) copyFileSync(join(import.meta.dirname, '../src', f), join(p.program, 'app', f));
-  pack(join(base, 'project'), join(p.program, 'project.pack'), (f) => f.startsWith('node_modules/later/'));
+  pack(join(base, 'project'), join(p.program, 'project.pack'));
   const shipped: Shipped = { id: version, version, files: Object.fromEntries(Object.entries(all).filter(([f]) => outside(f) !== null).map(([f, t]) => [f, hashOf(Buffer.from(t))])) };
   write(join(p.program, 'shipped.json'), JSON.stringify(shipped));
 }
@@ -137,10 +137,24 @@ it('takes links away inside a copy and leaves what they lead to', async () => {
   expect(existsSync(join(base, 'copy'))).toBe(false); expect(read(join(base, 'target/a.txt'))).toBe('a');
 });
 it('writes the list of generators as the host does', async () => { const root = join(import.meta.dirname, '../../..'), here = join(base, 'list'); mkdirSync(join(here, 'packages/library/src/made'), { recursive: true }); for (const f of readdirSync(join(root, 'packages/library/src/made'))) if (f !== 'index.ts') write(join(here, 'packages/library/src/made', f), ''); relist(here); expect(read(join(here, 'packages/library/src/made/index.ts'))).toBe(madeList()); write(join(here, 'packages/library/src/made/glass-jelly.ts'), ''); relist(here); expect(read(join(here, 'packages/library/src/made/index.ts'))).toBe(madeList('packages/library/src/made/glass-jelly.ts')); });
-it('unpacks later what the studio can start without, also after a stop in the middle', async () => {
-  const late = 'node_modules/later/index.js', stop = new AbortController();
-  await update('2', { [late]: 'late' }); expect([existsSync(inStudio(late)), isCurrent(p)]).toEqual([false, true]);
-  stop.abort(); await expect(finish(p, stop.signal)).rejects.toThrow(); expect(existsSync(inStudio(late))).toBe(false);
-  await finish(p, new AbortController().signal); expect(read(inStudio(late))).toBe('late');
-  rmSync(inStudio(late)); await finish(p, new AbortController().signal); expect(existsSync(inStudio(late))).toBe(false); // it is done once
+it('finishes unpacking Code and Files before the working copy is ready', async () => {
+  const api = 'node_modules/monaco-editor/esm/vs/editor/editor.api.js';
+  await update('2', { [api]: 'editor' });
+  expect(isCurrent(p)).toBe(true);
+  expect(read(inStudio(api))).toBe('editor');
+  expect(existsSync(inStudio('.rest'))).toBe(false);
+});
+it('rebuilds an interrupted 2.0.0 copy even with the same project ID and keeps unsynced work', async () => {
+  const api = 'node_modules/monaco-editor/esm/vs/editor/editor.api.js';
+  await update('2.0.0', { [api]: 'editor' });
+  write(inStudio(SAVED), 'scene');
+  write(inStudio('.rest'), '');
+  rmSync(inStudio(api), { force: true });
+  expect(isCurrent(p)).toBe(false);
+  leave(p);
+  expect(read(mine('Projects/mine.scene.json'))).toBe('scene');
+  await build(p);
+  expect(isCurrent(p)).toBe(true);
+  expect(read(inStudio(api))).toBe('editor');
+  expect(read(inStudio(SAVED))).toBe('scene');
 });

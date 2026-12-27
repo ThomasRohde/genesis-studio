@@ -2,13 +2,16 @@
  * Run after building the folder or installer. All edits go through the window. */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { removeFolder } from '../packages/agent/src/remove.ts';
 import { buildInputs } from '../apps/desktop/build/inputs.ts';
 import { Host } from '../apps/desktop/src/host.ts';
+import { build, isCurrent, tools } from '../apps/desktop/src/layout.ts';
+import { READY } from '../apps/desktop/src/ready.ts';
+import { chooseScene } from './checks/menus.ts';
 import { inspectMovie } from './screening.ts';
 
 const root = join(import.meta.dirname, '..'), out = join(root, 'out');
@@ -89,8 +92,57 @@ async function launch(check: (page: Page) => Promise<void>): Promise<void> {
   assert.equal(await closed, 0, 'Studio quit unexpectedly.');
 }
 
-const title = 'Three seconds of glass';
-try {
+async function editor(p: Page, delayScan = false): Promise<void> {
+  await chooseScene(p, 'Quiet figure');
+  // On restart hold a real shader read until the person has chosen a file.
+  const scan = Promise.withResolvers<void>(), shader = 'packages/library/src/interior/curtain.ts';
+  let held = false;
+  if (delayScan) await p.route('**/genesis/rpc', async (route) => {
+    const call = route.request().postDataJSON();
+    if (call.method === 'source.read' && call.params.path === shader) { held = true; await scan.promise; }
+    await route.continue();
+  });
+  const search = p.getByLabel('Find a file', { exact: true }), selected = 'scenes/quiet-figure.scene.ts';
+  const lines = p.locator('.monaco-editor .view-lines');
+  try {
+    await p.getByRole('menuitem', { name: 'View', exact: true }).click();
+    // The Code layout precedes the individual Code view. It opens both Files and Code.
+    await p.getByRole('menu', { name: 'View' }).getByText('Code', { exact: true }).first().click();
+    await search.fill('quiet-figure.scene.ts');
+    await p.locator(`.files-list button[title="${selected}"]`).click();
+    await lines.filter({ hasText: 'defineScene' }).waitFor();
+    if (delayScan) {
+      assert.ok(held, 'The scan must still be waiting when the file opens.');
+      // The editor refreshes its current file after startup finishes. The shader label alone can appear before that.
+      const refresh = p.waitForRequest((request) => request.url().endsWith('/genesis/rpc') && request.postDataJSON().method === 'source.read');
+      scan.resolve();
+      const request = await refresh;
+      assert.equal(request.postDataJSON().params.path, selected);
+      assert.ok((await request.response())?.ok());
+    }
+  } finally { scan.resolve(); }
+  await search.fill('curtain.ts');
+  await p.locator(`.files-list button[title="${shader}"] small`).filter({ hasText: 'WGSL' }).waitFor();
+  assert.match(await lines.innerText(), /quiet-figure/);
+  await p.locator('.explain').waitFor();
+  assert.equal(await p.getByRole('tab', { name: 'quiet-figure.scene.ts', exact: true }).getAttribute('aria-selected'), 'true');
+  assert.equal(await p.getByText('This view did not load', { exact: true }).count(), 0);
+  console.log('Read Quiet figure through Files and Code.');
+}
+
+/** Simulate a cache miss before the first host starts, even on a machine that can use the prebuilt cache. */
+async function coldEditor(): Promise<void> {
+  const places = { program: resources, data, person };
+  await build(places);
+  tools(places);
+  renameSync(join(data, 'studio', READY), join(dir, 'prebuilt'));
+  assert.ok(isCurrent(places), 'Starting the app must not replace the missing cache with a prebuilt one.');
+  await launch(editor);
+  await launch((p) => editor(p, true));
+}
+
+async function film(): Promise<void> {
+  const title = 'Three seconds of glass';
   await launch(async (p) => {
     const home = p.locator('.welcome');
     await home.getByLabel('Opening scene').selectOption({ label: 'Calibration' });
@@ -128,6 +180,11 @@ try {
     await p.locator('.mixer').getByText('Edit notes · 4').waitFor();
     console.log('Reopened with the same timing and piano part.');
   });
+}
+
+try {
+  if (process.argv.includes('--cold-editor')) await coldEditor();
+  else await film();
 } catch (e) {
   console.error('Kept the failed check in', dir);
   throw e;
