@@ -24,11 +24,19 @@ The cut saves as you edit it. Use **Save scene** for picture edits. **Keep a tak
 
 ## Coming from 1.0.1
 
-- Back up your work before updating. Finish or pause active tasks and close Studio. The working copy of the program and your saved files live in separate folders. **File → Open my folder** shows your files in the Windows program.
+### Before updating on Windows
+
+1. Save each open scene, decide on any agent changes and finish running exports. Plan to start a new export if you leave one unfinished. An earlier version may have used a different renderer.
+2. Choose **File → Open my folder**. Leave this folder open in Explorer. Close all Studio windows and wait for Studio to finish saving.
+3. Copy that entire folder somewhere safe. Include projects, changed code, generators, recordings, models, renders and earlier versions. A single scene saved as a file omits its score and history.
+4. To keep local settings, render records and agent history as well, back up `%LOCALAPPDATA%\Genesis Studio\state` separately. Keep both backups private. Leave the program and its temporary working copy out of the backup.
+5. Update Studio, reopen your work and check the pictures and soundtrack before removing either backup.
+
+### Opening earlier work
 - Existing projects remain available in **File → Projects**. Keep editing a single scene, or use it as an opening scene for a new production. The film works on a copy.
 - A scene saved by an earlier release can be missing its procedural score. Open the scene and choose **View → Sound**. If the original is available, find it under **Choose a score** and press **Copy score**. The choice is yours. Studio does not guess the source from a title.
 - **Renders** can still show earlier films, including silent films. Older exports may have no verification data. For new sequence exports, keep the `.cues.json` file beside the movie. **Verify film** checks the file and reports whether the saved cut has changed.
-- A paused export resumes from its saved settings. Studio checks the sources, engine and cached frames. If those no longer agree, read the message in **Renders**. Keep the original sources and start a fresh job for a changed cut.
+- A paused 2.0 export resumes from its saved settings when its inputs still match. Studio checks the sources, engine and cached frames. If those no longer agree, read the message in **Renders**. Keep the original sources and start a fresh job for a changed cut.
 - Use this version or a later compatible version to continue a multi-scene film. The older editor does not understand the film package. A single-scene file and a complete production share the same extension. Review the contents before sending or accepting either.
 
 ## Control what leaves the computer

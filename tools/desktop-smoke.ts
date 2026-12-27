@@ -1,19 +1,27 @@
 /** Exercise the packaged Windows app without using the installed program or its folders.
  * Run after building the folder or installer. All edits go through the window. */
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { removeFolder } from '../packages/agent/src/remove.ts';
+import { buildInputs } from '../apps/desktop/build/inputs.ts';
+import { Host } from '../apps/desktop/src/host.ts';
+import { inspectMovie } from './screening.ts';
 
 const root = join(import.meta.dirname, '..'), out = join(root, 'out');
 const program = join(out, 'installer/release/win-unpacked'), exe = join(program, 'Genesis Studio.exe');
 const version = (file: string): string => JSON.parse(readFileSync(file, 'utf8')).version;
 if (process.platform !== 'win32' || !existsSync(exe)) throw new Error('Build the Windows folder from apps/desktop first.');
 const expected = version(join(root, 'package.json'));
-assert.equal(version(join(program, 'resources/studio/shipped.json')), expected, 'Rebuild the Windows folder.');
+const resources = join(program, 'resources/studio');
+const shipped = JSON.parse(readFileSync(join(resources, 'shipped.json'), 'utf8'));
+assert.equal(shipped.version, expected, 'Rebuild the Windows folder.');
+const paths = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).split('\0');
+assert.equal(shipped.inputs, buildInputs(root, paths), 'Sources changed. Stage any new inputs and rebuild the Windows folder.');
+console.log(`Desktop build ${shipped.id} from ${shipped.inputs}`);
 
 const dir = mkdtempSync(join(out, 'desktop-check-')), data = join(dir, 'data'), person = join(dir, 'person');
 mkdirSync(join(data, 'state'), { recursive: true });
@@ -26,7 +34,7 @@ async function launch(check: (page: Page) => Promise<void>): Promise<void> {
     cwd: dir, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
     env: { ...env, GENESIS_APP_DATA: data, GENESIS_APP_FOLDER: person, GENESIS_RENDERS: join(person, 'Renders') },
   });
-  let address = '', startup = '', failed: Error | undefined, browser: Browser | undefined, page: Page | undefined;
+  let address = '', startup = '', problem: Error | undefined, failed: Error | undefined, browser: Browser | undefined, page: Page | undefined;
   const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
   child.on('error', (e) => { failed = e; });
   child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
@@ -49,20 +57,35 @@ async function launch(check: (page: Page) => Promise<void>): Promise<void> {
     await page.setViewportSize({ width: 1360, height: 850 });
     await page.locator('.welcome .cards b').first().waitFor();
     assert.ok(await page.evaluate(() => !!window.genesisApp));
-    assert.equal(version(join(data, 'studio/.complete.json')), expected);
+    const working = JSON.parse(readFileSync(join(data, 'studio/.complete.json'), 'utf8'));
+    assert.equal(working.version, expected);
+    assert.equal(working.id, shipped.id);
     console.log(`Desktop ${expected} ready in ${Date.now() - started} ms`);
     await check(page);
   } catch (e) {
     await page?.screenshot({ path: join(dir, 'stopped.png'), timeout: 5000 }).catch(() => undefined);
-    throw e;
+    problem = e instanceof Error ? e : new Error(String(e));
   } finally {
     await page?.close({ runBeforeUnload: true }).catch(() => undefined);
     await browser?.close().catch(() => undefined);
     if (await Promise.race([closed, wait(30000, 'timeout', { ref: false })]) === 'timeout') {
-      if (child.exitCode === null && child.signalCode === null) child.kill();
-      throw new Error('The test program did not quit.');
+      const faults: Error[] = problem ? [problem] : [];
+      if (child.pid && child.exitCode === null && child.signalCode === null) {
+        try {
+          // Scope the fallback to this launch and its descendants. Never stop programs by image name.
+          execFileSync(join(process.env['SystemRoot']!, 'System32/taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'],
+            { windowsHide: true, timeout: 15000, stdio: 'pipe' });
+        } catch (e) { faults.push(e instanceof Error ? e : new Error(String(e))); }
+      }
+      // The short-lived CLI detaches the render host. It can outlive the window's process tree.
+      try { await new Host({ program: resources, data, person }, exe).stop(); }
+      catch (e) { faults.push(e instanceof Error ? e : new Error(String(e))); }
+      const stillOpen = await Promise.race([closed, wait(10000, 'timeout', { ref: false })]) === 'timeout';
+      const reason = stillOpen ? 'The test program may still be open.' : 'The test program did not quit on time.';
+      throw new AggregateError(faults, problem ? `${problem.message}\n${reason}` : reason);
     }
   }
+  if (problem) throw problem;
   assert.equal(await closed, 0, 'Studio quit unexpectedly.');
 }
 
@@ -92,7 +115,11 @@ try {
     await p.getByText('File matches manifest', { exact: true }).waitFor();
     await p.getByText('The saved production matches this cut.', { exact: true }).waitFor();
     await p.screenshot({ path: join(dir, 'film.png') });
-    console.log('Verified the finished cut.');
+    const films = join(person, 'Renders', 'films');
+    const movies = readdirSync(films).filter((file) => file.endsWith('.mp4'));
+    assert.equal(movies.length, 1, 'Expected one finished film.');
+    inspectMovie(join(resources, 'ffmpeg'), join(films, movies[0]));
+    console.log('Verified the cut. Decoded 72 frames at 480 × 270 and three seconds of stereo piano.');
   });
   await launch(async (p) => {
     await p.locator('.recent button').filter({ hasText: title }).click();
