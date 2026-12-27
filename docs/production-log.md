@@ -2,9 +2,9 @@
 
 [Roadmap and acceptance gates](roadmap.md) · [Architecture](architecture.md) · [Contracts](contracts.md)
 
-## Active work
+## Current state
 
-**2.0.0 · Windows release candidate** on `codex/film-studio-200` after [#21](https://github.com/ThomasRohde/genesis-studio/pull/21). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**2.0.0 · Published 27 December 2026.** The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. After #11 at `d9354db`, the follow-up started from `472c285` to preserve the split fade, preview, film list, rename and paused review changes. The owner integrated #12 through #22. Tag `v2.0.0` points to `d8af1db`, with the same source tree as #22. In the source checkout, `docs/evaluations/studio-2.0.md` covers the public files and the finished film.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -26,8 +26,8 @@
 | [#19](https://github.com/ThomasRohde/genesis-studio/pull/19) | `452d6e6` | Task playback · 1,591 passed, one opt-in skip |
 | [#20](https://github.com/ThomasRohde/genesis-studio/pull/20) | `d88d9b7` | Windows import · 1,592 passed, one opt-in skip |
 | [#21](https://github.com/ThomasRohde/genesis-studio/pull/21) | `2ef1b0a` | Film guide · 1,592 passed, one opt-in skip |
-
-Verify the actual Windows build and screen the finished production. The release evidence belongs in `docs/evaluations/studio-2.0.md` in the source checkout. This directory stays outside the distributed program, so updating the record leaves the checked build intact.
+| [#22](https://github.com/ThomasRohde/genesis-studio/pull/22) | `680529a` | Windows candidate · 1,597 passed, one opt-in skip |
+| [#23](https://github.com/ThomasRohde/genesis-studio/pull/23) | `339b053` | First use of Files and Code · separate from the 2.0.0 release |
 
 ## Flagship sketch
 
@@ -315,7 +315,14 @@ One independent review of #21 at `2ef1b0a`. No blocking findings. Confirmed the 
 Freeze the feature set. [Release notes and upgrade](studio-2.0.md) describe what carries over. [Make a film](filmmaking.md) is the manual acceptance example. The flagship runs for 61.5 seconds, ten shots across three scenes. The master uses 1,440 path-traced source frames and 1,476 output frames at 24 fps.
 
 The new `node tools/desktop-smoke.ts` check uses the packaged application and real window controls. Its first run on the preceding build passed. It opened a new profile, cut three seconds, added piano, verified a finished film, closed the application and reopened the notes and timing. For the upgrade gate, made a separate copy of the exact 1.0.1 program. Compared executable, application archive, project pack and distribution identity with the original. Created and reopened a project, a silent film and a version with sound. Keep their checksums for the candidate run.
+## 2.0.0 · Published program and finished film
 
-## Remaining checks
+Verified the Windows installer and all four corresponding source archives against the tested files. The updater from 1.0.1 accepted the signed offer, downloaded the installer and removed it on **Not now**. The updater in 2.0.0 reported the current version. Both used the shipped update code with real networking and scripted prompts.
 
-Use the candidate evaluation record for build identity, test results, visual and audible judgments and the outstanding owner decision. Only the owner signs updates, creates tags and publishes.
+**The Clockwork Universe** finished its uninterrupted source render. The released desktop reused all 1,440 frames after transfer. It exported the screening MP4 and ProRes HQ master. Both files and their links to the cut passed verification. Screened all 61.5 seconds with sound. The master’s 24-bit PCM matched the standalone WAV. A read-only live Codex session received seven consecutive audio excerpts and timed frames. It identified the click pattern under the reveal and the last note after the pulse stopped. No recording generation was used.
+
+## After release
+
+Reproduced a failure opening Files and Code on a first launch when Vite rebuilt its cache. Monaco could still be unpacking during the initial scan. In `codex/monaco-first-open` the editor is ready before the host starts. Delaying the shader scan also exposed a late default selection. The person's choice now wins. Confirmed in packaged Windows builds with and without a cache, through upgrades from 1.0.1 and 2.0.0 and after restart. The 2.0.0 release itself is unchanged.
+
+**Next.** Include the editor fix in the next Windows build. Exercise the actual installer, open-window cancellation and updater handoff on a separate Windows system. Use a rendered preview to judge timing in slow scenes. The playback survey met the intended frame interval at the median in 11 of 52 shots on the test laptop.
