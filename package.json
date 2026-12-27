@@ -10,6 +10,8 @@
   },
   "packageManager": "pnpm@11.24.0",
   "scripts": {
+    "build:web": "node tools/build-web.ts",
+    "test:web": "node tools/web-smoke.ts",
     "studio": "node packages/agent/src/cli.ts studio.open",
     "genesis": "node packages/agent/src/cli.ts",
     "typecheck": "tsc",

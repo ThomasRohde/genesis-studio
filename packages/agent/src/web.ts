@@ -42,7 +42,7 @@ function contents({ scene, start, models, made, sound }: WebParts): Plugin {
   };
 }
 /** Every page carries the licences of the code in it. */
-function licences(modules: readonly string[]): string {
+export function licences(modules: readonly string[]): string {
   const from = new Map<string, string>();
   for (const m of modules) { const at = /^(.*\/node_modules\/((?:@[^/]+\/)?[^/]+))\//.exec(slashes(m)); if (at) from.set(at[2], at[1]); }
   const text = (dir: string, name: string): string => { const f = readdirSync(dir).find((x) => /^licen[cs]e/i.test(x)); if (!f) throw new Error(`${name} has no licence file`); return `${name}\n\n${readFileSync(join(dir, f), 'utf8').trim()}`; };

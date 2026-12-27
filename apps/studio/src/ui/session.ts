@@ -163,12 +163,13 @@ export class Session {
   constructor(engine: Engine, token: string) {
     this.engine = engine; this.token = token; this.picture = new LivePicture(engine); this.profiler = new Profiler(engine.gpu.device);
     this.views = new Views(() => { if (this.views.shown.has('performance')) this.profiler.start(); else this.profiler.stop(); this.changed(); });
-    this.lostBefore = sessionStorage.getItem(LOST) !== null; sessionStorage.removeItem(LOST);
+    this.lostBefore = !!token && sessionStorage.getItem(LOST) !== null;
+    if (token) sessionStorage.removeItem(LOST);
     this.selected = this.document.nodes[0]?.id ?? null;
     this.clean = this.document; this.format = formatOf(this.document);
     onScenes(() => this.sceneFilesChanged());
     this.tellBroken();
-    addEventListener('pagehide', () => this.keep());
+    if (token) addEventListener('pagehide', () => this.keep());
     addEventListener('pointerdown', () => { this.gesture = ++this.presses; this.pressed = true; }, true);
     for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { this.pressed = false; }, true);
     // Shift in the middle of a drag belongs to the drag.

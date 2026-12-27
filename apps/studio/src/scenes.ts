@@ -2,7 +2,8 @@ import { GenesisError, type SceneDocument } from '@genesis/sdk';
 import { inProject, reasonOf } from './reason.ts';
 
 const code = import.meta.glob<{ default?: unknown }>('../../../scenes/*.scene.ts');
-const saved = import.meta.glob<{ default?: unknown }>('../../../scenes/saved/*.scene.json');
+// Never bundle a personal project in the public site, even when building from a working studio.
+const saved = import.meta.env.MODE === 'pages' ? {} : import.meta.glob<{ default?: unknown }>('../../../scenes/saved/*.scene.json');
 interface Found { readonly document: SceneDocument; readonly saved: boolean }
 export interface BrokenScene { readonly path: string; readonly reason: string }
 interface Store { all: ReadonlyMap<string, Found>; broken: readonly BrokenScene[]; round: number; readonly listeners: Set<() => void> }

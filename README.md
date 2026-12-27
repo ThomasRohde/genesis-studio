@@ -4,6 +4,8 @@ Genesis Studio makes moving 3D scenes and films from code. Start with a scene, a
 
 [What changed in 2.0](docs/studio-2.0.md) · [Make a short film](docs/filmmaking.md) · [Quality checks](tools/README.md)
 
+**[Open Genesis Studio Web](https://thomasrohde.github.io/genesis-studio/)** · [Web guide and Ternlet tools](docs/web.md)
+
 **[Download it for Windows](https://github.com/ThomasRohde/genesis-studio/releases/latest)** · [Start from the source](#start-from-the-source) · [Find your way](#find-your-way)
 
 The seven showcase scenes are built from code. You can bring your own 3D models and recordings into a production.

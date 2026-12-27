@@ -72,10 +72,10 @@ export function Inspector({ session }: { session: Session }): JSX.Element {
   const groups = new Map<string, [string, ParamDef][]>();
   for (const [k, d] of Object.entries(g.params) as [string, ParamDef][]) { const name = d.group ?? 'Settings'; groups.set(name, [...(groups.get(name) ?? []), [k, d]]); }
   return <div class="inspector">
-    <section><h2>{n.label ?? g.title}</h2><p class="summary">{g.summary}</p>{g.notes && <details><summary>How it works</summary><p>{g.notes}</p></details>}<p class="summary"><code>{g.id} {g.version}</code> <button class="link" onClick={() => s.reveal({ node: n.id, by: 'person', focus: true })}>Source</button></p></section>
+    <section><h2>{n.label ?? g.title}</h2><p class="summary">{g.summary}</p>{g.notes && <details><summary>How it works</summary><p>{g.notes}</p></details>}<p class="summary"><code>{g.id} {g.version}</code> {s.token && <button class="link" onClick={() => s.reveal({ node: n.id, by: 'person', focus: true })}>Source</button>}</p></section>
     <Wiring key={n.id} s={s} n={n} />
     {[...groups].map(([name, list]) => <section key={name}><h3>{name}</h3>{list.map(([k, d]) => {
-      const changed = JSON.stringify(values[k]) !== JSON.stringify(d.default), label = labelOf(k, d), key = s.keyAt(n.id, k), work = workOf(s).changed.get(`${n.id}.${k}`);
+      const changed = JSON.stringify(values[k]) !== JSON.stringify(d.default), label = labelOf(k, d), key = s.keyAt(n.id, k), work = s.token ? workOf(s).changed.get(`${n.id}.${k}`) : undefined;
       return <div class={`row${changed ? ' changed' : ''}`} key={k} data-param={k} title={d.description}>
         <span onDblClick={() => (key !== 'none' ? s.setParam(n, k, d.default as ParamValue) : changed && s.edit([{ op: 'reset-param', node: n.id, param: k }]))}>{label}{'unit' in d && d.unit ? <small> {d.unit}</small> : null}{key !== 'none' && <small class="animated" title="Keys on the timeline give this value. A change here adds a key at this moment, or moves the whole animation."> animated</small>}{work && <i class="work-mark" title={`Changed in this round of work: ${work}`} />}</span>
         <Control def={d} value={s.valueOf(n, k)} label={label} onChange={(v) => s.setParam(n, k, v)} />

@@ -12,6 +12,8 @@
     "./launch": "./src/launch.ts",
     "./models": "./src/models.ts",
     "./model-files": "./src/model-files.ts",
+    "./scene-data": "./src/scene-data.ts",
+    "./edit-schema": "./src/edit-schema.ts",
     "./remove": "./src/remove.ts",
     "./share": "./src/share.ts",
     "./alternatives": "./src/alternatives.ts",

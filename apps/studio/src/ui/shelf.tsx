@@ -69,8 +69,8 @@ export function Library({ session }: Props): JSX.Element {
   return <div class="library">
     <input type="search" class="text" placeholder="Find a generator" aria-label="Find a generator" value={find} onInput={(e) => setFind(e.currentTarget.value)} />
     {shelves.length > 1 && <nav aria-label="Parts of the Library">{shelves.map(({ name }) => <button key={name} class="link" onClick={() => at.current.get(name)?.scrollIntoView({ block: 'start' })}>{name}</button>)}</nav>}
-    <Models session={s} find={find} portrait={(id) => kept(id, () => portrait(s, s.engine.registry.resolve(MODEL), 272, 152, { model: id }, 7.5))} />
-    <MadeCode session={s} find={find} />
+    {s.token && <Models session={s} find={find} portrait={(id) => kept(id, () => portrait(s, s.engine.registry.resolve(MODEL), 272, 152, { model: id }, 7.5))} />}
+    {s.token && <MadeCode session={s} find={find} />}
     {all.length === 0 && <p class="hint">Nothing matches “{find}”.</p>}
     {shelves.map(({ name, parts }) => <section key={name} class="shelf" ref={(e) => { if (e) at.current.set(name, e); else at.current.delete(name); }}><h2>{name}</h2>
     {name === 'Materials' && !find && <Dress s={s} />}
