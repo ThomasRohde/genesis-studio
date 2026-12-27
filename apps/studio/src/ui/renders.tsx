@@ -5,6 +5,7 @@ import { toDiagnostics } from '@genesis/sdk';
 import { listScenes } from '../scenes.ts';
 import { Dialog, useSession } from './parts.tsx';
 import { direction } from './direction.ts';
+import { atCut } from './task-films.ts';
 import { workOf } from './work.ts';
 import { ago, clock, frameAt, left, size, timeOf } from './renders-text.ts';
 import { openOrSay } from './open-or-say.ts';
@@ -21,8 +22,12 @@ type Kind = keyof typeof KINDS;
 const said = (e: unknown): string => toDiagnostics(e).map((d) => [d.message, d.hint].filter(Boolean).map((t) => `${t![0].toUpperCase()}${t!.slice(1)}`).join('. ')).join(' ');
 const PAGE = 60, CHOICE = 'genesis.renders';
 
+interface Playhead { at: number; playing: boolean; speed: number; quiet: boolean; loop: boolean }
+interface Versions { paths: readonly string[]; cursor?: Playhead }
+
 /** What the Renders view shows. One for each window, so that the view keeps its place when it is closed or moved. */
 class RenderDesk {
+  versions: Versions | null = null;
   list: List | null = null;
   kind: Kind = ((k) => (k in KINDS ? (k as Kind) : 'all'))(localStorage.getItem(CHOICE) ?? 'all');
   text = ''; limit = PAGE; path: string | null = null; wrong = '';
@@ -35,7 +40,8 @@ class RenderDesk {
   private asked = 0;
   constructor(s: Session) { this.s = s; }
   subscribe(f: () => void): () => void { this.listeners.add(f); return () => { this.listeners.delete(f); }; }
-  set(p: Partial<Pick<RenderDesk, 'kind' | 'text' | 'limit' | 'path' | 'trouble'>>): void {
+  set(p: Partial<Pick<RenderDesk, 'kind' | 'text' | 'limit' | 'path' | 'trouble' | 'versions'>>): void {
+    if (p.path !== undefined && !p.versions) this.versions = null;
     Object.assign(this, p);
     if (p.kind) localStorage.setItem(CHOICE, p.kind);
     if (p.kind !== undefined || p.text !== undefined) this.limit = PAGE;
@@ -75,6 +81,13 @@ export function followPreview(s: Session, id: string): void {
 }
 /** Opens the Renders view, at one render when a path is given. */
 export function showRender(s: Session, path: string | null = null): void { deskOf(s).set({ path }); s.views.show('renders'); }
+
+export function showCuts(s: Session, paths: readonly string[]): void {
+  const path = paths.at(-1);
+  if (!path) return;
+  deskOf(s).set({ path, versions: paths.length > 1 ? { paths } : null });
+  s.views.show('renders');
+}
 
 const who = (by: 'person' | 'agent'): string => (by === 'person' ? 'You' : 'An agent');
 const format = (codec: string): string => ({ h264: 'H.264', h265: 'H.265', prores: 'ProRes HQ' })[codec] ?? codec.toUpperCase();
@@ -306,6 +319,18 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
     s.views.show('agent');
     window.dispatchEvent(new Event('genesis-audition'));
   };
+  const paths = d.versions?.paths;
+  // Open a fresh detail so the picture, comments, recording mark and manifest
+  // always describe the same file. Only transport settings cross the cut.
+  const compare = (next: string): void => {
+    if (!paths?.includes(next) || next === path) return;
+    const v = box.current?.querySelector('video');
+    const cursor = v && v.readyState > 0 ? {
+      at: v.currentTime, playing: !v.paused && !v.ended, speed: v.playbackRate, quiet: v.muted, loop: v.loop,
+    } : undefined;
+    v?.pause();
+    d.set({ path: next, versions: { paths, ...(cursor ? { cursor } : {}) } });
+  };
   const go = (n: number): void => { const next = items[at + n]; if (at >= 0 && next) d.set({ path: next.files[0].path }); };
   /** Keys belong to this render while it has the focus, and not to the scene in the picture. */
   const keys = (e: KeyboardEvent): void => {
@@ -327,10 +352,17 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
   const copy = (): void => { void navigator.clipboard.writeText(path).then(() => setNote({ text: 'The path is in the clipboard.' }), () => setNote({ text: 'The browser did not allow a copy.' })); };
   return <div class="render-detail" ref={box} tabIndex={-1} onKeyDown={keys}>
     <div class="renders-bar"><button onClick={() => d.set({ path: null })} title="Escape">All renders</button><b class="render-name" title={path}>{item ? label(item) : path.slice(path.lastIndexOf('/') + 1)}</b>
-      <button disabled={at <= 0} onClick={() => go(-1)}>Newer</button><button disabled={at < 0 || at >= items.length - 1} onClick={() => go(1)}>Older</button></div>
+      {paths ? <div class="compare-cuts" role="group" aria-label="Compare cuts">
+        {paths.length === 2 ? paths.map((file, i) => <button key={file} aria-pressed={file === path} onClick={() => compare(file)}>{i ? 'Latest cut' : 'Earlier cut'}</button>) :
+          <select aria-label="Watch cut" value={path} onChange={(e) => compare(e.currentTarget.value)}>
+            {paths.map((file, i) => <option value={file} key={file}>Cut {i + 1}{i === paths.length - 1 ? ' · Latest' : ''}</option>)}
+          </select>}
+      </div> : <><button disabled={at <= 0} onClick={() => go(-1)}>Newer</button><button disabled={at < 0 || at >= items.length - 1} onClick={() => go(1)}>Older</button></>}
+    </div>
     <div class="render-body">
       {wrong ? <p class="error" role="alert">{wrong}</p> : !open ? <p class="hint empty">Opening</p> : film ? <Player session={s} open={open} time={time} /> : <Still open={open} />}
       <aside>
+        {paths && <p class="hint">Switching cuts here leaves the working film unchanged.</p>}
         <p class="actions">{known && start !== undefined && <button onClick={visit}>{film ? 'Go to this moment in the scene' : 'Go to this moment'}</button>}<button onClick={() => void s.call('renders.reveal', { path }).catch((e: unknown) => setNote({ text: said(e) }))}>Show in folder</button><button onClick={copy}>Copy path</button>{film && <button title="Prepare an editable task for an agent with audio input" onClick={review}>Improve soundtrack</button>}{open && s.token && <button title={film ? 'The agent gets the picture that the film shows now. You can draw on it' : 'The agent gets this picture. You can draw on it'} onClick={point}>Show it to the agent</button>}</p>
         {note && <p class="render-note" role="status">{note.text}{note.go && <button onClick={() => { setNote(null); note.go!(); }}>Drop the changes and go there</button>}</p>}
         {open && <dl>
@@ -363,13 +395,15 @@ function Still({ open }: { open: Opened }): JSX.Element {
 const SPEEDS = [0.25, 0.5, 1, 2] as const;
 function Player({ session: s, open, time }: { session: Session; open: Opened; time: { current: number } }): JSX.Element {
   const video = useRef<HTMLVideoElement>(null), box = useRef<HTMLDivElement>(null), slider = useRef<HTMLInputElement>(null), readout = useRef<HTMLOutputElement>(null);
-  const [src, setSrc] = useState(open.playable ? open.address : ''), [state, setState] = useState(open.playable ? '' : 'copy'), [playing, setPlaying] = useState(false), [loop, setLoop] = useState(true), [quiet, setQuiet] = useState(false), [speed, setSpeed] = useState(1);
+  const versions = deskOf(s).versions, cursor = versions?.cursor;
+  const [src, setSrc] = useState(open.playable ? open.address : ''), [state, setState] = useState(open.playable ? '' : 'copy'), [playing, setPlaying] = useState(false), [loop, setLoop] = useState(cursor?.loop ?? true), [quiet, setQuiet] = useState(cursor?.quiet ?? false), [speed, setSpeed] = useState(cursor?.speed ?? 1);
   const fps = open.fps ?? 24, seconds = open.seconds!, frames = Math.max(1, Math.round(seconds * fps));
   const [pair, setPair] = useState(workOf(s).round?.comparison);
   const removed = useRef(new Set<string>());
   const other = pair?.original === open.path ? pair.path : open.original ?? (pair?.path === open.path ? pair.original : undefined);
   const [selected, select] = useState(open), [loading, load] = useState(false);
-  const resume = useRef<{ at: number; playing: boolean } | null>(null);
+  const resume = useRef<{ at: number; playing: boolean } | null>(cursor ?? null);
+  useEffect(() => { if (versions) delete versions.cursor; }, [versions]);
   const switchTo = async (path: string) => {
     if (path === selected.path || loading) return;
     load(true);
@@ -403,10 +437,10 @@ function Player({ session: s, open, time }: { session: Session; open: Opened; ti
     const v = video.current, target = resume.current;
     if (!v || !target) return;
     resume.current = null;
-    v.currentTime = Math.min(target.at, v.duration);
+    v.currentTime = atCut(target.at, v.duration, fps);
     v.playbackRate = speed;
     v.muted = quiet;
-    if (target.playing) void v.play().catch(() => undefined);
+    if (target.playing && s.views.shown.has('renders')) void v.play().catch(() => undefined);
   };
   const copied = useRef(false), turn = useRef(0), gone = useRef(false), [done, setDone] = useState(0);
   const prepare = (): void => {

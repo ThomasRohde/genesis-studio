@@ -49,7 +49,7 @@ describe('Claude', () => {
 describe('Antigravity', () => {
   it('shows thoughts, tools and whole files of code', () => {
     const { heard, watch } = play(readAcp(WINDOW_NAME), recorded('antigravity')), now = heard.flatMap((h) => doing(h.live));
-    expect(now).toEqual(expect.arrayContaining(['Learning how the tools of the studio work', 'Thinking about the next step', 'Waiting for you', 'Trying the new code of seashell.ts before it goes into the studio', 'Rendering several pictures, to compare them']));
+    expect(now).toEqual(expect.arrayContaining(['Learning how the tools of the studio work', 'Thinking about the next step', 'Checking for notes', 'Trying the new code of seashell.ts before it goes into the studio', 'Rendering several pictures, to compare them']));
     expect(heard.some((h) => h.live.words?.includes('seashell'))).toBe(true);
     expect(heard.some((h) => h.live.typing?.path.endsWith('seashell.ts'))).toBe(true);
     expect(did(watch.view())).toEqual(expect.arrayContaining(['Wrote the code of seashell.ts', 'Took your task']));

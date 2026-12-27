@@ -888,6 +888,17 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   }),
   'work.before': async () => work.before(),
   'work.code': async ({ step }) => work.code(step),
+  'work.films': async ({ round }) => {
+    const v = work.view();
+    if (v.round?.at !== round) return [];
+    const paths = v.steps.flatMap((x) => x.kind === 'look' && x.what === 'film' && x.path ? [x.path] : []);
+    return renders.taskFilms(paths).map(({ out, title, mode, phase, done, total, state, sequence }) => {
+      const job = { id: sequence!.id, out, title, mode, phase, done, total, state };
+      if (state !== 'done') return job;
+      try { return { ...job, recording: mark(media.locate(out)) }; }
+      catch { return { ...job, state: 'missing' }; }
+    });
+  },
   'work.look': async ({ step }) => work.look(step),
   'renders.list': async (i, who) => { const list = await renders.list(i);
     const l = { ...list, items: list.items.map((item) => {

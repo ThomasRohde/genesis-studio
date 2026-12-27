@@ -16,7 +16,8 @@ import { PinOf } from './callout.tsx';
 import { Says } from './says.tsx';
 import { Dialog, useSession } from './parts.tsx';
 import type { Session } from './session.ts';
-import { showRender } from './renders.tsx';
+import { showCuts, showRender } from './renders.tsx';
+import { progressOf, taskChoices, type TaskFilm } from './task-films.ts';
 import { showingOf, wordsFor } from './showing.ts';
 import { AddPictures, ShownPictures } from './showing.tsx';
 import { workOf, type Work } from './work.ts';
@@ -36,6 +37,42 @@ export function Agent({ session }: Props): JSX.Element {
     <Recording session={s} />
     {shown === 'sound' ? <><SoundAgent session={s} /><AgentStart session={s} /></> : <Picture s={s} w={w} />}
   </div>;
+}
+
+function TaskMovies({ s, round }: { s: Session; round: number }) {
+  const [jobs, set] = useState<TaskFilm[]>([]);
+  useEffect(() => {
+    let closed = false, busy = false, changed = false, timer: ReturnType<typeof setTimeout>;
+    const refresh = async (): Promise<void> => {
+      if (closed) return;
+      if (busy) { changed = true; return; }
+      clearTimeout(timer);
+      busy = true;
+      try {
+        const list = await s.call<TaskFilm[]>('work.films', { round });
+        if (closed) return;
+        set(list);
+        if (list.some((x) => x.state === 'running')) timer = setTimeout(refresh, 2000);
+      } catch {
+        if (!closed) set([]); // The next ready event asks again.
+      } finally {
+        busy = false;
+        if (changed) { changed = false; void refresh(); }
+      }
+    };
+    void refresh();
+    const off = s.onHost((what) => { if (what === 'renders' || what === 'ready') void refresh(); });
+    return () => { closed = true; clearTimeout(timer); off(); };
+  }, [s, round]);
+  const choices = taskChoices(jobs);
+  if (!choices) return null;
+  const { latest, finished } = choices, earlier = finished.at(-1), ready = latest.state === 'done';
+  return <section class="agent-film" aria-label="Task film">
+    <div><b title={latest.title}>{latest.title}</b><small>{progressOf(latest)}{latest.recording && ` · ${latest.recording}`}</small></div>
+    {ready ? <button onClick={() => showCuts(s, finished.map((j) => j.out))}>{finished.length > 1 ? 'Compare cuts' : 'Review cut'}</button> :
+      <>{earlier && <button title={earlier.recording} onClick={() => showRender(s, earlier.out)}>Earlier cut</button>}
+        <button onClick={() => showRender(s)}>Renders</button></>}
+  </section>;
 }
 
 function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
@@ -78,9 +115,11 @@ function Picture({ s, w }: { s: Session; w: Work }): JSX.Element {
   const interrupted = v.round && !takesTasks(s) && v.status === 'working' && !!nameOfAgent(s, v.agent);
   const reviewing = v.status === 'review';
   const status = interrupted && v.paused === null ? { text: 'Task interrupted', tone: 'wait' } : statusHere(s), { round } = v, changed = !!round?.mixes?.length || v.steps.some((x) => x.kind !== 'look');
+  const film = round && v.steps.findLast((x) => x.kind === 'look' && x.what === 'film' && x.path);
   return <>
     <header class="agent-head"><p role="status"><i class={`lamp ${status.tone}`} />{status.text}</p><AgentClock session={s} />
       {(v.paused !== null || (!reviewing && (round || v.listening > 0))) && <button disabled={w.busy} onClick={() => void w.act('work.pause', { on: v.paused === null })}>{v.paused === null ? 'Pause' : 'Let it continue'}</button>}</header>
+    {round && film && <TaskMovies key={`${round.at}/${film.n}`} s={s} round={round.at} />}
     <SignIn session={s} />
     <div class="agent-log" ref={log} onScroll={(e) => { const t = e.currentTarget, end = t.scrollHeight - t.scrollTop - t.clientHeight < 40; if (end) low.current = true; else if (t.scrollTop < top.current) low.current = false; top.current = t.scrollTop; }}>
       {round && round.scene !== s.document.name && <p role="status">This task belongs to {round.scene}. Return there to review it.</p>}
@@ -260,13 +299,14 @@ function Decide({ s, w, v, changed }: { s: Session; w: Work; v: WorkView; change
       <button onClick={() => showRender(s, v.round!.comparison!.original)}>Play original</button>
       <button onClick={() => showRender(s, v.round!.comparison!.path)}>Play new mix</button>
     </p>}
-    {review && !sure && away && <p class="agent-takes">The edit is in {made.get(target)}.
-      <button disabled={w.busy || !!d.busy} onClick={() => void keepAndOpen(target)}>Keep and open film</button></p>}
+    {review && !sure && away && <p class="agent-takes">The edit is in {made.get(target)}.</p>}
     {takes && !sure && <p class="agent-takes">Takes are separate. Closing the task leaves them available.
       {d.film?.id === ownerOf(v.round?.scene ?? '') && <button onClick={() => { const c = cutting(s); c.pause(); d.review(c.frame); }}>Compare proposals</button>}</p>}
     {review && !sure && <Ideas s={s} w={w} v={v} ideas={v.next} />}
     {sure ? <><p>This takes back the scene, cut and mix edits in this task. Your edits stay.{(made.size > 0 || takes) && ' New films and separate takes stay in Films.'}</p><p class="actions"><button disabled={w.busy} onClick={() => void w.act('work.decide', { keep: false })}>Take everything back</button><button onClick={() => setSure(false)}>Cancel</button></p></>
-      : <p class="actions"><button class={review ? 'main' : ''} disabled={w.busy} onClick={() => void w.act('work.decide', { keep: true })}>{!review && !changed ? 'Finish here' : changed && !proposals ? 'Keep' : 'Done'}</button>{changed && !proposals && <button disabled={w.busy} onClick={() => setSure(true)}>Undo all</button>}
+      : <p class="actions">
+        {review && away && <button class="main" disabled={w.busy || !!d.busy} onClick={() => void keepAndOpen(target)}>Keep and open film</button>}
+        <button class={review && !away ? 'main' : ''} disabled={w.busy} onClick={() => void w.act('work.decide', { keep: true })}>{!review && !changed ? 'Finish here' : changed && !proposals ? 'Keep' : 'Done'}</button>{changed && !proposals && <button disabled={w.busy} onClick={() => setSure(true)}>Undo all</button>}
         {w.canCompare && w.changed.size > 0 && <button aria-pressed={before} title={code ? 'Shows the settings from before. Changes in code stay visible.' : 'Shows the scene as it was before this round'} onClick={() => w.compare(!before)}>Before</button>}</p>}
   </section>;
 }

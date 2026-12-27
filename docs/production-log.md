@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.8.1 · Build the Windows distribution** on `codex/windows-build-181` after [#17](https://github.com/ThomasRohde/genesis-studio/pull/17). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**1.9 · Watch before deciding** on `codex/agent-film-review-190` after [#18](https://github.com/ThomasRohde/genesis-studio/pull/18). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -22,8 +22,9 @@
 | [#15](https://github.com/ThomasRohde/genesis-studio/pull/15) | `2c4ea75` | Workspace navigation · 1,563 passed, one opt-in skip |
 | [#16](https://github.com/ThomasRohde/genesis-studio/pull/16) | `0f43972` | Preview continuity · 1,566 passed, one opt-in skip |
 | [#17](https://github.com/ThomasRohde/genesis-studio/pull/17) | `de7d020` | Shared files · 1,581 passed, one opt-in skip |
+| [#18](https://github.com/ThomasRohde/genesis-studio/pull/18) | `ba1bada` | Windows inputs · 1,584 passed, one opt-in skip |
 
-Verify the runtime inputs and include every package notice. The last gate is a complete first run and release candidate with the finished production.
+Play the cuts from an agent task before deciding what to keep. The last gate is a complete first run and release candidate with the finished production.
 
 ## Flagship sketch
 
@@ -258,7 +259,22 @@ The staged list had a placeholder for the Windows Rolldown binding and left out 
 
 The Node archive matched the official SHA-256 for 26.15.1. Pin that same digest alongside the FFmpeg digest. Re-extract the verified archives for each build. Previously the script checked an archive and then used whatever remained in an earlier extraction. No change of runtime. The encoder and source list match 1.0.1. Verified the four local source archives against the published release digests and read their contents lists.
 
-Next, stage the Windows distribution with the archive cache and verify the actual notices and executables. Keep the separate master render running.
+Desktop types and 31 desktop tests passed. A first test blocked local page preparation too. Repeated with loopback enabled and external runtime fetches blocked in staging. Staged 26 pictures and prepared 507 parts. Compared all ten executable and library files under the two runtime folders to the ZIP entries. Checked both Rolldown texts and all 44 package notices in the staged and unpacked outputs. Upgraded the lens test profile and verified the file, the saved explanation and the picture. One independent review found no issues.
+
+## 1.9 · Watch before deciding
+
+From Direct an agent in a clean Windows profile, a live Codex run made an eight-second film from two existing scenes. It chose its own commands, created three shots, let clockwork cross the cut by 15 frames and wrote a soft piano cue. Supplied the mix and then both exported soundtracks with sampled pictures, including separate half-second views of the cut. The first export cropped the arch at frame 72. The agent noticed, saved a take, slipped the middle shot, rendered again and checked the result. The revised 192-frame film reused 148 frames. Checked the full arch visually, listened to both exports and confirmed identical decoded sound. No external recordings.
+
+The Agent view said Waiting for you during a render while the agent checked for notes. At review two previews with the same title were separated by a contact sheet. The decision offered Keep and open film, while actually watching the right cut meant finding the right link higher in the log or catching a temporary notice.
+
+Use the existing task steps and local render tickets. Only a window can ask for its current task's films. Match the production identity and follow a pause and resume to the replacement ticket. The version control in Renders switches the entire file and keeps the transport position. The working film and decision are separate. No extra production file, index or permission for an agent.
+
+- Regression checks for task scope, order, matching titles, unavailable films, phase, continuation and playback bounds. 42 focused tests passed. Non-person call refused in the running app.
+- In the unpacked build reopened the actual task. Compared frame 72, verified both manifests and switched during playback at half speed with sound and looping off. Returned to ordinary browsing, restarted and watched the earlier movie. Keep and open film brought up the current cut with the same content digest and played to frame 191.
+- With a scripted agent in the development window rendered 40 frames, paused the next, resumed as the person, compared three completed films and cancelled a fourth. Temporarily moving a file gave the missing state. Undo ended the task. Its old number returned no results.
+- The sound review style had also put a second scrollbar around the decision. In a long reply at 1152 × 720, the decision area measured 80 pixels for 335 pixels of content. Keep was unreachable from the outer scroll. Scoped the style and grouped the decisions. Repeated at 1152 × 720 and 1440 × 940. The primary button was under the pointer in both and the answer used one scroll area. Added a check to the window suite.
+
+The full window suite passed in 170 seconds. The recovery test restored the window after 2 seconds and its picture after 4.6 seconds during another render. A working copy of the flagship opened with all three takes and ten shots. The final settings produced ten identical cache keys across the source upgrade. Next, perform the release walkthrough and verify the complete master and transfer.
 
 ## Remaining checks
 
