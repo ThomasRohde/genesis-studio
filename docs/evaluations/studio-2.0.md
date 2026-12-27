@@ -12,7 +12,7 @@ Each packed build is checked by its shipped identity. This evaluation directory 
 
 | Check | Result |
 | --- | --- |
-| Manual short | Passed before the version change. See the 1.9.2 record for the two independent cuts and the matching WAV files. |
+| Manual short | Repeated in the candidate from a blank profile. Three independent cuts now match. The full screening copy matched the earlier export byte for byte. |
 | Signed-in providers | Earlier Studio rounds used Codex, Claude and Antigravity. Only the selected Codex model confirmed audio samples. Fake generation only. |
 | Automated | `pnpm check` passed in 156 s and again in 168 s after the shutdown fix. 150 files, 1,597 tests passed, one opt-in provider test skipped. Desktop type check passed separately. |
 | Packaged application | `node tools/desktop-smoke.ts` opened the Windows program from an empty profile in 16.69 s and reopened in 5.39 s while rendering elsewhere. Made a three-second film with 72 frames and four piano notes. A separate decode confirmed the 480 × 270 picture and stereo audio. Verified the movie and its link to the production. Reopened with the same timing and piano part. A stale folder correctly failed the version check. |
@@ -45,10 +45,27 @@ After restart, compared the exports at frame 114 and while playing at half speed
 
 **Transfer and interruption.** Imported the editable flagship into another empty profile. It had three scenes, ten clips, four takes, the same mix and all ten source cache identities. The stereo WAV matched all 2,952,000 sample frames at 48 kHz. Wrote a new copy of the film package. Started a 640 × 320 preview with a cold cache, paused at 171 of 1,440 source frames and closed the desktop. No partial movie appeared. The next launch recovered 171 frames and resumed the job, including a matching redraw of source frame 170. The output has 1,476 frames at 24 fps. An independent decode counted them and confirmed 61.5 seconds of Rec. 709 video and stereo AAC. **Verify film** matched the file and the saved production.
 
+## Repeatable checks
+
+**By hand.** Ran the [film guide](../filmmaking.md) in the extracted 2.0.0 desktop, with no agent. Opened an empty cut, added Hero, Heart and main, and set Rest at frame 114. Held six frames, dissolved for six, extended the mechanical sound for twelve and wrote eight piano notes. Saved an editable film and the full soundtrack. On restart the picture, two takes, timing, bridge and notes were still there. Chose **Screening copy** at 896 × 504, 32 samples, seven bounces, noise reduction 2.5. All 192 source frames were cold. The queue needed 792 s while sharing the graphics card with the flagship. The finished film and its saved cut both passed **Verify film**.
+
+The independent decode counted 192 Rec. 709 frames and eight seconds of 48 kHz stereo. Checked the individual frames across the dissolve and listened to the film. The last note comes through as the fast clicks die away. The WAV was identical in 1.9.1, 1.9.2 and 2.0.0. The whole 8,846,818-byte MP4 matched the one from 1.9.1 on this machine. Each version kept its own delivery manifest.
+
+**Publisher and upgrade.** Downloaded the public 1.0.1 installer, update manifest and signature. Studio's normal signature, version, byte count and SHA-512 checks passed. The 45 extracted files matched the previous test program, all 768,164,428 bytes. Used the two extracted programs for another profile upgrade, this time starting with only the old scene, films, source frames and mix files. No old settings, account or render history were needed to find this material. Both movies played and the three original hashes held. Copying the missing score gave the same WAV as the original. Extracted the local Windows test kit in PowerShell and checked its 55 files. This is separate from testing the installer.
+
+**Graphics and interaction.** Ran the following on `b920d2a` in Chrome with an RTX 4060. A separate film job used the same GPU. Treat elapsed times here as observations under load.
+
+| `pnpm quality` selection | Observed result |
+| --- | --- |
+| `window` | Passed in 167 s. Unsaved work survived the graphics failure. Window restored in 1.8 s, picture in 4.3 s. Checked permission changes, pause, corrections, project handoff, guide and playhead. |
+| `host` | Passed in 64 s, including install from the lock file, a renderer restart and recovery after a broken source file. MCP advertised 89 tools. Person-only decisions were absent. |
+| `shaders physics optics alpha images visual` | All 280 shader compilations and 112 texture measurements passed, along with light transport, optics and transparency. Five pictures matched exactly. The Perpetual Machine close-up used 80% of the existing noise tolerance. Kept all visual references unchanged. |
+| `lifecycle` | Passed in 309 s. Three cycles held at 64 tracked GPU objects and 539.5 MB. No tracked objects remained after disposal. The engine recovered after its own GPU process stopped. |
+
 ## Before distribution
 
 Use a disposable Windows machine to install 1.0.1, save a project and two movies, then try the candidate installer with a window open. Cancel, verify the project and finish exports. Close Studio, install the new version and repeat the project, playback and file checks. Confirm the old backups remain usable. After the owner signs the update manifest, check the normal updater from the released program and verify the four accompanying archives. The OS replacement, release signing and public update have not been tested here. A Windows VM or Sandbox was unavailable on the test machine.
 
 ## Remaining checks
 
-Finish the browser and graphics checks. Screen the final flagship and verify the corresponding film package in the candidate. Keep the system installer and release signature checks separate.
+Finish the flagship and watch and listen to it in full. Verify the masters against the editable production in the candidate. Run the performance and playback checks on a free graphics card. System installation and signed update checks remain separate.
