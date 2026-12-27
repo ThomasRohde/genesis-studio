@@ -20,7 +20,7 @@ import { showRender } from './renders.tsx';
 import { showingOf, wordsFor } from './showing.ts';
 import { AddPictures, ShownPictures } from './showing.tsx';
 import { workOf, type Work } from './work.ts';
-import { fateOf, laterOf, linesOf, madeOf, timeOf } from './work-words.ts';
+import { fateOf, keptFiles, laterOf, linesOf, madeOf, timeOf } from './work-words.ts';
 import './agent.css';
 
 type Props = { session: Session };
@@ -169,7 +169,7 @@ function Idle({ s, w, v }: { s: Session; w: Work; v: WorkView }): JSX.Element {
       : noAgent(s) ? <section><h3>Get an agent</h3><p class="hint">You say what you want, and an agent on this computer builds it in front of you. The studio works with these three, through the account that you have there, and found none yet.</p><GetAgents session={s} /></section>
       : <section><h3>Start your own agent</h3><OwnAgent session={s} /></section>)}
     {v.listening > 0 && v.tasks.length === 0 && <p class="hint">Write what you want below. The agent works in the open scene, {s.document.title}. You can watch, stop it and change things yourself at any time.</p>}
-    {past.length > 0 && <section><h3>Earlier work · {s.document.title}</h3><ul class="agent-past">{[...past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.recordings?.map((label) => <strong key={label}>{label} · </strong>)}{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? (p.steps ? 'Kept' : 'Finished') : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small><Shared reviews={p.reviews} />{p.comments?.map((c, i) => <p key={i}>{c.text}{c.answer && <small>{c.answer}</small>}</p>)}{p.aside && <Beside w={w} a={p.aside} />}{p.says && <Says text={p.says} title={p.words ?? 'What the agent said'} closed />}{p.left && <small>Files or mixes that could not safely be undone stay here: {p.left.map((f) => f.split('/').at(-1)).join(', ')}</small>}</li>)}</ul></section>}
+    {past.length > 0 && <section><h3>Earlier work · {s.document.title}</h3><ul class="agent-past">{[...past].reverse().slice(0, 12).map((p) => <li key={p.at}><p>{p.recordings?.map((label) => <strong key={label}>{label} · </strong>)}{p.words ?? 'Changes without a task'}</p><small>{p.verdict === 'kept' ? (p.steps ? 'Kept' : 'Finished') : 'Taken back'} at {timeOf(p.at)}, {p.steps} {p.steps === 1 ? 'step' : 'steps'}</small><Shared reviews={p.reviews} />{p.comments?.map((c, i) => <p key={i}>{c.text}{c.answer && <small>{c.answer}</small>}</p>)}{p.aside && <Beside w={w} a={p.aside} />}{p.says && <Says text={p.says} title={p.words ?? 'What the agent said'} closed />}{p.left && <small>{keptFiles(p)}</small>}</li>)}</ul></section>}
   </>;
 }
 

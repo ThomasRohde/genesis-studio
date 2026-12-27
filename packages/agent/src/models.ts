@@ -3,7 +3,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MODEL_ID, MODEL_LIMITS, readInfo, type ModelInfo } from '@genesis/geometry/model';
-import { GenesisError, toDiagnostics, type Diagnostic } from '@genesis/sdk';
+import { neededBy } from './dependencies.ts';
+import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument } from '@genesis/sdk';
 import { closedOff, ROOT } from './client.ts';
 import { unpackFiles } from './model-files.ts';
 
@@ -76,11 +77,13 @@ export class Models {
     return () => { if (!there) rmSync(file, { force: true }); };
   }
   /** Moves the file aside. */
-  remove(id: string, anyway: boolean): { readonly movedTo: string } {
+  remove(id: string, anyway: boolean, open: readonly SceneDocument[] = []): { readonly movedTo: string } {
     const file = this.file(id);
     if (!existsSync(file)) throw fail('model.missing', `the project has no model "${id}"`);
-    const users = this.texts().filter((t) => t.text.includes(id)).map((t) => t.name);
-    if (users.length && !anyway) throw fail('model.in-use', `${users.length === 1 ? 'the scene' : 'the scenes'} ${users.slice(0, 8).join(', ')}${users.length > 8 ? ` and ${users.length - 8} more` : ''} ${users.length === 1 ? 'shows' : 'show'} this model`, 'take it out of there first');
+    if (!anyway) {
+      const user = neededBy(this.scenes, [id], open) ?? this.texts().find((t) => t.text.includes(id))?.name;
+      if (user) throw fail('model.in-use', `${user} needs this model`, 'take it out of there first');
+    }
     const folder = join(this.root, '.removed'), kept = `${id}-${new Date().toISOString().replace(/[-:.TZ]/g, '')}${END}`;
     mkdirSync(folder, { recursive: true }); renameSync(file, join(folder, kept));
     return { movedTo: `models/.removed/${kept}` };

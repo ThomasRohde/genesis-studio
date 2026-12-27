@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSyn
 import { dirname, extname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, type Plugin } from 'vite';
-import { GenesisError, toDiagnostics, type Diagnostic } from '@genesis/sdk';
+import { GenesisError, toDiagnostics, type Diagnostic, type SceneDocument } from '@genesis/sdk';
+import { importsOf, neededBy } from './dependencies.ts';
 import { ROOT } from './client.ts';
 import { generatorsIn, idsIn } from './code-read.ts';
 
@@ -100,17 +101,31 @@ export function removeMade(path: string, hash: string): void {
   unlinkSync(at.full);
 }
 
+
+/** Undo may remove a whole module, or remove new generators from an existing one. */
+export function checkSourceUse(path: string, ids: readonly string[], remove: boolean, open: readonly SceneDocument[]): void {
+  const name = path.split('/').at(-1);
+  const used = (by: string): never => { throw fail('source.in-use', `${by} needs ${name}`, 'take it out of there first'); };
+  // Some older rounds have no generator list. Read the actual file too.
+  if (remove) ids = [...new Set([...ids, ...idsIn(readSource(path).text)])];
+  const scene = neededBy(join(HOME, 'scenes'), ids, open);
+  if (scene) used(scene);
+  for (const folder of WRITABLE) for (const file of walk(folder)) {
+    if (file === path || file === MADE_LIST) continue;
+    const text = readFileSync(join(HOME, file), 'utf8');
+    if (remove && importsOf(file, text).some((p) => p === path || p + '.ts' === path)) used(file);
+    if (ids.some((id) => ["'", '"', '`'].some((q) => text.includes(q + id + q) || text.includes(q + id + '@')))) used(file);
+  }
+}
+
 /** Outside of the sources, so that nothing lists or loads it. */
 const ASIDE = 'packages/library/.removed';
 /** Takes the code of a generator out of the studio for the person. The text stays, under a name that nothing loads. */
-export function putAside(path: string, anyway: boolean): { readonly movedTo: string } {
+export function putAside(path: string, anyway: boolean, open: readonly SceneDocument[] = []): { readonly movedTo: string } {
   const { path: real, text, hash } = readSource(path);
   if (!isMade(real)) throw fail('source.keep', `${path} is not in ${MADE}, and the studio removes files only there`);
-  const name = real.slice(MADE.length + 1), ids = idsIn(text), saved = join(HOME, 'scenes/saved');
-  const files = listSource().map((f) => f.path).filter((p) => p !== real && p !== MADE_LIST && (p.startsWith(`${MADE}/`) || p.startsWith('scenes/'))).filter((p) => { const t = there(() => readFileSync(join(HOME, p), 'utf8')) ?? ''; return (p.startsWith(`${MADE}/`) && t.includes(`/${name}'`)) || ids.some((id) => t.includes(`'${id}'`) || t.includes(`'${id}@`)); });
-  const projects = (existsSync(saved) ? readdirSync(saved) : []).filter((f) => f.endsWith('.scene.json')).filter((f) => { const t = there(() => readFileSync(join(saved, f), 'utf8')) ?? ''; return ids.some((id) => t.includes(`"${id}"`) || t.includes(`"${id}@`)); }).map((f) => f.slice(0, -11));
-  const users = [...projects, ...files];
-  if (users.length && !anyway) throw fail('source.in-use', `${users.slice(0, 6).join(', ')}${users.length > 6 ? ` and ${users.length - 6} more` : ''} ${users.length === 1 ? 'needs' : 'need'} ${name}`, 'take it out of there first');
+  if (!anyway) checkSourceUse(real, idsIn(text), true, open);
+  const name = real.slice(MADE.length + 1);
   const folder = join(HOME, ASIDE), kept = `${name}.${new Date().toISOString().replace(/[-:.TZ]/g, '')}.txt`;
   mkdirSync(folder, { recursive: true }); writeFileSync(join(folder, kept), text, { flag: 'wx' });
   removeMade(real, hash);

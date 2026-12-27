@@ -60,6 +60,7 @@ export class Windows<S extends Socket = Socket> {
     return found;
   }
   tell(event: string, data: unknown): void { for (const ws of this.seats.keys()) ws.send(JSON.stringify({ event, data })); }
+  connections(): readonly S[] { return [...this.seats.keys()]; }
   list(): object[] {
     const front = this.front;
     return [...this.seats].map(([ws, s]) => ({ id: s.id, ...s.state, front: ws === front, agents: [...this.places].filter(([, w]) => w === s.id).map(([a]) => a) }));

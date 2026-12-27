@@ -31,6 +31,26 @@ describe('the folder for new generators', () => {
     expect(existsSync(join(ROOT, FILE))).toBe(false);
     expect(readFileSync(LIST, 'utf8')).toBe(before);
   });
+  it.each([
+    'scenes/saved/.versions/ocean/20261226-000000111.scene.json',
+    'scenes/saved/productions/f-0000000000000001/t-000000000002.json',
+    '.genesis/a/kept/window-00000000.json',
+    '.genesis/.renders/sequences/000000000001.json',
+  ])('does not strand the only remaining copy in %s', async (file) => {
+    writeSource(FILE, draft, null);
+    const path = join(ROOT, file);
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, JSON.stringify({ document: { nodes: [{ generator: 'made.zz-test-drop@1' }] } }));
+    try { expect(await codesOf(() => putAside(FILE, false))).toEqual(['source.in-use']); expect(existsSync(join(ROOT, FILE))).toBe(true); }
+    finally { rmSync(path); }
+  });
+  it('keeps a helper imported with double quotes in a different generator', async () => {
+    writeSource(FILE, 'export const value = 5;', null);
+    const other = `${MADE}/zz-owner.ts`;
+    const { hash } = writeSource(other, `export { value } from "./${NAME}.ts";`, null);
+    try { expect(await codesOf(() => putAside(FILE, false))).toEqual(['source.in-use']); }
+    finally { removeMade(other, hash); }
+  });
   it('puts a file aside for the person, unless something uses it', async () => {
     writeSource(FILE, draft, null);
     const saved = join(ROOT, 'scenes/saved'), scene = join(saved, 'zz-test.scene.json'); mkdirSync(saved, { recursive: true }); writeFileSync(scene, '{"nodes":[{"id":"a","generator":"made.zz-test-drop@1"}]}');

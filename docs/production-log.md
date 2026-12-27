@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.7.1 · Return to a checked preview** on `codex/return-preview-171` after [#15](https://github.com/ThomasRohde/genesis-studio/pull/15). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**1.8 · Preserve shared work** on `codex/keep-sources-180` after [#16](https://github.com/ThomasRohde/genesis-studio/pull/16). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -20,8 +20,9 @@
 | [#13](https://github.com/ThomasRohde/genesis-studio/pull/13) | `abf0fb5` | Film music · 1,552 passed, one opt-in skip |
 | [#14](https://github.com/ThomasRohde/genesis-studio/pull/14) | `e11c16e` | First cut and task review · 1,556 passed, one opt-in skip |
 | [#15](https://github.com/ThomasRohde/genesis-studio/pull/15) | `2c4ea75` | Workspace navigation · 1,563 passed, one opt-in skip |
+| [#16](https://github.com/ThomasRohde/genesis-studio/pull/16) | `0f43972` | Preview continuity · 1,566 passed, one opt-in skip |
 
-Restore playback after opening a film, including agent previews at another size. The last gate is a complete first run and release candidate with the finished production.
+Undoing an experiment must leave independent productions usable. The last gate is a complete first run and release candidate with the finished production.
 
 ## Flagship sketch
 
@@ -226,7 +227,21 @@ Implemented the opt-in preview lookup on `sequence.plan` using Studio's current 
 - In the development window, exported eight path-traced 480 × 270 frames at 16 bits, six bounces and 2.15 noise reduction. H.264 started at zero, ProRes HQ reused all eight. Both verified. A separate probe confirmed eight frames each and 10-bit ProRes. Made a preview, changed to Renders and verified it stayed in front when the preview finished.
 - Changed a byte of the test movie and verified it was excluded until restored. Delayed the check and found Make preview could launch a redundant job. Blocked both the button and Space during verification. Tested again with a 3.7-second delay and no extra render.
 
-Next, check whether undoing an agent change can remove code still needed by another project or take.
+One independent review found no blockers. Verified how the edit identity handles different output sizes and how Renders checks that the file is in its folder.
+
+## 1.8 · Preserve shared work
+
+In a development window on 1.7.1, a round introduced a generator. A different scene used it, and a new film saved its own copy of that scene. The film initially reported no problems. Undo all in the original window deleted the generator. The second film could no longer play that scene.
+
+Restoring an existing file can also drop a newly added generator. Both forms of Undo now use the same check. Look up dependencies only when needed. A second database could diverge from imported projects and recovered files. Keep the existing person-only Library override.
+
+- Reproduced nine failures with the old implementation. The scene and its film stayed usable after the repair. Stopped the change when a different window had an unsaved use. Undid the other edit with Ctrl+Z. Undo all could then remove the unused file.
+- Recognize compact and double-quoted generator definitions in the list and package, and follow helper imports on removal. Added the dependency explanation to the round history. All 80 focused tests passed, including references in a saved take, earlier revision, render, recovery, models and a change to Pause while waiting for the window.
+- In an unpacked Windows build, used Take back, Undo all and Take everything back. The Studio named the saved scene in the notice and history. The generator stayed on disk. Reopened the app. The history still explained the decision and the other film had no missing parts.
+
+- Full checks caught a simulated window that never responded to the new question about open scenes. It now tests silence, a live reference and the last use going away, alongside the check that only a person can remove a model.
+
+Next, test the complete workflow and prepare the Windows distribution. Keep the separate master render running.
 
 ## Remaining checks
 

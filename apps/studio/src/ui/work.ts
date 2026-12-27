@@ -1,5 +1,6 @@
 import { toDiagnostics, type SceneDocument } from '@genesis/sdk';
 import type { About, Focus, WorkView } from '@genesis/agent/work';
+import { keptFiles } from './work-words.ts';
 import { changesOf, changeText, placeName, type Change } from '@genesis/agent/work-changes';
 import type { Session } from './session.ts';
 
@@ -78,9 +79,8 @@ export class Work {
   async act(method: string, params: object): Promise<boolean> {
     this.busy = true; this.message = null; this.s.changed();
     try {
-      const r = await this.s.call<{ left?: string[] }>(method, params);
-      if (r?.left?.some((path) => path.startsWith('out/sound/versions/'))) this.message = 'Undo could not safely remove everything. The mix stays. ' + r.left.join(', ');
-      else if (r?.left?.length) this.message = `These files stay, because they changed again or the scene needs them: ${r.left.join(', ')}.`;
+      const r = await this.s.call<{ left?: string[]; whyLeft?: Record<string, string> }>(method, params);
+      if (r?.left?.length) this.message = keptFiles(r);
       await this.read(); return true;
     } catch (e) { this.message = said(e); return false; } finally { this.busy = false; this.s.changed(); }
   }

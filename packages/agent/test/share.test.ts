@@ -213,3 +213,8 @@ describe('the host and a project from somebody else', () => {
     expect(unpackFiles(file)!.map((f) => f.name)).toEqual(['genesis-project-1.json']);
   });
 });
+it('recognizes the same generator in compact code and with double quotes', () => {
+  const id = 'made.brass', title = 'Polished brass';
+  for (const text of ['const g = { id: "made.brass", title: "Polished brass" };', "  id : 'made.brass', title: 'Polished brass'", "defineGenerator({id:'made.brass',title:'Polished brass'})"])
+    expect(generatorsIn(text)).toEqual([{ id, title }]);
+});

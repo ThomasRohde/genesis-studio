@@ -1,4 +1,4 @@
-import type { EditStep, SourceStep, WorkView } from '@genesis/agent/work';
+import type { EditStep, Past, SourceStep, WorkView } from '@genesis/agent/work';
 import { changeText, overtaken, placeName } from '@genesis/agent/work-changes';
 import type { SceneDocument } from '@genesis/sdk';
 
@@ -6,6 +6,14 @@ import type { SceneDocument } from '@genesis/sdk';
 export const QUIET_MS = 180_000;
 /** An agent that asked for news this recently is still there, even between two calls. */
 const NEAR_MS = 60_000;
+export function keptFiles({ left, whyLeft }: Pick<Past, 'left' | 'whyLeft'>): string {
+  return left?.map((path) => {
+    const file = path.split('/').at(-1), why = whyLeft?.[path];
+    if (path.startsWith('out/sound/versions/')) return `The mix stays. Undo could not safely remove ${file}.`;
+    if (why) return `Kept ${file}. ${why.replace(/^./, (c) => c.toUpperCase())}.`;
+    return `Undo could not safely change ${file}.`;
+  }).join(' ') ?? '';
+}
 export const timeOf = (at: number): string => new Date(at).toTimeString().slice(0, 5);
 export const span = (ms: number): string => { const m = Math.max(1, Math.round(ms / 60_000)), h = Math.round(m / 60); return m < 60 ? `${m} ${m === 1 ? 'minute' : 'minutes'}` : `${h} ${h === 1 ? 'hour' : 'hours'}`; };
 export interface Status { readonly text: string; /** For the bar, where there is little room. */ readonly short: string; readonly tone: 'off' | 'on' | 'wait' }
