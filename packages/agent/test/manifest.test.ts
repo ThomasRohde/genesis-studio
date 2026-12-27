@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { removeFolder } from '../src/remove.ts';
-import { inspectStreams, hashFile, seal, checkManifest } from '../src/manifest.ts';
+import { inspectStreams, hashFile, seal, checkManifest, findPreview } from '../src/manifest.ts';
 
 let root: string, film: string;
 beforeEach(() => {
@@ -42,4 +42,34 @@ it('verifies output and metadata independently while leaving older exports playa
   await expect(checkManifest(film, AbortSignal.abort())).rejects.toThrow();
   writeFileSync(path, '{');
   expect(await checkManifest(film, signal)).toEqual({ status: 'invalid' });
+});
+it('reopens only a matching playable preview with intact bytes across sizes and restarts', async () => {
+  const identity = { edit: 'a'.repeat(64), build: 'b'.repeat(64) };
+  const id = 'f-0000000000000000';
+  const delivery = {
+    version: '1.7.0', file: await hashFile(film, signal),
+    inputs: { ...identity, digest: 'c'.repeat(64), sources: [], audioEngine: undefined },
+    streams: inspectStreams([video, audio], want),
+  };
+  const available = { path: film, width: 480, height: 270 };
+  const save = (sound: boolean, source = id) => {
+    const data = { format: 1, total: 72, cues: [], options: { id: source, mode: 'preview', sound } };
+    writeFileSync(film + '.cues.json', JSON.stringify(seal(data, delivery)));
+  };
+  const match = (fields = {}, sig = signal) => findPreview([available], (p) => p, { ...identity, id, audible: true, ...fields }, sig);
+  expect(await match()).toBeUndefined();
+  save(true);
+  expect(await match()).toEqual(available);
+  expect(await match({ edit: '0'.repeat(64) })).toBeUndefined();
+  expect(await match({ build: '0'.repeat(64) })).toBeUndefined();
+  save(false);
+  expect(await match()).toBeUndefined();
+  save(true, 'f-1111111111111111');
+  expect(await match()).toBeUndefined();
+  save(true);
+  expect(await findPreview([{ ...available, path: film + '.gone' }, available], (p) => p,
+    { ...identity, id, audible: true }, signal)).toEqual(available);
+  await expect(match({}, AbortSignal.abort())).rejects.toThrow();
+  writeFileSync(film, 'a different film');
+  expect(await match()).toBeUndefined();
 });

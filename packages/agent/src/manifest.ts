@@ -126,3 +126,24 @@ export async function checkManifest(path: string, signal: AbortSignal): Promise<
   const { version, inputs, streams: { picture, audio, space } } = delivery;
   return { status: 'verified', sha256, version, input: inputs.edit ?? inputs.digest, build: inputs.build, picture, audio, space };
 }
+interface Preview { path: string; width: number; height: number }
+interface WantedPreview { id: string; edit: string; build: string; audible: boolean }
+
+/** Compare the cheap fields first. Only stream the bytes of a movie that could be the current preview.
+ * A missing or damaged export must not stop opening the editor or another valid preview. */
+export async function findPreview(candidates: readonly Preview[], locate: (path: string) => string, want: WantedPreview, signal: AbortSignal): Promise<Preview | undefined> {
+  signal.throwIfAborted();
+  for (const candidate of candidates) {
+    signal.throwIfAborted();
+    try {
+      const file = locate(candidate.path);
+      const { options, delivery } = JSON.parse(cueText(file) ?? '{}');
+      if (options?.mode !== 'preview' || options.id !== want.id || (want.audible && !options.sound)) continue;
+      if (delivery?.inputs?.edit !== want.edit || delivery.inputs.build !== want.build) continue;
+      const verified = await checkManifest(file, signal);
+      if (verified.status === 'verified' && verified.input === want.edit && verified.build === want.build &&
+          (verified.audio !== null) === want.audible) return candidate;
+    } catch { signal.throwIfAborted(); }
+  }
+  return undefined;
+}

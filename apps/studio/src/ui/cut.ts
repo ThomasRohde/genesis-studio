@@ -1,3 +1,4 @@
+import { onFilm } from './editing.ts';
 import { Listening } from './listening.ts';
 import { currentAt, type CutEdit, type Placed } from '@genesis/agent/sequence';
 import type { ProductionView, SceneCard } from '@genesis/agent/production';
@@ -7,7 +8,8 @@ import { direction, trouble, type Direction } from './direction.ts';
 import type { Session } from './session.ts';
 import { showRender, followPreview } from './renders.tsx';
 
-interface Status { outputFrames: number; ready: number; total: number; clips: { id: string; frames: number; ready: number }[] }
+interface Preview { path: string; width: number; height: number }
+interface Status { preview?: Preview; outputFrames: number; ready: number; total: number; clips: { id: string; frames: number; ready: number }[] }
 interface Job { phase?: string; id: string; state: string; out: string; done: number; total: number; secondsLeft: number; error?: { message: string }[] }
 const wait = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 const desks = new WeakMap<Session, Cutting>();
@@ -29,7 +31,9 @@ export class Cutting {
   readonly ears: Listening;
   private now = 0;
   video: HTMLVideoElement | null = null;
-  private file?: { picture: string; content: string; url: string; path: string };
+  private file?: { picture: string; content: string; url: string; path: string; width?: number };
+  private invalid = new Set<string>();
+  checking = false;
   private waiting = false;
   private plan = 0;
   private readonly listen = new Set<() => void>();
@@ -78,19 +82,40 @@ export class Cutting {
   }
   async inspect(): Promise<void> {
     const n = ++this.plan;
+    const ready = this.live && this.film.timing.total && !this.film.problems.length;
+    this.checking = !!ready && !this.busy && !this.preview;
     this.status = undefined; this.tick();
-    if (!this.live || !this.film.timing.total || this.film.problems.length) return;
+    if (!ready) return;
     try {
-      const result = await this.s.call<Status>('sequence.plan', { id: this.id, base: this.film.base });
-      if (n === this.plan) this.status = result;
+      const { base, picture, content } = this.film;
+      const findPreview = this.checking;
+      const fresh = () => n === this.plan && this.live && this.film.base === base;
+      const result = await this.s.call<Status>('sequence.plan', { id: this.id, base, findPreview });
+      if (!fresh()) return;
+      this.status = result;
+      const preview = result.preview;
+      if (preview && !this.busy && !this.preview && !this.invalid.has(preview.path)) {
+        // A preview can disappear between checking the movie and opening it. The cut remains editable.
+        const media = await this.s.call<{ address: string }>('renders.open', { path: preview.path }).catch(() => undefined);
+        if (media && fresh() && !this.busy && !this.preview) {
+          this.file = { picture, content, url: media.address, path: preview.path, width: preview.width };
+        }
+      }
     } catch (e) { if (n === this.plan) this.error = trouble(e); }
-    this.tick();
+    finally { if (n === this.plan) { this.checking = false; this.tick(); } }
+  }
+  unavailable(url: string): void {
+    if (this.file?.url !== url) return;
+    this.invalid.add(this.file.path);
+    this.pause(); this.file = undefined;
+    this.error = 'This preview cannot be opened. Make a new one or check Renders.'; this.tick();
   }
   toggle(): void {
     if (this.ears.active) { this.ears.pause(); return; }
     this.toggleFilm();
   }
   toggleFilm(): void {
+    if (this.checking && !this.preview) return;
     const mixed = !!this.ears.active && this.oldSound;
     this.ears.pause();
     if (!this.current || mixed) return;
@@ -131,11 +156,13 @@ export class Cutting {
         s.tell({ text: 'Stopped. Continue in Renders or use the finished frames in another cut.', brief: true }); return;
       }
       if (job.state !== 'done') return;
-      if (!play || !this.live || film.picture !== this.film.picture || this.d.pending || !s.views.shown.has('sequence')) {
+      const present = () => this.live && film.picture === this.film.picture && !this.d.pending &&
+        onFilm(s.views) && s.views.shown.has('sequence');
+      if (!play || !present()) {
         s.tell({ text: `${film.title} is in Renders.`, action: { label: 'Watch', run: () => showRender(s, job.out) } }); return;
       }
       const media = await s.call<{ address: string }>('renders.open', { path: job.out });
-      if (!this.live || film.picture !== this.film.picture) return;
+      if (!present()) return;
       this.file = { picture: film.picture, content: film.content, url: media.address, path: job.out };
       this.now = 0; this.toggleFilm();
     } catch (e) { this.error = trouble(e); }

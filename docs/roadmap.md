@@ -18,6 +18,7 @@ A film stays editable from the first idea to a second cut on another computer. O
 | 1.5.2 | Compose a continuous score across scene changes | Edit the notes of a film track, audition it, reopen it and hear the same entrances in a transferred film |
 | 1.6 | Make an editable first cut on the first visit | An unobstructed scene, an explicit agent handoff, a manual start with camera shots, a saved film and a way back |
 | 1.7 | Move between a scene, the edit and the soundtrack without losing the playhead | The visible clock, frame keys and changes agree. Reopen, edit and export from the same film on laptop and desktop |
+| 1.7.1 | Return to a verified preview after a restart | Reuse the film only for the corresponding cut, mix and engine. Finish in two formats using one set of source frames |
 | 2.0.0 | Start from an idea or an example, finish unaided, revise with an agent and deliver another cut | Clean and upgraded desktop, visual and audible review of the entire flagship, passing tests and a local release candidate |
 
 **The Clockwork Universe** is the running production test. Follow the transmission of one pulse from a small movement to a vast orrery. Let the sound anticipate the next space. Let the final motion settle before the music ends. Use original generators and the Studio film workflow. Existing flagships remain intact. Record what the production reveals and fix the app first.

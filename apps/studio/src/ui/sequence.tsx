@@ -115,7 +115,7 @@ export function Monitor({ session }: Props): JSX.Element {
   return <div class="cut-screen" tabIndex={0} onKeyDown={(e) => filmKeys(c, e)}>
     <div class="cut-picture">{url ? <video key={url} ref={v} src={url} playsinline onClick={() => c.toggle()}
       onPlay={() => { c.playing = !c.ears.active; c.tick(); }} onPause={() => { c.playing = false; c.tick(); }}
-      onEnded={() => { if (!c.ears.active) c.seek(f.timing.total - 1, false); }} onError={() => { c.error = 'This preview cannot be opened. Check Renders.'; c.tick(); }} />
+      onEnded={() => { if (!c.ears.active) c.seek(f.timing.total - 1, false); }} onError={() => c.unavailable(url)} />
       : scene && <Still c={c} scene={scene} shot={clip.shot} at={frame / f.fps} large />}</div>
     <div class="cut-foot"><time>{timecode(c.frame, f.fps)}</time><span title={scene?.title}>{url ? 'Film preview' : c.ears.active ? 'Shot guide' : 'Source frame'} · {timecode(frame, f.fps)} · {scene?.title}</span>
       <button disabled={c.blocked} onClick={() => { c.pause(); c.d.review(c.frame, undefined, true); }}>Comment here</button>
@@ -147,7 +147,7 @@ export function Sequence({ session }: Props): JSX.Element {
     <div class="cut-tools">
       <button onClick={showShots}>+ Shots</button>{history}
       <button onClick={() => c.ears.open()} aria-pressed={s.views.shown.has('mixer')} title="Edit the soundtrack at the film playhead">Soundtrack</button>
-      <button class="main" onClick={() => c.toggleFilm()} disabled={(!c.preview || c.oldSound) && !c.ears.active && (blocked || c.busy || c.ears.busy)}>{c.playing || c.oldSound && c.ears.active ? 'Pause film' : c.preview ? 'Play film' : 'Make preview'}</button>
+      <button class="main" onClick={() => c.toggleFilm()} disabled={(!c.preview || c.oldSound) && !c.ears.active && (blocked || c.busy || c.ears.busy || c.checking)}>{c.playing || c.oldSound && c.ears.active ? 'Pause film' : c.preview ? 'Play film' : 'Make preview'}</button>
       <button title="Previous frame" aria-label="Previous film frame" onClick={() => c.seek(frame - 1)}>−1</button>
       <button title="Next frame" aria-label="Next film frame" onClick={() => c.seek(frame + 1)}>+1</button>
       <time>{timecode(frame, fps)} <small>/ {timecode(total, fps)}</small></time>
@@ -159,7 +159,9 @@ export function Sequence({ session }: Props): JSX.Element {
       <span class="cut-space" />
       {c.busy ? <><span role="status">{job ? job.phase === 'queued' ? 'Preview in queue' : job.done === job.total ? 'Writing film…' : `${job.done} / ${job.total} frames${job.secondsLeft ? ` · ${job.secondsLeft} s left` : ''}` : 'Preparing…'}</span>
         {job && <button onClick={() => void c.stop()}>Stop render</button>}</> :
-        <small role={c.oldSound && c.ears.busy ? 'status' : undefined}>{c.oldSound && c.ears.busy ? 'Mixing the sound…' : status ? status.ready === status.total ? 'Preview frames ready' : `${status.total - status.ready} preview frames to draw` : ''}</small>}
+        <small role={c.checking || (c.oldSound && c.ears.busy) ? 'status' : undefined}>{c.checking ? 'Checking for a preview…' : c.oldSound && c.ears.busy ? 'Mixing the sound…' :
+          c.oldSound ? 'Picture ready · new mix' :
+          c.preview ? (c.preview.width ? `Preview ready · ${c.preview.width} px` : 'Preview ready') : status ? status.ready === status.total ? 'Preview frames ready' : `${status.total - status.ready} preview frames to draw` : ''}</small>}
       {d.pending && <button class="main" onClick={() => void d.saveScene()}>Save scene</button>}
       <button disabled={blocked} onClick={() => { c.pause(); setAsk('finish'); }}>Export film</button>
     </div>

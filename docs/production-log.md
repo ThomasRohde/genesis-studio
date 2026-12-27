@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.7 · The editor** on `codex/film-workspace-170` after [#14](https://github.com/ThomasRohde/genesis-studio/pull/14). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**1.7.1 · Return to a checked preview** on `codex/return-preview-171` after [#15](https://github.com/ThomasRohde/genesis-studio/pull/15). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -19,8 +19,9 @@
 | [#12](https://github.com/ThomasRohde/genesis-studio/pull/12) | `089ff21` | Review of #11 · 1,541 passed, one opt-in skip |
 | [#13](https://github.com/ThomasRohde/genesis-studio/pull/13) | `abf0fb5` | Film music · 1,552 passed, one opt-in skip |
 | [#14](https://github.com/ThomasRohde/genesis-studio/pull/14) | `e11c16e` | First cut and task review · 1,556 passed, one opt-in skip |
+| [#15](https://github.com/ThomasRohde/genesis-studio/pull/15) | `2c4ea75` | Workspace navigation · 1,563 passed, one opt-in skip |
 
-Make it clear which clock, document and history the controls will affect. The last gate is a complete first run and release candidate with the finished production.
+Restore playback after opening a film, including agent previews at another size. The last gate is a complete first run and release candidate with the finished production.
 
 ## Flagship sketch
 
@@ -214,7 +215,18 @@ In a clean unpacked Windows build created 96 frames of Calibration. Added a mome
 
 One review of #15 at `851e7df`. Reproduced scene history ambiguity under a film monitor, a mixer staying in front without an Agent tab, Renders staying selected in Sound, a misleading Undo menu and Space ignored on a slider. Three tests failed, then passed with the correction. Rebuilt Windows. A scene light edit now shows its own Undo in Edit and Ctrl+Z clears its unsaved mark. Renders and an empty film disable history. Space plays with a slider focused. Checked returning to Sound and restoring trim controls after a restart with the mixer in front and Agent closed.
 
-Next, reuse verified previews after reopening. A five-second edit had a matching 480 × 270 preview marked verified by Renders, yet the editor offered to draw 120 frames.
+## 1.7.1 · Preview continuity
+
+Play a checked preview after a restart. Renders verified an existing five-second, 480 × 270 film as current, yet its editor said it needed to draw 120 frames and offered Make preview. The editor remembered only the movie it made in its own window, at the default width. Accept a different size when the actual film, edit, sound and engine still match. Leave old movies playable. Reject damaged, muted or obsolete previews and never start playback on another editor. Expose the source frame depth and noise reduction controls needed to finish the same pictures in two formats.
+
+Implemented the opt-in preview lookup on `sequence.plan` using Studio's current records and delivery fingerprints. No new index. The editor asks Renders to open the result only while it belongs to the current revision. Added source depth and noise reduction controls independent of output format.
+
+- Three new tests failed before implementation, then all 26 focused checks passed. Tested missing, damaged, late, cancelled, wrong production, different engine, missing soundtrack and outdated results.
+- Upgraded the unpacked Windows test profile with the original 480 × 270 preview. It opened paused and played to frame 119. Lowering the master by 3 dB kept the picture and played the new mix with the old track muted. Adding a two-frame hold made the preview ineligible. Undo returned to the original 120 frames with only one exported film.
+- In the development window, exported eight path-traced 480 × 270 frames at 16 bits, six bounces and 2.15 noise reduction. H.264 started at zero, ProRes HQ reused all eight. Both verified. A separate probe confirmed eight frames each and 10-bit ProRes. Made a preview, changed to Renders and verified it stayed in front when the preview finished.
+- Changed a byte of the test movie and verified it was excluded until restored. Delayed the check and found Make preview could launch a redundant job. Blocked both the button and Space during verification. Tested again with a 3.7-second delay and no extra render.
+
+Next, check whether undoing an agent change can remove code still needed by another project or take.
 
 ## Remaining checks
 
