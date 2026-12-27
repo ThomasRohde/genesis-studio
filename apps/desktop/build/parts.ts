@@ -32,10 +32,12 @@ export function partsOf(tree: string): Parts {
   const code = 'esm/vs/', editor = reach(root, ENTRIES.map((e) => code + e)), worker = reach(root, [`${code}editor/editor.worker.js`]);
   return {
     waste: (path) => WASTE.test(path) || (path.startsWith('monaco-editor/esm/') && !editor.has(path.slice('monaco-editor/'.length))),
-    // Types and the compiler check generators, which takes an agent some time to write. The rest is only read when Vite prepares the packages again.
+    // A project can bring its own code as soon as the first window opens.
+    // Install the compiler and types before then. Only defer files that
+    // Vite has already bundled and needs again to rebuild those packages.
     later: (path) => {
       if (path.startsWith(`${EDITOR}/esm/`)) return path.endsWith('.js') && !worker.has(path.slice(EDITOR.length + 1));
-      return /^node_modules\/(@types|@typescript|typescript|three\/examples)\//.test(path);
+      return path.startsWith('node_modules/three/examples/');
     },
   };
 }

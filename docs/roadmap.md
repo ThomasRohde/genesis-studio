@@ -22,6 +22,7 @@ A film stays editable from the first idea to a second cut on another computer. O
 | 1.8 | Undo an experiment without breaking another film | Protect code and models in earlier edits, open work, saved takes and render recovery. Unused experiments can still go |
 | 1.8.1 | Build a repeatable Windows distribution | Pinned runtime archives, verified package notices and matching source archives |
 | 1.9 | Watch an agent’s cuts before deciding | See render progress in the task and compare its exports at the same moment. Keep, undo and redirect stay available |
+| 1.9.1 | Bring in an editable film on a first visit | Trust a reviewed project immediately on first launch, verify all dependencies and reopen it |
 | 2.0.0 | Start from an idea or an example, finish unaided, revise with an agent and deliver another cut | Clean and upgraded desktop, visual and audible review of the entire flagship, passing tests and a local release candidate |
 
 **The Clockwork Universe** is the running production test. Follow the transmission of one pulse from a small movement to a vast orrery. Let the sound anticipate the next space. Let the final motion settle before the music ends. Use original generators and the Studio film workflow. Existing flagships remain intact. Record what the production reveals and fix the app first.
