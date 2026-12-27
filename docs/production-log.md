@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.5.1 · Follow-up to [#11](https://github.com/ThomasRohde/genesis-studio/pull/11)** on `codex/verification-fixes-151`. The owner merged #11 at `d9354db` while its review fixes were in verification. Work here starts from `472c285` including split fade, preview and film list changes. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**1.5.2 · Music on the film clock** on `codex/film-music-152` following [#12](https://github.com/ThomasRohde/genesis-studio/pull/12). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -16,8 +16,9 @@
 | [#9](https://github.com/ThomasRohde/genesis-studio/pull/9) | `f59667a` | Handoff |
 | [#10](https://github.com/ThomasRohde/genesis-studio/pull/10) | `30f3516` | Delivery |
 | [#11](https://github.com/ThomasRohde/genesis-studio/pull/11) | `a8d9b88` | Verification and storage |
+| [#12](https://github.com/ThomasRohde/genesis-studio/pull/12) | `089ff21` | Review of #11 · 1,541 passed, one opt-in skip |
 
-The owner merged #10 into main at `b3fd979`. Next give the film its own musical line. The last gate is a complete first run and release candidate with the finished production.
+Give the film its own musical line, using the existing mixer and instruments. The last gate is a complete first run and release candidate with the finished production.
 
 ## Flagship sketch
 
@@ -170,6 +171,19 @@ One independent review of [#11](https://github.com/ThomasRohde/genesis-studio/pu
 Retested in the window with the changed engine. The file verified, its saved cut matched, and Studio warned about a new export. Recovered a separate 72-frame copy. A transfer check caught a local recording filename in the edit fingerprint. Compare its origin and content instead. An old ticket without its keys showed the sizes and blocked only clearing. After dismissing that ticket, cleared 40.1 MB of previews and 1.7 MB of other final pictures. The six required frames of the newer paused job remained. Also tested a stale lock, a partial frame, replacement by a second owner and a stalled clear with fake timestamps.
 
 The complete first assembly used 1,440 source pictures for 1,476 frames. Listened through its 61.5 seconds and inspected samples. A light change was rebuilding the entire train and nave. Moved the lamp strengths to a small downstream node using Studio. The first 60 frames of the reveal went from a 460 ms median to 47 ms between writes. Compared all 816 regenerated PNGs byte for byte, all equal. The other 624 were reused. Timing is indicative because other work was running. The long orrery passage needs a musical line above the mechanical pulse.
+
+## 1.5.2 · An instrument on the timeline
+
+[ADR 0015](adr/0015-film-music.md) records why the score uses an ordinary film track. The original film mixer accepted a scene or a recording. The orrery needs notes that play past a cut, survive a recut and stay editable. Added instruments to `mix.edit`, the editor, local playback, synthesis and transfer. An oversized cue in a file was accepted until export. A failing test now passes at the same five-minute source boundary as the editor.
+
+- Browser at 1152 × 720 and desktop at 1440 × 940. Wrote six notes. Heard them locally, moved one by a beat and two semitones and discarded. Saved a seventh on the next page. Undo, redo and a 288-frame export kept the picture and changed the music. Listened to the mix and checked the end of the AAC.
+- Clean Windows profile. Received an editable file with the six-note take. Compared all 576,000 stereo sample frames of its WAV byte for byte with the original. Played the grid, stopped it and played the film. Four repeats of one clip used 72 source frames.
+- Live Codex in the Windows app used the media review tools before and after a four-note answer. Verified six original notes plus A, F, E and D. Identical decoded video hashes, different audio. Listened to both, heard the answer at 6.7 s, reopened and used Undo all to get the six notes back. No external recording or paid generation.
+- The 896 × 448 lighting study completed all 1,440 pictures at 24 samples. Verified the movie and checked the reveal, the eclipse and the fade. This is a working print. A sustained score and a final screening remain.
+
+The independent review found a hidden dialog on a second Escape and a draft that could be lost after a change from another window. Reproduced both. The draft stays outside the selected channel and can be saved through fader changes. When the source changes or disappears, it can become a separate muted track. Verified those cases, next-page insertion, Delete during drag, native close and Escape. A change to a single pitch can be compared, adopted and undone.
+
+The first flagship score places 159 notes across four tracks. Kept the mechanical score and the first setting as alternate takes. Heard the whole mix, softened the strikes as the clock recedes and lifted the sustained instruments. Heard that whole pass at −22.1 LUFS, −7.4 dBFS peak. The light study used a different mix.
 
 ## Remaining checks
 

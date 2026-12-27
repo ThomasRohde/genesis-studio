@@ -18,6 +18,8 @@ export interface SoundJob {
   readonly wav?: boolean; readonly only?: string;
   /** A private copy of captured score files. Return stereo float samples before the film master fader. */
   readonly captured?: string;
+  /** Stereo float samples of a numeric plan, for the film mixer. */
+  readonly samples?: boolean;
 }
 export interface SoundReport { readonly network?: Network; readonly plan: Plan; readonly mix: Measured; readonly sounds: Readonly<Record<string, Measured>> }
 
@@ -35,8 +37,9 @@ export async function work(job: SoundJob): Promise<{ report: SoundReport; wav: U
   }
   const p = plan, voices = new Map(p.voices.map((v) => [v.id, renderVoice(v, p)])), all = mixDown(p, voices);
   if (job.only !== undefined && !voices.has(job.only)) throw new GenesisError({ severity: 'error', code: 'sound.unknown', message: `there is no sound "${job.only}"`, hint: `sounds: ${[...voices.keys()].join(', ')}` });
-  const report: SoundReport = { ...(network ? { network } : {}), plan: p, mix: measure(all), sounds: job.captured ? {} : Object.fromEntries(p.voices.map((v) => [v.id, measure(mixDown(p, voices, v.id))])) };
-  return { report, wav: job.captured ? interleave(all) : job.wav ? encodeWav(job.only === undefined ? all : mixDown(p, voices, job.only)) : null };
+  const samples = job.captured || job.samples;
+  const report: SoundReport = { ...(network ? { network } : {}), plan: p, mix: measure(all), sounds: samples ? {} : Object.fromEntries(p.voices.map((v) => [v.id, measure(mixDown(p, voices, v.id))])) };
+  return { report, wav: samples ? interleave(all) : job.wav ? encodeWav(job.only === undefined ? all : mixDown(p, voices, job.only)) : null };
 }
 
 if (process.argv[2] === '--job') {

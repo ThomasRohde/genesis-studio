@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contacts, crossings, type CameraPose, type EventStream } from '@genesis/sdk';
-import { renderVoice, definePhrase, defineBody, defineMelody, defineMix, defineRoll, defineRoom, defineSoundtrack, defineStrike, encodeWav, measure, networkOf, pitchOf, planOf, RATE, renderPlan, stageOf, type Soundtrack, type Stage, type Stereo } from '../src/index.ts';
+import { musicPlan, mixDown, renderVoice, definePhrase, defineBody, defineMelody, defineMix, defineRoll, defineRoom, defineSoundtrack, defineStrike, encodeWav, measure, networkOf, pitchOf, planOf, RATE, renderPlan, stageOf, type Soundtrack, type Stage, type Stereo } from '../src/index.ts';
 
 const pose: CameraPose = { position: [0, 0, 100], target: [0, 0, 0], up: [0, 1, 0], focalLength: 50, fStop: 8, focusDistance: 100 };
 const beats = (times: readonly number[], x = 0): EventStream => contacts('Beat', '', () => times.map((t, i) => ({ t, at: [x, 0, 0], speed: 20, part: i })));
@@ -92,6 +92,23 @@ describe('definitions', () => {
     expect(n.boxes[1].values.find((v) => v.id === 'tick.hardness')?.value).toBe(0.8);
   });
 });
+describe('a continuous instrument in the film', () => {
+  it.each(['felt', 'glass', 'bowed', 'organ'] as const)('uses the same synthesis as a scene with %s', (instrument) => {
+    const notes = [{ beat: .5, beats: 1.25, pitch: 61, pan: -.2 }, { beat: .5, beats: 1.25, pitch: 67, pan: .3 }];
+    const values = { level: .34, colour: .63, tempo: 96, attack: .03, release: .45 };
+    const plan = musicPlan({ ...values, instrument, notes, amount: .21, decay: .5 }, 2);
+    const shot = planOf(track([definePhrase({ instrument, title: 'Music', id: 'notes', notes, values })], .21),
+      stage({}, { duration: 2, loop: false }));
+    expect(plan.voices).toEqual(shot.voices);
+    const voice = renderVoice(plan.voices[0], plan);
+    const phrase = mixDown(plan, new Map([['notes', voice]]));
+    const other = mixDown(shot, new Map([['notes', renderVoice(shot.voices[0], shot)]]));
+    expect(phrase.left.length).toBe(2 * RATE);
+    expect(firstLoud(phrase)).toBeCloseTo(.3125, 1);
+    expect(Buffer.from(encodeWav(phrase)).equals(Buffer.from(encodeWav(other)))).toBe(true);
+  });
+});
+
 describe('an editable phrase on a quiet scene', () => {
   const part = { id: 'flute', title: 'Bellows', values: { tempo: 90, level: 0.6, attack: 0.03, release: 0.4, colour: 0.55 },
     notes: [{ beat: 1.5, pitch: 69, beats: 0.7, pan: -1 }, { beat: 1.5, pitch: 60, beats: 0.3, pan: 0.4 }] };

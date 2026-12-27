@@ -24,6 +24,10 @@ export function App({ session }: Props): JSX.Element {
   /** The same keys work in every window of the studio. */
   const listen = useCallback((w: Window): (() => void) => {
     const keys = (e: KeyboardEvent): void => {
+      if (w.document.querySelector('dialog:modal')) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') e.preventDefault();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !e.defaultPrevented) { e.preventDefault(); if (!(e.target as HTMLElement).closest('dialog')) void saveOr(s, setAsk); return; }
       if ((e.target as HTMLElement).closest('.cut-editor, .cut-screen')) return;
       const field = (e.target as HTMLElement).matches('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable], [contenteditable] *, .monaco-editor *');

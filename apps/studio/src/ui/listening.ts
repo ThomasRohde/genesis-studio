@@ -35,14 +35,15 @@ export class Listening {
     if (this.c.video?.muted) { this.c.video.pause(); this.c.video.muted = false; }
     this.c.tick();
   }
-  async change(...changes: MixEdit[]): Promise<void> {
+  async change(...changes: MixEdit[]): Promise<boolean> {
     const c = this.c;
-    if (c.blocked) return;
+    if (c.blocked) return false;
     c.pause(); this.error = ''; this.saved = undefined;
     if (await c.d.modify('mix.edit', { changes }) && c.live) {
       if (changes.some((e) => e.op === 'add')) this.selected = c.film.mix.tracks.at(-1)?.id ?? '';
-      c.tick();
+      c.tick(); return true;
     }
+    return false;
   }
   hear(which: Print): void {
     const { c } = this;

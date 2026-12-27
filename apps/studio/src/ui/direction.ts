@@ -3,6 +3,7 @@ import type { ProductionInfo, ProductionView } from '@genesis/agent/production';
 import { toDiagnostics } from '@genesis/sdk';
 import { bringing } from './bring-desk.ts';
 import type { Session } from './session.ts';
+import type { ScoreDraft } from './notes.ts';
 
 const desks = new WeakMap<Session, Direction>();
 export function direction(s: Session): Direction {
@@ -16,6 +17,8 @@ export const trouble = (e: unknown): string => toDiagnostics(e).map((d) => [d.me
 export class Direction {
   readonly s: Session;
   films: ProductionInfo[] = [];
+  /** Unsaved notes set aside in this window while a person attends to another edit. */
+  readonly drafts = new Map<string, ScoreDraft>();
   omitted?: { id: string; titles: string[] };
   film: ProductionView | null = null;
   reviewing: { take?: string | undefined; note: boolean; at: number } | null = null;

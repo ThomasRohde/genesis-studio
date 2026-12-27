@@ -1,5 +1,5 @@
 import { clamp, createRandom, cross, dot, GenesisError, length, normalize, sampleTrack, sub, type CameraPose, type EventsValue, type EventStream, type ParamTrack, type Vec3 } from '@genesis/sdk';
-import { MATERIALS, type Body, type Heard, type Hit, type Instrument, type Sound, type Soundtrack } from './define.ts';
+import { definePhrase, defineRoom, MATERIALS, type Phrase, type Note, type Body, type Heard, type Hit, type Instrument, type Sound, type Soundtrack } from './define.ts';
 import type { ValuesOf } from './values.ts';
 
 /**
@@ -43,6 +43,32 @@ export const contactTime = (hardness: number): number => 0.0025 * 0.03 ** hardne
 const USUAL = 0.02, STEP = 0.01;
 const fine = (x: number): number => +x.toPrecision(7);
 
+function phraseVoice(s: Phrase, duration: number, swells: (t: number) => number): Voice {
+  const { tempo, level, attack, release, colour } = s.values, beat = 60 / tempo;
+  const tones = s.notes.filter((n) => n.beat * beat < duration).map((n): Tone => {
+    const t = n.beat * beat, amplitude = (n.level ?? 1) * swells(t), pan = ((n.pan ?? 0) + 1) * Math.PI / 4;
+    return { t, instrument: s.instrument, hz: 440 * 2 ** ((n.pitch - 69) / 12), hold: n.beats * beat,
+      left: amplitude * Math.cos(pan), right: amplitude * Math.sin(pan), attack, release, colour };
+  });
+  return { id: s.id, title: s.title, level, tones, banks: [], tracks: [] };
+}
+
+/** The same synthesis as a scene phrase, on the film clock. No scene, camera or simulation is required. */
+export interface Music {
+  readonly instrument: Instrument; readonly notes: readonly Note[];
+  readonly tempo: number; readonly attack: number; readonly release: number; readonly colour: number;
+  readonly decay: number; readonly amount: number;
+}
+
+export function musicPlan(music: Music, duration: number): Plan {
+  const { instrument, notes, tempo, attack, release, colour, decay, amount } = music;
+  const phrase = definePhrase({ id: 'notes', title: 'Music', instrument, notes,
+    values: { tempo, attack, release, colour, level: .34 } });
+  const room = defineRoom({ id: 'hall', title: 'Room', values: { decay, amount } });
+  return { version: 1, scene: 'music', loop: false, duration, room: room.values, level: 1,
+    voices: [phraseVoice(phrase, duration, () => 1)] };
+}
+
 export function planOf(track: Soundtrack, stage: Stage): Plan {
   const streams = (s: Sound): EventStream[] => s.on.map((name) => {
     const found = stage.stream(name), want = s.family === 'roll' ? 'sliding' : 'contacts';
@@ -63,13 +89,7 @@ export function planOf(track: Soundtrack, stage: Stage): Plan {
     voices: track.sounds.map((s): Voice => {
       const random = createRandom(`${stage.seed}/sound/${s.id}`), found = streams(s), swells = swell(s), ears = (at: Vec3, t: number): { left: number; right: number } => listen(at, t, swells(t));
       if (s.family === 'phrase') {
-        const { tempo, level, attack, release, colour } = s.values, beat = 60 / tempo;
-        const tones = s.notes.filter((n) => n.beat * beat < stage.duration).map((n): Tone => {
-          const t = n.beat * beat, amplitude = (n.level ?? 1) * swells(t), pan = ((n.pan ?? 0) + 1) * Math.PI / 4;
-          return { t, instrument: s.instrument, hz: 440 * 2 ** ((n.pitch - 69) / 12), hold: n.beats * beat,
-            left: amplitude * Math.cos(pan), right: amplitude * Math.sin(pan), attack, release, colour };
-        });
-        return { id: s.id, title: s.title, level, tones, banks: [], tracks: [] };
+        return phraseVoice(s, stage.duration, swells);
       }
       if (s.family === 'roll') return { id: s.id, title: s.title, level: s.values.level, banks: [{ modes: modesOf(s.body), touches: [] }], tracks: found.flatMap((st, i) => (st.kind === 'sliding' ? Array.from({ length: st.parts }, (_, part): Track => {
         const n = Math.round(stage.duration / STEP), at = Array.from({ length: n + 1 }, (_, k) => st.sample((k * stage.duration) / n, part));

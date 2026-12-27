@@ -6,6 +6,8 @@ import { applyEdit } from '@genesis/runtime';
 import type { Trial } from '../src/alternatives.ts';
 import { type SceneDocument } from '@genesis/sdk';
 import { removeFolder } from '../src/remove.ts';
+import { filmCut } from '../src/production.ts';
+import { mixEdit } from '../src/mix.ts';
 import { deliver } from '../src/production-commands.ts';
 import { inputsOf } from '../src/manifest.ts';
 import { prepare, protectedPictures, saveCut, restoreCut, validateCut } from '../src/sequence-render.ts';
@@ -266,6 +268,44 @@ it('renders and continues the captured version after a later edit, with the orig
   expect(restoreCut(root, id, options, resume, 'v1').status.outputFrames).toBe(35);
   expect(() => restoreCut(root, id, options, resume, 'v2', 'edit')).toThrow();
 });
+it('applies the same instrument length limit when restoring a cut, including an offset in the source', () => {
+  const { films } = setup('home'), film = films.create('A world inside', [room], 30), s = film.scenes[0];
+  const next = films.sequence(film.id, film.base, [{ op: 'insert', scene: s.id, shot: s.shots[0].id, frames: 40 }]);
+  const music = { instrument: 'glass', notes: [{ beat: 0, beats: 1, pitch: 60 }] };
+  const { title, fps, mix, sequence, brief } = films.mix(film.id, next.base, [
+    mixEdit.parse({ op: 'add', role: 'music', title: 'Bell', at: 0, from: 30, frames: 8970, music }),
+  ]);
+  const cut = { title, fps, mix, sequence, brief, scenes: [{ id: s.id, origin: s.origin, scored: false }] };
+  expect(filmCut.safeParse(cut).success).toBe(true);
+  mix.tracks[0].from++;
+  expect(filmCut.safeParse(cut).success).toBe(false);
+});
+
+it('can change, undo, package and restore independent film music without any scene score or recording', async () => {
+  const { films, share } = setup('home'), film = films.create('A world inside', [room], 24), s = film.scenes[0];
+  const next = films.sequence(film.id, film.base, [{ op: 'insert', scene: s.id, shot: s.shots[0].id, frames: 40 }]);
+  const music = { instrument: 'glass', tempo: 96, notes: [{ beat: .5, beats: 1.5, pitch: 62.5, level: .4, pan: .3 }] };
+  const mixed = films.mix(film.id, next.base, [mixEdit.parse({ op: 'add', role: 'music', title: 'The vault', at: 4, frames: 33, music })]);
+  expect(mixed.lanes).toHaveLength(1);
+  expect(mixed.picture).toEqual(next.picture);
+  expect(mixed.content).not.toEqual(next.content);
+  const kept = films.checkpoint(film.id, mixed.base, 'First'), track = mixed.mix.tracks[0].id;
+  const live = films.mix(film.id, kept.base, [mixEdit.parse({ op: 'set', track, music: { ...music, instrument: 'bowed' } })]);
+  expect(live.lanes[0]).toMatchObject({ id: track, source: { music: { instrument: 'bowed' } } });
+  expect(() => films.mix(film.id, kept.base, [{ op: 'remove', track }])).toThrow();
+  const here = setup('home').films;
+  const restored = here.edit(film.id, live.base, { op: 'undo' });
+  expect(restored.mix).toEqual(mixed.mix);
+  expect(here.edit(film.id, restored.base, { op: 'redo' }).mix).toEqual(live.mix);
+  const bytes = share.packProduction(film.id), away = setup('elsewhere'), offer = await away.share.offer(bytes, show);
+  expect(offer.recordings?.length ?? 0).toBe(0);
+  const got = await away.share.accept(offer.id, true, show, []);
+  const copy = away.films.read(got.production!);
+  expect(copy.mix).toEqual(live.mix);
+  const first = away.films.copy(copy.id, copy.base, 'Glass', copy.takes[0].id);
+  expect(first.mix).toEqual(mixed.mix);
+});
+
 it('carries recordings with their receipts and requires each decision on the receiving computer', async () => {
   const { films, share } = setup('home'), film = films.create('A world inside', [room]), a = film.scenes[0];
   const next = films.sequence(film.id, film.base, [{ op: 'insert', scene: a.id, shot: a.shots[0].id, frames: 40 }]);
@@ -315,6 +355,22 @@ it('keeps linked changes on split and rolls the entire batch back on an unknown 
   expect(films.sequence(a.id, marked.base, [{ op: 'fade', frames: 5 }]).picture).not.toBe(c.picture);
 });
 const trial: Trial = async (doc, edits) => edits.reduce(applyEdit, doc);
+it('can compare and adopt a take that differs by a single note, then undo it', async () => {
+  const { films } = setup('home');
+  let f = films.create('Transit', [room]);
+  f = films.sequence(f.id, f.base, [{ op: 'insert', scene: f.scenes[0].id, shot: room.shots[0].id, frames: 40 }]);
+  const tune = (pitch: number) => ({ instrument: 'glass', notes: [{ beat: 0, beats: 1, pitch }] });
+  f = films.mix(f.id, f.base, [mixEdit.parse({ op: 'add', role: 'music', title: 'Rising', at: 0, frames: 40, music: tune(60) })]);
+  const a = f.mix, edit = mixEdit.parse({ op: 'set', track: a.tracks[0].id, music: tune(61) });
+  f = await films.propose(f.id, f.base, { title: 'Higher', note: 'One semitone', audio: [edit] }, 'agent', trial);
+  expect(f.mix).toEqual(a);
+  const take = f.takes[0].id;
+  expect(films.compare(f.id, f.base, [take])[0].changes.map((c) => c.key)).toEqual(['mix']);
+  f = await films.adopt(f.id, f.base, [{ take, key: 'mix' }], 'Use the higher note', trial);
+  expect(f.mix.tracks[0].source).toMatchObject({ music: tune(61) });
+  expect(films.edit(f.id, f.base, { op: 'undo' }).mix).toEqual(a);
+});
+
 it('makes three takes without changing the original, combines settings and reopens either side of Undo', async () => {
   const { films, projects, score } = setup('home');
   let f = films.create('Transit', [watch]), scene = f.scenes[0].id;
