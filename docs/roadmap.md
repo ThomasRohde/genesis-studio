@@ -26,9 +26,9 @@ A film stays editable from the first idea to a second cut on another computer. O
 | 1.9.2 | Finish a short film by hand | Follow the directions in the window from an empty cut to a mixed screening and an editable file |
 | 2.0.0 | Start from an idea or an example, finish unaided, revise with an agent and deliver another cut | Clean and upgraded desktop, visual and audible review of the entire flagship, passing tests and a local release candidate |
 
-**The Clockwork Universe** is the running production test. Follow the transmission of one pulse from a small movement to a vast orrery. Let the sound anticipate the next space. Let the final motion settle before the music ends. Use original generators and the Studio film workflow. Existing flagships remain intact. Record what the production reveals and fix the app first.
+**The Clockwork Universe** completed the production test. Follow a pulse through three scenes and ten shots, from two brass wheels to the eclipse in a cathedral. The film runs for 61.5 seconds. The released app opened the transferred project, reused the source pictures and delivered both the screening copy and the editing master. The existing showcase scenes remain intact.
 
-The 2.0.0 candidate has reached the feature freeze. [Release notes](studio-2.0.md) describe the upgrade. The source checkout keeps the remaining checks and their results in `docs/evaluations/studio-2.0.md`. Fix release blockers before recommending a build to the owner.
+**2.0.0 was published on 27 December 2026.** The [release notes](studio-2.0.md) describe the upgrade. The source checkout includes `docs/evaluations/studio-2.0.md` with the full screening, performance figures and outstanding Windows installer test. The next Windows build should include the [first-launch editor fix](https://github.com/ThomasRohde/genesis-studio/pull/23).
 
 ## Earlier milestones
 
