@@ -68,7 +68,7 @@ The independent decode counted 192 Rec. 709 frames and eight seconds of 48 kHz s
 
 The finished cut runs for 61.5 seconds at 24 fps. Three scenes supply ten shots. One six-frame dissolve and a 42-frame hold turn 1,440 source frames into 1,476 output frames. The editable package includes the three scenes, five local code files, the score and four takes. All the audio comes from the production's instruments and mechanical events.
 
-The original 16-bit source render ran uninterrupted in a separate working copy from the 1.5.2 milestone. It took 10 h 22 min at 1,920 × 960, 128 samples per pixel, six bounces and noise reduction 2.15. Opened the package in the program extracted from the public 2.0.0 installer. All ten source keys matched. Supplied copies of the saved source frames. The export window reported **1440 of 1440 source frames cached**. The project transfers without the cache. The cold preview test above exercised drawing the frames again.
+The original 16-bit source render ran uninterrupted in a separate working copy from the 1.5.2 milestone. It took 10 h 22 min at 1,920 × 960, 128 samples per pixel, six bounces and noise reduction 2.15. Opened the package in the program extracted from the public 2.0.0 installer. All ten source keys matched. Supplied copies of the saved source frames. The export window reported **1440 of 1440 source frames cached**. The separate cold transfer test drew all ten shots of The Clockwork Universe at 640 × 320 in Preview mode, with a pause and restart after 171 frames. The 2.0.0 master exports reused the 1.5.2 path-traced pictures. They did not retrace them.
 
 | Export from 2.0.0 | Verification |
 | --- | --- |
@@ -78,6 +78,8 @@ The original 16-bit source render ran uninterrupted in a separate working copy f
 Both passed **Verify film** against the manifest and the saved cut. Decoded both independently, including timestamps, all 1,476 pictures and the audio. The master measured −22.1 LUFS integrated, with 8.4 LU range and a peak of −7.3 dBTP. Compared the direction and speed of the meshing wheels in the opening. The measured travel was about 0.127 and 0.128 teeth per frame in opposite directions.
 
 Screened the MP4 in chronological groups of frames with matching stereo sound, then listened through the soundtrack again. The small ticks give way to a heavier stroke and two answering bells. Their tails carry across the cut. The six overlapping frames at 25.75 s join the gear train to the climb. As the planet covers the light the pulse stops. The stillness from 53.75 s to 55.5 s is the deliberate hold. A final chord opens onto the wide shot and decays with the picture.
+
+Also played the MP4 at normal speed in a separate headless Chrome run. From the start of playback to the end took 61.52 s. The browser reported 1,476 frames and zero dropped frames, with no waiting or seeking events. A separate frame callback observed 1,475 presentation times through frame 1,475. Both audio channels registered signal in each of the 62 time bins, including the final half-second. Output to the speakers was muted. This was an instrumented playback check. The visual and listening judgments above came from the decoded material.
 
 A live in-app Codex session in a second 2.0.0 profile received the actual MP4 through seven consecutive calls to `sound.review`. The round recorded mono samples and timed frames starting at 0, 9, 18, 27, 36, 45 and 54 s. The last excerpt covered 7.5 s. The response identified the paired clicks during the reveal, the missing pulse at the eclipse and the final chord and high note. It had sampled pictures and mono sound, so it could not assess every motion or stereo placement. The transferred movie passed its file check. The independently imported production had a new identity, so the app could only compare the original in the exporting profile. Editing, importing and recording generation were off for the agent. The content, four takes and only render stayed unchanged.
 
@@ -111,7 +113,8 @@ A separate Windows VM or Sandbox was unavailable. The native installer, open-win
 1. Install 1.0.1 in the guest. Keep a project, a silent film and a later mix. Finish exports. Back up the work and local state separately as described in the [upgrade guide](../studio-2.0.md).
 2. Make an unsaved change. Start the new installer while the old window is open. Cancel at the request to close Studio. Confirm the window and the unsaved change survived. Save the project.
 3. Close Studio, complete the upgrade and check the project, setting, playback and digests of the earlier films. Check the backups. Restore the clean guest before trying a first installation of 2.0.0.
-4. To check installation through the updater, start again with 1.0.1 in a fresh guest. Use **Help → Search for updates**. Check the offered version before accepting anything. Keep the guest separate from working installations.
+4. For a separate online test of the updater, restore the 1.0.1 guest from step 1 with its test project, setting, films and backups. Finish all exports and save the work. Use **Help → Search for updates**. If the offer is for a version other than 2.0.0, choose **Later** and record that the live 2.0.0 handoff could no longer be tested.
+5. For the expected 2.0.0 offer, choose **Download**, then **Install** when asked to install 2.0.0. Check that Studio closes, installation completes and Studio starts again. Confirm version 2.0.0 under **Help → About**. Repeat the project, setting, playback, checksum and backup checks from step 3. Record any failure, including a failure to relaunch, before resetting the guest.
 
 ## First use of Code in 2.0.0
 
@@ -121,4 +124,4 @@ A clean Windows launch with an empty Vite cache reproduced a later report. Open 
 
 ## Assessment
 
-The manual film, directed revisions, save and recovery, transfer, full screening and two delivery formats passed. The published build still has the first-use editor issue above. Include the fix in the next Windows build. Run the separate Windows installer exercise on a disposable system. Neither step requires changing an existing installation used for production.
+The manual film, directed revisions, save and recovery, transfer and two delivery formats passed. Reviewed every frame in groups with matching stereo sound. A separate real-time playback test reported zero dropped frames. The published build still has the first-use editor issue above. Include the fix in the next Windows build. Run the separate Windows installer exercise on a disposable system. Neither step requires changing an existing installation used for production.

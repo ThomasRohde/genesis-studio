@@ -319,7 +319,7 @@ The new `node tools/desktop-smoke.ts` check uses the packaged application and re
 
 Verified the Windows installer and all four corresponding source archives against the tested files. The updater from 1.0.1 accepted the signed offer, downloaded the installer and removed it on **Not now**. The updater in 2.0.0 reported the current version. Both used the shipped update code with real networking and scripted prompts.
 
-**The Clockwork Universe** finished its uninterrupted source render. The released desktop reused all 1,440 frames after transfer. It exported the screening MP4 and ProRes HQ master. Both files and their links to the cut passed verification. Screened all 61.5 seconds with sound. The master’s 24-bit PCM matched the standalone WAV. A read-only live Codex session received seven consecutive audio excerpts and timed frames. It identified the click pattern under the reveal and the last note after the pulse stopped. No recording generation was used.
+**The Clockwork Universe** finished its uninterrupted source render. The released desktop reused all 1,440 frames after transfer. It exported the screening MP4 and ProRes HQ master. Both files and their links to the cut passed verification. Reviewed the full 61.5 seconds as chronological groups of frames with matching stereo sound. Separately measured uninterrupted playback at normal speed in Chrome. The master’s 24-bit PCM matched the standalone WAV. A read-only live Codex session received seven consecutive audio excerpts and timed frames. It identified the click pattern under the reveal and the last note after the pulse stopped. No recording generation was used.
 
 ## After release
 
