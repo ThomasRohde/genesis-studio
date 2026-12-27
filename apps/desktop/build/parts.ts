@@ -32,12 +32,9 @@ export function partsOf(tree: string): Parts {
   const code = 'esm/vs/', editor = reach(root, ENTRIES.map((e) => code + e)), worker = reach(root, [`${code}editor/editor.worker.js`]);
   return {
     waste: (path) => WASTE.test(path) || (path.startsWith('monaco-editor/esm/') && !editor.has(path.slice('monaco-editor/'.length))),
-    // A project can bring its own code as soon as the first window opens.
-    // Install the compiler and types before then. Only defer files that
-    // Vite has already bundled and needs again to rebuild those packages.
-    later: (path) => {
-      if (path.startsWith(`${EDITOR}/esm/`)) return path.endsWith('.js') && !worker.has(path.slice(EDITOR.length + 1));
-      return path.startsWith('node_modules/three/examples/');
-    },
+    // A file can bring code immediately. Its trial bundles imports from
+    // disk, even modules that the window itself has already bundled.
+    // Only the editor uses the prebuilt Monaco modules. Keep its worker.
+    later: (path) => path.startsWith(`${EDITOR}/esm/`) && path.endsWith('.js') && !worker.has(path.slice(EDITOR.length + 1)),
   };
 }

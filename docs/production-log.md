@@ -290,6 +290,10 @@ The build assumed an agent would need time to write a generator. A file with exi
 - First start measured 11.637 s on a clean profile. Imported the same film at once. The approved step took 17.705 s. All ten render keys matched. Cold mix 42.6 s, warm mix 3.47 s. Both WAV files matched the full original.
 - On a separate test copy, held background extraction for two minutes. First start 14.178 s. Passed the same import in 18.715 s while the rest was absent. Closed during setup. The unmodified build reopened in 5.883 s, finished the remaining files and had the same revision and four takes. These timings depend on other work on the machine.
 
+One independent review of [#20](https://github.com/ThomasRohde/genesis-studio/pull/20) at `9f3f678` asked whether a generator could import a Three.js example. The authoring guide recommends the library and Genesis packages. Existing projects can nevertheless include such a reference. A local dependency check accepted a reference to the bundled convex hull helper. With just the primary part of the actual pack it passed the type check but failed to bundle. Include the Three.js examples in the primary part too. Keep only the prebuilt editor's non-worker modules in the second part.
+
+Verified the revised Windows archive. All 469 Three.js example files and all 1,200 compiler and declaration inputs are available before the window opens. With only these first 3,719 files installed, the convex hull reference passed the real checker and bundled. The remaining 879 files are editor modules. With extraction of those modules held back for two minutes, the desktop opened after 11.767 s, brought in the film and showed its actual generator in the code editor before the wait ended. Repeated the desktop tests and type check.
+
 Next, complete the release walkthrough for both manual and assisted editing. Check the full candidate on a fresh and upgraded profile and screen the completed master.
 
 ## Remaining checks
