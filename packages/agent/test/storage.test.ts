@@ -1,8 +1,9 @@
-import { existsSync, linkSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { removeFolder } from '../src/remove.ts';
 import { encodePng } from '../src/png.ts';
+import { claimPictures, idleLock } from '../src/film-lock.ts';
 import { frameStorage } from '../src/storage.ts';
 
 let root: string, cache: string;
@@ -57,4 +58,39 @@ it('never steps into a linked folder even when its target also looks like a shot
   const plan = await frameStorage(root, () => new Set([key(1)]), signal);
   expect(plan.preview).toBe(0);
   expect(existsSync(file(1))).toBe(true);
+});
+it('reclaims a dismissed shot after a crash, preserving new and unknown locks', async () => {
+  const old = new Date(Date.now() - 60000);
+  add(1); add(2); add(3); add(4);
+  const lock = file(1, 'film.lock'), part = file(1, 'f000002.png.part');
+  writeFileSync(lock, ''); writeFileSync(part, png.subarray(0, 7));
+  writeFileSync(file(2, 'film.lock'), '');
+  writeFileSync(file(3, 'film.lock'), 'not Studio');
+  writeFileSync(file(4, 'f000002.png.part'), '');
+  for (const name of [lock, part, file(3, 'film.lock')]) utimesSync(name, old, old);
+  const plan = await frameStorage(root, none, signal);
+  expect(plan.preview).toBe(png.length + 7);
+  expect(plan.held).toBe(png.length * 3);
+  const { removed } = await frameStorage(root, none, signal, { stamp: plan.stamp, final: false });
+  expect(removed).toBe(plan.preview);
+  for (const name of [file(1), lock, part]) expect(existsSync(name)).toBe(false);
+  for (const n of [2, 3, 4]) expect(existsSync(file(n))).toBe(true);
+});
+
+it('stops before deleting another picture when the host slept or another job claimed the lock', async () => {
+  for (const replace of [false, true]) {
+    const n = replace ? 2 : 1;
+    add(n);
+    const dir = join(cache, key(n)), path = file(n, 'film.lock'), old = new Date(Date.now() - 60000);
+    const protect = () => new Set(replace ? [key(1)] : []);
+    const { stamp } = await frameStorage(root, protect, signal);
+    const answer = frameStorage(root, protect, signal, { stamp, final: false });
+    await Promise.resolve();
+    expect(existsSync(path)).toBe(true);
+    utimesSync(path, old, old);
+    const next = replace ? claimPictures(dir, idleLock(path)) : undefined;
+    await expect(answer).rejects.toThrow();
+    expect(existsSync(file(n))).toBe(true);
+    if (replace) { expect(next?.owns()).toBe(true); next!.release(); }
+  }
 });

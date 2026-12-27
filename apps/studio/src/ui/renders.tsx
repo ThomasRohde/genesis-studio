@@ -226,13 +226,16 @@ function Storage({ session: s, close }: { session: Session; close: () => void })
         <dl><dt>Free on drive</dt><dd>{size(plan.free)}</dd>
           <dt>Preview pictures</dt><dd>{size(plan.preview)}</dd>
           <dt>Final pictures</dt><dd>{size(plan.final)}</dd>
+          {plan.held > 0 && <><dt>In use or set aside</dt><dd>{size(plan.held)}</dd></>}
         </dl>
+        {plan.blocked ? <><p>{plan.blocked}</p><button onClick={() => void measure()}>Check again</button></> : <>
         {plan.final > 0 && <label><input type="checkbox" checked={final} disabled={confirm} onChange={(e) => include(e.currentTarget.checked)} /> Also clear final pictures</label>}
         {confirm ? <>
           <p>Clearing {size(amount)} may make your next export {final ? 'much ' : ''}slower.</p>
           <p class="actions"><button onClick={() => ask(false)}>Keep pictures</button>
             <button onClick={() => void measure(plan.stamp)}>Clear {size(amount)}</button></p>
         </> : amount > 0 ? <button onClick={() => ask(true)}>Clear cached pictures…</button> : <p>No preview pictures to clear.</p>}
+        </>}
       </>}
     </div>
   </Dialog>;
@@ -276,6 +279,7 @@ function Verify({ session: s, path }: { session: Session; path: string }): JSX.E
           <p>{proof.picture} · {proof.space ?? 'SDR'} · {proof.audio ?? 'silent'}</p>
           <code>SHA-256 {proof.sha256}</code>
         </details>
+        {proof.buildChanged && <p>Studio’s rendering or sound engine has changed. A new export may look or sound different.</p>}
         <p>{proof.saved === 'same' ? 'The saved production matches this cut.' :
           proof.saved === 'different' ? 'The saved production differs from this cut.' : 'The original production could not be compared here.'}</p>
         {proof.canCopy ? <button title="Reopen the original picture, timing and soundtrack in a separate production." disabled={busy} onClick={() => void recover(proof.input)}>Open cut as a copy</button> :

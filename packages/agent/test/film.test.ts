@@ -74,7 +74,10 @@ describe('a film on disk', () => {
     expect(codeOf(() => Film.open(dir, plan()))).toBe('film.busy');
     const old = new Date(Date.now() - 60_000);
     utimesSync(join(dir, 'film.lock'), old, old);
-    Film.open(dir, plan()).close(); a.close();
+    const b = Film.open(dir, plan());
+      a.close();
+      expect(() => Film.open(dir, plan())).toThrow();
+      b.close();
   });
   it('never takes over a folder that it did not make', () => { rmSync(home, { recursive: true }); const own = Film.open(dir, plan()); own.close(); rmSync(join(dir, 'film.json')); writeFileSync(join(dir, 'mine.txt'), 'x'); expect(codeOf(() => Film.open(dir, plan()))).toBe('film.folder'); });
   it('sets frames aside instead of deleting them', async () => {

@@ -8,7 +8,7 @@ import { type SceneDocument } from '@genesis/sdk';
 import { removeFolder } from '../src/remove.ts';
 import { deliver } from '../src/production-commands.ts';
 import { inputsOf } from '../src/manifest.ts';
-import { prepare, saveCut, restoreCut, validateCut } from '../src/sequence-render.ts';
+import { prepare, protectedPictures, saveCut, restoreCut, validateCut } from '../src/sequence-render.ts';
 import { Projects } from '../src/project.ts';
 import { Productions } from '../src/productions.ts';
 import { Share, type Studio, type Window } from '../src/share.ts';
@@ -246,10 +246,25 @@ it('renders and continues the captured version after a later edit, with the orig
   expect(saved.status.outputFrames).toBe(35);
   expect(saved.status.clips).toEqual(plan.status.clips);
   expect(() => restoreCut(root, id, options, resume, 'v2')).toThrow();
+  expect(protectedPictures(root, id, options)).toEqual([...plan.groups.keys()]);
+  const updated = restoreCut(root, id, options, resume, 'v2', 'edit');
+  expect(inputsOf(updated).edit).toEqual(inputsOf(plan).edit);
+  expect(inputsOf(updated).build).not.toEqual(inputsOf(plan).build);
+  expect(() => restoreCut(root, id, { ...options, width: 300 }, resume, 'v2', 'edit')).toThrow();
   expect(() => restoreCut(root, id, { ...options, width: 300 }, resume, 'v1')).toThrow();
   expect(() => validateCut(saved, 'v2')).toThrow();
   expect(() => saveCut(root, id, plan)).toThrow();
   expect(() => restoreCut(root, '../else', options, resume, 'v1')).toThrow();
+  const file = join(root, '.genesis/.renders/sequences', id + '.json');
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...data, keys: ['a'.repeat(64)] }));
+  expect(() => protectedPictures(root, id, options)).toThrow();
+  expect(() => restoreCut(root, id, options, resume, 'v2', 'edit')).toThrow();
+  delete data.inventory; delete data.keys;
+  writeFileSync(file, JSON.stringify(data));
+  expect(protectedPictures(root, id, options)).toBeUndefined();
+  expect(restoreCut(root, id, options, resume, 'v1').status.outputFrames).toBe(35);
+  expect(() => restoreCut(root, id, options, resume, 'v2', 'edit')).toThrow();
 });
 it('carries recordings with their receipts and requires each decision on the receiving computer', async () => {
   const { films, share } = setup('home'), film = films.create('A world inside', [room]), a = film.scenes[0];
@@ -270,6 +285,9 @@ it('carries recordings with their receipts and requires each decision on the rec
   await expect(away.share.accept(offer.id, true, show, [keys[0], keys[0]])).rejects.toThrow(/recording/);
   const arrived = await away.share.accept(offer.id, true, show, keys);
   const other = away.films.read(arrived.production!), earlier = away.films.copy(other.id, other.base, 'With both', other.takes[0].id);
+  const homeCut = inputsOf(prepare(root, films.material(live.id, live.base), deliver.parse({ id: live.id, base: live.base }), 'v'));
+  const awayCut = inputsOf(prepare(root, away.films.material(other.id, other.base), deliver.parse({ id: other.id, base: other.base }), 'v'));
+  expect(awayCut.edit).toBe(homeCut.edit);
   expect(earlier.lanes.map((x) => x.at)).toEqual([0, 7]);
   for (const [i, t] of earlier.mix.tracks.entries()) {
     if (!('take' in t.source)) throw Error('missing recording');
