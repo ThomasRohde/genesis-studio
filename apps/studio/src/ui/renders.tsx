@@ -5,7 +5,7 @@ import { toDiagnostics } from '@genesis/sdk';
 import { listScenes } from '../scenes.ts';
 import { Dialog, useSession } from './parts.tsx';
 import { direction } from './direction.ts';
-import { atCut } from './task-films.ts';
+import { atCut, playheadOf, type Playhead } from './task-films.ts';
 import { workOf } from './work.ts';
 import { ago, clock, frameAt, left, size, timeOf } from './renders-text.ts';
 import { openOrSay } from './open-or-say.ts';
@@ -22,7 +22,6 @@ type Kind = keyof typeof KINDS;
 const said = (e: unknown): string => toDiagnostics(e).map((d) => [d.message, d.hint].filter(Boolean).map((t) => `${t![0].toUpperCase()}${t!.slice(1)}`).join('. ')).join(' ');
 const PAGE = 60, CHOICE = 'genesis.renders';
 
-interface Playhead { at: number; playing: boolean; speed: number; quiet: boolean; loop: boolean }
 interface Versions { paths: readonly string[]; cursor?: Playhead }
 
 /** What the Renders view shows. One for each window, so that the view keeps its place when it is closed or moved. */
@@ -325,9 +324,7 @@ function Detail({ session: s, desk: d, path }: { session: Session; desk: RenderD
   const compare = (next: string): void => {
     if (!paths?.includes(next) || next === path) return;
     const v = box.current?.querySelector('video');
-    const cursor = v && v.readyState > 0 ? {
-      at: v.currentTime, playing: !v.paused && !v.ended, speed: v.playbackRate, quiet: v.muted, loop: v.loop,
-    } : undefined;
+    const cursor = playheadOf(v, d.versions?.cursor);
     v?.pause();
     d.set({ path: next, versions: { paths, ...(cursor ? { cursor } : {}) } });
   };
@@ -403,7 +400,6 @@ function Player({ session: s, open, time }: { session: Session; open: Opened; ti
   const other = pair?.original === open.path ? pair.path : open.original ?? (pair?.path === open.path ? pair.original : undefined);
   const [selected, select] = useState(open), [loading, load] = useState(false);
   const resume = useRef<{ at: number; playing: boolean } | null>(cursor ?? null);
-  useEffect(() => { if (versions) delete versions.cursor; }, [versions]);
   const switchTo = async (path: string) => {
     if (path === selected.path || loading) return;
     load(true);
@@ -440,6 +436,7 @@ function Player({ session: s, open, time }: { session: Session; open: Opened; ti
     v.currentTime = atCut(target.at, v.duration, fps);
     v.playbackRate = speed;
     v.muted = quiet;
+    if (versions?.cursor === target) delete versions.cursor;
     if (target.playing && s.views.shown.has('renders')) void v.play().catch(() => undefined);
   };
   const copied = useRef(false), turn = useRef(0), gone = useRef(false), [done, setDone] = useState(0);

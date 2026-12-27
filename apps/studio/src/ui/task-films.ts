@@ -25,3 +25,11 @@ export function progressOf(job: TaskFilm): string {
 export function atCut(seconds: number, duration: number, fps: number): number {
   return Math.max(0, Math.min(seconds, (Math.round(fps * duration) - 1) / fps));
 }
+export interface Playhead { at: number; playing: boolean; speed: number; quiet: boolean; loop: boolean }
+
+/** A second switch can come while the file is opening or its playback copy
+ * is being made. Carry the last position until a player can use it. */
+export function playheadOf(video: Pick<HTMLVideoElement, 'readyState' | 'currentTime' | 'paused' | 'ended' | 'playbackRate' | 'muted' | 'loop'> | null | undefined, pending?: Playhead): Playhead | undefined {
+  if (!video?.readyState) return pending;
+  return { at: video.currentTime, playing: !video.paused && !video.ended, speed: video.playbackRate, quiet: video.muted, loop: video.loop };
+}

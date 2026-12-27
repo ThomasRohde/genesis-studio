@@ -276,6 +276,10 @@ Use the existing task steps and local render tickets. Only a window can ask for 
 
 The full window suite passed in 170 seconds. The recovery test restored the window after 2 seconds and its picture after 4.6 seconds during another render. A working copy of the flagship opened with all three takes and ten shots. The final settings produced ten identical cache keys across the source upgrade. Next, perform the release walkthrough and verify the complete master and transfer.
 
+One independent review of [#19](https://github.com/ThomasRohde/genesis-studio/pull/19) at `cc3c78b` found that switching back before the next video loaded lost the playhead. Reproduced with a delayed open. At frame 72 it jumped to frame 0, unmuted, enabled looping and returned to normal speed. Keep the pending position until the player accepts it. Tested both a 3.6-second delay opening the file and a separate 3.3-second delay receiving the video. Both returns stayed at 3.020833 s, paused, muted, loop off and half speed. The 43 focused checks passed.
+
+Release check in progress. Saved the flagship with the final mix as a fourth take and transferred the 172,496-byte file. All 2,952,000 stereo frames matched before and after the source upgrade. A first import in a new Windows profile failed with “The type checker stopped”. Keep the release blocked until an immediate first import works. This belongs to the Windows distribution, independently of the comparison work.
+
 ## Remaining checks
 
 Through 2.0 use the gates in the roadmap. Keep measurements separate from creative judgments. Exercise real providers only through the in-app integration, use fake generation for tests, verify the release build on a clean profile and an upgrade, and watch and listen to the finished production before recommending release.
