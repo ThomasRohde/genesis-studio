@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { removeFolder } from '../../../packages/agent/src/remove.ts';
+import { packageNotices, type Manifest } from './notices.ts';
 import { parseArgs } from 'node:util';
 import { outside, WATCHED } from '../src/keep.ts';
 import { pack } from '../src/pack.ts';
@@ -46,7 +48,6 @@ for (const d of ['packages', 'apps/studio', 'scenes', 'reels', 'docs']) cpSync(j
 for (const d of [...readdirSync(join(TREE, 'packages')).map((n) => `packages/${n}`), 'apps/studio']) if (existsSync(join(TREE, d, 'node_modules')) && readdirSync(join(TREE, d, 'node_modules')).some((n) => !n.startsWith('.') && n !== '@genesis')) throw new Error(`${d} has packages of its own, which this script would leave out`);
 
 // ---------------------------------------------------------------- its packages
-interface Manifest { name: string; version: string; license?: string | { type?: string }; dependencies?: Record<string, string>; optionalDependencies?: Record<string, string>; devDependencies?: Record<string, string>; peerDependencies?: Record<string, string>; repository?: string | { url?: string }; homepage?: string }
 /** Only for work on the studio itself. */
 const NOT = new Set(['vitest', 'playwright-core']);
 const parts = partsOf(TREE);
@@ -78,19 +79,22 @@ say(`${needed.size} packages, ${count} files, ${(bytes / 1e6).toFixed(0)} MB`);
 if (longest.length > 185) throw new Error(`the address is too long for Windows: ${longest}`);
 
 // ---------------------------------------------------------------- node and ffmpeg
-const pins = json<{ node: { url: string; sums: string; source: string; version: string }; ffmpeg: { url: string; sha256: string; source: string; version: string } }>(join(import.meta.dirname, 'runtime.json'));
+const pins = json<{ node: { url: string; sha256: string; sums: string; source: string; version: string }; ffmpeg: { url: string; sha256: string; source: string; version: string } }>(join(import.meta.dirname, 'runtime.json'));
+// The cache holds archives only. Extract from the verified bytes on every build.
+const extracted = join(STUDIO, '.input');
 async function fetched(url: string, sha256: string): Promise<string> {
   const file = join(CACHE, basename(url)); mkdirSync(CACHE, { recursive: true });
   if (!existsSync(file) || sha(file) !== sha256) { say(`downloading ${url}`); const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); writeFileSync(`${file}.part`, Buffer.from(await r.arrayBuffer())); renameSync(`${file}.part`, file); }
   if (sha(file) !== sha256) throw new Error(`${file} does not have the hash of build/runtime.json`);
-  const to = file.replace(/\.zip$/, ''); if (!existsSync(to)) { mkdirSync(`${to}.part`, { recursive: true }); run(join(process.env['SystemRoot']!, 'System32/tar.exe'), ['-xf', file, '-C', `${to}.part`]); renameSync(`${to}.part`, to); }
+  const to = join(extracted, basename(file, '.zip'));
+  mkdirSync(to, { recursive: true });
+  run(join(process.env['SystemRoot']!, 'System32/tar.exe'), ['-xf', file, '-C', to]);
   return join(to, readdirSync(to)[0]);
 }
 mkdirSync(join(STUDIO, 'node')); mkdirSync(join(STUDIO, 'ffmpeg'));
 if (given.node) copyFileSync(given.node, join(STUDIO, 'node/node.exe'));
 else {
-  const name = basename(pins.node.url), line = (await (await fetch(pins.node.sums)).text()).split('\n').find((l) => l.endsWith(`  ${name}`));
-  const from = await fetched(pins.node.url, line!.split(' ')[0]);
+  const from = await fetched(pins.node.url, pins.node.sha256);
   copyFileSync(join(from, 'node.exe'), join(STUDIO, 'node/node.exe')); copyFileSync(join(from, 'LICENSE'), join(LICENCES, 'Node.txt'));
 }
 const encoder = given.ffmpeg ?? (await fetched(pins.ffmpeg.url, pins.ffmpeg.sha256)), bin = existsSync(join(encoder, 'bin')) ? join(encoder, 'bin') : encoder;
@@ -104,6 +108,8 @@ const source = json<{ build: string; parts: { name: string; from: string; versio
 if (source.build !== pins.ffmpeg.sha256) throw new Error('ffmpeg-sources.json belongs to another FFmpeg. Run node build/sources.ts list');
 writeFileSync(join(LICENCES, 'FFmpeg.txt'), `${version}\n\nGenesis Studio starts FFmpeg as a program of its own and is not linked with it. This build contains x264, x265 and many other libraries, and as a whole it is under the GNU General Public License, version 3.\n\nIts source: ${given.ffmpeg ? 'this is a trial with the FFmpeg of the computer that built it, and must not be published' : pins.ffmpeg.source}\nThe release of Genesis Studio also has the source of FFmpeg, x264 and x265 and the scripts of the build as files beside the installer. This is the exact source of every part, free for everybody:\n\n${source.parts.map((p) => `${p.name}\n  ${p.from}\n  ${p.version}`).join('\n')}\n\n${built}\n\n${readFileSync(licence, 'utf8')}`);
 
+if (existsSync(extracted)) removeFolder(extracted);
+
 // ---------------------------------------------------------------- pictures of the scenes
 // Drawn only when a scene or the code behind it changed since the last build, which then takes about ten minutes.
 if (given['no-posters']) say('without pictures for the start page. Not for other people'); else say(`${await posters(PROJECT, join(STUDIO, 'ffmpeg/ffmpeg.exe'))} pictures for the start page`);
@@ -112,16 +118,9 @@ if (given['no-posters']) say('without pictures for the start page. Not for other
 say(`the packages of the page are prepared, ${await ready(PROJECT)} parts of it loaded`);
 
 // ---------------------------------------------------------------- licences of the packages
-const LICENCE = /^(licen[cs]e|copying|notice|third.?party.?notices?|thirdpartynotices)([-.].*)?$/i, texts: string[] = [], bare: string[] = [];
-for (const [key, m] of [...needed].sort(([a], [b]) => a.localeCompare(b))) {
-  const dir = join(TREE, key), own = readdirSync(dir).filter((f) => LICENCE.test(f) && statSync(join(dir, f)).isFile()), kind = typeof m.license === 'string' ? m.license : m.license?.type ?? 'not named', from = typeof m.repository === 'string' ? m.repository : m.repository?.url ?? m.homepage ?? '';
-  if (!own.length) bare.push(`${m.name} ${m.version} (${kind})`);
-  texts.push(`${'='.repeat(100)}\n${m.name} ${m.version}\nLicence: ${kind}\nSource: ${from.replace(/^git\+/, '')}\n\n${own.map((f) => readFileSync(join(dir, f), 'utf8').trim()).join('\n\n') || 'The package brings no text of its licence. The name above is what it says about itself.'}\n`);
-}
-writeFileSync(join(LICENCES, 'Packages.txt'), `Packages that Genesis Studio brings with it, each under its own licence. None of them was changed.\nFor packages under MPL-2.0 the source is at the address that is given here.\n\n${texts.join('\n')}`);
+writeFileSync(join(LICENCES, 'Packages.txt'), packageNotices(TREE, needed));
 for (const [from, to] of [['THIRD_PARTY_NOTICES.md', 'Genesis Studio, code from others.md'], ['LICENSE', 'Genesis Studio.txt']]) if (existsSync(join(SOURCE, from))) copyFileSync(join(SOURCE, from), join(LICENCES, to));
 writeFileSync(join(LICENCES, 'Electron and Chromium.txt'), 'The licences of Electron and Chromium lie next to the program itself, in the files LICENSE.electron.txt and LICENSES.chromium.html.\n');
-if (bare.length) say(`without a licence text: ${bare.join(', ')}`);
 
 // The uninstaller cannot read the archive of the app.
 mkdirSync(join(STUDIO, 'app'));

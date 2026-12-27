@@ -12,7 +12,7 @@ pnpm installer    # out/installer/release/Genesis-Studio-Setup-<version>.exe
 ```
 The build also draws the pictures of the start page on your graphics card. That takes about ten minutes after a change in a scene or in the code behind it, and nothing otherwise. `node build/posters.ts` draws them for the studio in a browser too, and `node build/stage.ts --no-posters` leaves them out for a trial.
 
-The first build downloads Node and FFmpeg from the addresses in `build/runtime.json` and checks their hashes. If the program of Electron is missing, run `node node_modules/electron/install.js` in this folder once.
+The first build downloads Node and FFmpeg from the addresses in `build/runtime.json`. Every build checks the pinned SHA-256 digests and extracts fresh copies of the archives. Staging stops if any shipped package lacks a licence notice. The Windows Rolldown binding takes its notice from the same package source and version. If the program of Electron is missing, run `node node_modules/electron/install.js` in this folder once.
 
 `GENESIS_APP_DATA` and `GENESIS_APP_FOLDER` lead the program to other folders. Set both for a test, so that it stays away from your own files.
 
@@ -31,7 +31,7 @@ Without a key the program only says that there is a new version and opens its pa
 Without the private half nobody can make updates that the program accepts, not even the owner. People then have to install the next version by hand. If somebody else gets it, they still need the GitHub account to reach anyone. In both cases make a new pair and tell people to install by hand once.
 
 ## A release
-1. Look at `build/runtime.json`. BtbN deletes its daily builds of FFmpeg after some weeks and keeps the last one of a month for longer, so choose that one, with its hash. Take the newest Node of the same line. Then run `node apps/desktop/build/sources.ts list`.
+1. Look at `build/runtime.json`. BtbN deletes its daily builds of FFmpeg after some weeks and keeps the last one of a month for longer, so choose that one, with its hash. For a Node update on the same line, check the exact Windows archive against its official `SHASUMS256.txt` and record that SHA-256 digest alongside the version and URL. Then run `node apps/desktop/build/sources.ts list`.
 2. Raise `version` in `package.json`, and build the installer.
 3. Run `node apps/desktop/build/sign.ts release "What is new, in one or two sentences"`.
 4. Make a release on GitHub with the tag `v<version>` and upload the installer, `update.json`, `update.json.sig` and the files that `node apps/desktop/build/sources.ts get` puts into `out/installer/release/source`, see below. The program looks at the newest full release, so a pre-release reaches nobody.
