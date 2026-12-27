@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.9 · Watch before deciding** on `codex/agent-film-review-190` after [#18](https://github.com/ThomasRohde/genesis-studio/pull/18). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**1.9.1 · Immediate Windows import** on `codex/first-import-191` after [#19](https://github.com/ThomasRohde/genesis-studio/pull/19). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -23,8 +23,9 @@
 | [#16](https://github.com/ThomasRohde/genesis-studio/pull/16) | `0f43972` | Preview continuity · 1,566 passed, one opt-in skip |
 | [#17](https://github.com/ThomasRohde/genesis-studio/pull/17) | `de7d020` | Shared files · 1,581 passed, one opt-in skip |
 | [#18](https://github.com/ThomasRohde/genesis-studio/pull/18) | `ba1bada` | Windows inputs · 1,584 passed, one opt-in skip |
+| [#19](https://github.com/ThomasRohde/genesis-studio/pull/19) | `452d6e6` | Task playback · 1,591 passed, one opt-in skip |
 
-Play the cuts from an agent task before deciding what to keep. The last gate is a complete first run and release candidate with the finished production.
+Open a production as soon as the first window appears. The last gate is a complete first run and release candidate with the finished production.
 
 ## Flagship sketch
 
@@ -279,6 +280,21 @@ The full window suite passed in 170 seconds. The recovery test restored the wind
 One independent review of [#19](https://github.com/ThomasRohde/genesis-studio/pull/19) at `cc3c78b` found that switching back before the next video loaded lost the playhead. Reproduced with a delayed open. At frame 72 it jumped to frame 0, unmuted, enabled looping and returned to normal speed. Keep the pending position until the player accepts it. Tested both a 3.6-second delay opening the file and a separate 3.3-second delay receiving the video. Both returns stayed at 3.020833 s, paused, muted, loop off and half speed. The 43 focused checks passed.
 
 Release check in progress. Saved the flagship with the final mix as a fourth take and transferred the 172,496-byte file. All 2,952,000 stereo frames matched before and after the source upgrade. A first import in a new Windows profile failed with “The type checker stopped”. Keep the release blocked until an immediate first import works. This belongs to the Windows distribution, independently of the comparison work.
+
+## 1.9.1 · A film with code on first launch
+
+A second fresh Windows profile reproduced the error. The window was ready at 13.583 s, the click to accept the reviewed code came at 16.364 s and the checker had already failed by 18.015 s. Its launcher arrived at 18.513 s. In the first profile a restart after extraction accepted all eight files of code with no changes to the film. Checked three scenes, ten shots and four takes. Matched all ten render keys, all four music tracks and the entire stereo WAV.
+
+The build assumed an agent would need time to write a generator. A file with existing generators can arrive immediately. Put the compiler and all its declarations in the first part of the working copy. A second launch still uses the existing copy. The packaging test first caught seven deferred inputs. All 46 desktop tests passed after the change. Read the actual pack and checked all 1,200 files in the three compiler and declaration folders. Zero deferred. First part 3,250 files, second 1,348.
+
+- First start measured 11.637 s on a clean profile. Imported the same film at once. The approved step took 17.705 s. All ten render keys matched. Cold mix 42.6 s, warm mix 3.47 s. Both WAV files matched the full original.
+- On a separate test copy, held background extraction for two minutes. First start 14.178 s. Passed the same import in 18.715 s while the rest was absent. Closed during setup. The unmodified build reopened in 5.883 s, finished the remaining files and had the same revision and four takes. These timings depend on other work on the machine.
+
+One independent review of [#20](https://github.com/ThomasRohde/genesis-studio/pull/20) at `9f3f678` asked whether a generator could import a Three.js example. The authoring guide recommends the library and Genesis packages. Existing projects can nevertheless include such a reference. A local dependency check accepted a reference to the bundled convex hull helper. With just the primary part of the actual pack it passed the type check but failed to bundle. Include the Three.js examples in the primary part too. Keep only the prebuilt editor's non-worker modules in the second part.
+
+Verified the revised Windows archive. All 469 Three.js example files and all 1,200 compiler and declaration inputs are available before the window opens. With only these first 3,719 files installed, the convex hull reference passed the real checker and bundled. The remaining 879 files are editor modules. With extraction of those modules held back for two minutes, the desktop opened after 11.767 s, brought in the film and showed its actual generator in the code editor before the wait ended. Repeated the desktop tests and type check.
+
+Next, complete the release walkthrough for both manual and assisted editing. Check the full candidate on a fresh and upgraded profile and screen the completed master.
 
 ## Remaining checks
 
