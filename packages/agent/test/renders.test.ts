@@ -22,6 +22,23 @@ describe('the record of renders', () => {
     mode: 'final', codec: 'h264', depth: 8, sound: true,
   } as const;
   const delivery = { ...film, sequence, out: 'out/films/test.mp4', id: '123456789abc', by: 'person' } as const;
+  it('finds the film versions from one task in submission order, even after a restart', () => {
+    const d = new Renders(root, 'dev');
+    const start = (id: string, who: 'person' | 'agent' = 'agent') => {
+      const out = `out/films/${id}.mp4`;
+      return d.begin({ ...delivery, out, id, by: who });
+    };
+    const a = start('aaaaaaaaaaaa'), b = start('bbbbbbbbbbbb'), c = start('cccccccccccc');
+    b.end('done'); a.end('done'); c.end('paused');
+    start('dddddddddddd', 'person').end('done'); start('eeeeeeeeeeee').end('done');
+    const paths = ['a', 'd', 'b', 'c'].map((x) => `out/films/${x.repeat(12)}.mp4`);
+    expect(new Renders(root, 'return').taskFilms(paths).map((j) => [j.out, j.state, j.sequence?.id])).toEqual([
+      [paths[0], 'done', sequence.id], [paths[2], 'done', sequence.id], [paths[3], 'paused', sequence.id],
+    ]);
+    d.begin({ ...delivery, resumedFrom: 'cccccccccccc', id: 'ffffffffffff', out: 'out/films/new.mp4' }).end('done');
+    expect(d.taskFilms(paths).map((j) => j.out)).toEqual([paths[0], paths[2], 'out/films/new.mp4']);
+    expect(d.taskFilms([])).toEqual([]);
+  });
   it('locates finished local previews from another host without crossing production or copy boundaries', () => {
     const preview = { ...delivery, sequence: { ...sequence, mode: 'preview' }, codec: 'h264', mode: 'preview', width: 480, height: 270 } as const;
     const d = new Renders(root, 'dev');

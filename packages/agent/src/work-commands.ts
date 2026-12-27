@@ -42,5 +42,6 @@ export const workCommands = {
   'work.swap': { on: 'host', by: 'person', about: 'Brings a scene back into the window that made room for another one, and keeps the one that is there now.', input: z.object({ id: z.string().max(100) }) },
   'work.before': { on: 'host', by: 'person', about: 'The scene as it was before the round.', input: z.object({}) },
   'work.code': { on: 'host', by: 'person', about: 'The code of a step, before and after.', input: z.object({ step }) },
+  'work.films': { on: 'host', by: 'person', about: 'Film exports from the current task.', input: z.object({ round: z.number().int() }) },
   'work.look': { on: 'host', by: 'person', about: 'A picture that the agent looked at.', input: z.object({ step }) },
 } as const;

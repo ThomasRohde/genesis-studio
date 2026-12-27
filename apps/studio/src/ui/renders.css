@@ -47,3 +47,5 @@ progress:indeterminate { background: linear-gradient(90deg, var(--track) 35%, #9
 .frame-storage label { display:flex; align-items:center; gap:8px; margin:14px 0; }
 .frame-storage p { margin:10px 0; }
 .frame-storage .actions { display:flex; gap:10px; }
+.compare-cuts { display:flex; gap:4px; }
+.compare-cuts button[aria-pressed=true] { color:#141414; background:#ededed; }

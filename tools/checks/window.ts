@@ -118,8 +118,19 @@ export async function checkWindow(): Promise<Report> {
     const paused = await setKey(33);
     expect('  a pause holds the agent back', paused.code === 1 && (await see(page))?.key === 30, paused.err || paused.out);
     await page.getByRole('button', { name: 'Let it continue' }).click(); await page.waitForTimeout(1000);
-    await ask('work.show', '--says', 'The light from above is warmer now');
+    await page.setViewportSize({ width: 1152, height: 720 });
+    await ask('work.show', '--says', 'The light from above is warmer now. It leaves the side lights at the original brightness. '.repeat(5));
     await page.getByRole('button', { name: 'Keep', exact: true }).waitFor(); await pictureOf(page, '2-agent');
+    // A long answer used to inherit the sound panel's scroll box. Keep was
+    // present in the DOM but could only be reached by scrolling a second time.
+    const action = page.locator('.agent-decide.review > .actions:last-child');
+    const visible = await action.evaluate((e) => {
+      const area = e.closest('.agent-log')!, answer = e.parentElement!;
+      return e.getBoundingClientRect().bottom <= area.getBoundingClientRect().bottom + 1 &&
+        answer.scrollHeight <= answer.clientHeight + 1;
+    });
+    expect('  the decision stays visible below a long answer on a small screen', visible);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole('button', { name: 'Keep', exact: true }).click(); await page.waitForTimeout(1500);
     const kept = (await ask<SceneDocument>('scene.get')).nodes.find((n) => n.id === 'light')?.params;
     expect('  the person keeps the result', kept?.['keyTemperature'] === 3200 && kept['key'] === 30, kept);

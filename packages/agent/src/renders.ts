@@ -109,6 +109,29 @@ export class Renders {
   private parse(file: string): RenderRecord {
     try { return JSON.parse(readFileSync(file, 'utf8')) as RenderRecord; } catch (e) { const before = this.read.get(file); if (before) return before; throw e; }
   }
+  /** Only local film deliveries named by this task, in submission order. A
+   * person can resume the same frozen cut under a new ticket and filename. */
+  taskFilms(paths: readonly string[]): RenderJob[] {
+    if (!paths.length) return [];
+    const films = this.records(this.root).filter((j) => j.kind === 'film' && j.sequence);
+    const started = new Map(films.filter((j) => j.by === 'agent').map((j) => [j.out, j]));
+    const resumed = new Map(films.filter((j) => j.resumedFrom).map((j) => [j.resumedFrom, j]));
+    const results = new Map<string, RenderJob>();
+    for (const path of paths) {
+      let job = started.get(path);
+      if (!job) continue;
+      const seen = new Set<string>();
+      while (!seen.has(job.id)) {
+        seen.add(job.id);
+        const next = resumed.get(job.id);
+        if (!next || next.sequence?.id !== job.sequence?.id) break;
+        job = next;
+      }
+      results.set(job.out, job);
+    }
+    return [...results.values()];
+  }
+
   /** Only a finished local preview can be attached to a reopened film. No scan of the render tree. */
   previews(id: string) {
     return this.records(this.root).filter((j) => j.state === 'done' && j.sequence?.id === id && j.mode === 'preview' &&
