@@ -59,6 +59,8 @@ export class Desk implements Turner {
   private touched = -Infinity;
   private visit: string | null = null;
   private asked = 0;
+  /** A click in Files can precede the initial shader scan or an earlier read. The last choice wins. */
+  private opening = 0;
   /** The changes that the front file shows now. */
   private changes: { readonly of: readonly Change[] | undefined; readonly sheet: Sheet; readonly ids: string[] } | null = null;
   /** The picture does not show the chosen value yet. */
@@ -105,13 +107,14 @@ export class Desk implements Turner {
         const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? '[]') as Kept, last = JSON.parse(sessionStorage.getItem(OPEN) ?? '{"tabs":[],"now":null}') as { tabs: string[]; now: string | null };
         for (const k of kept) { const x = await this.load(k.path); if (x?.writable) { x.base = k.base; x.model.setValue(k.text); } }
         const exists = (p: string | null): p is string => this.files.some((f) => f.path === p);
-        this.tabs = [...new Set([...last.tabs, ...kept.map((k) => k.path)])].filter(exists);
+        this.tabs = [...new Set([...last.tabs, ...kept.map((k) => k.path), ...this.tabs])].filter(exists);
         sessionStorage.removeItem(KEPT); this.restored = true;
+        this.redraw(); // Make the files searchable while the shader scan runs.
         const look = this.findShaders();
         let first = this.s.wanted ? this.pathOf(this.s.wanted) : null; first ??= (exists(last.now) ? last.now : this.tabs[0] ?? null);
         // A shader of the picture says more about the studio than the list of its scenes.
         if (!first) { await look; first = this.inPicture()[0] ?? this.fileOf(this.s.selected) ?? this.files[0].path; }
-        await this.go(first);
+        if (this.opening === 0) await this.go(first);
       } catch (e) { this.status = said(e); this.started = null; this.redraw(); }
     })());
   }
@@ -147,8 +150,8 @@ export class Desk implements Turner {
     } catch (e) { this.status = said(e); this.redraw(); return null; }
   }
   async go(path: string, at?: { line: number; column?: number }): Promise<void> {
-    const x = await this.load(path);
-    if (!x) return;
+    const opening = ++this.opening, x = await this.load(path);
+    if (!x || this.opening !== opening) return;
     if (this.now !== x) {
       if (this.now && this.editor) this.now.view = this.editor.saveViewState();
       this.now = x; this.fromHost = []; this.fromShader = []; this.ask = null; this.status = ''; this.subject = null;

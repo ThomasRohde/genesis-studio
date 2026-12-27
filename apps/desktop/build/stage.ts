@@ -138,6 +138,6 @@ for (const [root, list] of [[PROJECT, files(PROJECT)], [STUDIO, files(STUDIO)], 
 const shipped: Record<string, string> = {}, all = createHash('sha256');
 for (const f of [...files(PROJECT)].sort()) { if (/(^|\/)node_modules\//.test(f)) continue; const h = sha(join(PROJECT, f)); all.update(`${f}\0${h}\0`); if (WATCHED.some((w) => f.startsWith(`${w}/`)) && outside(f) !== null) shipped[f] = h; }
 writeFileSync(join(STUDIO, 'shipped.json'), JSON.stringify({ id: all.digest('hex').slice(0, 24), inputs: buildInputs(SOURCE, files(SOURCE)), version: json<Manifest>(join(import.meta.dirname, '../package.json')).version, files: shipped }));
-say(`${pack(PROJECT, join(STUDIO, 'project.pack'), parts.later)} files in one`);
+say(`${pack(PROJECT, join(STUDIO, 'project.pack'))} files in one`);
 writeIcon(join(OUT, 'icon.ico'));
 say(`ready in ${STUDIO}`);
