@@ -36,7 +36,9 @@ How the program is built, and what macOS and Linux need: [apps/desktop](apps/des
 
 ## Finish a film in the development build
 
-In **Sequence**, choose **Soundtrack → Write music**. Try **Play bars**, change the instrument, then drag a note. Click an empty spot for a new note. Gold lines mark the cuts. **Add to film** places the phrase on its own track, where it can play across scenes. Choose **Listen** in the Mixer to hear the result with all other sounds. Use **Edit notes** to change it later. **Set aside** holds a draft in this window while you work on the picture. Choose **Resume music draft** and save before closing the window. The instruments run locally without an account.
+[Make an eight-second film by hand](docs/filmmaking.md) from two scenes. Cut three shots, let the mechanism sound across a dissolve, place the last piano note on the cut and send someone an editable copy. Choose **Show film guide** when creating the film or use **Help → Film guide** later. These steps describe this branch. The Windows download still opens the latest published release.
+
+In **Sequence**, choose **Soundtrack → Write music**. Try **Play bars**, change the instrument, then drag a note. Click an empty spot for a new note. Gold lines mark the cuts. **Add to film** places the phrase on its own track, where it can play across scenes. Choose **Mix and listen** in the Mixer to hear the result with all other sounds. Choose **Listen** to play it again. Use **Edit notes** to change it later. **Set aside** holds a draft in this window while you work on the picture. Choose **Resume music draft** and save before closing the window. The instruments run locally without an account.
 
 In **Sequence**, choose **Make preview** to check the timing. **Export film** lets you choose a quick review, a screening copy, the finished film, an editing master or a lossless archive. Check the size and free space, then **Add to queue**. In **Renders**, pause a film to let another run. Resume after reopening to use the original settings and completed frames. For an editable copy, use **Save film as a file** in Production.
 

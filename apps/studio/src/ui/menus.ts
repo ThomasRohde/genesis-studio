@@ -101,7 +101,7 @@ export function menusOf(s: Session, { app, text, ask, save, start, leave, pickFi
       { items: only(order('Copy the command for Claude Code', 'agents.claude'), order('Copy the command for Codex', 'agents.codex'), order('Copy the settings as JSON', 'agents.json')) },
     ] },
     { id: 'help', name: 'Help', letter: 'h', groups: [
-      { items: [{ name: 'Keys', run: showKeys }, { name: 'Page of the project', title: PAGE_OF_PROJECT, run: () => { window.open(PAGE_OF_PROJECT, '_blank', 'noopener'); } }, ...only(order('Search for updates', 'updates.search'), order('Licences', 'licences.open'))] },
+      { items: [...(s.token ? [{ name: 'Film guide', run: () => views.show('guide') }] : []), { name: 'Keys', run: showKeys }, { name: 'Page of the project', title: PAGE_OF_PROJECT, run: () => { window.open(PAGE_OF_PROJECT, '_blank', 'noopener'); } }, ...only(order('Search for updates', 'updates.search'), order('Licences', 'licences.open'))] },
       { items: only(order('Developer tools', 'devtools', 'Ctrl+Shift+I'), order('About', 'about')) },
     ] },
   ];

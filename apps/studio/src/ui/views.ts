@@ -6,7 +6,7 @@ export const VIEWS = {
   sketch: 'TSL sketch', 'sketch-picture': 'Sketch picture', 'sketch-wgsl': 'Sketch as WGSL',
   renders: 'Renders',
   agent: 'Agent', network: 'Network', score: 'Score',
-  app: 'App settings',
+  app: 'App settings', guide: 'Film guide',
 } as const;
 export type ViewName = keyof typeof VIEWS;
 export const VIEW_NAMES = Object.keys(VIEWS) as readonly ViewName[];
