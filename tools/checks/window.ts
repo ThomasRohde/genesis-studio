@@ -214,9 +214,24 @@ export async function checkWindow(): Promise<Report> {
     const film = await enter(status.studio), home = film.locator('.welcome');
     await home.getByLabel('Opening scene').selectOption({ label: 'Calibration' });
     await home.getByLabel('Film title').fill('Window test');
+    const guideOffer = home.getByRole('checkbox', { name: 'Show film guide' });
+    expect('the film guide is optional', !await guideOffer.isChecked());
+    await guideOffer.check();
     await home.getByRole('button', { name: 'Create film' }).click();
     const modes = film.getByRole('navigation', { name: 'Workspace' }), playhead = film.getByLabel('Film playhead');
     await playhead.waitFor();
+    const guide = film.locator('.film-guide');
+    await guide.getByText('Window test', { exact: true }).waitFor();
+    await guide.getByRole('button', { name: 'Score the film' }).press('Enter');
+    expect('the film guide reads the actual cut and opens with the keyboard',
+      (await guide.innerText()).includes('1 shot · 4 s') && await guide.getByText('Write music', { exact: true }).isVisible());
+    const finish = guide.getByRole('button', { name: 'Finish and share' });
+    await finish.press('Enter');
+    await film.waitForFunction(() => {
+      const panel = document.querySelector('.film-guide')?.getBoundingClientRect();
+      const heading = document.querySelector('.film-guide .guide-chapter:last-of-type [aria-expanded=true]')?.getBoundingClientRect();
+      return panel && heading && heading.top >= panel.top - 1 && heading.bottom <= panel.bottom + 1;
+    });
     await film.locator('.cut-screen').focus();
     await film.keyboard.press('Shift+ArrowRight');
     const go = async (name: string) => modes.getByRole('button', { name, exact: true }).click();

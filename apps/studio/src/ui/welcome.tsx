@@ -78,7 +78,7 @@ export function Welcome({ session, leave, onClose, first }: { session: Session; 
   const [picked, pick] = useState(''), [busy, setBusy] = useState(false), [agent, switchTo] = useState(false);
   const production = direction(s), pending = workOf(s).round;
   const filmsView = () => { close(); s.views.use('cut'); s.views.show('production'); };
-  const enter = (read: () => Promise<ProductionView>): void => leave(() => void (async () => {
+  const enter = (read: () => Promise<ProductionView>, guide = false): void => leave(() => void (async () => {
     const before = s.document;
     setWrong(''); setBusy(true);
     try {
@@ -90,6 +90,7 @@ export function Welcome({ session, leave, onClose, first }: { session: Session; 
       production.film = film;
       if (first && !await s.open(first.name)) s.tell({ text: 'The film needs attention. Check its scenes in Production.', stays: true });
       close(); showFilm(production);
+      if (guide) s.views.show('guide');
     } catch (e) { setWrong(toDiagnostics(e)[0].message); }
     finally { setBusy(false); }
   })());
@@ -117,9 +118,9 @@ export function Welcome({ session, leave, onClose, first }: { session: Session; 
   const source = options[at], live = source.id === current.id;
   const poster = live ? null : (source.id.startsWith('scene.') && shippedPoster(findScene(source.name), true)) || source.drawn || pictures.get(source.id);
   const choose = (by: number) => pick(options[(at + by + options.length) % options.length].id);
-  const make = (data: Opening): void => enter(() => s.call<ProductionView>('production.create', {
+  const make = (data: Opening, guide: boolean): void => enter(() => s.call<ProductionView>('production.create', {
     ...data, ...(live ? {} : { scenes: [source.name] }),
-  }));
+  }), guide);
   const open = (c: Card): void => { if (here(c)) { close(); return; } leave(() => void s.open(c.name).then((ok) => { if (ok) close(); else setWrong(`${c.title} does not open. ${s.problems[0]?.message ?? ''}`); })); };
   const focus = (c: Card) => {
     pick(here(c) ? current.id : c.id); switchTo(false);

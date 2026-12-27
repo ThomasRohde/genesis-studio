@@ -24,6 +24,7 @@ function later(load: () => Promise<Panel>): Panel {
   };
 }
 const PANELS: Record<ViewName, Panel> = {
+  guide: later(async () => (await import('./film-guide.tsx')).FilmGuide),
   mixer: later(async () => (await import('./mixer.tsx')).Mixer),
   shots: later(async () => (await import('./sequence.tsx')).Shots),
   monitor: later(async () => (await import('./sequence.tsx')).Monitor),
@@ -38,6 +39,7 @@ const PANELS: Record<ViewName, Panel> = {
 /** Where a closed view comes back when nothing is left of the group it was in. */
 interface Home { with: readonly ViewName[]; side: 'left' | 'right' | 'above' | 'below'; size: number }
 const HOME: Record<ViewName, Home> = {
+  guide: { with: ['agent', 'settings'], side: 'right', size: 326 },
   mixer: { with: ['agent', 'settings'], side: 'right', size: 326 },
   shots: { with: ['production', 'scene'], side: 'left', size: 306 },
   monitor: { with: ['picture', 'renders'], side: 'right', size: 640 },

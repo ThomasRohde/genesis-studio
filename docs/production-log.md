@@ -4,7 +4,7 @@
 
 ## Active work
 
-**1.9.1 · Immediate Windows import** on `codex/first-import-191` after [#19](https://github.com/ThomasRohde/genesis-studio/pull/19). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
+**1.9.2 · Make a film by hand** on `codex/film-guide-192` after [#20](https://github.com/ThomasRohde/genesis-studio/pull/20). The owner merged #11 at `d9354db` while its review fixes were in verification. The follow-up starts from `472c285` including split fade, preview and film list updates. The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. Preserved the additional changes to follow a rename and review a paused film. Public release remains 1.0.1.
 
 | PR | Head | Work |
 | --- | --- | --- |
@@ -24,8 +24,9 @@
 | [#17](https://github.com/ThomasRohde/genesis-studio/pull/17) | `de7d020` | Shared files · 1,581 passed, one opt-in skip |
 | [#18](https://github.com/ThomasRohde/genesis-studio/pull/18) | `ba1bada` | Windows inputs · 1,584 passed, one opt-in skip |
 | [#19](https://github.com/ThomasRohde/genesis-studio/pull/19) | `452d6e6` | Task playback · 1,591 passed, one opt-in skip |
+| [#20](https://github.com/ThomasRohde/genesis-studio/pull/20) | `d88d9b7` | Windows import · 1,592 passed, one opt-in skip |
 
-Open a production as soon as the first window appears. The last gate is a complete first run and release candidate with the finished production.
+Teach the path from an empty cut to an editable film and a screening copy. The last gate is a complete first run and release candidate with the finished production.
 
 ## Flagship sketch
 
@@ -294,7 +295,19 @@ One independent review of [#20](https://github.com/ThomasRohde/genesis-studio/pu
 
 Verified the revised Windows archive. All 469 Three.js example files and all 1,200 compiler and declaration inputs are available before the window opens. With only these first 3,719 files installed, the convex hull reference passed the real checker and bundled. The remaining 879 files are editor modules. With extraction of those modules held back for two minutes, the desktop opened after 11.767 s, brought in the film and showed its actual generator in the code editor before the wait ended. Repeated the desktop tests and type check.
 
-Next, complete the release walkthrough for both manual and assisted editing. Check the full candidate on a fresh and upgraded profile and screen the completed master.
+## 1.9.2 · Make a film by hand
+
+A second film exercises the ordinary window controls. Build three shots from two scenes, mark the dissolve, carry the sound of the machine across it, place a note on its first frame, keep two versions and deliver both an editable file and a screening copy. Do this without a model.
+
+The window has the tools. Which clock, which save and which copy to send are scattered across panels. Add a guide in the workspace so the directions can stay beside the film. Read the actual production. Keep the guide out of the film file and use the same commands and views. Check the written steps and names against the Windows build.
+
+[The eight-second exercise](filmmaking.md) uses Perpetual Machine and Calibration. In a Windows window before adding the guide, made the cut from an empty sequence, kept a take, reopened, added a twelve-frame tail and fade, wrote eight piano notes, kept a second take, saved the film as a file and restarted. Pressed Make preview and watched the player reach frame 191 at 640 × 360. Queued a path-traced screening at 896 × 504, 32 samples. Studio verified the file and the saved cut. Decoded 192 frames, 24 fps, BT.709, eight seconds each of stereo AAC and H.264. Inspected all frames in order at reduced size, the dissolve and fade at larger size, and listened through. The ruby is visible behind the escapement as the room comes in. The low D lands on frame 114. The mechanism bridges that cut, then falls away under the note.
+
+- The film guide is optional at creation and available from Help. Tested the empty cut and the all-shots start, a trim, a second shot, switching to Picture and back and keyboard activation. The playhead stayed on frame 19. At 760 × 680 the last chapter could open scrolled past its heading. Kept the heading in view and rechecked at that size, 1,152 × 720 and 1,440 × 940.
+- Repeated the cut, score, two takes and transfer steps with the guide on in an unpacked Windows 1.9.2 build. The two independent films had different identities. Each had 192 frames and the same 2,304,044-byte stereo WAV, −21.2 LUFS with a −5.9 dBFS peak. No external agent or recording used in this exercise.
+- Desktop type check, full staging and Windows directory build with 26 pictures. `pnpm check` passed 1,592 tests in 148 files, one optional skip. `pnpm quality window` passed in 171 seconds with the new guide assertions. After a simulated lost graphics process, the window was back in 2.5 seconds and the picture in 4.9 seconds.
+
+Next, check the candidate on a fresh and upgraded profile, direct an agent and screen the completed master.
 
 ## Remaining checks
 
