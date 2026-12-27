@@ -21,6 +21,16 @@ describe('the menus', () => {
       expect(menus.every((m) => m.groups.length > 0 && m.groups.every((g) => g.items.length > 0))).toBe(true);
     }
   });
+  it('offers no hidden scene undo in Renders or before a film is open', () => {
+    for (const panel of ['renders', 'monitor']) {
+      const s = session({ views: { layout: 'cut', active: panel, open: new Set([panel]), shown: new Set([panel]) } });
+      for (const name of ['Undo', 'Redo']) {
+        const action = item(menusOf(s, around()), 'Edit', name);
+        expect(action.off).toBe(true);
+        expect(action.keys).toBeUndefined();
+      }
+    }
+  });
   it('show what only the app can do in the app alone, and ask it at once', () => {
     const done: Order[] = [], here = menusOf(session(), around()), there = menusOf(session(), around({ app: { do: (o) => done.push(o), onSaved: () => undefined } }));
     const known = new Set(items(here).map((i) => i.name)), more = items(there).filter((i) => !known.has(i.name));

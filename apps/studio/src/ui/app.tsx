@@ -1,3 +1,7 @@
+import { ownerOf } from '@genesis/agent/film-keys';
+import { cutting } from './cut.ts';
+import { editing, filmKeys, noHistory, onFilm, showFilm } from './editing.ts';
+import { direction } from './direction.ts';
 import { AgentLamp } from './agent-lamp.tsx';
 import { Bringing } from './bring.tsx';
 import { watchDrops } from './models.tsx';
@@ -28,8 +32,18 @@ export function App({ session }: Props): JSX.Element {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') e.preventDefault();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !e.defaultPrevented) { e.preventDefault(); if (!(e.target as HTMLElement).closest('dialog')) void saveOr(s, setAsk); return; }
-      if ((e.target as HTMLElement).closest('.cut-editor, .cut-screen')) return;
+      if (e.defaultPrevented || e.isComposing) return;
+      const d = direction(s), film = !s.presenting && onFilm(s.views) && d.film;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (film && !d.pending) s.tell({ text: d.error || (d.busy ? 'Saving the film…' : 'Studio saves the cut and soundtrack as you edit.'), brief: true });
+        else if (!(e.target as HTMLElement).closest('dialog')) void saveOr(s, setAsk);
+        return;
+      }
+      if ((e.target as HTMLElement).closest('.cut-editor, .cut-screen, [role=menu], [role=menubar]')) return;
+      if (film) { filmKeys(cutting(s), e); return; }
+      if (!s.presenting && noHistory(s.views, !!d.film)) return;
+      if (e.key === ' ' && (e.target as HTMLElement).closest('button,summary,a,input:not([type=range])')) return;
       const field = (e.target as HTMLElement).matches('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable], [contenteditable] *, .monaco-editor *');
       if (field || (e.target as HTMLElement).closest('dialog')) return;
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
@@ -57,7 +71,7 @@ export function App({ session }: Props): JSX.Element {
   return <div class="studio">
     <Bar session={s} onExport={() => setExporting(true)} ask={setAsk} leave={leave} onStart={() => setStart(true)} />
     {worked.current ? <Workspace session={s} onWindow={listen} /> : <div class="workspace" />}
-    <Transport session={s} />
+    {!onFilm(s.views) && editing(s.views) !== 'renders' && <Transport session={s} />}
     {!start && !s.presenting && <Notice session={s} />}
     {start && <Welcome session={s} leave={leave} first={!worked.current} onClose={() => { worked.current = true; setStart(false); }} />}
     <Bringing session={s} leave={leave} />
@@ -77,11 +91,38 @@ async function present(s: Session, on: boolean): Promise<void> {
 const LOOK_NAMES: Record<Look, string> = { picture: 'Picture', clay: 'Clay', facets: 'Facets', normal: 'Normals', albedo: 'Base colour', roughness: 'Roughness', depth: 'Depth', parts: 'Parts' };
 
 function Bar({ session: s, onExport, onStart, ask, leave }: Props & { onExport: () => void; onStart: () => void; ask: (a: Ask) => void; leave: (then: () => void) => void }): JSX.Element {
+  const d = direction(s), f = d.film, v = s.views, here = editing(v), cuttingFilm = onFilm(v);
+  useEffect(() => { if (ownerOf(s.document.name)) void d.sync(); }, [s.document.name]);
+  const scene = !cuttingFilm && here !== 'renders';
+  const sound = here === 'score' || here === 'mix', mix = !!f && (!!d.here || v.layout === 'cut');
+  const inCut = cuttingFilm || (here === 'renders' && v.layout === 'cut');
+  const label = f && inCut ? f.title : s.document.title;
+  const detail = f && inCut
+    ? d.error ? 'Check the film' : d.busy || (d.pending ? 'Scene not saved' : f.problems.length ? 'Missing sources' :
+      `${f.timing.clips.length} ${f.timing.clips.length === 1 ? 'shot' : 'shots'} · ${+(f.timing.total / f.fps).toFixed(2)} s · ${f.fps} fps`)
+    : s.unsaved ? 'Scene not saved' : d.here ? f?.title : s.project ? 'Saved project' : 'Scene';
+  const go = (to: 'picture' | 'sound' | 'renders'): void => {
+    if (f) cutting(s).pause();
+    s.set({ playing: false });
+    if (to === 'renders') { v.show('renders'); return; }
+    if (to !== v.layout) v.use(to);
+    if (to === 'sound' && v.shown.has('renders')) v.show('picture');
+    v.show(to === 'picture' ? 'picture' : 'network');
+  };
   return <header class="bar">
-    <MenuBar session={s} ask={ask} start={onStart} leave={leave} save={() => void saveOr(s, ask)} />
-    <p class="scene-name" title={s.document.title}><b>{s.document.title}</b>{s.unsaved && <small>not saved</small>}</p>
-    <AgentLamp session={s} />
-    <span class="gap" />
+    <div class="work-row">
+      <MenuBar session={s} ask={ask} start={onStart} leave={leave} save={() => void saveOr(s, ask)} {...(f && cuttingFilm ? { production: d } : {})} />
+      <p class="scene-name" title={label}><b>{label}</b><small>{detail}</small></p>
+      <nav class="work-modes" aria-label="Workspace">
+        <button aria-pressed={here === 'picture'} title={`Edit the open scene · ${s.document.title}`} onClick={() => go('picture')}>Picture</button>
+        {s.token && <button aria-pressed={here === 'film'} title={f ? `Return to ${f.title}` : 'Start or open a film'} onClick={() => showFilm(d)}>Film</button>}
+        <button aria-pressed={sound} title={mix ? `Mix the soundtrack of ${f.title}` : 'Open the scene score'} onClick={() => mix ? showFilm(d, true) : go('sound')}>Sound</button>
+        {s.token && <button aria-pressed={here === 'renders'} title="Watch a film or manage the render queue" onClick={() => go('renders')}>Renders</button>}
+      </nav>
+      <AgentLamp session={s} />
+      {here === 'mix' && <button class="scene-score" title={`Sound for the open scene · ${s.document.title}`} onClick={() => go('sound')}>Scene score</button>}
+    </div>
+    {scene && v.shown.has('picture') && <div class="picture-tools" role="group" aria-label="Picture controls">
     {s.free && <><button onClick={() => s.shotFromView()} title="Cuts to this view at the playhead. At the start of a shot it takes the place of that shot.">New shot from here</button>{s.orbit && <button onClick={() => s.placeShotCamera()}>Put the shot camera here</button>}</>}
     <button aria-pressed={s.free !== null} onClick={() => (s.free ? s.set({ free: null }) : s.lookAround())} title="Leaves the shots as they are. Escape goes back.">Look around</button>
     <button aria-pressed={s.handles} title="Move lights, objects and the point the camera looks at in the picture" onClick={() => s.set({ handles: !s.handles })}>Handles</button>
@@ -90,7 +131,8 @@ function Bar({ session: s, onExport, onStart, ask, leave }: Props & { onExport: 
     <label class="inline" title="Traces the paths of light while nothing moves, for a picture without shortcuts"><input type="checkbox" class="switch" checked={s.refine} onChange={(e) => s.set({ refine: e.currentTarget.checked })} />Path trace</label>
     <select aria-label="Picture format" value={s.format} onChange={(e) => s.set({ format: e.currentTarget.value })}>{formatsFor(s.document).map((f) => <option key={f}>{f}</option>)}</select>
     <button onClick={() => void present(s, true)} title="F">Present</button>
-    <button class="main" onClick={onExport}>{s.views.layout === 'cut' ? 'Render scene' : 'Render'}</button>
+    <button class="main" onClick={onExport}>{d.here || s.views.layout === 'cut' ? 'Render scene' : 'Render'}</button>
+    </div>}
   </header>;
 }
 

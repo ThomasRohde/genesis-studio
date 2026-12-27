@@ -13,11 +13,22 @@ export function useSession(session: Session): Session {
 export function Picture(props: { w: number; h: number; load: () => Promise<Uint8Array<ArrayBuffer>>; deps: unknown[]; class?: string; alt: string }): JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null), [failed, setFailed] = useState(false);
   useEffect(() => {
+    // Docking can mount a whole shelf behind another tab. Small pictures share a rendering queue
+    // with the film monitor. Only draw the cards the person can actually see.
+    const surface = canvas.current!;
+    setFailed(false);
     let live = true;
-    props.load().then((px) => { if (live) canvas.current?.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), props.w, props.h), 0, 0); }, () => { if (live) setFailed(true); });
-    return () => { live = false; };
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!live || !entry.isIntersecting) return;
+      observer.disconnect();
+      void props.load().then((px) => {
+        if (live) surface.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), props.w, props.h), 0, 0);
+      }, () => { if (live) setFailed(true); });
+    });
+    observer.observe(surface);
+    return () => { live = false; observer.disconnect(); };
   }, props.deps);
-  return failed ? <span class="picture-missing">No picture</span> : <canvas ref={canvas} width={props.w} height={props.h} class={props.class ?? ''} role="img" aria-label={props.alt} />;
+  return <>{failed && <span class="picture-missing">No picture</span>}<canvas hidden={failed} ref={canvas} width={props.w} height={props.h} class={props.class ?? ''} role="img" aria-label={props.alt} /></>;
 }
 
 const toSrgb = (x: number): number => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055), toLinear = (x: number): number => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);

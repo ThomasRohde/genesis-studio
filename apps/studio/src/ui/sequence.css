@@ -14,8 +14,8 @@
 .cut-picture > video,.cut-picture > canvas { width:100%; height:100%; object-fit:contain; }
 .cut-picture video { cursor:pointer; }
 .cut-picture small { position:absolute; }
-.cut-foot { display:flex; gap:12px; padding:6px 12px; align-items:center; color:var(--quiet); }
-.cut-foot span { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.cut-foot { display:flex; flex-wrap:wrap; gap:5px 10px; padding:6px 10px; align-items:center; color:var(--quiet); }
+.cut-foot span { flex:1 1 152px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .cut-foot time, .cut-tools time { color:var(--ink); font-size:15px; font-weight:600; }
 .cut-editor { height:100%; min-width:0; overflow:auto; }
 .cut-editor:focus,.cut-screen:focus { outline:none; }

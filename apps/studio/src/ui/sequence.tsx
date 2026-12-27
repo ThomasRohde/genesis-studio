@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useEffect, useRef, useReducer, useState } from 'preact/hooks';
 import { timecode, type CutEdit, type Placed } from '@genesis/agent/sequence';
 import type { SceneCard } from '@genesis/agent/production';
+import { filmKeys, showFilm } from './editing.ts';
 import { Delivery } from './delivery.tsx';
 import { SoundRows, stackLanes } from './sound-rows.tsx';
 import { cutting, thumbnail, type Cutting } from './cut.ts';
@@ -23,6 +24,7 @@ function Still({ c, scene, shot, at, large }: { c: Cutting; scene: SceneCard; sh
   // During an audition finish one guide frame before requesting the latest one. A debounce
   // on every tick would cancel every frame until the music stopped.
   const instant = large && c.ears.active ? undefined : at;
+  const fresh = useRef(true);
   const latest = useRef(at); latest.current = at;
   useEffect(() => {
     let live = true, handle = 0, last = -1;
@@ -42,7 +44,11 @@ function Still({ c, scene, shot, at, large }: { c: Cutting; scene: SceneCard; sh
       }, () => { if (live) show('failed'); });
     };
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) { observer.disconnect(); handle = window.setTimeout(start, instant === undefined ? 0 : large ? 95 : 15); }
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      // Put the monitor before its strip of cards. Only debounce subsequent seeks.
+      handle = window.setTimeout(start, instant === undefined || (large && fresh.current) ? 0 : large ? 95 : 35);
+      fresh.current = false;
     });
     observer.observe(surface);
     return () => { live = false; clearTimeout(handle); observer.disconnect(); };
@@ -68,7 +74,7 @@ export function Shots({ session }: Props): JSX.Element {
       {scene.shots.map((x) => <div key={x.id} class="shot-choice" draggable onDragStart={(e) => {
         e.dataTransfer!.setData('application/genesis-shot', JSON.stringify([scene.id, x.id]));
       }}>
-        <Still c={c} scene={scene} shot={x.id} at={x.start + (x.end - x.start) * 0.34} />
+        <Still c={c} scene={scene} shot={x.id} at={(Math.round(x.start * fps) + Math.floor((Math.round(x.end * fps) - Math.round(x.start * fps)) / 3)) / fps} />
         <div><b>{x.label ?? x.id}</b><small>{timecode(Math.round(x.end * fps) - Math.round(x.start * fps), fps)}</small>
           <div class="reel-actions"><button title="Add at the end" aria-label={`Add ${x.label ?? x.id}`} disabled={c.blocked} onClick={() => void insert(scene, x.id)}>Add</button>
             {c.current && <button title="Insert before the selected clip" disabled={c.blocked} onClick={() => void insert(scene, x.id, c.current!.clip.id)}>Insert</button>}</div>
@@ -80,23 +86,6 @@ export function Shots({ session }: Props): JSX.Element {
 }
 function Start({ s }: { s: Session }): JSX.Element {
   return <div class="cut-start"><button onClick={() => s.views.show('production')}>Open Production</button><span>Start or choose a film to cut its shots together.</span></div>;
-}
-
-function keys(c: Cutting, e: KeyboardEvent): void {
-  const el = e.target as HTMLElement;
-  if (el.closest('input:not([type=range]),select,textarea,dialog')) return;
-  if (el.matches('input[type=range]') && e.key !== ' ' && !e.ctrlKey && !e.metaKey) return;
-  const step = e.shiftKey ? 10 : 1;
-  if ((e.metaKey || e.ctrlKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
-    const op = e.shiftKey || e.key.toLowerCase() === 'y' ? 'redo' : 'undo';
-    if (c.film[op] && !c.blocked) void c.d.modify('production.history', { op });
-  } else if (e.key === 'ArrowLeft') c.seek(c.frame - step);
-  else if (e.key === 'ArrowRight') c.seek(c.frame + step);
-  else if (e.key === 'Home') c.seek(0);
-  else if (e.key === 'End') c.seek(c.film.timing.total - 1);
-  else if (e.key === ' ' && !(e.target as HTMLElement).closest('button')) c.toggle();
-  else return;
-  e.stopPropagation(); e.preventDefault();
 }
 
 export function Monitor({ session }: Props): JSX.Element {
@@ -117,16 +106,20 @@ export function Monitor({ session }: Props): JSX.Element {
     if (video.readyState) start(); else video.addEventListener('loadedmetadata', start, { once: true });
     return () => { cancelAnimationFrame(id); video.removeEventListener('loadedmetadata', start); c.pause(); c.video = null; c.tick(); };
   }, [c, url, visible]);
-  if (!here) return <Start s={session} />;
+  if (!here) return <div class="cut-start">
+    <strong>{c.live ? c.film.title : 'Film preview'}</strong>
+    <span>{c.live ? 'Add a shot to see it here.' : 'Choose a film or make one from the open scene.'}</span>
+    {!c.s.views.shown.has('production') && <button onClick={() => c.s.views.show('production')}>Open Production</button>}
+  </div>;
   const { frame, clip } = here, f = c.film, scene = f.scenes.find((s) => s.id === clip.scene);
-  return <div class="cut-screen" tabIndex={0} onKeyDown={(e) => keys(c, e)}>
+  return <div class="cut-screen" tabIndex={0} onKeyDown={(e) => filmKeys(c, e)}>
     <div class="cut-picture">{url ? <video key={url} ref={v} src={url} playsinline onClick={() => c.toggle()}
       onPlay={() => { c.playing = !c.ears.active; c.tick(); }} onPause={() => { c.playing = false; c.tick(); }}
       onEnded={() => { if (!c.ears.active) c.seek(f.timing.total - 1, false); }} onError={() => { c.error = 'This preview cannot be opened. Check Renders.'; c.tick(); }} />
       : scene && <Still c={c} scene={scene} shot={clip.shot} at={frame / f.fps} large />}</div>
-    <div class="cut-foot"><time>{timecode(c.frame, f.fps)}</time><span>{url ? 'Film preview' : c.ears.active ? 'Shot guide' : 'Source frame'} · {scene?.title} · {timecode(frame, f.fps)}</span>
+    <div class="cut-foot"><time>{timecode(c.frame, f.fps)}</time><span title={scene?.title}>{url ? 'Film preview' : c.ears.active ? 'Shot guide' : 'Source frame'} · {timecode(frame, f.fps)} · {scene?.title}</span>
       <button disabled={c.blocked} onClick={() => { c.pause(); c.d.review(c.frame, undefined, true); }}>Comment here</button>
-      {url ? <button onClick={() => void v.current?.requestFullscreen()}>Full screen</button> : <button onClick={() => c.camera(clip)}>Edit camera</button>}</div>
+      {url ? <button onClick={() => void v.current?.requestFullscreen()}>Full screen</button> : !c.s.views.shown.has('sequence') && <button onClick={() => c.camera(clip)}>Edit camera</button>}</div>
   </div>;
 }
 
@@ -150,7 +143,7 @@ export function Sequence({ session }: Props): JSX.Element {
     {err && <span class="error">{err}</span>}
   </div>;
   const selected = current!.clip;
-  return <div class="cut-editor" aria-label="Sequence editor" tabIndex={0} onKeyDown={(e) => keys(c, e)}>
+  return <div class="cut-editor" aria-label="Sequence editor" tabIndex={0} onKeyDown={(e) => filmKeys(c, e)}>
     <div class="cut-tools">
       <button onClick={showShots}>+ Shots</button>{history}
       <button onClick={() => c.ears.open()} aria-pressed={s.views.shown.has('mixer')} title="Edit the soundtrack at the film playhead">Soundtrack</button>
@@ -175,7 +168,7 @@ export function Sequence({ session }: Props): JSX.Element {
       <button disabled={c.blocked} onClick={() => void c.change([{ op: 'unmark', frame: m.frame }])}>Remove moment</button></p>)}
     <Rail c={c} zoom={zoom} />
     {s.views.shown.has('mixer') ? <div class="cut-tools cut-mix-hint">
-      <button onClick={() => s.views.show(window.innerWidth < 900 ? 'monitor' : 'agent')}>Edit picture</button>
+      <button onClick={() => showFilm(d)}>Edit picture</button>
       {c.ears.active && <button onClick={() => c.ears.pause()}>Pause mix</button>}
       <span>{f.lanes.length ? 'Select a sound to edit it. Drag a separate track to move it.' : 'Add a track in the Mixer.'}</span>
     </div> : <Trim key={selected.id} c={c} clip={selected} index={clips.indexOf(selected)} />}

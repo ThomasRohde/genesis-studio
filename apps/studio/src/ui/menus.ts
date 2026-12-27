@@ -1,3 +1,5 @@
+import type { Direction } from './direction.ts';
+import { history, noHistory } from './editing.ts';
 import { bringing } from './bring-desk.ts';
 import type { Ask } from './projects.tsx';
 import type { Session } from './session.ts';
@@ -36,6 +38,7 @@ export const PAGE_OF_PROJECT = 'https://github.com/ThomasRohde/genesis-studio';
 export interface Around {
   readonly app: App | undefined;
   /** Undoes and repeats typing, when the person came from a text. */
+  readonly production?: Direction;
   readonly text: { undo(): void; redo(): void } | null;
   readonly ask: (a: Ask) => void;
   readonly save: () => void;
@@ -46,8 +49,9 @@ export interface Around {
 }
 
 /** The one menu bar of the studio, the same in a browser and in the desktop app. A command stands here or as a button in the bar, never in both. */
-export function menusOf(s: Session, { app, text, ask, save, start, leave, pickFile, showKeys }: Around): readonly Menu[] {
+export function menusOf(s: Session, { app, text, ask, save, start, leave, pickFile, showKeys, production }: Around): readonly Menu[] {
   const { entries, cursor } = s.engine.timeline, views = s.views, p = s.project;
+  const film = production?.film;
   const only = (...items: readonly Item[]): readonly Item[] => (app ? items : []);
   const order = (name: string, o: Order, keys?: string): Item => ({ name, keys, run: () => app?.do(o) });
   const menus: readonly Menu[] = [
@@ -60,15 +64,23 @@ export function menusOf(s: Session, { app, text, ask, save, start, leave, pickFi
         ...(s.token ? [{ name: 'Bring in a project', title: 'A .genesis file. You can also drop it on the picture.', off: bringing(s).busy !== null, run: pickFile }] : []),
       ] },
       { items: [
-        p ? { name: 'Save', keys: text ? undefined : 'Ctrl+S', off: !s.unsaved, run: save } : { name: 'Save as a project', keys: text ? undefined : 'Ctrl+S', run: save },
-        ...(p ? [{ name: 'Save a copy', run: () => ask({ what: 'save-as' }) }] : []),
-        { name: 'Save as a file', title: p ? 'To give the project to somebody. Its models and the code it needs go with it.' : 'Save the scene as a project first', off: !p, run: () => { if (p) void bringing(s).give(p.name, s.document.title); } },
+        ...(production && film ? [
+          { name: 'Save film as a file', title: 'Choose which takes and comments to include with the editable film', off: !!production.busy || production.pending || !!film.problems.length, run: () => production.pack(true) },
+        ] : []),
+        p ? { name: film ? 'Save scene' : 'Save', keys: text || (film && !production?.pending) ? undefined : 'Ctrl+S', off: !s.unsaved, run: save } : { name: film ? 'Save scene as a project' : 'Save as a project', keys: film || text ? undefined : 'Ctrl+S', run: save },
+        ...(p ? [{ name: film ? 'Save a scene copy' : 'Save a copy', run: () => ask({ what: 'save-as' }) }] : []),
+        { name: film ? 'Save scene as a file' : 'Save as a file', title: p ? 'To give the project to somebody. Its models and the code it needs go with it.' : 'Save the scene as a project first', off: !p, run: () => { if (p) void bringing(s).give(p.name, s.document.title); } },
         ...(s.token ? [{ name: 'Save as a web page', title: 'One file that shows the scene live in a browser, for somebody without the studio', off: bringing(s).busy !== null, run: () => void bringing(s).givePage() }] : []),
       ] },
       { items: only(order('New window', 'window.new'), order('Open my folder', 'folder.open'), order('Quit', 'quit')) },
     ] },
     { id: 'edit', name: 'Edit', letter: 'e', groups: [{ items: text
       ? [{ name: 'Undo', keys: 'Ctrl+Z', note: 'typing', run: () => text.undo() }, { name: 'Redo', keys: 'Ctrl+Y', note: 'typing', run: () => text.redo() }]
+      : noHistory(views, !!film) ? ['Undo', 'Redo'].map((name) => ({ name, off: true, run: () => undefined }))
+      : production && film ? (['undo', 'redo'] as const).map((op) => ({
+          name: op === 'undo' ? 'Undo' : 'Redo', keys: op === 'undo' ? 'Ctrl+Z' : 'Ctrl+Y', note: film[op] ?? 'Film',
+          off: !film[op] || production.pending || !!production.busy, run: () => history(production, op),
+        }))
       : [{ name: 'Undo', keys: 'Ctrl+Z', note: cursor > 0 ? entries[cursor]?.label : undefined, off: cursor === 0, run: () => s.undo() }, { name: 'Redo', keys: 'Ctrl+Y', note: entries[cursor + 1]?.label, off: cursor >= entries.length - 1, run: () => s.redo() }] }] },
     { id: 'view', name: 'View', letter: 'v', wide: true, groups: [
       { title: 'Layouts', items: [

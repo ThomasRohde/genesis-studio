@@ -110,7 +110,7 @@ export function Renders({ session }: { session: Session }): JSX.Element {
         {x.delivery && <small>{format(x.delivery.codec ?? 'film')} · {x.delivery.width} × {x.delivery.height}{x.delivery.mode === 'preview' ? ' · preview' : ` · ${x.delivery.samples} samples`}</small>}
         <small>{x.recording && <strong>{x.recording} · </strong>}{KIND[x.kind]}, {ago(x.at)}{x.by ? `, by ${x.by === 'person' ? 'you' : 'an agent'}` : ''}</small></button></li>)}</ul>
       {l.items.length < l.total && <p class="more"><button onClick={() => d.set({ limit: Math.min(600, d.limit + PAGE) })} disabled={d.limit >= 600}>{d.limit >= 600 ? 'Search to find older renders' : 'Show more'}</button></p>}
-    </section> : <p class="hint empty">{d.text || d.kind !== 'all' ? 'Nothing fits this search.' : 'Nothing is rendered yet. The Render button at the top makes a picture or a film of this scene.'}</p>)}
+    </section> : <p class="hint empty">{d.text || d.kind !== 'all' ? 'Nothing fits this search.' : 'No renders yet. Choose Film to export a cut or Picture to render a scene.'}</p>)}
     {!l && !d.wrong && <p class="hint empty">Looking through the renders</p>}
   </div>;
 }

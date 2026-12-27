@@ -7,6 +7,7 @@ import { bringing } from './bring-desk.ts';
 import { BringButton } from './bring.tsx';
 import { Dialog, useSession } from './parts.tsx';
 import { direction, type Direction } from './direction.ts';
+import { showFilm } from './editing.ts';
 import { workOf } from './work.ts';
 import type { Session } from './session.ts';
 import { cutting } from './cut.ts';
@@ -44,23 +45,23 @@ export function Production({ session }: { session: Session }): JSX.Element {
 function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose }): JSX.Element {
   const { s, busy } = d, pending = d.pending, blocked = pending || !!busy || !!f.problems.length;
   const history = workOf(s).view?.past.filter((p) => p.productions?.includes(f.id) ?? (p.scene && ownerOf(p.scene) === f.id)) ?? [];
-  const [packing, pack] = useState(false);
+  const packing = d.packing === f.id;
   const old = ownerOf(s.document.name) === f.id && !d.here;
   const replacement = old && f.scenes.find((x) => s.document.name.startsWith(f.id + '-' + x.id));
   return <>
     <section>
       <h2>{f.title}</h2><small>{f.fps} fps · {f.scenes.length} {f.scenes.length === 1 ? 'scene' : 'scenes'}</small>
-      <div class="reel-actions">
-        <button class="main" onClick={() => s.views.show('sequence')}>{f.timing.total ? `Sequence · ${+(f.timing.total / f.fps).toFixed(2)} s` : 'Cut the film'}</button>
+      {!(s.views.shown.has('sequence') && s.views.shown.has('monitor')) && <div class="reel-actions">
+        <button class="main" onClick={() => showFilm(d)}>{f.timing.total ? `Sequence · ${+(f.timing.total / f.fps).toFixed(2)} s` : 'Cut the film'}</button>
         <button onClick={() => s.views.show('shots')}>Browse shots</button>
-      </div>
+      </div>}
       {f.brief && f.directionBy !== 'person' && <small>{f.directionBy === 'agent' ? 'Agent suggestion' : 'Imported direction'} · Review before using with an agent</small>}
       {f.brief && <p class="direction">{f.brief}</p>}
       <div class="reel-actions">
         <button disabled={!!busy} onClick={() => ask({ kind: 'brief' })}>{!f.brief ? 'Set direction' : f.directionBy === 'person' ? 'Edit direction' : 'Review direction'}</button>
         <button disabled={!!busy} onClick={() => ask({ kind: 'title' })}>Rename</button>
       </div>
-      <div class="reel-actions">{(['undo', 'redo'] as const).map((op) => <button key={op} title={f[op]} disabled={!!busy || pending || !f[op]} onClick={() => void d.modify('production.history', { op })}>{op === 'undo' ? 'Undo film edit' : 'Redo'}</button>)}</div>
+      {!s.views.shown.has('sequence') && <div class="reel-actions">{(['undo', 'redo'] as const).map((op) => <button key={op} title={f[op]} disabled={!!busy || pending || !f[op]} onClick={() => void d.modify('production.history', { op })}>{op === 'undo' ? 'Undo film edit' : 'Redo'}</button>)}</div>}
     </section>
     {old && <section class="film-dirty" role="status"><p>The film has moved on. This picture is an earlier version. Use File → Save a copy to keep separate changes.</p>
       {replacement && <button class="main" disabled={!!busy} onClick={() => d.open(replacement.name)}>Open current version</button>}</section>}
@@ -90,8 +91,8 @@ function Inside({ d, f, ask }: { d: Direction; f: ProductionView; ask: Choose })
         {t.note && <p>{t.note}</p>}<div class="reel-actions"><button disabled={blocked} onClick={() => { const c = cutting(s); c.pause(); d.review(c.frame, t.id); }}>Compare</button><button disabled={!!busy || pending} onClick={() => ask({ kind: 'copy', take: t })}>Open as a copy</button></div></div>)}
     </section>
     <section><div class="reel-actions"><button disabled={blocked} onClick={() => ask({ kind: 'copy' })}>Duplicate</button>
-      <button disabled={blocked} onClick={() => pack(true)}>Save film as a file</button></div>
-      {packing && <Selection d={d} f={f} close={() => pack(false)} />}
+      <button disabled={blocked} onClick={() => d.pack(true)}>Save film as a file</button></div>
+      {packing && <Selection d={d} f={f} close={() => d.pack(false)} />}
       <details><summary>Files and dependencies</summary>
         {f.scenes.map((c) => <div key={c.id}><b>{c.title}</b><small>Scene · {c.name}</small>
           {c.score.map((n) => <small key={n}>Sound · {n}</small>)}
@@ -148,7 +149,10 @@ function Question({ d, choice: { kind, take }, close }: { d: Direction; choice: 
     else if (kind === 'copy') ok = await d.modify('production.copy', { title, take: take?.id }, 'first');
     else if (kind === 'take') ok = await d.modify('production.checkpoint', { title, note });
     else ok = await d.modify('production.edit', { change: kind === 'title' ? { op: 'title', title } : { op: 'brief', brief: note } });
-    if (ok) close();
+    if (ok) {
+      close();
+      if ((kind === 'start' || kind === 'copy') && d.here) showFilm(d);
+    }
   };
   return <Dialog title={titles[kind]} onClose={close}><form class="film-question" onSubmit={(e) => void go(e)}>
     {take && <p>Start from “{take.title}”. The current film stays as it is.</p>}
