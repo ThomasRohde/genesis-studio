@@ -9,7 +9,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { removeFolder } from '../packages/agent/src/remove.ts';
 import { buildInputs } from '../apps/desktop/build/inputs.ts';
 import { Host } from '../apps/desktop/src/host.ts';
-import { build, tools } from '../apps/desktop/src/layout.ts';
+import { build, isCurrent, tools } from '../apps/desktop/src/layout.ts';
 import { READY } from '../apps/desktop/src/ready.ts';
 import { chooseScene } from './checks/menus.ts';
 import { inspectMovie } from './screening.ts';
@@ -102,18 +102,28 @@ async function editor(p: Page, delayScan = false): Promise<void> {
     if (call.method === 'source.read' && call.params.path === shader) { held = true; await scan.promise; }
     await route.continue();
   });
-  const search = p.getByLabel('Find a file', { exact: true });
+  const search = p.getByLabel('Find a file', { exact: true }), selected = 'scenes/quiet-figure.scene.ts';
+  const lines = p.locator('.monaco-editor .view-lines');
   try {
     await p.getByRole('menuitem', { name: 'View', exact: true }).click();
     // The Code layout precedes the individual Code view. It opens both Files and Code.
     await p.getByRole('menu', { name: 'View' }).getByText('Code', { exact: true }).first().click();
     await search.fill('quiet-figure.scene.ts');
-    await p.locator('.files-list button[title="scenes/quiet-figure.scene.ts"]').click();
-    await p.locator('.monaco-editor .view-lines').filter({ hasText: 'defineScene' }).waitFor();
+    await p.locator(`.files-list button[title="${selected}"]`).click();
+    await lines.filter({ hasText: 'defineScene' }).waitFor();
+    if (delayScan) {
+      assert.ok(held, 'The scan must still be waiting when the file opens.');
+      // The editor refreshes its current file after startup finishes. The shader label alone can appear before that.
+      const refresh = p.waitForRequest((request) => request.url().endsWith('/genesis/rpc') && request.postDataJSON().method === 'source.read');
+      scan.resolve();
+      const request = await refresh;
+      assert.equal(request.postDataJSON().params.path, selected);
+      assert.ok((await request.response())?.ok());
+    }
   } finally { scan.resolve(); }
   await search.fill('curtain.ts');
   await p.locator(`.files-list button[title="${shader}"] small`).filter({ hasText: 'WGSL' }).waitFor();
-  assert.equal(held, delayScan);
+  assert.match(await lines.innerText(), /quiet-figure/);
   await p.locator('.explain').waitFor();
   assert.equal(await p.getByRole('tab', { name: 'quiet-figure.scene.ts', exact: true }).getAttribute('aria-selected'), 'true');
   assert.equal(await p.getByText('This view did not load', { exact: true }).count(), 0);
@@ -126,6 +136,7 @@ async function coldEditor(): Promise<void> {
   await build(places);
   tools(places);
   renameSync(join(data, 'studio', READY), join(dir, 'prebuilt'));
+  assert.ok(isCurrent(places), 'Starting the app must not replace the missing cache with a prebuilt one.');
   await launch(editor);
   await launch((p) => editor(p, true));
 }
