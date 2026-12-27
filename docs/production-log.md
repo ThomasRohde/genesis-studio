@@ -4,6 +4,8 @@
 
 ## Current state
 
+**2.0.1 · Windows maintenance release.** Integrated the first-launch editor repair in [#23](https://github.com/ThomasRohde/genesis-studio/pull/23) at `4d76d0b` and the 2.0.0 verification record in [#24](https://github.com/ThomasRohde/genesis-studio/pull/24) at `1693f65`. The editor branch passed 1,598 tests, with one optional provider test skipped. No change to the project format or the update key.
+
 **2.0.0 · Published 27 December 2026.** The owner integrated the earlier stack in `d3a76ed` and `27f83b2`, including the code in the closed dependent requests. After #11 at `d9354db`, the follow-up started from `472c285` to preserve the split fade, preview, film list, rename and paused review changes. The owner integrated #12 through #22. Tag `v2.0.0` points to `d8af1db`, with the same source tree as #22. In the source checkout, `docs/evaluations/studio-2.0.md` covers the public files and the finished film.
 
 | PR | Head | Work |
@@ -325,4 +327,4 @@ Verified the Windows installer and all four corresponding source archives agains
 
 Reproduced a failure opening Files and Code on a first launch when Vite rebuilt its cache. Monaco could still be unpacking during the initial scan. In `codex/monaco-first-open` the editor is ready before the host starts. Delaying the shader scan also exposed a late default selection. The person's choice now wins. Confirmed in packaged Windows builds with and without a cache, through upgrades from 1.0.1 and 2.0.0 and after restart. The 2.0.0 release itself is unchanged.
 
-**Next.** Include the editor fix in the next Windows build. Exercise the actual installer, open-window cancellation and updater handoff on a separate Windows system. Use a rendered preview to judge timing in slow scenes. The playback survey met the intended frame interval at the median in 11 of 52 shots on the test laptop.
+**Remaining Windows test.** Exercise the actual installer, open-window cancellation and updater handoff on a separate Windows system. Use a rendered preview to judge timing in slow scenes. The playback survey met the intended frame interval at the median in 11 of 52 shots on the test laptop.

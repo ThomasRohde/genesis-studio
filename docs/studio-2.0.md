@@ -4,6 +4,12 @@ A film now has its own scenes, sequence, soundtrack and history. You can move be
 
 [Make an eight-second film](filmmaking.md) · [Review a soundtrack](sound-review.md) · [Build the Windows program](../apps/desktop/README.md)
 
+## 2.0.1 for Windows
+
+You can open **View → Code** as soon as the first window appears. Studio unpacks the editor before it starts, including when it has to rebuild its cache. This can add a little time to the first start after an update.
+
+You can search **Files** while Studio finds the shaders in the picture. The file you choose stays open when that search finishes. Existing projects and films keep their formats.
+
 ## Begin with a scene or an idea
 
 Choose **New film**. Start with all the cameras in a scene, or leave the cut empty and browse shots. **Show film guide** puts the next steps beside your work. The guide is available again in **Help**.

@@ -28,7 +28,7 @@ A film stays editable from the first idea to a second cut on another computer. O
 
 **The Clockwork Universe** completed the production test. Follow a pulse through three scenes and ten shots, from two brass wheels to the eclipse in a cathedral. The film runs for 61.5 seconds. The released app opened the transferred project, reused the source pictures and delivered both the screening copy and the editing master. The existing showcase scenes remain intact.
 
-**2.0.0 was published on 27 December 2026.** The [release notes](studio-2.0.md) describe the upgrade. The source checkout includes `docs/evaluations/studio-2.0.md` with the full screening, performance figures and outstanding Windows installer test. The next Windows build should include the [first-launch editor fix](https://github.com/ThomasRohde/genesis-studio/pull/23).
+**2.0.0 was published on 27 December 2026.** The [release notes](studio-2.0.md) describe the upgrade. The source checkout includes `docs/evaluations/studio-2.0.md` with the full screening, performance figures and outstanding Windows installer test. **2.0.1** includes the [first-launch editor fix](https://github.com/ThomasRohde/genesis-studio/pull/23). Files and Code are available when the window opens, including on an upgrade that rebuilds the cache.
 
 ## Earlier milestones
 
