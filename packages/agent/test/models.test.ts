@@ -41,6 +41,16 @@ describe('models of the project', { timeout: 60_000 }, () => {
     writeFileSync(path, 'x'); expect(models.list().broken.map((b) => b.id)).toEqual([id]);
     await models.add(packFiles([{ name: 'cube.glb', bytes: file.bytes }])); expect(models.list().models.some((m) => m.source === 'cube.glb')).toBe(true);
   });
+  it('keeps a model used only by an earlier take', async () => {
+    const { id } = models.list().models.find((m) => m.title === 'My Teapot')!;
+    const folder = join(dir, 'scenes/saved/productions/f-0123456789abcdef');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 't-0123456789ab.json'), JSON.stringify({ nodes: [{ params: { model: id } }] }));
+    const result = await code(() => models.remove(id, false));
+    rmSync(join(folder, 't-0123456789ab.json'));
+    if (!models.read(id)) await models.add(packFiles([file]));
+    expect(result).toBe('model.in-use');
+  });
   it('is moved aside and not deleted, and only when no scene shows it', async () => {
     const { id } = models.list().models.find((m) => m.title === 'My Teapot')!;
     mkdirSync(join(dir, 'scenes/saved'), { recursive: true }); writeFileSync(join(dir, 'scenes/saved/tea.scene.json'), JSON.stringify({ nodes: [{ params: { model: id } }] }));

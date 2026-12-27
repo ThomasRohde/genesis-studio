@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EditStep } from '@genesis/agent/work';
-import { clockOf, fateOf, linesOf, madeOf, spent, statusOf, tint } from '../src/ui/work-words.ts';
+import { clockOf, fateOf, keptFiles, linesOf, madeOf, spent, statusOf, tint } from '../src/ui/work-words.ts';
 
 const now = 10_000_000, round = { at: now - 1000, words: 'x', task: 1, scene: 's', window: 'w' }, base = { round: null, paused: null, status: 'idle' as const, seen: null, listening: 0, tasks: [] };
 describe('what the Agent view says', () => {
@@ -41,4 +41,9 @@ it('counts time and marks code', () => {
   const code = "const a = 'x // y'; // end\nlet b = 'open", parts = tint(code);
   expect(parts.map((p) => p[1]).join('')).toBe(code);
   expect(parts.filter((p) => p[0])).toEqual([['keyword', 'const'], ['string', "'x // y'"], ['comment', '// end'], ['keyword', 'let'], ['string', "'open"]]);
+});
+it('names the other scene after Undo and still explains older rounds and retained mixes', () => {
+  const file = 'packages/library/src/made/bell.ts';
+  expect(keptFiles({ left: [file], whyLeft: { [file]: 'the saved scene “Hall” needs bell.ts' } })).toBe('Kept bell.ts. The saved scene “Hall” needs bell.ts.');
+  expect(keptFiles({ left: [file, 'out/sound/versions/soft.mp4'] })).toBe('Undo could not safely change bell.ts. The mix stays. Undo could not safely remove soft.mp4.');
 });

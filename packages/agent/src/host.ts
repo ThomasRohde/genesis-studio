@@ -41,7 +41,7 @@ import { webAsk, type WebPage } from './web-commands.ts';
 import { loadLink, Shown } from './shown.ts';
 import { isSketch, serveSketch } from './sketch.ts';
 import { isSoundPath, runSound, SOUND_FOLDER, SoundDesk } from './sound.ts';
-import { bundleTrial, checkSource, listSource, locate, MADE, putAside, readSource, removeMade, stopChecker, writeSource } from './source.ts';
+import { bundleTrial, checkSource, checkSourceUse, listSource, locate, MADE, putAside, readSource, removeMade, stopChecker, writeSource } from './source.ts';
 import { commands, LOOK_SECONDS, type CommandInput, type CommandName, type PageRender, type PageRenderResult, type RpcResult } from './protocol.ts';
 import { Kept } from './kept.ts';
 import type { Permission } from './settings-commands.ts';
@@ -401,6 +401,12 @@ async function windowOf(id: string): Promise<WebSocket> {
   for (let i = 0; i < 80; i++) { const w = windows.byId(id); if (w) return w; await new Promise((r) => setTimeout(r, 100)); }
   throw fail('work.closed', 'the studio window of this round of work is closed', `open the scene ${work.place?.scene ?? 'of the round'} in a studio window, and the round goes on there`);
 }
+// A saved scene can change on disk while the old version is still open in another window.
+async function openScenes(): Promise<SceneDocument[]> {
+  const starts = await Promise.all(windows.connections().map((w) =>
+    soon<Start>(w, 'page.standing', {}, { person: true, window: w }, GLANCE_MS)));
+  return [...starts.map((s) => s.document), ...[...desks.values()].map((s) => s.document)];
+}
 /** The work of agents in the studio windows, as the person sees it. */
 const work = new WorkDesk(join(STATE_DIR, 'work'), {
   still,
@@ -427,6 +433,7 @@ const work = new WorkDesk(join(STATE_DIR, 'work'), {
     renders.forget(); windows.tell('renders', null);
     return removed;
   },
+  checkCode: async (path, added, remove) => checkSourceUse(path, added, remove, await openScenes()),
   remove: removeMade,
 }, ROOT);
 /** One pause for everything, whichever panel it was pressed in. Only commands of a person come here. */
@@ -748,7 +755,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   'project.accept': async ({ id, code, recordings }, who) => { const r = await share.accept(id, code, shareWindow(who), recordings); windows.tell('models', null); if (r.production) windows.tell('production', r.production); return r; },
   'project.refuse': async ({ id }) => { share.refuse(id); return {}; },
   'source.list': async () => listSource(),
-  'source.remove': async ({ path, anyway }) => putAside(path, anyway),
+  'source.remove': async ({ path, anyway }) => putAside(path, anyway, anyway ? [] : await openScenes()),
   'source.read': async ({ path }) => readSource(path),
   'source.check': async ({ path, text }) => checkSource(path, text),
   'source.trial': async ({ path, text }) => bundleTrial(path, text),
@@ -1035,7 +1042,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     return { ...made, out: shown(made.out), cues: shown(made.cues), notes: [...left, ...made.notes] };
   },
   'model.list': async () => models.list(),
-  'model.remove': async ({ id, anyway }) => { const r = models.remove(id, anyway); windows.tell('models', null); return r; },
+  'model.remove': async ({ id, anyway }) => { const r = models.remove(id, anyway, anyway ? [] : await openScenes()); windows.tell('models', null); return r; },
   'model.bring': async ({ path }, who) => {
     if (!who.person) work.mayChange();
     const files = withSecond((Array.isArray(path) ? path : [path]).map((p) => resolve(ROOT, p))).map((p) => own(p, /\.(glb|gltf|obj|stl|bin|mtl|png|jpe?g|webp)$/i, 'a file of a 3D model'));

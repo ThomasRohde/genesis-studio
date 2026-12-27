@@ -13,6 +13,7 @@ import { packFiles } from '../src/model-files.ts';
 /** The start button at a real host in a disposable copy. It looks for agents in this copy only, so nothing can start by accident. */
 describe('who may start an agent', () => {
   let box: ReturnType<typeof sandbox>, host: ChildProcess, at: { port: number; token: string }, ws: WebSocket, ticket = '', log = '';
+  let showing: string | null = null;
   const events: LaunchState[] = [];
   const url = (): string => `http://127.0.0.1:${at.port}`;
   const post = async (method: string, headers: Record<string, string>, params: object = {}): Promise<{ status: number; code: string | undefined; result: LaunchState | undefined }> => {
@@ -31,7 +32,15 @@ describe('who may start an agent', () => {
     ws = new WebSocket(`ws://127.0.0.1:${at.port}/genesis/bridge?role=studio&token=${at.token}`, { origin: url() });
     await new Promise<void>((done, no) => {
       ws.on('error', no).on('open', () => ws.send(JSON.stringify({ ready: {} })));
-      ws.on('message', (raw) => { const m = JSON.parse(String(raw)) as { event?: string; data: unknown }; if (m.event === 'ticket') { ticket = String(m.data); done(); } if (m.event === 'agents') events.push(m.data as LaunchState); });
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw)) as { event?: string; data: unknown; method?: string; id?: string };
+        if (m.event === 'ticket') { ticket = String(m.data); done(); }
+        if (m.event === 'agents') events.push(m.data as LaunchState);
+        if (m.method === 'page.standing' && showing !== null) {
+          const document = { title: 'The other scene', nodes: showing ? [{ params: { model: showing } }] : [] };
+          ws.send(JSON.stringify({ id: m.id, reply: { ok: true, result: { document, unsaved: true, project: null, clean: null } } }));
+        }
+      });
     });
   });
   afterAll(async () => { ws?.close(); host?.kill(); await new Promise((r) => setTimeout(r, 500)); box?.remove(); });
@@ -76,7 +85,13 @@ describe('who may start an agent', () => {
     expect((await post('model.import', { ...token(), 'x-genesis-agent': 'one' }, { file: 'C:/x.glb' })).code).toBe('command.person');
     expect((await post('model.import', { ...token(), 'x-genesis-window': ticket }, { file: 'C:/x.glb' })).code).toBe('command.terminal');
     expect((await post('model.remove', { ...token(), 'x-genesis-agent': 'one' }, { id })).code).toBe('command.person');
-    expect((await post('model.remove', { ...token(), 'x-genesis-window': ticket }, { id })).code).toBeUndefined();
+    const remove = () => post('model.remove', { ...token(), 'x-genesis-window': ticket }, { id });
+    expect((await remove()).code).toBe('window.silent');
+    showing = id!;
+    expect((await remove()).code).toBe('model.in-use');
+    expect(await get(id!)).toBe(200);
+    showing = '';
+    expect((await remove()).code).toBeUndefined();
     expect(await get(id!)).toBe(404);
   });
   it('gets fewer tools from the MCP server when the studio started it', async () => {

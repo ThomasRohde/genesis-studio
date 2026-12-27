@@ -39,7 +39,7 @@ export interface SharedReview {
   readonly at: number; readonly start: number; readonly seconds: number; readonly soundSeconds?: number; readonly source: string;
   readonly frames: boolean; readonly audio: boolean; readonly levels: boolean; readonly program: string;
 }
-export interface Past { readonly productions?: readonly string[]; readonly reviews?: readonly SharedReview[]; /** Older records have no scene. */ readonly scene?: string; readonly comments?: readonly { text: string; answer?: string }[]; aside?: Aside; readonly recordings?: string[]; readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
+export interface Past { readonly productions?: readonly string[]; readonly reviews?: readonly SharedReview[]; /** Older records have no scene. */ readonly scene?: string; readonly comments?: readonly { text: string; answer?: string }[]; aside?: Aside; readonly recordings?: string[]; readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[]; readonly whyLeft?: Readonly<Record<string, string>> }
 /** The scene in a window, such as when a round began. */
 export interface Start { readonly document: SceneDocument; readonly project: ProjectRef | null; /** The scene as it was opened or last saved, when that is another one. */ readonly clean: SceneDocument | null; readonly unsaved: boolean }
 export interface ProjectRef { readonly name: string; readonly hash: string }
@@ -75,6 +75,8 @@ export interface Desk {
   open(window: string, start: Start): Promise<void>;
   /** Throws when the agent that asks has no more say, because the person stopped it. */
   still?(): void;
+  /** Checks the other windows and stored work before Undo takes a generator or a module away. */
+  checkCode?(path: string, added: readonly string[], remove: boolean): Promise<void>;
   /** Removes a file of the agent that still has this text, and fails when the studio must not. Without it new files always stay. */
   remove?(path: string, hash: string): void;
   /** Tells every window that something about the work changed. */
@@ -284,10 +286,21 @@ export class WorkDesk {
     if (x?.kind !== 'source') throw fail('work.step', `step ${n} changed no code`);
     return { path: x.path, before: x.before === null ? null : this.textOf(x.before), after: this.textOf(x.after) };
   }
-  /** Nodes that need a generator which a step made. Its file cannot go while they are there. */
-  private users(x: SourceStep, d: SceneDocument): readonly string[] {
-    const made = new Set(x.generators?.filter((g) => g.new).map((g) => g.id));
-    return d.nodes.filter((n) => made.has(n.generator.split('@')[0])).map((n) => n.label ?? n.id);
+  /** Removing a generator can break another scene even if the change was to an existing file. */
+  private async undoCode(x: SourceStep, d: SceneDocument, by: string): Promise<void> {
+    const now = readSource(x.path), remove = x.before === null;
+    if (now.hash !== x.after) throw fail('work.later', `${x.generators?.length ? `the code of "${x.generators.map((g) => g.title).join(', ')}"` : x.path} changed again after step ${x.n}`, 'take the later steps back first', x.path);
+    const added = new Set(x.generators?.filter((g) => g.new).map((g) => g.id));
+    if (remove || added.size) {
+      const users = d.nodes.filter((n) => added.has(n.generator.split('@')[0])).map((n) => n.label ?? n.id);
+      if (users.length) throw fail('work.in-use', `the scene uses this generator in ${users.join(', ')}`, 'take that step back first');
+      await this.desk.checkCode?.(x.path, [...added], remove);
+    }
+    if (by !== 'you') this.mayChange();
+    // Both operations recheck the hash on disk after waiting for the windows.
+    if (x.before !== null) writeSource(x.path, this.textOf(x.before), now.hash);
+    else if (this.desk.remove) this.desk.remove(x.path, now.hash);
+    else throw fail('work.new-file', `step ${x.n} made the file ${x.path}, and the studio does not remove it`, 'remove it yourself if you do not want it');
   }
   look(n: number): { png: string } {
     const x = this.s.steps.find((y) => y.n === n), file = join(this.dir, 'looks', `${n}.png`);
@@ -456,14 +469,7 @@ export class WorkDesk {
         await this.desk.edit(window, edits, `Take back: ${x.why || `step ${n}`}`.slice(0, 120), by);
         this.followSave(window, d.name, (await this.desk.scene(window)).document.name);
       } else {
-        const now = readSource(x.path);
-        if (now.hash !== x.after) throw fail('work.later', `${x.generators?.length ? `the code of "${x.generators.map((g) => g.title).join(', ')}"` : x.path} changed again after step ${n}`, later, x.path);
-        if (x.before === null) {
-          if (!this.desk.remove) throw fail('work.new-file', `step ${n} made the file ${x.path}, and the studio does not remove it`, 'remove it yourself if you do not want it');
-          const users = this.users(x, (await this.desk.scene(this.s.round!.window)).document);
-          if (users.length) throw fail('work.in-use', `the scene uses this generator in ${users.join(', ')}`, 'take that step back first');
-          this.desk.remove(x.path, now.hash);
-        } else writeSource(x.path, this.textOf(x.before), now.hash);
+        await this.undoCode(x, (await this.desk.scene(this.s.round!.window)).document, by);
       }
       x.state = by === 'you' ? 'undone' : 'rejected'; if (why) x.reason = why;
       if (by === 'you') this.tell(`The person took step ${n} back${x.why ? `: ${x.why}` : ''}.`); else { this.alive(); this.save(); }
@@ -475,7 +481,7 @@ export class WorkDesk {
     return this.inLane(async () => {
       const { s } = this;
       this.needRound();
-      const left: string[] = [], asides = s.steps.flatMap((x) => (x.kind === 'scene' && x.aside ? [x.aside] : []));
+      const left: string[] = [], reasons = new Map<string, string>(), asides = s.steps.flatMap((x) => (x.kind === 'scene' && x.aside ? [x.aside] : []));
       let aside = asides.findLast((a) => keep || a.whose === 'agent');
       if (!keep) {
         const { window } = s.round!, start = this.start(), first = s.steps.find((x): x is SceneStep => x.kind === 'scene');
@@ -510,12 +516,23 @@ export class WorkDesk {
         for (const x of s.steps) if (x.kind === 'edit' && x.state === 'done') x.state = 'undone';
         // The code goes after the scene, because the scene may have used it. One file that has to stay does not keep the others.
         const { document: back } = s.steps.some((x) => x.kind === 'source') ? await this.desk.scene(window) : { document: d };
-        for (const x of [...s.steps].reverse()) if (x.kind === 'source' && x.state === 'done') try {
-          const now = readSource(x.path);
-          if (now.hash !== x.after || (x.before === null && (!this.desk.remove || this.users(x, back).length > 0))) { left.push(x.path); continue; }
-          if (x.before === null) this.desk.remove!(x.path, now.hash); else writeSource(x.path, this.textOf(x.before), now.hash);
-          x.state = 'undone';
-        } catch { left.push(x.path); }
+        // One change per path, newest first. Never publish an intermediate draft while discovering
+        // whether another production needs the finished version. A gap means somebody else wrote too.
+        const files = new Map<string, SourceStep[]>();
+        for (const x of [...s.steps].reverse()) if (x.kind === 'source' && x.state === 'done') {
+          const versions = files.get(x.path);
+          if (versions) versions.push(x); else files.set(x.path, [x]);
+        }
+        for (const [path, versions] of files) try {
+          if (versions.some((v, i) => i > 0 && versions[i - 1].before !== v.after)) { left.push(path); continue; }
+          const before = versions.at(-1)!.before, generators = versions.flatMap((v) => v.generators ?? []);
+          await this.undoCode({ ...versions[0], before, generators }, back, 'you');
+          for (const x of versions) x.state = 'undone';
+        } catch (e) {
+          left.push(path);
+          const d = e instanceof GenesisError ? e.diagnostics[0] : null;
+          if (d?.code === 'source.in-use' || d?.code === 'work.in-use') reasons.set(path, d.message);
+        }
         for (const x of [...s.steps].reverse()) if (x.kind === 'file' && x.film) {
           try { if (this.desk.revertFilm?.(x.film.id, x.film.token)) continue; } catch { /* broken or moved */ }
           left.push(`Film “${x.name}”`);
@@ -531,11 +548,12 @@ export class WorkDesk {
       }
       this.goOn();
       const { round } = s;
+      const why = reasons.size ? { whyLeft: Object.fromEntries(reasons) } : {};
       const productions = [...new Set(s.steps.flatMap((x) => x.kind === 'file' ? x.production ? [x.production] : x.film ? [x.film.id] : [] : []))];
-      s.past = [...s.past, { scene: round!.scene, ...(productions.length ? { productions } : {}), ...(round!.reviews ? { reviews: round!.reviews } : {}), ...(s.notes.length ? { comments: s.notes.map(({ text, answer }) => ({ text, answer })) } : {}), ...(aside ? { aside } : {}), at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
+      s.past = [...s.past, { scene: round!.scene, ...(productions.length ? { productions } : {}), ...(round!.reviews ? { reviews: round!.reviews } : {}), ...(s.notes.length ? { comments: s.notes.map(({ text, answer }) => ({ text, answer })) } : {}), ...(aside ? { aside } : {}), at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)], ...why } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
       Object.assign(s, { round: null, status: 'idle', says: null, next: [], focus: null, draft: null, held: {}, away: {}, steps: [], notes: [], last: [] });
       this.tell(keep ? 'The person kept the round. It is finished.' : 'The person took the whole round back. It is finished.');
-      return { verdict: keep ? 'kept' : 'undone', left: [...new Set(left)] };
+      return { verdict: keep ? 'kept' : 'undone', left: [...new Set(left)], ...why };
     });
   }
 }

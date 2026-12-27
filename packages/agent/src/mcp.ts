@@ -53,7 +53,7 @@ async function run(command: CommandName, input: unknown): Promise<CallToolResult
 }
 
 serveStdio(() => {
-  const server = new McpServer({ name: 'genesis-studio', version: '1.7.1' }, { capabilities: { tools: {} }, instructions });
+  const server = new McpServer({ name: 'genesis-studio', version: '1.8.0' }, { capabilities: { tools: {} }, instructions });
   for (const [name, c] of Object.entries(commands) as [CommandName, (typeof commands)[CommandName]][]) {
     if (started ? !forStarted(name, c) : 'by' in c) continue;
     server.registerTool(name.replace('.', '_'), {

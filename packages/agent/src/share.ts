@@ -3,6 +3,7 @@ import { DEVICE, HIDDEN, isShallow, scene } from './scene-data.ts';
 import { archive, neededGenerators, usedModels, type Archive, type FrozenScene, type TakeInfo } from './production.ts';
 import type { Productions } from './productions.ts';
 import { createHash } from 'node:crypto';
+import { importsOf } from './dependencies.ts';
 import { posix } from 'node:path';
 import { decodeModel, MODEL_ID } from '@genesis/geometry/model';
 import { GenesisError, toDiagnostics, type SceneDocument } from '@genesis/sdk';
@@ -51,7 +52,6 @@ export interface Studio {
 export interface Window { /** Generators in `except` count as missing, although the studio may have some of that name. */ known(document: SceneDocument, except: readonly string[]): Promise<Known>; write(path: string, text: string): Promise<Pick<Written, 'path' | 'hash'>>; takeBack(path: string, hash: string): void }
 
 const idsOf = (code: readonly Code[]): string[] => code.flatMap((c) => c.generators.map((g) => g.id));
-const importsOf = (path: string, text: string): string[] => [...text.matchAll(/\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]/g)].map((m) => posix.join(posix.dirname(path), m[1]));
 
 
 function allSources(film: Archive): FrozenScene[] { return [film.current, ...film.takes.map((t) => t.state)].flatMap((s) => s.sources); }

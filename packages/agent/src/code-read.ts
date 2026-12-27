@@ -7,14 +7,23 @@ import type { Diagnostic } from '@genesis/sdk';
  */
 const MOST_FOUND = 20, MOST_IDS = 200;
 
-/** Ids of the generators in a text. */
-export function idsIn(text: string): string[] {
-  const ids = new Set<string>();
-  for (const m of text.matchAll(/^[ \t]*id: '([a-z0-9-]{1,80}(?:\.[a-z0-9-]{1,80}){1,8})'/gm)) { ids.add(m[1]); if (ids.size === MOST_IDS) break; }
-  return [...ids];
+
+/** The guides show single quotes and a line for the id. Compact and double-quoted definitions also run. */
+function positions(text: string): Map<string, number> {
+  const found = new Map<string, number>();
+  for (const m of text.matchAll(/(?:^|[,{])[ \t]*id[ \t]*:[ \t]*(['"])([a-z0-9-]{1,80}(?:\.[a-z0-9-]{1,80}){1,8})\1/gm)) {
+    if (!found.has(m[2])) found.set(m[2], m.index);
+    if (found.size === MOST_IDS) break;
+  }
+  return found;
 }
+export function idsIn(text: string): string[] { return [...positions(text).keys()]; }
+
 export function generatorsIn(text: string): { readonly id: string; readonly title: string }[] {
-  return idsIn(text).map((id) => { const at = text.indexOf(`id: '${id}'`); return { id, title: /\btitle: '((?:[^'\\\n]|\\.){1,200})'/.exec(text.slice(at, at + 4000))?.[1].replaceAll("\\'", "'") ?? id }; });
+  return [...positions(text)].map(([id, at]) => {
+    const title = /\btitle\s*:\s*(['"])((?:(?!\1)[^\\\n]|\\.){1,200})\1/.exec(text.slice(at, at + 4000));
+    return { id, title: title?.[2].replace(/\\(['"])/g, '$1') ?? id };
+  });
 }
 
 /** What reaches out of a picture: the page, the network, storage, and code made from text. No generator needs any of it. */
