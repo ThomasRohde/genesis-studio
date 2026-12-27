@@ -241,6 +241,14 @@ Restoring an existing file can also drop a newly added generator. Both forms of 
 
 - Full checks caught a simulated window that never responded to the new question about open scenes. It now tests silence, a live reference and the last use going away, alongside the check that only a person can remove a model.
 
+### Review corrections
+
+One independent review of `40926e5` found that Undo all could leave a file in place but restore a preliminary draft. In Windows, created a lens and added a new parameter on a second pass. Another film used it. After Undo all the disk hash matched the first draft. The dependency list still reported no missing file. Three additional tests failed, including an existing module and an intervening manual edit.
+
+Undo all checks the complete chain of writes once per path and keeps the latest file if in use or the chain has gaps. A successful reversal goes straight to the original. No intermediate draft goes onto disk.
+
+On this machine, looking up one dependency among 1,200 synthetic history and recovery records (43.9 MB) took 4–6 ms for an early hit, 0.9–1.5 s for a miss under light load and up to 3.2 s during a full test run. A separate source lookup took 105–156 ms.
+
 Next, test the complete workflow and prepare the Windows distribution. Keep the separate master render running.
 
 ## Remaining checks

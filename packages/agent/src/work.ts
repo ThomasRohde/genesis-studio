@@ -516,13 +516,22 @@ export class WorkDesk {
         for (const x of s.steps) if (x.kind === 'edit' && x.state === 'done') x.state = 'undone';
         // The code goes after the scene, because the scene may have used it. One file that has to stay does not keep the others.
         const { document: back } = s.steps.some((x) => x.kind === 'source') ? await this.desk.scene(window) : { document: d };
-        for (const x of [...s.steps].reverse()) if (x.kind === 'source' && x.state === 'done') try {
-          await this.undoCode(x, back, 'you');
-          x.state = 'undone';
+        // One change per path, newest first. Never publish an intermediate draft while discovering
+        // whether another production needs the finished version. A gap means somebody else wrote too.
+        const files = new Map<string, SourceStep[]>();
+        for (const x of [...s.steps].reverse()) if (x.kind === 'source' && x.state === 'done') {
+          const versions = files.get(x.path);
+          if (versions) versions.push(x); else files.set(x.path, [x]);
+        }
+        for (const [path, versions] of files) try {
+          if (versions.some((v, i) => i > 0 && versions[i - 1].before !== v.after)) { left.push(path); continue; }
+          const before = versions.at(-1)!.before, generators = versions.flatMap((v) => v.generators ?? []);
+          await this.undoCode({ ...versions[0], before, generators }, back, 'you');
+          for (const x of versions) x.state = 'undone';
         } catch (e) {
-          left.push(x.path);
+          left.push(path);
           const d = e instanceof GenesisError ? e.diagnostics[0] : null;
-          if (d?.code === 'source.in-use' || d?.code === 'work.in-use') reasons.set(x.path, d.message);
+          if (d?.code === 'source.in-use' || d?.code === 'work.in-use') reasons.set(path, d.message);
         }
         for (const x of [...s.steps].reverse()) if (x.kind === 'file' && x.film) {
           try { if (this.desk.revertFilm?.(x.film.id, x.film.token)) continue; } catch { /* broken or moved */ }

@@ -96,3 +96,25 @@ it('keeps the dependency explanation with the history', async () => {
   expect(await desk.decide(false)).toMatchObject({ whyLeft: { [GLASS]: message } });
   expect(desk.view().past.at(-1)?.whyLeft?.[GLASS]).toBe(message);
 });
+it.each([true, false])('keeps the final version when a different scene needs a later draft (new module %s)', async (fresh) => {
+  if (!fresh) files.set(GLASS, 'another generator');
+  await write(GLASS, 'first draft');
+  await write(METAL, 'more metal', []);
+  await write(GLASS, 'has flutes', [{ id: 'made.glass', title: 'Fluted lens', new: false }]);
+  const seen: string[] = [];
+  protect = async (path, added, remove) => {
+    if (path === GLASS && added.includes('made.glass') && remove === fresh) {
+      seen.push(files.get(path)!);
+      throw new GenesisError([{ severity: 'error', code: 'source.in-use', message: 'another film needs glass.ts' }]);
+    }
+  };
+  expect(await desk.decide(false)).toMatchObject({ left: [GLASS] });
+  expect([files.get(GLASS), files.get(METAL), ...seen]).toEqual(['has flutes', 'old metal', 'has flutes']);
+});
+it('does not undo through a manual change between two writes', async () => {
+  await write(GLASS, 'first draft');
+  files.set(GLASS, 'a version by the person');
+  await write(GLASS, 'latest', [{ id: 'made.glass', title: 'Fluted lens', new: false }]);
+  expect(await desk.decide(false)).toMatchObject({ left: [GLASS] });
+  expect(files.get(GLASS)).toBe('latest');
+});
