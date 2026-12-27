@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 import { outside, WATCHED } from '../src/keep.ts';
 import { pack } from '../src/pack.ts';
 import { writeIcon } from './icon.ts';
+import { buildInputs, filesAtRoot, folders, skip } from './inputs.ts';
 import { partsOf } from './parts.ts';
 import { posters } from './posters.ts';
 import { ready } from './ready.ts';
@@ -43,8 +44,8 @@ if (!existsSync(TREE)) {
   execFileSync('pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --config.node-linker=hoisted --reporter=append-only', { cwd: part, shell: true, stdio: 'inherit' });
   renameSync(part, TREE);
 }
-for (const f of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'vite.config.ts', 'README.md', 'THIRD_PARTY_NOTICES.md', 'LICENSE']) if (existsSync(join(SOURCE, f))) copyFileSync(join(SOURCE, f), join(PROJECT, f));
-for (const d of ['packages', 'apps/studio', 'scenes', 'reels', 'docs']) cpSync(join(SOURCE, d), join(PROJECT, d), { recursive: true, filter: (f) => !/[\\/](node_modules|test|evaluations|research)$/.test(f) });
+for (const f of filesAtRoot) if (existsSync(join(SOURCE, f))) copyFileSync(join(SOURCE, f), join(PROJECT, f));
+for (const d of folders) cpSync(join(SOURCE, d), join(PROJECT, d), { recursive: true, filter: (f) => !skip.test(f) });
 for (const d of [...readdirSync(join(TREE, 'packages')).map((n) => `packages/${n}`), 'apps/studio']) if (existsSync(join(TREE, d, 'node_modules')) && readdirSync(join(TREE, d, 'node_modules')).some((n) => !n.startsWith('.') && n !== '@genesis')) throw new Error(`${d} has packages of its own, which this script would leave out`);
 
 // ---------------------------------------------------------------- its packages
@@ -136,7 +137,7 @@ for (const [root, list] of [[PROJECT, files(PROJECT)], [STUDIO, files(STUDIO)], 
 // ---------------------------------------------------------------- what the app compares with
 const shipped: Record<string, string> = {}, all = createHash('sha256');
 for (const f of [...files(PROJECT)].sort()) { if (/(^|\/)node_modules\//.test(f)) continue; const h = sha(join(PROJECT, f)); all.update(`${f}\0${h}\0`); if (WATCHED.some((w) => f.startsWith(`${w}/`)) && outside(f) !== null) shipped[f] = h; }
-writeFileSync(join(STUDIO, 'shipped.json'), JSON.stringify({ id: all.digest('hex').slice(0, 24), version: json<Manifest>(join(import.meta.dirname, '../package.json')).version, files: shipped }));
+writeFileSync(join(STUDIO, 'shipped.json'), JSON.stringify({ id: all.digest('hex').slice(0, 24), inputs: buildInputs(SOURCE, files(SOURCE)), version: json<Manifest>(join(import.meta.dirname, '../package.json')).version, files: shipped }));
 say(`${pack(PROJECT, join(STUDIO, 'project.pack'), parts.later)} files in one`);
 writeIcon(join(OUT, 'icon.ico'));
 say(`ready in ${STUDIO}`);

@@ -18,6 +18,8 @@ The first build downloads Node and FFmpeg from the addresses in `build/runtime.j
 
 Test a new distribution with an empty profile and a trusted production that includes generators. Open the file as soon as the start page appears. The first unpack includes the TypeScript launcher, Windows compiler, declarations and Three.js modules. The project can be checked immediately, even while the app is still unpacking the sources of prebuilt browser modules.
 
+Run `node tools/desktop-smoke.ts` from the root after a build. It compares the version and build inputs in `win-unpacked` with the checkout and drives an isolated Windows window through a short scored film, export, verification and restart. It also decodes the movie with the packaged tools. See [quality checks](../../tools/README.md). This does not install the application. For release testing, also compare the files in the installer with the unpacked program, and test a separate previous-version profile with projects and films of its own.
+
 ## The menu
 The page draws the only menu bar, the same as in a browser. What the page cannot do itself it asks for with `window.genesisApp.do(name)`, and the names are in `src/orders.ts`. Scenes run in the same page and can ask too. So a new name must be harmless when a scene uses it: it takes nothing from the page, gives nothing back, and works only right after a real click or key press. The program itself keeps the keys of the window, such as F11 and Ctrl+Plus. `agents.signin.*` opens a terminal with the fixed words from `src/signin.ts`, and the page learns nothing from it. The pages in `OWN_LINKS` of `src/guard.ts` open without a question. Every other address is shown to the person first.
 

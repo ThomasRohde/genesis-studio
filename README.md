@@ -1,10 +1,12 @@
 # Genesis Studio
 
-**Say what you want to see, and watch it being built.** Genesis Studio makes moving 3D scenes, pictures and films from code. You work in it alone, or an agent such as Claude, Codex or Antigravity builds in front of you while you watch, change and undo.
+Genesis Studio makes moving 3D scenes and films from code. Start with a scene, arrange the shots, write music and keep the versions you like. Direct an agent for part of the work or make the whole film yourself. The pictures, sound and decisions stay editable.
+
+[What changed in 2.0](docs/studio-2.0.md) · [Make a short film](docs/filmmaking.md) · [Quality checks](tools/README.md)
 
 **[Download it for Windows](https://github.com/ThomasRohde/genesis-studio/releases/latest)** · [Start from the source](#start-from-the-source) · [Find your way](#find-your-way)
 
-Everything that comes with it is made by code: no models, no textures, no pictures. You can bring in 3D models of your own.
+The seven showcase scenes are built from code. You can bring your own 3D models and recordings into a production.
 
 ![The window of the studio with Perpetual Machine open: the picture in the middle, the parts of the scene and their settings on the right, the film with its keys below](docs/images/window.webp)
 
@@ -17,7 +19,9 @@ Everything that comes with it is made by code: no models, no textures, no pictur
 These scenes come with the studio, and it drew every picture on this page itself. You can open them, change every number, and play them.
 
 ## The program for Windows
-Download the installer from the [release page](https://github.com/ThomasRohde/genesis-studio/releases/latest). It brings everything with it, so you need no Node, no Chrome and no terminal. You need Windows 11, a graphics card, and about 1.2 GB on the disk. Nearly every card of the last years should do. A weaker one draws the same scenes, only more slowly. The download has about 210 MB. Installing it and the first start take about two minutes together, later starts a few seconds.
+Download the installer from the [release page](https://github.com/ThomasRohde/genesis-studio/releases/latest). The link always points to the latest published version. Check its version before following the 2.0 instructions on this branch.
+
+The program includes the browser, Node and the movie tools. You need Windows 11 and a graphics card with WebGPU. Leave room for the application, a working copy and your renders. Studio estimates storage for each film before you add it to the queue.
 
 **The program is not signed.** Windows does not know who made it and warns you:
 - Your browser may say that the file is not often downloaded. Choose to keep it.
@@ -34,9 +38,9 @@ Download it only from the release page above. If you do not want to trust an uns
 
 How the program is built, and what macOS and Linux need: [apps/desktop](apps/desktop/README.md).
 
-## Finish a film in the development build
+## Finish a film
 
-[Make an eight-second film by hand](docs/filmmaking.md) from two scenes. Cut three shots, let the mechanism sound across a dissolve, place the last piano note on the cut and send someone an editable copy. Choose **Show film guide** when creating the film or use **Help → Film guide** later. These steps describe this branch. The Windows download still opens the latest published release.
+[Make an eight-second film by hand](docs/filmmaking.md) from two scenes. Cut three shots, let the mechanism sound across a dissolve, place the last piano note on the cut and send someone an editable copy. Choose **Show film guide** when creating the film or use **Help → Film guide** later.
 
 In **Sequence**, choose **Soundtrack → Write music**. Try **Play bars**, change the instrument, then drag a note. Click an empty spot for a new note. Gold lines mark the cuts. **Add to film** places the phrase on its own track, where it can play across scenes. Choose **Mix and listen** in the Mixer to hear the result with all other sounds. Choose **Listen** to play it again. Use **Edit notes** to change it later. **Set aside** holds a draft in this window while you work on the picture. Choose **Resume music draft** and save before closing the window. The instruments run locally without an account.
 
@@ -49,7 +53,7 @@ You need:
 - Node 25 or newer
 - pnpm 11 (`npm install -g pnpm@11`)
 - Chrome with WebGPU, and a real graphics card. There is no fallback without WebGPU. If Chrome is not in its usual place, set `GENESIS_CHROME` to its program file.
-- ffmpeg on the path, only for video
+- FFmpeg and ffprobe on the path for video export, playback checks and audio or video review
 
 It is developed and tested on Windows 11.
 
@@ -58,7 +62,7 @@ Then:
 git clone https://github.com/ThomasRohde/genesis-studio.git
 cd genesis-studio
 pnpm install
-pnpm check                   # types and tests, without the graphics card, in about a minute
+pnpm check                   # types and tests, without the graphics card
 pnpm studio                  # opens the studio in its own window
 ```
 
@@ -74,7 +78,7 @@ To use a 3D model of your own, open the Library and press "Bring in a model", or
 
 Agents can also work on the sound of a film: listen to it, mix it, bring in a WAV from the project folder, and generate a recording. For a generated recording the studio sends a text to OpenAI through your own Codex account and uses its allowance. The film then says that a recording is in it. You can switch this off in **App settings → Generate recordings**, or choose there to decide about each one. See [Reviewing a soundtrack](docs/sound-review.md).
 
-To give a project to somebody, press "Save as a file" in the Projects dialog. The `.genesis` file holds the saved scene, its models, and the code of the generators that you or an agent made for it. Its sound and earlier versions stay with you. To take one in, press "Bring in a project", or drop the file on the picture.
+For a single scene, choose **Save as a file** in Projects. The `.genesis` file holds the saved scene, its models, and the code of the generators that you or an agent made for it. Its sound and earlier versions stay with you. To send a complete production with sound and selected takes, use **Save film as a file** in Production. To receive either kind, choose **Bring in a project** or drop the file on the picture.
 
 To show a scene to somebody who does not have the studio, choose **File → Save as a web page**. You get one HTML file of about 1 MB that draws the scene live, with its camera, time and sound. It opens with a double click and loads nothing from the internet. The browser needs WebGPU, as recent versions of Chrome and Edge have it. Without WebGPU the page shows a picture. The file holds the scene and its code, so whoever gets it can read both.
 
