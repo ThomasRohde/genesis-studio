@@ -642,6 +642,19 @@ if (process.argv[2] === 'sound') {
     await good(w, 'work.decide', { keep: false });
     expect((await good<import('../src/production.ts').ProductionView>(w, 'production.read', { id: a.id })).scenes[0].score).toEqual([]);
   });
+  it('offers the same optional first cut to a person and to a working agent', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    const input = { title: 'First pass', scenes: ['calibration'], firstCut: true };
+    const made = await good<Film>(w, 'production.create', input);
+    expect(made.timing.total).toBeGreaterThan(0);
+    expect(made.sequence.clips[0].scene).toBe(made.scenes[0].id);
+    await good('a', 'work.begin', { words: 'Start a film from the shots' });
+    const copy = await good<Film>('a', 'production.create', input);
+    expect(copy.directionBy).toBe('agent');
+    expect(copy.timing.total).toEqual(made.timing.total);
+    expect(copy.id).not.toBe(made.id);
+    expect(copy.sequence.clips[0].id).not.toBe(made.sequence.clips[0].id);
+  });
   it('reserves film review decisions to a person, checks permissions and keeps an agent experiment separate', async () => {
     type Film = import('../src/production.ts').ProductionView;
     const a = await good<Film>(w, 'production.create', { title: 'Alternatives', scenes: ['calibration'] });
@@ -682,6 +695,44 @@ if (process.argv[2] === 'sound') {
     ] }];
     expect(await code(w, 'production.propose', { id: a.id, base: a.base, title: 'Slide', note: 'Frame', picture })).toBe('camera.path-points');
     expect((await good<Film>(w, 'production.read', { id: a.id })).takes).toHaveLength(0);
+  });
+  it.runIf(process.env['GENESIS_LIVE_CODEX'] !== '1')('keeps film edits in the round while its agent works beside the window', async () => {
+    type Film = import('../src/production.ts').ProductionView;
+    type View = { steps: { kind: string; film?: { id: string }; production?: string }[]; past: { productions?: string[] }[] };
+    const { run } = await good<{ run: { agent: string } }>(w, 'agent.start', { program: 'codex' });
+    const agent = run.agent, view = () => good<View>(w, 'work.state');
+    try {
+      await good(agent, 'work.begin', { words: 'Make a private first cut' });
+      const f = await good<Film>(agent, 'production.create', { title: 'The almanac', scenes: ['calibration'] });
+      const original = w.engine.document;
+      await good(agent, 'scene.use', { window: 'beside' });
+      await good('separate', 'scene.use', { window: 'beside' });
+      const other = await good<Film>('separate', 'production.create', { title: 'Another film', scenes: ['calibration'], firstCut: true });
+      const edit = { id: f.id, base: f.base, changes: [{ op: 'insert', scene: f.scenes[0].id, shot: 'main', frames: 22 }] };
+      await good(w, 'work.pause', { on: true });
+      expect(await code(agent, 'sequence.edit', edit)).toBe('work.paused');
+      await good(w, 'work.pause', { on: false });
+      const cut = await good<Film>(agent, 'sequence.edit', edit);
+      const mixed = await good<Film>(agent, 'mix.edit', { id: f.id, base: cut.base, changes: [{ op: 'master', gain: -3 }] });
+      expect(mixed.mix.master).toBe(-3);
+      await good(agent, 'production.checkpoint', { id: f.id, base: mixed.base, title: 'A lower voice', note: 'Less gain' });
+      expect(w.engine.document).toBe(original);
+      const steps = (await view()).steps;
+      expect(steps.flatMap((x) => x.film ? [x.film.id] : [])).toEqual([f.id, f.id]);
+      expect(steps.map((x) => x.production)).toEqual([f.id, f.id, f.id, f.id]);
+      await good(agent, 'scene.use', { window: w.id });
+      expect(await good(w, 'work.decide', { keep: false })).toMatchObject({ left: [] });
+      const back = await good<Film>(w, 'production.read', { id: f.id });
+      expect(back.sequence).toEqual(f.sequence);
+      expect(back.mix).toEqual(f.mix);
+      expect(back.takes[0].title).toBe('A lower voice');
+      expect((await view()).past.at(-1)?.productions).toEqual([f.id]);
+      await good(agent, 'scene.create', { document: (await good<{ document: SceneDocument }>(w, 'project.read', { name: back.scenes[0].name })).document });
+      expect((await good<View>(agent, 'work.state')).past.at(-1)?.productions).toEqual([f.id]);
+      await good(agent, 'scene.create', { document: (await good<{ document: SceneDocument }>(w, 'project.read', { name: other.scenes[0].name })).document });
+      expect((await good<View>(agent, 'work.state')).past).toEqual([]);
+      expect((await good<Film>(w, 'production.read', { id: other.id })).base).toBe(other.base);
+    } finally { await awaitStop(); }
   });
   it('gates film sound, respects Pause, and undoes a mix edit through the picture round', async () => {
     type Film = import('../src/production.ts').ProductionView;

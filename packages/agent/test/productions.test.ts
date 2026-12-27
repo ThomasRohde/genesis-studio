@@ -201,6 +201,26 @@ it('checks the current film and selected takes against the installed generator v
   expect(share.packProduction(a.id, [], installed).length).toBeGreaterThan(0);
   expect(films.read(a.id, new Map()).problems[0]).toContain(current.scenes[0].generators[0]);
 });
+it('can start a film with one editable cut of the cameras in scene order', () => {
+  const { films } = setup('home');
+  const scenes = [room, watch];
+  const initial = films.create('A first look', scenes, 25, 'Let the light catch the glass', true, true);
+  expect(initial.sequence.clips.map((c) => [c.scene, c.shot, c.from, c.frames])).toEqual(
+    scenes.flatMap((s, i) => s.shots.map((a) => [initial.scenes[i].id, a.id, Math.round(25 * a.start), Math.round(25 * a.end) - Math.round(25 * a.start)])));
+  expect(initial.timing.total).toBeGreaterThan(0);
+  expect(initial.problems).toEqual([]);
+  const trimmed = films.sequence(initial.id, initial.base, [{ op: 'update', clip: initial.sequence.clips[0].id, frames: 6 }]);
+  expect(films.edit(initial.id, trimmed.base, { op: 'undo' }).sequence).toEqual(initial.sequence);
+  expect(films.create('My own order', scenes).timing.total).toBe(0);
+});
+
+it('refuses a first cut without creating a partial film if a shot cannot be represented', () => {
+  const { films } = setup('home');
+  const quick = { ...room, shots: [{ ...room.shots[0], start: 0, end: .004 }] };
+  expect(() => films.create('Bad start', [room, quick], 24, '', false, true)).toThrow(/at least one frame/);
+  expect(films.list()).toEqual([]);
+});
+
 it('keeps cuts through a transfer, an old take and undo after restarting', async () => {
   const { films, share } = setup('home'), film = films.create('Transit', [watch, room]), [a, b] = film.scenes;
   const next = films.sequence(film.id, film.base, [{ op: 'insert', scene: a.id, shot: a.shots[0].id, frames: 35, from: 3 },

@@ -60,7 +60,11 @@ pnpm check                   # types and tests, without the graphics card, in ab
 pnpm studio                  # opens the studio in its own window
 ```
 
-The studio begins with a start page. Write what you want to make, or press one of the ideas, and the agent of your choice begins on a new scene while you watch. Below are your projects, the scenes that come with the studio, and a short guide to the window. **New scene** gives you an empty stage with a plinth and light. **File → Start page** brings you back. The desktop app brings the pictures of the scenes with it. In a copy of the source the window draws them the first time, one after the other, or `node apps/desktop/build/posters.ts` draws them all in better quality.
+On the start page choose **New film**. Pick a scene, name the film and choose **Create film**. Studio copies the scene with its sound. Leave **Start with all camera shots** on for an editable first cut, or clear it to assemble your own shots. **Continue a film** returns to a recent cut. **Films** shows them all.
+
+Choose **Direct an agent** to start with an idea and an empty stage. Try a suggestion, edit the words, choose a provider and send the task when ready. This uses the account you choose. To work on an existing scene, open it first and use **Agent**.
+
+Below are your projects, the scenes that come with the studio and a short guide to the window. **New scene** gives you an empty stage with a plinth and light. **File → Start page** brings you back. The desktop app brings the pictures of the scenes with it. In a copy of the source the window draws them the first time, one after the other, or `node apps/desktop/build/posters.ts` draws them all in better quality.
 
 To tell the agent about one place, press **Comment** on the picture (or the key C), click there and write. You can also paste, drop or link a picture beside your words. The pictures go to the agent, and so to its maker.
 

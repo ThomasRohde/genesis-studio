@@ -76,7 +76,8 @@ export class Productions {
     return readdirSync(home, { withFileTypes: true }).filter((e) => e.isDirectory() && filmId.safeParse(e.name).success).map(({ name: id }) => {
       try {
         const { current, takes } = this.book(id);
-        return { id, title: current.title, at: statSync(this.path(id)).mtimeMs, count: current.scenes.length, takes: takes.length };
+        return { id, title: current.title, at: statSync(this.path(id)).mtimeMs, count: current.scenes.length, takes: takes.length,
+            shots: current.sequence.clips.length, frames: timeline(current.sequence).total, fps: current.fps };
       } catch (e) { return { id, title: id, at: 0, count: 0, takes: 0, problem: message(e) }; }
     }).sort((a, b) => b.at - a.at);
   }
@@ -218,9 +219,16 @@ export class Productions {
       throw e;
     }
   }
-  create(title: string, documents: SceneDocument[], fps?: number, brief = '', person = true): ProductionView {
+  create(title: string, documents: SceneDocument[], fps?: number, brief = '', person = true, firstCut = false): ProductionView {
     const fresh = documents.map((d) => this.fresh(d));
     const cut: FilmCut = { title, sequence: emptySequence(), mix: emptyMix(), directionBy: person ? 'person' : 'agent', fps: fps ?? documents[0]?.fps ?? 24, brief, scenes: fresh.map((s) => s.link) };
+    if (firstCut) {
+      // Use the ordinary insert operation. Even a bad last shot must leave no partial project on disk.
+      const sources = fresh.map(({ link, source: { document: d } }) => ({ id: link.id, title: d.title, shots: d.shots, duration: d.duration }));
+      const edits = sources.flatMap((s) => s.shots.map((a) => ({ op: 'insert' as const, scene: s.id, shot: a.id })));
+      if (!edits.length || edits.length > 512) throw fail('shots', 'A first cut needs 1 to 512 shots.', 'Start with an empty sequence and choose the shots you want.');
+      cut.sequence = editSequence(cut.sequence, edits, sources, cut.fps, () => idFor('c'));
+    }
     return this.install({ format: 1, current: { cut, sources: fresh.map((s) => s.source) }, takes: [] });
   }
   install(data: Archive): ProductionView {

@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { join } from 'node:path';
 import type * as z from 'zod';
 import { GenesisError, toDiagnostics, type SceneDocument, type SceneEdit } from '@genesis/sdk';
+import { aboutScene } from './film-keys.ts';
 import { removeFolder } from './remove.ts';
 import { hashOf, readSource, writeSource } from './source.ts';
 import { backEdits, changesOf, overtaken, placeName, type Change } from './work-changes.ts';
@@ -29,7 +30,7 @@ export interface Aside { readonly id: string; readonly title: string; readonly w
 export interface SceneStep extends Base { readonly kind: 'scene'; readonly scene: string; readonly title: string; aside?: Aside }
 export interface LookStep extends Base { readonly kind: 'look'; readonly what: 'frame' | 'sheet' | 'film' | 'window'; readonly path: string; readonly width: number; readonly height: number; readonly time?: number; readonly shot?: string; /** A small copy is kept. */ readonly copy: boolean }
 /** A file that the agent added to the project. It stays when the round is taken back, because nothing else was lost by it. */
-export interface FileStep extends Base { readonly kind: 'file'; readonly what: 'project' | 'model' | 'recording' | 'film' | 'take' | 'score'; readonly score?: string; readonly film?: { id: string; token: string; why: string }; readonly name: string; /** Something was there before, and is kept. */ readonly before: boolean }
+export interface FileStep extends Base { readonly kind: 'file'; readonly what: 'project' | 'model' | 'recording' | 'film' | 'take' | 'score'; readonly score?: string; readonly production?: string; readonly film?: { id: string; token: string; why: string }; readonly name: string; /** Something was there before, and is kept. */ readonly before: boolean }
 export type Step = EditStep | SourceStep | SceneStep | LookStep | FileStep;
 export interface Focus { readonly at: number; readonly node?: string; readonly time?: number; readonly shot?: string; readonly file?: string }
 /** Code that did not pass its trial, so nothing was written. */
@@ -38,7 +39,7 @@ export interface SharedReview {
   readonly at: number; readonly start: number; readonly seconds: number; readonly soundSeconds?: number; readonly source: string;
   readonly frames: boolean; readonly audio: boolean; readonly levels: boolean; readonly program: string;
 }
-export interface Past { readonly reviews?: readonly SharedReview[]; /** Older records have no scene. */ readonly scene?: string; readonly comments?: readonly { text: string; answer?: string }[]; aside?: Aside; readonly recordings?: string[]; readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
+export interface Past { readonly productions?: readonly string[]; readonly reviews?: readonly SharedReview[]; /** Older records have no scene. */ readonly scene?: string; readonly comments?: readonly { text: string; answer?: string }[]; aside?: Aside; readonly recordings?: string[]; readonly at: number; readonly words: string | null; readonly verdict: 'kept' | 'undone'; readonly steps: number; readonly says: string | null; /** Ideas of the agent for a next task. */ readonly next?: readonly string[]; /** Files that could not go back. */ readonly left?: readonly string[] }
 /** The scene in a window, such as when a round began. */
 export interface Start { readonly document: SceneDocument; readonly project: ProjectRef | null; /** The scene as it was opened or last saved, when that is another one. */ readonly clean: SceneDocument | null; readonly unsaved: boolean }
 export interface ProjectRef { readonly name: string; readonly hash: string }
@@ -131,7 +132,7 @@ export class WorkDesk {
   heard(agent: string): void { this.s.agent = agent; this.alive(); }
   view(scene?: string): WorkView {
     const { past } = this.s;
-    return { ...this.s, past: scene === undefined ? past : past.filter((p) => p.scene === scene), listening: this.waiting.size };
+    return { ...this.s, past: scene === undefined ? past : past.filter((p) => aboutScene(p, scene)), listening: this.waiting.size };
   }
   /** Save a receipt for what the host returned. Never store media or infer perception. */
   shared(at: number, entry: SharedReview): void {
@@ -530,7 +531,8 @@ export class WorkDesk {
       }
       this.goOn();
       const { round } = s;
-      s.past = [...s.past, { scene: round!.scene, ...(round!.reviews ? { reviews: round!.reviews } : {}), ...(s.notes.length ? { comments: s.notes.map(({ text, answer }) => ({ text, answer })) } : {}), ...(aside ? { aside } : {}), at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
+      const productions = [...new Set(s.steps.flatMap((x) => x.kind === 'file' ? x.production ? [x.production] : x.film ? [x.film.id] : [] : []))];
+      s.past = [...s.past, { scene: round!.scene, ...(productions.length ? { productions } : {}), ...(round!.reviews ? { reviews: round!.reviews } : {}), ...(s.notes.length ? { comments: s.notes.map(({ text, answer }) => ({ text, answer })) } : {}), ...(aside ? { aside } : {}), at: Date.now(), words: round!.words, recordings: [...new Set(round!.mixes?.flatMap((mix) => mix.recording ? [mix.recording] : []))], verdict: keep ? 'kept' as const : 'undone' as const, steps: (round?.mixes?.length ?? 0) + s.steps.filter((x) => x.kind !== 'look').length, says: s.says, ...(s.next.length ? { next: s.next } : {}), ...(left.length ? { left: [...new Set(left)] } : {}) }].slice(-50).map((x, i, all) => (i < all.length - KEPT_REPORTS && x.says && x.says.length > 600 ? { ...x, says: `${x.says.slice(0, 600)} …` } : x));
       Object.assign(s, { round: null, status: 'idle', says: null, next: [], focus: null, draft: null, held: {}, away: {}, steps: [], notes: [], last: [] });
       this.tell(keep ? 'The person kept the round. It is finished.' : 'The person took the whole round back. It is finished.');
       return { verdict: keep ? 'kept' : 'undone', left: [...new Set(left)] };

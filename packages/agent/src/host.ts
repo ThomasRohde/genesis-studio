@@ -448,6 +448,16 @@ function showing<T extends object>(who: Caller, r: T): T {
 }
 const agentOf = (who: Caller): string => { if (who.person) throw fail('command.agent', 'this is for the agent. The studio window has its own way to say it'); work.heard(who.agent); return who.agent; };
 const windowId = async (who: Caller): Promise<string | null> => { const w = await windows.place(who, false); return w && windows.idOf(w); };
+/**
+ * The side scene is private, but a production belongs to the task. Record edits and previews on its desk even
+ * after scene.use. Do not send scene commands into the window or grant access to it. Standalone scripts
+ * without a window keep their independent history.
+ */
+function deskFor(method: string, who: Caller): Promise<string | null> {
+  const film = FILES[method] === 'film' || FILES[method] === 'take' || method === 'sequence.render' || method === 'sound.compose';
+  if (!who.person && film && work.place && launcher.state().run?.agent === who.agent) return Promise.resolve(work.place.window);
+  return windowId(who);
+}
 /** When the window of the round was first found missing. A reload takes less than this. */
 const RELOAD_MS = 6000;
 let missing = { window: '', at: 0 };
@@ -524,7 +534,7 @@ function filmResult(who: Caller, make: () => ProductionView, kind: 'new' | 'edit
   if (!who.person) work.mayChange();
   const view = make(), { id } = view;
   windows.tell('production', id);
-  return { ...view, step: { name: kind === 'take' ? view.takes[0].title : view.title, before: kind === 'edit', ...(kind === 'edit' ? { film: productions.receipt(id) } : {}) } };
+  return { ...view, step: { production: id, name: kind === 'take' ? view.takes[0].title : view.title, before: kind === 'edit', ...(kind === 'edit' ? { film: productions.receipt(id) } : {}) } };
 }
 
 async function installedGenerators(who: Caller): Promise<Map<string, string>> {
@@ -657,10 +667,10 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
   },
   'production.list': async () => productions.list(),
   'production.read': async ({ id }, who) => productions.read(id, await installedGenerators(who)),
-  'production.create': async ({ title, scenes, brief, fps }, who) => {
+  'production.create': async ({ title, scenes, brief, fps, firstCut }, who) => {
     const docs: SceneDocument[] = [];
     for (const scene of scenes ?? [undefined]) { if (!who.person) work.mayChange(); docs.push(await filmScene(scene, who)); }
-    return filmResult(who, () => productions.create(title, docs, fps, brief, who.person), 'new');
+    return filmResult(who, () => productions.create(title, docs, fps, brief, who.person, firstCut), 'new');
   },
   'production.add': async ({ id, base, scene }, who) => {
     const d = await filmScene(scene, who);
@@ -755,7 +765,7 @@ const handlers: { [N in CommandName as (typeof commands)[N]['on'] extends 'host'
     const r = await audition.review(i, active?.inputs, signal);
     check();
     const seat = !who.person && windows.seatOf(who.agent);
-    if (seat && at && work.place?.window === windows.idOf(seat)) {
+    if (at && (active || seat && work.place?.window === windows.idOf(seat))) {
       const source = (i.path ?? i.scene ?? i.take ?? 'Sound').split(/[\\/]/).at(-1)!;
       work.shared(at, { at: Date.now(), source, start: r.start, seconds: r.jpeg ? r.seconds : r.levels?.seconds ?? r.seconds,
         ...(r.levels ? { soundSeconds: r.levels.seconds } : {}),
@@ -1358,7 +1368,7 @@ async function obey(method: string, params: unknown, who: Caller): Promise<RpcRe
     }
     const go = async (): Promise<unknown> => { still(); return spec.on === 'host' ? (handlers as Record<string, (i: unknown, who: Caller) => Promise<unknown>>)[method](parsed.data, who) : ask(method, parsed.data, who); };
     // What an agent does in a window goes over the desk, which holds it back during a pause and writes it down.
-    const result = who.person || !work.minds(method) ? await go() : await work.around(method, parsed.data as Record<string, unknown>, who.agent, await windowId(who), go);
+    const result = who.person || !work.minds(method) ? await go() : await work.around(method, parsed.data as Record<string, unknown>, who.agent, await deskFor(method, who), go);
     if (Object.hasOwn(FILES, method)) delete (result as { step?: unknown }).step; // only for the round
     return { ok: true, result: await withNews(method, result, who) };
   } catch (e) { return { ok: false, diagnostics: toDiagnostics(e) }; }

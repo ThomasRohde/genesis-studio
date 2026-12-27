@@ -22,7 +22,7 @@ function firstIdea(): number {
 }
 
 /**
- * One field for what a person wants to make, and ideas that start an agent with one click.
+ * One field for what a person wants to make, and ideas that fill the field for a person to revise before sending.
  * `scene` says whether the agent begins on a new stage or in the open scene. `leave` asks about work that is not saved.
  */
 export function Ask({ session: s, scene, leave, onStart, large }: { session: Session; scene: 'new' | 'open'; leave: (then: () => void) => void; onStart: () => void; large?: boolean }): JSX.Element {
@@ -30,14 +30,19 @@ export function Ask({ session: s, scene, leave, onStart, large }: { session: Ses
   useDesk(s);
   const w = workOf(s), { round } = w, chosen = chosenProgram(s), none = noAgent(s) && !(w.view?.listening);
   const setWords = (x: string): void => { write(x); sessionStorage.setItem(WORDS, x); };
+  const [offer, ask] = useState<Idea | null>(null);
+  const suggest = (idea: Idea): void => {
+    if (words.trim() && !IDEAS.some((x) => x.words === words)) { ask(idea); return; }
+    setWords(idea.words); field.current?.focus();
+  };
   useEffect(() => { if (large) field.current?.focus(); }, [large, none]);
   const shown = showingOf(s), pictures = shown.list;
-  const give = (said: string, own: boolean): void => {
-    const mine = own ? pictures : [], text = wordsFor(said, mine);
-    if (busy || shown.busy || text.length < 3) return;
+  const give = (): void => {
+    const mine = pictures, text = wordsFor(words, mine);
+    if (busy || shown.busy || offer || text.length < 3) return;
     leave(() => {
       setBusy(true); setWrong('');
-      void giveTask(s, text, scene, mine).then((no) => { if (no === null) { if (own) { setWords(''); shown.sent(mine); } onStart(); } else setWrong(no); }, (e: Error) => setWrong(e.message)).finally(() => setBusy(false));
+      void giveTask(s, text, scene, mine).then((no) => { if (no === null) { setWords(''); shown.sent(mine); onStart(); } else setWrong(no); }, (e: Error) => setWrong(e.message)).finally(() => setBusy(false));
     });
   };
   const next = (): void => { const to = (at + SHOWN) % IDEAS.length; setAt(to); sessionStorage.setItem(AT, String(to)); };
@@ -50,16 +55,21 @@ export function Ask({ session: s, scene, leave, onStart, large }: { session: Ses
   if (none) return <div class={`wish${large ? ' large none' : ''}`}>{title}
     {large ? <><section><p>You say it, and an agent on this computer builds it in front of you. The studio works with these three, through the account that you have there. It found none yet.</p><GetAgents session={s} /></section><ByHand s={s} scene={scene} leave={leave} onStart={onStart} /></>
       : <><ByHand s={s} scene={scene} leave={leave} onStart={onStart} /><p>An agent can build it for you too. <button type="button" class="link" onClick={show}>Get an agent</button></p></>}</div>;
-  return <form class={`wish${large ? ' large' : ''}`} onSubmit={(e) => { e.preventDefault(); give(words, true); }}>
+  return <form class={`wish${large ? ' large' : ''}`} onSubmit={(e) => { e.preventDefault(); give(); }}>
     {title}
-    <textarea ref={field} autofocus={large} class="text" rows={large ? 3 : 1} maxLength={2000} aria-label="What do you want to make?" placeholder={large ? 'Describe it as you would to a friend. An agent builds it here, and you watch.' : 'An agent builds it here, and you watch'} value={words} disabled={busy}
-      onInput={(e) => setWords(e.currentTarget.value)} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); give(words, true); } }} />
+    <textarea ref={field} autofocus={large} class="text" rows={large ? 3 : 1} maxLength={2000} aria-label="What do you want to make?" placeholder={large ? 'Describe a film or a scene. Include the action, the sound and how it should end.' : 'An agent builds it here, and you watch'} value={words} disabled={busy}
+      onInput={(e) => { ask(null); setWords(e.currentTarget.value); }} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); give(); } }} />
     <AddPictures session={s} />
-    <div class="wish-row"><AgentChoice session={s} /><button class="main" type="submit" disabled={busy || shown.busy || wordsFor(words, pictures).length < 3}>{busy ? 'Starting' : 'Make it'}</button></div>
+    <div class="wish-row"><AgentChoice session={s} /><button class="main" type="submit" disabled={busy || !!offer || shown.busy || wordsFor(words, pictures).length < 3}>{busy ? 'Starting' : chosen ? `Give to ${chosen.name}` : 'Send task'}</button></div>
     {wrong && <p class="error" role="alert">{wrong}</p>}
-    <div class="wish-ideas"><p>{chosen ? `Or let ${chosen.name} begin with one of these` : 'Or begin with one of these'}</p>
-      <ul>{ideasFrom(at, SHOWN).map((x: Idea) => <li key={x.short}><button type="button" disabled={busy} title={`${chosen ? `Starts ${chosen.name} at once` : 'The task'}: ${x.words}`} onClick={() => give(x.words, false)}>{x.short}</button></li>)}</ul>
-      <button type="button" class="link" onClick={next}>Other ideas</button></div>
+    {large && chosen && <small>{scene === 'new' && 'Starts on an empty stage. '}Uses your {chosen.name} account. Stop or review the work here.</small>}
+    <div class="wish-ideas">{offer ? <div role="group" aria-label="Replace your draft">
+      <p role="status">Replace your words with “{offer.short}”?</p>
+      <p class="wish-row"><button type="button" onClick={() => { ask(null); field.current?.focus(); }}>Keep my words</button>
+        <button type="button" onClick={() => { setWords(offer.words); ask(null); field.current?.focus(); }}>Use the idea</button></p>
+    </div> : <><p>Try an idea and make it your own</p>
+      <ul>{ideasFrom(at, SHOWN).map((x: Idea) => <li key={x.short}><button type="button" disabled={busy} title={x.words} onClick={() => suggest(x)}>{x.short}</button></li>)}</ul>
+      <button type="button" class="link" onClick={next}>Other ideas</button></>}</div>
   </form>;
 }
 
