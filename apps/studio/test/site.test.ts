@@ -4,6 +4,7 @@ import { packFiles, unpackFiles } from '@genesis/agent/model-files';
 import { applyEdit } from '@genesis/runtime';
 import { findScene, isSaved, listScenes } from '../src/scenes.ts';
 import { blankScene } from '../src/ui/blank.ts';
+import { firstFrame, prepareRecorder } from '../src/web/site/export.ts';
 import { asFile, checkScene, copies, copyStorage, fromFile, LIMIT, readCopy, saveCopy } from '../src/web/site/projects.ts';
 import { Previews } from '../src/web/site/previews.ts';
 import { parseEdits } from '../src/web/site/tools.ts';
@@ -18,6 +19,55 @@ function storage(): Storage {
     removeItem(k) { values.delete(k); }, clear() { values.clear(); },
   };
 }
+
+describe('WebM previews', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  function player() {
+    const video = {
+      videoWidth: 0, videoHeight: 0, load: vi.fn(), removeAttribute: vi.fn(),
+      onloadeddata: null as (() => void) | null, onerror: null as (() => void) | null,
+    };
+    vi.stubGlobal('document', { createElement: () => video });
+    return video;
+  }
+  it('refuses a header-only recording and an audio-only file even when there are bytes', async () => {
+    const video = player(), header = new Blob([new Uint8Array(110)], { type: 'video/webm' });
+    for (const event of ['onerror', 'onloadeddata'] as const) {
+      const check = firstFrame(header, new AbortController().signal);
+      video[event]!();
+      await expect(check).rejects.toThrow('could not capture a picture');
+    }
+    expect(video.removeAttribute).toHaveBeenCalledWith('src');
+  });
+  it('accepts a decoded picture and cancels a pending check on Stop', async () => {
+    const video = player(), data = new Blob(['preview']), job = new AbortController();
+    const check = firstFrame(data, job.signal);
+    video.videoWidth = 640; video.videoHeight = 360;
+    video.onloadeddata!();
+    await expect(check).resolves.toBeUndefined();
+    const next = firstFrame(data, job.signal);
+    job.abort();
+    await expect(next).rejects.toMatchObject({ name: 'AbortError' });
+    expect(video.onloadeddata).toBeNull();
+  });
+  it('discards the cold start before recording, and stops the encoder if cancelled', async () => {
+    const job = new AbortController();
+    const encoder = { state: 'inactive', start() { this.state = 'recording'; }, stop() { this.state = 'inactive'; } };
+    const rec = encoder as unknown as MediaRecorder;
+    const ready = prepareRecorder(rec, job.signal);
+    expect(rec.state).toBe('recording');
+    rec.onstart!(new Event('start'));
+    expect(rec.state).toBe('inactive');
+    rec.onstop!(new Event('stop'));
+    await ready;
+    expect(rec.onstart).toBeNull();
+    const next = prepareRecorder(rec, job.signal);
+    job.abort();
+    await expect(next).rejects.toMatchObject({ name: 'AbortError' });
+    expect(rec.state).toBe('inactive');
+    expect(rec.onstop).toBeNull();
+  });
+});
 
 describe('Web projects', () => {
   afterEach(() => vi.unstubAllGlobals());

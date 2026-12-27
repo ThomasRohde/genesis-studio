@@ -57,7 +57,7 @@ The editor works on one scene in the tab. It keeps a recovery copy in tab storag
 
 - **.genesis** carries the scene, animation and grade. Open it with **Scenes → Open .genesis** or **File → Bring in a project** in Studio for Windows. In the desktop app use **File → Projects → Save as a file** to come back. The browser accepts single-scene files up to 2 MiB using built-in generators. It rejects packages containing extra code, models, recordings or a film.
 - **PNG** saves the current picture without the controls. From a shot camera you can also trace a larger picture with a chosen sample count.
-- **WebM** records a real-time preview from the playhead for up to 60 seconds where the browser supports recording. It loops at the end of the scene. Keep the tab visible. Slow scenes can skip frames. The soundtrack switch includes the built-in score when available. No microphone or system sound is captured.
+- **WebM** records a real-time preview from the playhead for up to 60 seconds where the browser supports recording. Keep the tab visible. The playhead holds still while the encoder starts, then loops at the end of the scene. Slow scenes can skip frames. The soundtrack switch includes the built-in score when available. No microphone or system sound is captured. Studio checks that the browser can decode a picture before offering the download.
 - **WAV** downloads the full built-in score in stereo at 48 kHz. Scores are computed from the bundled sound code. The scene file carries no audio samples.
 
 Use [Studio for Windows](https://github.com/ThomasRohde/genesis-studio/releases/latest) for multi-scene film production, source editing, agents hosted inside Studio, external models and recordings, or frame-by-frame movie rendering.
@@ -73,6 +73,6 @@ pnpm run build:web
 pnpm run test:web
 ```
 
-The Vite build writes only the static page, assets and licences to `out/pages`. Serve that directory at `/genesis-studio/` on localhost or HTTPS. The smoke test starts a temporary loopback server and a disposable WebGPU browser with a test WebMCP host. It uses Edge on Windows and Chrome elsewhere. Run `pnpm run test:web --public` to check the published site in the same way.
+The Vite build writes only the static page, assets and licences to `out/pages`. Serve that directory at `/genesis-studio/` on localhost or HTTPS. The smoke test starts a temporary loopback server and a disposable WebGPU browser with a test WebMCP host. It uses Edge on Windows and Chrome elsewhere. It plays a downloaded WebM and decodes the score, then checks scene edits, file exchange and page tool permissions. Run `pnpm run test:web --public` to check the published site in the same way.
 
 The [Pages workflow](../.github/workflows/pages.yml) builds a clean checkout, runs the type checker and web tests, and deploys the contents of `out/pages` from `main`. Only the deploy job has Pages write access. Publishing the site does not package or release the desktop program.

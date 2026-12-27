@@ -55,6 +55,25 @@ try {
   await page.goto(base);
   await ready(); await count(15);
   assert.equal((await call('studio_status') as { scene: string }).scene, 'perpetual-machine');
+  await click('Export');
+  const choose = (name: string, value: string) => page.getByRole('combobox', { name, exact: true }).selectOption(value);
+  await choose('Format', 'webm'); await choose('Length', '3');
+  const preview = page.waitForEvent('download', { timeout: 45_000 });
+  await click('Record preview');
+  const clip = await readFile(await (await preview).path());
+  const media = await page.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const video = document.createElement('video');
+    video.muted = true;
+    video.src = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }));
+    try {
+      await video.play();
+      const pcm = await new OfflineAudioContext(2, 1, 48_000).decodeAudioData(bytes.buffer);
+      return { width: video.videoWidth, height: video.videoHeight, duration: pcm.duration, audio: pcm.getChannelData(0).some((n) => Math.abs(n) > 0.001) };
+    } finally { video.pause(); URL.revokeObjectURL(video.src); }
+  }, clip.toString('base64'));
+  assert.ok(media.width && media.height && media.audio && media.duration > 2.5 && media.duration < 3.5, JSON.stringify(media));
+  assert.equal((await call('studio_status') as { playing: boolean }).playing, false);
   const previous = await call('scene_open', { scene }) as { revision: string };
   await call('studio_playback', { scene, time: 2, playing: false });
   assert.equal(await lens(), 50);
@@ -89,7 +108,7 @@ try {
     assert.ok(await page.locator(selector).evaluate((el) => el.scrollWidth <= el.clientWidth), selector);
   }
   assert.deepEqual(errors, []);
-  console.log('Passed WebGPU, WebMCP, history, file round trip, reload and narrow layout at', base);
+  console.log('Passed WebGPU, WebMCP, WebM with audio, history, file round trip, reload and narrow layout at', base);
 } finally {
   await browser.close();
   server.close();
